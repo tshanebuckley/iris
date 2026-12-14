@@ -11,7 +11,7 @@ corrections for a few. Those few are what everything later is checked against.
 
 | In the app | In a terminal |
 |---|---|
-| **Run all** (or select images and **Run selected**); **Cancel** stops after the current image | `recap run` (all), `recap run -i IMG`, `recap run --out-of-date` |
+| **Run out-of-date**, or its arrow: **Run all images** / **Run selected images**; **Cancel** stops after the current image | `recap run` (all), `recap run -i IMG`, `recap run --out-of-date` |
 
 Each image is run with its own settings (recap.yaml → its batch → itself). Each image's tables,
 label images and QC overlay go to its own folder, `processed/batches/<batch>/<image>/` (or
@@ -23,7 +23,7 @@ Columns are explained in [`docs/output_columns.md`](../output_columns.md).
 **Done when:** counts appear and the state is *up to date*. The example image gives
 **472 nuclei, 248 VRC+**; on Windows or Mac, write down any difference.
 
-**Spot check:** with `validation.enabled: true` in recap.yaml, **Run all** (and `recap run`
+**Spot check:** with `validation.enabled: true` in recap.yaml, **Run all images** (and `recap run`
 without `-i`) first asks you to count a random sample by hand in Fiji, reusing counts already
 in the workspace, then shows how recap compares before running everything. Runs of selected
 images skip it.
@@ -36,7 +36,7 @@ are worth a look before trusting an image's count.
 
 *As a lab member, I open an image and clearly see the stains and recap's outlines.*
 
-Double-click an image in the **Images** tab (or **Open image**, or ◀ ▶ in the top bar). DAPI
+Double-click an image in the **Images** tab (or More > **Open selected image**, or ◀ ▶ in the top bar). DAPI
 is blue, ICP8 green, the third channel (the marker) red, each scaled to its own range. The
 **Show** bar under the image turns each stain on or off and sets the brightness; the channel
 number is in each name, so a wrong channel in the settings shows at once (fix it with

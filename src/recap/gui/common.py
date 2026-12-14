@@ -24,6 +24,7 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
 )
 
+from recap.gui import messages
 from recap.workspace import Workspace
 
 MAX_RECENT = 8
@@ -37,6 +38,14 @@ class SharedState:
     on_open: list[Callable] = field(default_factory=list)  # fn(sha) when an image is opened
     on_changed: list[Callable] = field(default_factory=list)  # fn() when the workspace's data changed
     asked_name: bool = False  # the counter's name was confirmed in this session
+    history: list[tuple[str, str]] = field(default_factory=list)  # (time, message) shown this session
+
+    def remember(self, text: str) -> None:
+        import datetime as dt
+
+        if text and (not self.history or self.history[-1][1] != text):
+            self.history.append((dt.datetime.now().strftime("%H:%M:%S"), text))
+            del self.history[:-200]
 
     def changed(self) -> None:
         for fn in self.on_changed:
@@ -79,7 +88,7 @@ class Asker(QObject):
         kind, text, box = req
         w = self.parent_widget
         if kind == "yesno":
-            box.append(QMessageBox.question(w, "recap", text) == QMessageBox.StandardButton.Yes)
+            box.append(messages.question(w, "recap", text) == QMessageBox.StandardButton.Yes)
         else:  # the spot check's decision after its overview
             m = QMessageBox(w)
             m.setWindowTitle("recap: spot check")
@@ -88,7 +97,7 @@ class Asker(QObject):
             run = m.addButton("Run all images", QMessageBox.ButtonRole.AcceptRole)
             save = m.addButton("Save counts only", QMessageBox.ButtonRole.ActionRole)
             m.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            m.exec()
+            messages.run(m)
             clicked = m.clickedButton()
             box.append("run_all" if clicked is run else "save" if clicked is save else "cancel")
 
@@ -111,7 +120,7 @@ class Asker(QObject):
 def ask_unsaved(parent, what: str) -> str:
     """Before leaving unsaved work: "save", "discard" (back to the saved state) or "cancel" (stay)."""
     b = QMessageBox.StandardButton
-    answer = QMessageBox.question(
+    answer = messages.question(
         parent, "recap: unsaved changes", f"{what}\n\nSave them, discard them (back to what was saved), or stay?",
         b.Save | b.Discard | b.Cancel, b.Save,
     )  # fmt: skip
@@ -178,7 +187,7 @@ def counter_name(parent, ask: bool = False) -> str | None:
     buttons.accepted.connect(d.accept)
     buttons.rejected.connect(d.reject)
     lay.addWidget(buttons)
-    if d.exec() != QDialog.DialogCode.Accepted or not edit.text().strip():
+    if messages.run(d) != QDialog.DialogCode.Accepted or not edit.text().strip():
         return None
     if keep.isChecked():
         remember_counter_name(edit.text())

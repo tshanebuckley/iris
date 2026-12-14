@@ -9,6 +9,16 @@ as they do for recap's own method. recap's own counting is the built-in module `
 (`src/recap/modules/builtin/hsv1-nuclei/`), every new workspace uses it, and it is a working
 example of everything on this page.
 
+recap's second built-in module, `quantify` (`src/recap/modules/builtin/quantify/`: spots,
+pixel- and object-based colocalization, localization, radial profiles), is a **standard
+module**: it is listed in `STANDARD` (`recap.modules.spec`), so every workspace has it, old ones
+included (added when `recap-modules.yaml` is read, and locked as `built in`), and `recap modules
+remove` refuses it. Its analyses are thin wrappers around `recap.quantify`, plain functions on
+NumPy arrays: a module of yours can import them (`from recap import quantify`) rather than
+writing its own colocalization or spot detection. They are an example of analyses with typed
+options (`params=` a Pydantic model: `describe_analyses`, the Measure notebook and AI apps build
+their forms from its fields, so give every field a `description`).
+
 For using modules (adding, pinning, sharing, the Modules window) see the user guide,
 [page 9](guide/09-modules-and-assistant.md). This page is for writing them.
 
@@ -234,6 +244,11 @@ and a sha256 over every file), written by `recap modules lock` and checked on ev
 module whose files changed since it was locked is *changed* until you lock it again (your own
 modules) or `recap modules sync` restores it (everyone else's). `lock --update NAME` (or
 `--update-all`) moves to the newest allowed version; plain `lock` keeps the locked versions.
+**Built-in modules** (`hsv1-nuclei`, `quantify`) come with recap: when a newer recap brings a new
+MINOR or PATCH version of one (new analyses, fixes that change no result), the workspace's lock
+follows it on its own the next time the modules are loaded (logged: *built-in module ... updated
+with recap*). A new MAJOR version (its results can differ) waits for `recap modules lock --update
+NAME` (Modules window: Update), so a workspace's counts never change without someone choosing it.
 
 **The cache.** Downloaded and imported modules are kept per computer, by hash
 (`%LOCALAPPDATA%\recap\modules`, `~/Library/Caches/recap/modules`, `~/.cache/recap/modules`;
@@ -299,4 +314,5 @@ while `API_VERSION` is still 1.
 | `src/recap/modules/store.py` | The cache, content hashes, `.recapmod` files |
 | `src/recap/modules/vcs.py`, `github.py` | git (dulwich) and GitHub |
 | `src/recap/modules/testing.py` | Made-up images and contexts for tests |
+| `src/recap/quantify.py`, `src/recap/modules/builtin/quantify/` | Measurement functions (spots, colocalization, localization) and the standard module that offers them |
 | `src/recap/cli_modules.py`, `src/recap/gui/modules_window.py` | `recap modules ...` and the Modules window |

@@ -29,8 +29,8 @@ the **Workspace** list remembers recent ones.
    method, the latest manual count and who made the counts, how many manual counts it has,
    corrected masks, own settings, QC flags. Double-click a row
    to open the image; Ctrl/Shift-click to select several; right-click for the row's menu (below).
-4. **Run selected**, **Run out-of-date**, **Run all** (US-07).
-5. **Open image**, **Set batch...** (US-06), **Summary** (US-12).
+4. **Run out-of-date** (with how many); its arrow: **Run selected images**, **Run all images** (US-07).
+5. **Set batch...** (US-06), **Summary** (US-12). Double-click a row to open the image.
 6. **More**: add images, batches, ignore or stop ignoring, import counts, the report, Fiji
    location, your name for counts, edit recap.yaml, export or import the settings file, rescan
    the folder.
@@ -79,7 +79,7 @@ workspace is not copied a second time, but it still goes into the batch you chos
 its folder). The message says how many were added, copied and already there.
 
 **Done when:** the new images are in the table with the batch you chose, state *not run*; run
-them with **Run out-of-date** (or select them, **Run selected**).
+them with **Run out-of-date** (or select them, Run's arrow > **Run selected images**).
 
 **Watch out for:**
 - A new staining day is a new batch. Adding its images to an older batch gives them that
@@ -104,7 +104,7 @@ folder), `!old/keep.tif` (bring one back). Ignored images are not run, counted i
 tuned or trained on, and are not in reports; their counts and corrected masks are kept for when
 you bring them back.
 
-**Done when:** the ignored images leave the table (they are under *ignored images*), **Run all**
+**Done when:** the ignored images leave the table (they are under *ignored images*), **Run > Run all images**
 skips them, and stopping ignoring brings them back with their history.
 
 **Watch out for:** ignoring is for images that should not be analysed at all (wrong stain, test

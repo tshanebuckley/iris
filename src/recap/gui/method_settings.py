@@ -196,6 +196,7 @@ class MethodSettingsPage(QWidget):
     # ---- preview --------------------------------------------------------------------------------------
     def schedule(self) -> None:
         if self.sha is not None and self.method is not None:
+            self.scheduled_for = C.STATE.workspace
             self.timer.start()
 
     def refresh(self) -> None:
@@ -204,6 +205,8 @@ class MethodSettingsPage(QWidget):
         if self.busy:
             self.dirty = True
             return
+        if C.STATE.workspace is None or C.STATE.workspace is not getattr(self, "scheduled_for", C.STATE.workspace):
+            return  # (another workspace was opened before the preview was due: it is not this one's method)
         ws, sha, method, values = C.STATE.workspace, self.sha, self.method, self.unsaved_values()
         self.busy = True
         self.readout.setText("Updating the preview...")

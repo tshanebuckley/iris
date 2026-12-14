@@ -1,0 +1,263 @@
+import marimo
+
+__generated_with = "0.26.1"
+app = marimo.App(width="medium", app_title="recap: workspace results")
+
+
+@app.cell
+def _():
+    import marimo as mo
+    import matplotlib.pyplot as plt
+    import pandas as pd
+
+    from recap import notebook_data as nd
+
+    return mo, nd, pd, plt
+
+
+@app.cell
+def _(mo, nd):
+    ws = nd.find_workspace(mo.cli_args().get("workspace"), mo.notebook_dir())
+    from recap.modules.manager import ModuleManager
+
+    methods = [m.id for m in ModuleManager(ws.root).methods()]
+    mo.md(f"# {ws.root.name}\n\nrecap workspace `{ws.root}`. Results of every image, every saved analysis.")
+    return ModuleManager, methods, ws
+
+
+@app.cell
+def _(methods, mo, ws):
+    method = mo.ui.dropdown(methods, value=ws.active_method(), label="Counting method")
+    method
+    return (method,)
+
+
+@app.cell
+def _(method, mo, nd, ws):
+    imgs = nd.images(ws, method.value)
+    batches = mo.ui.multiselect(sorted(imgs.batch.unique()), value=sorted(imgs.batch.unique()), label="Batches")
+    batches
+    return batches, imgs
+
+
+@app.cell
+def _(batches, imgs, mo):
+    shown = imgs[imgs.batch.isin(batches.value)]
+    table = mo.ui.table(
+        shown.drop(columns=["sha256"]), selection="multi", label="Images (select some to plot only them)"
+    )
+    mo.vstack([mo.md(f"## Images ({len(shown)})"), table])
+    return shown, table
+
+
+@app.cell
+def _(mo, plt, shown, table):
+    _sel = table.value if len(table.value) else shown
+    _fig, (_a1, _a2) = plt.subplots(1, 2, figsize=(10, 3.6))
+    for _b, _g in _sel.groupby("batch"):
+        _a1.scatter([_b] * len(_g), _g.pct_vrc_pos, alpha=0.7)
+    _a1.set_ylabel("% VRC+ per image")
+    _a1.set_title("% VRC+ by batch")
+    _a1.tick_params(axis="x", rotation=30)
+    _have = _sel.dropna(subset=["manual_nuclei", "n_nuclei"])
+    if len(_have):
+        _a2.scatter(_have.manual_nuclei, _have.n_nuclei)
+        _lim = [0, max(_have.manual_nuclei.max(), _have.n_nuclei.max()) * 1.05]
+        _a2.plot(_lim, _lim, "k--", lw=0.8)
+        _a2.set_xlabel("manual count (nuclei)")
+        _a2.set_ylabel("recap count (nuclei)")
+        _a2.set_title("recap vs manual counts")
+    else:
+        _a2.text(0.5, 0.5, "no manual counts yet", ha="center", va="center", transform=_a2.transAxes)
+        _a2.set_axis_off()
+    _fig.tight_layout()
+    mo.vstack([mo.md("## Counts"), _fig])
+    return
+
+
+@app.cell
+def _(mo):
+    measure_icp8 = mo.ui.run_button(label="Measure ICP8 on the images that have no ICP8 numbers yet")
+    mo.vstack([
+        mo.md("## Nuclei, infected nuclei and ICP8 across the images\n\nThe lab's standard question: how "
+              "many nuclei, how many infected (VRC+), and how much ICP8 each image has and where "
+              "(`quantify / icp8_signal`)."),
+        measure_icp8,
+    ])  # fmt: skip
+    return (measure_icp8,)
+
+
+@app.cell
+def _(ModuleManager, measure_icp8, mo, nd, pd, shown, ws):
+    def _saved_icp8():
+        _n, _ = nd.load_analysis(ws, "quantify", "icp8_signal")
+        return _n
+
+    if measure_icp8.value:
+        _done = set(_saved_icp8().get("image", pd.Series(dtype=str)))
+        _todo = shown[shown.n_nuclei.notna() & ~shown.name.isin(_done)].sha256.tolist()
+        with mo.status.spinner(title=f"Measuring ICP8 on {len(_todo)} image(s)..."):
+            if _todo:
+                ModuleManager(ws.root).run_analysis(ws, "quantify", "icp8_signal", _todo)
+    icp8 = _saved_icp8()
+    _cols = {
+        "total": "ICP8 total",
+        "mean": "ICP8 mean",
+        "positive_area_fraction": "ICP8+ area",
+        "fraction_in_nuclei": "ICP8 in nuclei",
+        "fraction_in_vrc_pos_nuclei": "ICP8 in VRC+ nuclei",
+        "mean_vrc_pos_nuclei": "ICP8 mean, VRC+ nuclei",
+        "mean_vrc_neg_nuclei": "ICP8 mean, VRC- nuclei",
+    }
+    summary = shown[["name", "batch", "n_nuclei", "n_infected", "pct_vrc_pos"]].rename(
+        columns={"name": "image", "n_nuclei": "nuclei", "n_infected": "VRC+", "pct_vrc_pos": "% VRC+"}
+    )
+    if len(icp8):
+        summary = summary.merge(
+            icp8[["image", *[c for c in _cols if c in icp8]]].rename(columns=_cols), on="image", how="left"
+        )
+    mo.vstack([
+        mo.ui.table(summary, selection=None, label="One row per image"),
+        mo.download(summary.to_csv(index=False).encode(), filename="nuclei_vrc_icp8.csv", label="Download (CSV)"),
+    ])  # fmt: skip
+    return (summary,)
+
+
+@app.cell
+def _(mo, plt, summary):
+    mo.stop("ICP8 total" not in summary or summary["ICP8 total"].isna().all(),
+            mo.md("_No ICP8 numbers yet: press the button above._"))  # fmt: skip
+    _fig, _axes = plt.subplots(1, 3, figsize=(12, 3.4))
+    for _ax, _col in zip(_axes, ["% VRC+", "ICP8 total", "ICP8 in VRC+ nuclei"], strict=True):
+        _groups = [(k, g[_col].dropna()) for k, g in summary.groupby("batch")]
+        for _i, (_, _g) in enumerate(_groups):
+            _ax.scatter([_i] * len(_g), _g, alpha=0.75)
+            if len(_g):
+                _ax.hlines(_g.median(), _i - 0.25, _i + 0.25, color="k")
+        _ax.set_xticks(range(len(_groups)), [k for k, _ in _groups], rotation=30, ha="right")
+        _ax.set_xlim(-0.6, len(_groups) - 0.4)
+        _ax.set_title(_col + " (line: median)")
+    _fig.tight_layout()
+    _fig
+    return
+
+
+@app.cell
+def _(mo, shown):
+    _have = shown[shown.n_nuclei.notna()].name.tolist()
+    map_image = mo.ui.dropdown(_have, value=_have[0] if _have else None, label="Image")
+    tile = mo.ui.slider(16, 256, value=64, step=16, label="Tile (px)")
+    mo.vstack([mo.md("### Where the ICP8 is: one image"), mo.hstack([map_image, tile], justify="start")])
+    return map_image, tile
+
+
+@app.cell
+def _(map_image, method, mo, nd, ws):
+    mo.stop(map_image.value is None)
+    from recap import widgets
+
+    map_ctx = nd.image_context(ws, map_image.value, method.value)
+    nuc = nd.run_live(map_ctx, "quantify", "icp8_signal", {}, ws=ws).table
+    view = mo.ui.anywidget(widgets.image_view(map_ctx, values=nuc.set_index("label")["mean"], cmap="magma"))
+    mo.vstack([mo.md("Each nucleus coloured by its mean ICP8 (dark: low, bright: high). **Click a nucleus**: "
+                     "its numbers appear below."), view])  # fmt: skip
+    return map_ctx, nuc, view
+
+
+@app.cell
+def _(mo, nuc, view):
+    _lab = (view.value or {}).get("selected", 0)
+    mo.md("_No nucleus selected._") if not _lab else mo.vstack([
+        mo.md(f"**Nucleus {_lab}**"), mo.ui.table(nuc[nuc.label == _lab], selection=None)])  # fmt: skip
+    return
+
+
+@app.cell
+def _(map_ctx, mo, nd, plt, tile, ws):
+    _map = nd.run_live(map_ctx, "quantify", "icp8_map", {"tile_px": tile.value}, ws=ws)
+    _around = nd.run_live(map_ctx, "quantify", "icp8_around_infected", {}, ws=ws)
+    _fig, (_a2, _a3) = plt.subplots(1, 2, figsize=(10, 3.8))
+    _grid = _map.table.pivot(index="row", columns="col", values="mean")
+    _im = _a2.imshow(_grid, cmap="magma")
+    _fig.colorbar(_im, ax=_a2, fraction=0.046, label="mean ICP8 per tile")
+    _a2.set_title(f"ICP8 map ({tile.value} px tiles)")
+    _a2.set_axis_off()
+    _t = _around.table
+    if len(_t):
+        _a3.plot(_t.distance_px, _t["mean"], marker="o", ms=3)
+        _a3.set_xlabel("distance from the nearest VRC+ nucleus (px; 0: inside)")
+        _a3.set_ylabel("mean ICP8")
+        _half = _around.numbers.get("half_falloff_px")
+        _a3.set_title("fall-off" + (f": half by {_half:.0f} px" if _half else ""))
+    else:
+        _a3.text(0.5, 0.5, "no VRC+ nucleus", ha="center", va="center", transform=_a3.transAxes)
+    _fig.tight_layout()
+    mo.vstack([mo.md("Where the ICP8 is (left) and how it falls off around infected nuclei (right)."), _fig])
+    return
+
+
+@app.cell
+def _(mo, nd, ws):
+    saved = nd.saved_analyses(ws)
+    kinds = sorted({f"{m} / {a}" for m, a in zip(saved.module, saved.analysis)}) if len(saved) else []
+    which = mo.ui.dropdown(kinds, value=kinds[0] if kinds else None, label="Saved analysis")
+    mo.vstack([
+        mo.md("## Analyses\n\nResults saved by `recap modules run`, the Modules window, the assistant or the "
+              "**measure** notebook (`recap notebook measure`)."),
+        which if kinds else mo.md("_No analysis saved yet._ Run one, e.g. `recap modules run quantify spots`."),
+    ])  # fmt: skip
+    return (which,)
+
+
+@app.cell
+def _(batches, mo, nd, which, ws):
+    mo.stop(which.value is None)
+    _module, _analysis = [s.strip() for s in which.value.split("/")]
+    numbers, rows = nd.load_analysis(ws, _module, _analysis)
+    numbers = numbers[numbers.batch.isin(batches.value)]
+    rows = rows[rows.batch.isin(batches.value)] if len(rows) else rows
+    mo.vstack([
+        mo.md(f"**Per image** ({len(numbers)})"), mo.ui.table(numbers, selection=None),
+        mo.md(f"**Per object** ({len(rows)} rows)"), mo.ui.table(rows, selection=None, page_size=10),
+    ])  # fmt: skip
+    return numbers, rows
+
+
+@app.cell
+def _(mo, rows):
+    mo.stop(rows is None or len(rows) == 0)
+    num_cols = [c for c in rows.select_dtypes("number").columns if c not in ("label", "y", "x", "a_id")]
+    column = mo.ui.dropdown(num_cols, value=num_cols[0] if num_cols else None, label="Plot column")
+    group = mo.ui.dropdown(["batch", "image"], value="batch", label="Group by")
+    mo.hstack([column, group], justify="start")
+    return column, group
+
+
+@app.cell
+def _(column, group, mo, plt, rows):
+    mo.stop(column.value is None)
+    _fig, _ax = plt.subplots(figsize=(8, 3.6))
+    _groups = [(k, g[column.value].dropna()) for k, g in rows.groupby(group.value)]
+    _ax.boxplot([g for _, g in _groups], showfliers=False)
+    for _i, (_, _g) in enumerate(_groups, start=1):
+        _ax.scatter([_i] * len(_g), _g, s=6, alpha=0.4)
+    _ax.set_xticks(range(1, len(_groups) + 1), [k for k, _ in _groups], rotation=30, ha="right")
+    _ax.set_ylabel(column.value)
+    _ax.set_title(f"{column.value} per object, by {group.value}")
+    _fig.tight_layout()
+    _fig
+    return
+
+
+@app.cell
+def _(mo, numbers, rows, which):
+    _name = which.value.replace(" / ", "_")
+    mo.hstack([
+        mo.download(numbers.to_csv(index=False).encode(), filename=f"{_name}_per_image.csv", label="Per image (CSV)"),
+        mo.download(rows.to_csv(index=False).encode(), filename=f"{_name}_per_object.csv", label="Per object (CSV)"),
+    ], justify="start")  # fmt: skip
+    return
+
+
+if __name__ == "__main__":
+    app.run()

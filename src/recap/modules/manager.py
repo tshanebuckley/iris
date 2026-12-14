@@ -35,6 +35,7 @@ from recap.modules.spec import (
     DEFAULT_PIPELINE,
     LOCK,
     SPEC,
+    STANDARD,
     Lock,
     Locked,
     Source,
@@ -165,7 +166,15 @@ class ModuleManager:
         return read_spec(self.root)
 
     def lock_file(self) -> Lock | None:
-        return read_lock(self.root)
+        lk = read_lock(self.root)
+        if lk is not None:  # (a lock written before a standard module joined recap: pin it as shipped)
+            for name in STANDARD:
+                if name not in lk.modules and (folder := builtin_folder(name)) is not None:
+                    man = read_manifest(folder)
+                    lk.modules[name] = Locked(
+                        version=man.version, source=Source(builtin=True).label(), hash=store.tree_hash(folder)
+                    )
+        return lk
 
     def save_spec(self, spec: WorkspaceModules) -> None:
         write_spec(self.root, spec)
@@ -283,7 +292,7 @@ class ModuleManager:
         """The lock, if it matches recap-modules.yaml (else an error saying to lock again)."""
         spec, lk = self.spec(), self.lock_file()
         if lk is None:
-            if spec.modules.keys() == {DEFAULT_PIPELINE} and spec.modules[DEFAULT_PIPELINE].builtin:
+            if set(spec.modules) <= {DEFAULT_PIPELINE, *STANDARD} and all(s.builtin for s in spec.modules.values()):
                 return self.lock()  # the default: locked without asking
             raise RecapError(f"{SPEC} lists modules but there is no {LOCK}: run `recap modules lock`.")
         changed = (
@@ -297,8 +306,32 @@ class ModuleManager:
             )
         return lk
 
+    def update_builtins(self) -> list[str]:
+        """Built-in modules come with recap: when this recap has a newer version of one with the same
+        MAJOR version (new analyses, fixes that change no result), the lock follows it without
+        asking; logged and returned. A new MAJOR version (results can change) waits for
+        `recap modules lock --update NAME`."""
+        lk, spec = self.check_current(), self.spec()
+        names = []
+        for name, locked in lk.modules.items():
+            src = spec.modules[name]
+            if src.kind != "builtin":
+                continue
+            new = Version(read_manifest(builtin_folder(name)).version)
+            old = Version(locked.version)
+            if new > old and new.major == old.major:
+                names.append(name)
+        if names:
+            before = {n: lk.modules[n].version for n in names}
+            after = self.lock(update=names)
+            for n in names:
+                log.info("built-in module %s updated with recap: %s -> %s (lock updated)", n, before[n],
+                         after.modules[n].version)  # fmt: skip
+        return names
+
     def sync(self) -> list[Resolved]:
         """Every locked module, available and checked against its hash."""
+        self.update_builtins()
         lk = self.check_current()
         spec = self.spec()
         out = []
@@ -309,8 +342,9 @@ class ModuleManager:
             if src.kind == "builtin":
                 if man.version != locked.version:
                     raise RecapError(
-                        f"this recap's built-in {name} is version {man.version}; the workspace locked {locked.version}."
-                        f" To use the new one: `recap modules lock --update {name}`."
+                        f"this recap's built-in {name} is version {man.version}; the workspace locked {locked.version}"
+                        " (a new MAJOR version: its results can differ). To use the new one: "
+                        f"`recap modules lock --update {name}` (Modules window: Update)."
                     )
             elif store.tree_hash(folder) != locked.hash:
                 raise RecapError(
@@ -425,6 +459,8 @@ class ModuleManager:
         spec = self.spec()
         if name not in spec.modules:
             raise RecapError(f"this workspace has no module {name}")
+        if name in STANDARD:
+            raise RecapError(f"{name} is part of recap (its standard analyses) and cannot be removed")
         if method_module(spec.pipeline) == name:
             raise RecapError(f"{name} is the active counting method: choose another one first")
         del spec.modules[name]

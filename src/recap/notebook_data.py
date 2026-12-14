@@ -1,0 +1,227 @@
+"""What recap's marimo notebooks read from a workspace (recap.notebooks/), kept here so the notebooks
+stay short, people can use the same functions in their own notebooks, and it is all tested.
+
+    find_workspace(given, notebook_dir)   the workspace a notebook works on
+    images(ws, method)                    one row per image: batch, state, counts, % VRC+, manual counts
+    saved_analyses(ws)                    every analysis result saved in the workspace (module, analysis,
+                                          source, image, files)
+    load_analysis(ws, module, analysis)   those results pooled: (numbers per image, table rows of all
+                                          images), with image and batch columns
+    analyses(ws)                          the analyses the workspace's modules offer, with parameters
+    image_context(ws, image)              an image as analyses see it (channels, mask, settings)
+    run_live(ctx, module, analysis, params, ws)   an analysis on one image, without saving
+    composite(ctx)                        the image as RGB for display (DAPI blue, ICP8 green, marker red)
+    outlines(labels)                      the mask's outlines, for drawing over the image
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from recap.errors import RecapError
+
+
+def find_workspace(given: str | None = None, notebook_dir: str | Path | None = None):
+    """The workspace: the one given (`recap notebook` passes it), else $RECAP_WORKSPACE, else the
+    workspace the notebook sits in (workspace/notebooks/<name>.py), else the current folder's."""
+    from recap.workspace import Workspace
+
+    for cand in (given, os.environ.get("RECAP_WORKSPACE")):
+        if cand:
+            return Workspace(Path(cand))
+    for start in [Path(notebook_dir)] if notebook_dir else []:
+        for p in [start, *start.parents]:
+            if (p / "recap.yaml").is_file():
+                return Workspace(p)
+    for p in [Path.cwd(), *Path.cwd().parents]:
+        if (p / "recap.yaml").is_file():
+            return Workspace(p)
+    raise RecapError("no recap workspace found: open this notebook with `recap notebook -w <workspace>`")
+
+
+def images(ws, method: str | None = None) -> pd.DataFrame:
+    """One row per image of a counting method (default: the active one)."""
+    rows = ws.status(method)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return pd.DataFrame(columns=["name", "batch", "state", "n_nuclei", "n_infected", "pct_vrc_pos",
+                                     "manual_counts", "manual_nuclei", "sha256"])  # fmt: skip
+    df["batch"] = df["batch"].fillna("(none)")
+    n = pd.to_numeric(df.get("n_nuclei"), errors="coerce")
+    df["pct_vrc_pos"] = (100 * pd.to_numeric(df.get("n_infected"), errors="coerce") / n.where(n > 0)).round(2)
+    keep = ["name", "batch", "state", "n_nuclei", "n_infected", "pct_vrc_pos", "manual_counts", "manual_nuclei",
+            "counted_by", "qc_flags", "sha256"]  # fmt: skip
+    return df[[c for c in keep if c in df.columns]]
+
+
+def saved_analyses(ws) -> pd.DataFrame:
+    """Every saved analysis result: module, analysis, source, image, batch, json, csv (or None)."""
+    rows = []
+    for r in ws.status():
+        folder = ws.image_folder(r["sha256"]) / "modules"
+        for js in sorted(folder.glob("*/*/*.json")) if folder.is_dir() else []:
+            csv = js.with_suffix(".csv")
+            rows.append({"module": js.parts[-3], "source": js.parts[-2], "analysis": js.stem, "image": r["name"],
+                         "batch": r.get("batch") or "(none)", "json": js,
+                         "csv": csv if csv.is_file() else None})  # fmt: skip
+    return pd.DataFrame(rows, columns=["module", "source", "analysis", "image", "batch", "json", "csv"])
+
+
+def load_analysis(ws, module: str, analysis: str, source: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """An analysis's saved results across the workspace: (numbers, table).
+
+    numbers  one row per image: image, batch, source, the analysis's numbers, its params (as JSON)
+    table    every image's table rows, with image, batch and source columns first
+    source   only results from this source ("corrected" or a counting method); default: all
+    """
+    saved = saved_analyses(ws)
+    saved = saved[(saved.module == module) & (saved.analysis == analysis)]
+    if source:
+        saved = saved[saved.source == source]
+    nums, tables = [], []
+    for s in saved.itertuples():
+        rec = json.loads(Path(s.json).read_text(encoding="utf-8"))
+        nums.append({"image": s.image, "batch": s.batch, "source": s.source} | (rec.get("numbers") or {})
+                    | {"params": json.dumps(rec.get("params") or {}, sort_keys=True)})  # fmt: skip
+        if s.csv is not None:
+            t = pd.read_csv(s.csv)
+            t.insert(0, "source", s.source)
+            t.insert(0, "batch", s.batch)
+            t.insert(0, "image", s.image)
+            tables.append(t)
+    numbers = pd.DataFrame(nums)
+    table = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
+    return numbers, table
+
+
+def analyses(ws) -> list[dict]:
+    """The analyses of the workspace's modules: module, analysis, description, params (list of
+    {name, type, default, choices, description, minimum, maximum}), and the function itself."""
+    from recap.modules.manager import ModuleManager
+
+    out = []
+    for name, lm in ModuleManager(ws.root).load_all().items():
+        for aname, fn in lm.module.analyses.items():
+            out.append({"module": name, "analysis": aname, "description": fn.description,
+                        "params": param_fields(fn.params), "fn": fn})  # fmt: skip
+    return out
+
+
+def param_fields(model) -> list[dict]:
+    """A parameters model's fields, simply described for building controls."""
+    if model is None:
+        return []
+    schema = model.model_json_schema()
+    out = []
+    for name, prop in schema.get("properties", {}).items():
+        options = prop.get("anyOf", [prop])
+        kinds = [o.get("type") for o in options if o.get("type") and o.get("type") != "null"]
+        out.append({
+            "name": name,
+            "type": kinds[0] if kinds else "string",
+            "optional": any(o.get("type") == "null" for o in options),
+            "default": prop.get("default"),
+            "choices": prop.get("enum"),
+            "description": prop.get("description", ""),
+            "minimum": next((o.get("minimum", o.get("exclusiveMinimum")) for o in options if "minimum" in o
+                             or "exclusiveMinimum" in o), None),
+            "maximum": next((o.get("maximum") for o in options if "maximum" in o), None),
+        })  # fmt: skip
+    return out
+
+
+def image_context(ws, image: str, method: str | None = None):
+    """An image as analyses see it: channels, its mask (corrected if any, else the method's latest
+    run), table, settings. image: its name or path."""
+    from recap.modules.manager import image_context as ctx_of
+
+    rows = [r for r in ws.status(method) if r["name"] == image or r["path"] == image]
+    if not rows:
+        raise RecapError(f"no image {image!r} in this workspace")
+    return ctx_of(ws, rows[0]["sha256"], method=method)
+
+
+def run_live(ctx, module: str, analysis: str, params: dict[str, Any] | None = None, ws=None):
+    """An analysis on one image (a context from image_context), without saving: AnalysisOutput
+    (numbers, table)."""
+    from recap.modules.api import normalise_output
+    from recap.modules.manager import ModuleManager
+
+    if ws is None:
+        raise RecapError("run_live needs the workspace (ws=...)")
+    mods = ModuleManager(ws.root).load_all()
+    if module not in mods or analysis not in mods[module].module.analyses:
+        raise RecapError(f"no analysis {module}/{analysis} in this workspace")
+    clean = {k: v for k, v in (params or {}).items() if v not in ("", None)}
+    return normalise_output(mods[module].module.analyses[analysis].run(ctx, **clean))
+
+
+def composite(ctx, lo: float = 0.5, hi: float = 99.8) -> np.ndarray:
+    """The image as RGB floats in 0-1 (marker red, ICP8 green, DAPI blue; a channel's role from its
+    settings), each channel scaled between its lo and hi percentiles."""
+    rgb = np.zeros((*ctx.channels.shape[1:], 3), np.float32)
+    for role, k in (("marker", 0), ("icp8", 1), ("dapi", 2)):
+        try:
+            ch = ctx.channel(role).astype(np.float32)
+        except (RecapError, TypeError, IndexError):
+            continue
+        a, b = np.percentile(ch, (lo, hi))
+        rgb[..., k] = np.clip((ch - a) / max(b - a, 1e-6), 0, 1)
+    if not rgb.any() and len(ctx.channels):  # (no roles: the first channel in grey)
+        ch = ctx.channels[0].astype(np.float32)
+        a, b = np.percentile(ch, (lo, hi))
+        rgb[:] = np.clip((ch - a) / max(b - a, 1e-6), 0, 1)[..., None]
+    return rgb
+
+
+def outlines(labels: np.ndarray) -> np.ndarray:
+    """Pixels on the border of a labelled object (bool)."""
+    from skimage.segmentation import find_boundaries
+
+    return find_boundaries(np.asarray(labels), mode="inner")
+
+
+def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:
+    """What a quantify analysis looks at on one image, for drawing: {"masks": [(name, labels)],
+    "points": DataFrame of y, x or None}. Uses the analysis's own defaults for anything not given."""
+    from recap import quantify as q
+
+    fn = _quantify().analyses.get(analysis)
+    if fn is None:
+        raise RecapError(f"quantify has no analysis {analysis}")
+    p = fn.options({k: v for k, v in (params or {}).items() if v not in ("", None)})
+    nuclei = ctx.require_labels()
+    cell_img = ctx.channel(p.cell_channel) if getattr(p, "cell_channel", None) else None
+    out: dict = {"masks": [("nuclei", nuclei)], "points": None}
+    region = getattr(p, "region", "cell" if analysis in ("localization", "radial_profile") else "nucleus")
+    reg = q.regions(nuclei, region, ring_px=getattr(p, "ring_px", 8), cell_channel=cell_img)
+    if region != "nucleus":
+        out["masks"].append((region, reg))
+    if analysis in ("spots", "spot_positions"):
+        out["points"] = q.detect_spots(ctx.channel(p.channel), reg, sigma=p.sigma, k=p.k, min_distance=p.min_distance)
+    elif analysis == "object_colocalization":
+        for name, ch in (("objects A", p.channel_a), ("objects B", p.channel_b)):
+            out["masks"].append((name, q.segment_objects(ctx.channel(ch), reg, method=p.objects, sigma=p.sigma,
+                                                         k=p.k, min_area=p.min_area)))  # fmt: skip
+    return out
+
+
+def _quantify():
+    """The built-in quantify module (loaded once)."""
+    global _QUANTIFY
+    if _QUANTIFY is None:
+        from recap.modules.loader import builtin_folder, load
+        from recap.modules.store import tree_hash
+
+        folder = builtin_folder("quantify")
+        _QUANTIFY = load(folder, tree_hash(folder)).module
+    return _QUANTIFY
+
+
+_QUANTIFY = None

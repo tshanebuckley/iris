@@ -6,7 +6,7 @@
 
 *As a lab member, I train a new model version on my corrected masks and compare it with earlier ones.*
 
-| In the app (**Tuning and training** > **Training**) | In a terminal |
+| In the app (**Tools > Tuning and training** > **Training**) | In a terminal |
 |---|---|
 | **Train new version** (Model: stardist; Start from: empty = the model in use, or v1, v2...) | `recap train --epochs 20` (`--start v1`) |
 | **Compare all versions** | `recap models compare` |
@@ -43,7 +43,7 @@ been run yet: report what happens.
 
 *As a lab member, I run all images with the chosen model and each batch's and image's settings.*
 
-**Run out-of-date** (or **Run all**) in the app, or `recap run` in a terminal.
+**Run out-of-date** (or Run's arrow > **Run all images**) in the app, or `recap run` in a terminal.
 
 **Done when:** every image is *up to date*, and `image_summary_*.csv` lists for each image the
 levels used (`settings`), what they changed (`overridden`) and why (`settings_reason`).
@@ -70,7 +70,7 @@ renamed copies still match.
 To compare StarDist with Cellpose on the same images without changing the workspace's results:
 
 ```bash
-pixi run -e cellpose recap run examples --settings examples/other_settings/cellpose.yaml
+pixi run recap run examples --settings examples/other_settings/cellpose.yaml
 #   -> examples/processed/comparisons/results_cellpose/
 recap report examples                 # recap (StarDist) and results_cellpose against the manual counts
 recap compare examples/processed/runs/<date> examples/processed/comparisons/results_cellpose   # overlays

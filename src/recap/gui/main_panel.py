@@ -2,7 +2,7 @@
 
     Workspace: <folder>   [Open...] [New...]
     table of images: batch, the active method's count, up to date?, manual counts, corrected mask, own settings
-    [Run selected] [Run out-of-date] [Run all]      [Open image] [Set batch...] [Summary] [More]
+    [Run out-of-date | v selected / all]  [Set batch...] [Summary] [More]    (double-click: open)
     (banner: this image is out of date  [Run this image])
     ( Manual | Guided )
       Manual: count (in Fiji or here) and correct outlines, then save
@@ -40,6 +40,7 @@ from qtpy.QtWidgets import (
 
 from recap.errors import ConfigError, RecapError
 from recap.gui import common as C
+from recap.gui import messages
 from recap.gui.guided import PREVIEW_LAYERS, GuidedPage
 
 COUNT_LAYERS = {0: ("count: VRC-", "deepskyblue"), 1: ("count: VRC+", "orange")}
@@ -103,29 +104,38 @@ class RecapPanel(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
         lay.addWidget(self.table)
+        self.empty = QLabel(
+            "No images yet. Add images (top bar) copies image files or a folder of images into this "
+            "workspace; then Run counts them."
+        )
+        self.empty.setWordWrap(True)
+        self.empty.setStyleSheet("color: gray")
+        self.empty.hide()
+        lay.addWidget(self.empty)
         row = QHBoxLayout()
-        self.run_buttons = []
-        for label, which, tip in (
-            ("Run selected", "selected", "Run recap on the selected images with their settings"),
-            ("Run out-of-date", "stale", "Images not run yet, or whose settings changed since they were run"),
-            ("Run all", "all", "Every image (with the spot check, if it is on in recap.yaml)"),
+        # One Run button: a click runs what needs it (out of date); its menu runs the selection or all.
+        self.run_btn = QToolButton()
+        self.run_btn.setText("Run out-of-date")
+        self.run_btn.setToolTip("Run recap on the images not run yet, or whose settings changed since they were "
+                                "run. The arrow: the selected images, or every image.")  # fmt: skip
+        self.run_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.run_btn.clicked.connect(lambda: self.run_images("stale"))
+        run_menu = QMenu(self.run_btn)
+        for label, which in (
+            ("Run selected images", "selected"),
+            ("Run out-of-date images", "stale"),
+            ("Run all images (with the spot check, if on)", "all"),
         ):
-            b = QPushButton(label)
-            b.setToolTip(tip)
-            b.clicked.connect(lambda _=False, w=which: self.run_images(w))
-            row.addWidget(b)
-            self.run_buttons.append(b)
+            run_menu.addAction(label, lambda w=which: self.run_images(w))
+        self.run_btn.setMenu(run_menu)
+        self.run_btn.setMinimumHeight(28)
+        row.addWidget(self.run_btn)
+        self.run_buttons = [self.run_btn]
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self._cancel_run)
         self.cancel_btn.hide()
         row.addWidget(self.cancel_btn)
-        lay.addLayout(row)
-        self.bar = QProgressBar()
-        self.bar.hide()
-        lay.addWidget(self.bar)
-        row = QHBoxLayout()
         for label, fn, tip in (
-            ("Open image", self.open_selected, "Show the image with the outlines of the method in the top bar"),
             ("Set batch...", self.set_batch, "Put the selected images in a staining batch (they share settings)"),
             ("Summary", self.show_summary, "Everything recorded for the selected image"),
         ):
@@ -133,30 +143,42 @@ class RecapPanel(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(fn)
             row.addWidget(b)
+        row.addStretch()
         more = QToolButton()
         more.setText("More")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
-        for label, fn in (
-            ("Add image files...", lambda: self.add_images(False)),
-            ("Add a folder of images...", lambda: self.add_images(True)),
-            ("Batches...", self.show_batches),
-            ("Ignore selected images", lambda: self.set_ignored(True)),
-            ("Stop ignoring selected images", lambda: self.set_ignored(False)),
-            ("Import counts (Cell Counter XML / CSV)...", self.import_counts),
-            ("Report: recap vs manual counts", self.make_report),
-            ("Fiji location...", self.fiji_location),
-            ("Your name for counts...", lambda: self._set_name(ask=True)),
-            ("Edit settings file (recap.yaml)", self.edit_settings),
-            ("Export settings file...", self.export_settings),
-            ("Import settings file...", self.import_settings),
-            ("Rescan folder", self.rescan),
-            ("Uninstall recap...", self.uninstall_app),
-        ):
-            menu.addAction(label, fn)
+        sections = (
+            ("Images", (
+                ("Open selected image", self.open_selected),
+                ("Batches...", self.show_batches),
+                ("Ignore selected images", lambda: self.set_ignored(True)),
+                ("Stop ignoring selected images", lambda: self.set_ignored(False)),
+                ("Rescan folder", self.rescan),
+            )),
+            ("Counts", (
+                ("Import counts (Cell Counter XML / CSV)...", self.import_counts),
+                ("Report: recap vs manual counts", self.make_report),
+                ("Your name for counts...", lambda: self._set_name(ask=True)),
+                ("Fiji location...", self.fiji_location),
+            )),
+            ("Settings", (
+                ("Edit settings file (recap.yaml)", self.edit_settings),
+                ("Export settings file...", self.export_settings),
+                ("Import settings file...", self.import_settings),
+            )),
+            ("recap", (("Uninstall recap...", self.uninstall_app),)),
+        )  # fmt: skip
+        for title, items in sections:
+            menu.addSection(title)
+            for label, fn in items:
+                menu.addAction(label, fn)
         more.setMenu(menu)
         row.addWidget(more)
         lay.addLayout(row)
+        self.bar = QProgressBar()
+        self.bar.hide()
+        lay.addWidget(self.bar)
         self.msg = QLabel("")
         self.msg.setWordWrap(True)
         lay.addWidget(self.msg)
@@ -255,7 +277,7 @@ class RecapPanel(QWidget):
         self._fill_recent()
         self.refresh()
         if ws.upgrade is not None:
-            QMessageBox.information(self, "recap", ws.upgrade.message())
+            messages.information(self, "recap", ws.upgrade.message())
         for fn in C.STATE.on_workspace:
             fn(ws)
         if not ws.has_settings:
@@ -292,6 +314,9 @@ class RecapPanel(QWidget):
                     self.table.item(i, c).setForeground(QColor("gray"))
             elif r["state"] != "up to date":  # out of date, not run, unknown
                 self.table.item(i, 3).setForeground(QColor("#e8a33d"))
+        self.empty.setVisible(not all_rows)
+        stale = sum(r["state"] in ("out of date", "not run") for r in all_rows)
+        self.run_btn.setText(f"Run out-of-date ({stale})" if stale else "Run (all up to date)")
         n_ignored = sum(r["state"] == "ignored" for r in all_rows)
         self.filter.setItemText(self.filter.count() - 1, f"ignored images ({n_ignored})")
         self._banner(all_rows)
@@ -378,7 +403,7 @@ class RecapPanel(QWidget):
             d = ChannelsDialog(C.STATE.workspace, shas, self)
         except (RecapError, ValueError, OSError) as e:
             return self.say(str(e))
-        if d.exec():
+        if messages.run(d):
             self._settings_changed(shas)
             self.say("Channels set. " + "; ".join(d.said) + ". Run the out-of-date images to count them again.")
 
@@ -411,7 +436,7 @@ class RecapPanel(QWidget):
         ws, shas = C.STATE.workspace, self.selected_shas()
         if not shas:
             return self.say("Select images in the table first.")
-        if not DeleteDialog(ws, shas, self).exec():
+        if not messages.run(DeleteDialog(ws, shas, self)):
             return
         if C.STATE.sha in shas:
             self.viewer.layers.clear()
@@ -436,7 +461,9 @@ class RecapPanel(QWidget):
         return shas[0] if shas else C.STATE.sha
 
     def say(self, text: str) -> None:
+        """The app's one message line (above every tab); earlier messages: the History button."""
         self.msg.setText(text)
+        C.STATE.remember(text)
 
     def rescan(self) -> None:
         if C.STATE.workspace is not None:
@@ -629,19 +656,19 @@ class RecapPanel(QWidget):
 
         sha = self.selected_sha()
         if sha:
-            SummaryDialog(C.STATE.workspace, sha, self).exec()
+            messages.run(SummaryDialog(C.STATE.workspace, sha, self))
 
     def show_batches(self) -> None:
         from recap.gui.dialogs import BatchesDialog
 
         if C.STATE.workspace is not None:
-            BatchesDialog(C.STATE.workspace, self).exec()
+            messages.run(BatchesDialog(C.STATE.workspace, self))
             self.refresh()
 
     def fiji_location(self) -> None:
         from recap.gui.dialogs import FijiDialog
 
-        FijiDialog(C.STATE.workspace, self).exec()
+        messages.run(FijiDialog(C.STATE.workspace, self))
         self._fiji = None  # the next count starts the chosen Fiji
 
     def _set_name(self, ask: bool = False) -> str | None:
@@ -659,7 +686,7 @@ class RecapPanel(QWidget):
         ws = C.STATE.workspace
         if ws is None:
             return
-        with_model = ws.has_settings and ws.model_in_use("stardist") is not None and QMessageBox.question(
+        with_model = ws.has_settings and ws.model_in_use("stardist") is not None and messages.question(
             self, "recap", "These settings use a model trained in this workspace. Put the model in the same "
             "file (.zip), so the other workspace gets both?") == QMessageBox.StandardButton.Yes  # fmt: skip
         name = f"{ws.root.name}_settings" + (".zip" if with_model else ".yaml")
@@ -667,7 +694,7 @@ class RecapPanel(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "Export settings file", name, kinds)
         if not path:
             return
-        images = bool(ws._levels().get("images")) and QMessageBox.question(
+        images = bool(ws._levels().get("images")) and messages.question(
             self, "recap", "Include the settings of single images? (They name this workspace's image files; "
             "usually not useful elsewhere.)") == QMessageBox.StandardButton.Yes  # fmt: skip
         try:
@@ -696,7 +723,7 @@ class RecapPanel(QWidget):
         keep = box.addButton("Keep this workspace's batch settings", QMessageBox.ButtonRole.AcceptRole)
         take = box.addButton("Also take the file's batch settings", QMessageBox.ButtonRole.AcceptRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
-        box.exec()
+        messages.run(box)
         if box.clickedButton() not in (keep, take):
             return
         try:
@@ -749,6 +776,12 @@ class RecapPanel(QWidget):
 
         C.run_in_background(ws.report, done, lambda e: self.say(f"No report: {e}"))
 
+    def open_notebook(self, name: str | None) -> None:
+        """Open one of the workspace's marimo notebooks in a window of its own (recap notebook NAME)."""
+        from recap.gui.results import open_notebook
+
+        open_notebook(self, name)
+
     def uninstall_app(self) -> None:
         """Uninstall recap (same as `recap uninstall`), then close the app so its folder can go."""
         from qtpy.QtWidgets import QApplication
@@ -757,7 +790,7 @@ class RecapPanel(QWidget):
         from recap.gui.dialogs import UninstallDialog
 
         d = UninstallDialog(self)
-        if not d.exec():
+        if not messages.run(d):
             return
         p = d.plan()
         win = self.window()
@@ -769,7 +802,7 @@ class RecapPanel(QWidget):
             return self.say(f"Not uninstalled: {e}")
         if p.install is None:
             return self.say("; ".join(done) or "Nothing to remove.")
-        QMessageBox.information(self, "recap", "recap is uninstalled; it closes now.\n\n" + "\n".join(done))
+        messages.information(self, "recap", "recap is uninstalled; it closes now.\n\n" + "\n".join(done))
         self.uninstalled = True
         QApplication.instance().quit()
 

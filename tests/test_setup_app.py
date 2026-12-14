@@ -1,0 +1,194 @@
+"""recap Setup (packaging/setup/recap_setup.py): a release served from this computer (a stand-in
+for GitHub, Fiji's and Cellpose's sites, with resumable downloads), the kit, installing from it
+with no server, and copying it to another folder (a flash drive)."""
+
+import hashlib
+import importlib.util
+import json
+import os
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in installers are shell scripts")
+
+
+def _setup():
+    spec = importlib.util.spec_from_file_location("recap_setup", ROOT / "packaging" / "setup" / "recap_setup.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["recap_setup"] = mod  # (its dataclasses look themselves up there)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+FAKE_INSTALL = """#!/bin/sh
+# stand-in for recap's install.sh: a launcher that records what it is asked
+set -e
+mkdir -p "$1"
+cat > "$1/recap" <<EOS
+#!/bin/sh
+echo "\\$@" >> "$1/calls.txt"
+EOS
+chmod +x "$1/recap"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -d "$(dirname "$HERE")/recap-9.9.9-linux-64-cellpose" ]; then echo "Cellpose is installed"; fi
+echo "recap installed in $1"
+"""
+
+
+def _zip(path: Path, top: str, files: dict[str, str]) -> bytes:
+    with zipfile.ZipFile(path, "w") as z:
+        for name, text in files.items():
+            info = zipfile.ZipInfo(f"{top}/{name}")
+            info.external_attr = (0o755 if name.endswith(".sh") or name.startswith("fiji") else 0o644) << 16
+            z.writestr(info, text)
+    return path.read_bytes()
+
+
+@pytest.fixture
+def server(tmp_path):
+    files = {
+        "recap-9.9.9-linux-64.zip": _zip(tmp_path / "a.zip", "recap-9.9.9-linux-64", {"install.sh": FAKE_INSTALL}),
+        "recap-9.9.9-linux-64-cellpose.zip": _zip(tmp_path / "b.zip", "recap-9.9.9-linux-64-cellpose",
+                                                  {"install-cellpose.sh": "#!/bin/sh\n"}),
+        "recap-9.9.9-win-64.zip": b"windows bundle",
+        "recap-9.9.9-win-64-cellpose.zip": b"windows cellpose",
+        "Qwen.gguf.part1of2": os.urandom(3000),
+        "Qwen.gguf.part2of2": os.urandom(2000),
+        "recap-setup-linux": b"#!/bin/sh\necho setup\n",
+    }  # fmt: skip
+    fiji = _zip(tmp_path / "f.zip", "Fiji", {"fiji-linux-x64": "#!/bin/sh\n"})
+    extra = {"cpsam": os.urandom(4000), "fiji-latest-linux64-jdk.zip": fiji}
+    served = {**files, **extra}
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Range")))
+            if self.path.endswith("/releases/latest"):
+                base = f"http://127.0.0.1:{self.server.server_port}/dl/"
+                assets = [{"name": n, "browser_download_url": base + n, "size": len(b),
+                           "digest": "sha256:" + hashlib.sha256(b).hexdigest()} for n, b in files.items()]  # fmt: skip
+                body = json.dumps({"tag_name": "v9.9.9", "assets": assets}).encode()
+                return self._send(200, body)
+            name = self.path.rsplit("/", 1)[-1]
+            if name not in served:
+                return self._send(404, b"")
+            data, start = served[name], 0
+            rng = self.headers.get("Range")
+            if rng:
+                start = int(rng.split("=")[1].split("-")[0])
+            self._send(206 if rng else 200, data[start:])
+
+        def _send(self, code, body):
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    yield {"base": base, "files": files, "extra": extra, "hits": hits}
+    srv.shutdown()
+
+
+@pytest.fixture
+def rs(server, monkeypatch):
+    mod = _setup()
+    monkeypatch.setattr(mod, "API", server["base"] + "/api")
+    monkeypatch.setattr(mod, "CELLPOSE_WEIGHTS", server["base"] + "/dl/cpsam")
+    monkeypatch.setattr(mod, "FIJI", {s: server["base"] + "/dl/fiji-latest-linux64-jdk.zip" for s in mod.FIJI})
+    return mod
+
+
+ALL = ["recap", "cellpose", "cellpose-weights", "ai-model", "fiji"]
+
+
+def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
+    rel = rs.find_release("o/recap")
+    assert rel.version == "9.9.9" and rel.assets["Qwen.gguf.part1of2"]["sha256"]
+    parts = rs.plan(rel, ["linux-64", "win-64"], ALL)
+    names = {p.rel for p in parts}
+    assert {
+        "linux-64/recap-9.9.9-linux-64.zip",
+        "win-64/recap-9.9.9-win-64-cellpose.zip",
+        "common/cpsam",
+        "common/Qwen.gguf.part2of2",
+        "linux-64/fiji-latest-linux64-jdk.zip",
+        "linux-64/recap-setup-linux",
+    } <= names
+    kit = rs.Kit(tmp_path / "recap-kit")
+    part1 = next(p for p in parts if p.name == "Qwen.gguf.part1of2")
+    partial = kit.path(part1).with_name(part1.name + ".partial")  # (an interrupted download)
+    partial.parent.mkdir(parents=True)
+    partial.write_bytes(server["files"][part1.name][:1000])
+    said = []
+    rs.fill(kit, rel, parts, said.append)
+    assert all(kit.has(p) for p in parts) and "The kit is complete." in said
+    assert ("/dl/Qwen.gguf.part1of2", "bytes=1000-") in server["hits"]  # (resumed)
+    assert kit.path(part1).read_bytes() == server["files"][part1.name] and not partial.exists()
+    meta = json.loads((kit.folder / "kit.json").read_text())
+    assert meta["version"] == "9.9.9" and len(meta["parts"]) == len(parts)
+    rs.fill(kit, rel, parts, said.append)
+    assert said[-1] == "The kit already has everything."
+    bad = rs.Part("recap", "linux-64", "x.zip", server["base"] + "/dl/recap-setup-linux", sha256="0" * 64)
+    with pytest.raises(rs.SetupError, match="SHA-256 differs"):
+        rs.download(bad, tmp_path / "x.zip")
+    with pytest.raises(rs.SetupError, match="has no recap-9.9.9-osx-arm64.zip"):
+        rs.plan(rel, ["osx-arm64"], ["recap"])
+
+
+def test_it_installs_from_the_kit_with_no_internet(rs, server, tmp_path, monkeypatch):
+    kit = rs.Kit(tmp_path / "recap-kit")
+    rel = rs.find_release("o/recap")
+    rs.fill(kit, rel, rs.plan(rel, ["linux-64"], ALL), lambda t: None)
+    monkeypatch.setattr(rs, "API", "http://127.0.0.1:9/api")  # (no server: offline)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    said = []
+    target = tmp_path / "apps" / "recap-{version}"
+    rs.install(rs.Kit(kit.folder), target, ALL, "linux-64", said.append)
+    installed = tmp_path / "apps" / "recap-9.9.9"
+    calls = (installed / "calls.txt").read_text().splitlines()
+    assert "Cellpose is installed" in said and f"recap installed in {installed}" in said
+    assert calls[0] == f"ai model install {kit.folder / 'common' / 'Qwen.gguf.part1of2'}"
+    fiji = tmp_path / "home" / "Fiji" / "Fiji"
+    assert calls[1] == f"fiji set {fiji}" and (fiji / "fiji-linux-x64").is_file()
+    assert (tmp_path / "home" / ".cellpose" / "models" / "cpsam").read_bytes() == server["extra"]["cpsam"]
+    assert os.access(fiji / "fiji-linux-x64", os.X_OK)  # (zip modes kept)
+    with pytest.raises(rs.SetupError, match="no recap for Mac"):
+        rs.install(rs.Kit(kit.folder), target, ALL, "osx-arm64", said.append)
+
+
+def test_the_kit_goes_to_a_flash_drive(rs, server, tmp_path):
+    kit = rs.Kit(tmp_path / "recap-kit")
+    rel = rs.find_release("o/recap")
+    rs.fill(kit, rel, rs.plan(rel, ["linux-64", "win-64"], ["recap", "ai-model"]), lambda t: None)
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    out = rs.copy_to(rs.Kit(kit.folder), drive, ["win-64"], lambda t: None)
+    copy = rs.Kit(out)
+    assert copy.available("win-64")["recap"] and copy.available("win-64")["ai-model"]
+    assert not copy.available("linux-64")["recap"]  # (only the systems asked for)
+    assert copy.version == "9.9.9"
+
+
+def test_the_command_line(rs, server, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    kit = tmp_path / "kit"
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download", "--with", "recap,ai-model"]) == 0
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--list"]) == 0
+    out = capsys.readouterr().out
+    assert "recap 9.9.9" in out and "Linux: recap, ai-model" in out and "release: v9.9.9" in out
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--install", str(tmp_path / "r"), "--with", "recap"]) == 0
+    assert (tmp_path / "r" / "recap").is_file()
+    assert rs.main(["--kit", str(tmp_path / "none"), "--install", str(tmp_path / "r2"), "--repo", "x/none"]) == 1
+    assert "the kit has no recap for Linux" in capsys.readouterr().err

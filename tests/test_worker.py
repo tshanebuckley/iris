@@ -194,3 +194,73 @@ def test_no_opengl_gives_a_message_not_a_traceback(monkeypatch):
         app.run()
     assert shown == [True] and e.value.args == (1,)
     assert "hardware.graphics.enable" in app.NO_OPENGL
+
+
+FAKE_CELLPOSE = """
+import numpy as np
+
+
+class CellposeModel:
+    def __init__(self, gpu=False, pretrained_model=None):
+        self.name = pretrained_model or "cpsam"
+
+    def eval(self, img, diameter=None):
+        from scipy import ndimage as ndi
+
+        lab, _ = ndi.label(np.asarray(img) > np.asarray(img).mean())
+        return lab, None, None
+"""
+
+
+def test_cellpose_runs_in_the_cellpose_environment(tmp_path, monkeypatch):
+    """This environment has no Cellpose (TensorFlow and PyTorch live apart): Cellpose runs in a
+    helper process with the cellpose environment's Python (here: a stand-in cellpose package)."""
+    import sys
+
+    import numpy as np
+
+    from recap import stardist_worker as sw
+    from recap.config import SegmentationConfig
+    from recap.errors import RecapError
+    from recap.segment import cellpose_labels
+
+    pkg = tmp_path / "fake" / "cellpose"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "models.py").write_text(FAKE_CELLPOSE)
+    img = np.zeros((40, 40))
+    img[5:15, 5:15] = img[25:35, 20:30] = 1.0
+    seg = SegmentationConfig(method="cellpose", diameter=10)
+    try:
+        monkeypatch.delenv("RECAP_CELLPOSE_PYTHON", raising=False)
+        monkeypatch.setattr(sw.sys, "prefix", str(tmp_path / "nowhere"))
+        with pytest.raises(RecapError, match="pixi install -e cellpose"):
+            cellpose_labels(img, seg)
+        monkeypatch.setenv("RECAP_CELLPOSE_PYTHON", sys.executable)
+        monkeypatch.setenv("PYTHONPATH", str(tmp_path / "fake") + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        lab = cellpose_labels(img, seg)
+        assert lab.max() == 2 and lab.dtype == np.int32
+        assert sw.worker("cellpose").call("ping")["python"] == sys.executable
+        assert sw.worker("cellpose").log_path.name == "recap_cellpose_worker.log"
+    finally:
+        sw.use_worker(False)
+    assert sw._CELLPOSE is None
+
+
+def test_another_environments_python_gets_its_own_folders_first(tmp_path, monkeypatch):
+    from recap import stardist_worker as sw
+
+    monkeypatch.setattr(sw.sys, "platform", "win32")
+    env = sw.environment_of(str(tmp_path / "envs" / "cellpose" / "python.exe"), {"PATH": "default-bin"})
+    parts = env["PATH"].split(os.pathsep)
+    assert parts[0].endswith("cellpose") and parts[3].endswith(os.path.join("Library", "bin"))
+    assert parts[-1] == "default-bin" and env["CONDA_PREFIX"].endswith("cellpose")
+
+
+def test_recap_cellpose_says_how_to_install_it(monkeypatch):
+    from helpers import run_cli
+    from recap import stardist_worker as sw
+
+    monkeypatch.setattr(sw, "cellpose_python", lambda: None)
+    res = run_cli("cellpose")
+    assert res.exit_code == 1 and "Cellpose add-on" in res.output and "pixi install -e cellpose" in res.output

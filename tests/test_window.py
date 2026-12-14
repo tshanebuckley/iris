@@ -59,6 +59,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("qtpy.QtWidgets")
 from qtpy import QtCore, QtGui  # noqa: E402
 
+from recap.gui import messages  # noqa: E402
+
 
 @pytest.fixture
 def win(synth_dir, monkeypatch):
@@ -74,7 +76,7 @@ def win(synth_dir, monkeypatch):
     monkeypatch.setattr(common, "run_in_background", lambda fn, done, err, bridge=None: done(fn()))
     monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: "ana")
     yes = QtWidgets.QMessageBox.StandardButton.Yes
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: yes)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: yes)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda *a: True)
     w = RecapWindow()  # a napari ViewerModel, no canvas (no OpenGL in tests)
     w.app = app  # (a QApplication freed with the fixture's frame would take the window with it)
@@ -82,7 +84,7 @@ def win(synth_dir, monkeypatch):
     return w
 
 
-TABS = ("images", "raw", "masks", "count", "outlines", "settings")
+TABS = ("images", "raw", "masks", "count", "outlines", "settings", "measure")
 
 
 def _open(w, name):
@@ -170,7 +172,7 @@ def test_window_tabs_count_outlines_settings(win):
     w.tabs.setCurrentIndex(TABS.index("count"))
     w.count.click(50, 50)
     no = QtWidgets.QMessageBox.StandardButton.No
-    QtWidgets.QMessageBox.question = lambda *a, **k: no
+    messages.question = lambda *a, **k: no
     w.step_image(1)
     assert common.STATE.sha == sha
     ev = QtGui.QCloseEvent()  # closing with an unsaved count, answered No: the window stays open
@@ -271,7 +273,7 @@ def test_settings_and_model_export_import_in_the_app(win, tmp_path_factory, monk
     assert (shared / "v1.zip").is_file() and "written to" in training.log.toPlainText()
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(shared / "v1.zip"), ""))
     no = QtWidgets.QMessageBox.StandardButton.No
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: no)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: no)
     training.import_model()
     assert "Imported as StarDist v2" in training.log.toPlainText() and training.versions.rowCount() == 2
 
@@ -481,7 +483,7 @@ def test_uninstall_from_the_app(win, tmp_path, monkeypatch):
     calls, quits = [], []
     monkeypatch.setattr(dialogs.UninstallDialog, "exec", lambda self: True)
     monkeypatch.setattr(u, "uninstall", lambda p, wait_for_pid=None: calls.append(p) or ["removed x"])
-    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(messages, "information", lambda *a, **k: None)
     monkeypatch.setattr(QtWidgets.QApplication.instance(), "quit", lambda: quits.append(1))
     w.images.uninstall_app()
     assert calls[0].install == inst.resolve() and quits == [1]
@@ -507,7 +509,7 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     assert m.drafts.currentData() == "area-stats"
     review = m.review()
     assert "===== module.py =====" in review.text.toPlainText() and "New module area-stats" in review.text.toPlainText()
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(modules_window.QInputDialog, "getText", lambda *a, **k: ("1.0.0", True))
     m.enable()
     assert "area-stats 1.0.0 enabled" in m.msg.text()
@@ -546,7 +548,7 @@ def test_assistant_window_policy_first_then_chat_with_approval(win, monkeypatch)
     a.threaded = False
     asked = []
     monkeypatch.setattr(assistant.PolicyDialog, "exec", lambda self: asked.append("policy") or True)
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
     a.input.setPlainText("Set min area to 60")
     a.send()
     assert asked == ["policy"] and config.load().policy == "numbers"  # asked once, numbers by default
@@ -572,7 +574,7 @@ def test_assistant_window_runs_the_ai_in_a_thread_and_asks_from_it(win, monkeypa
     )
     a = w.show_assistant()
     a.threaded = True
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.No)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.No)
     a.input.setPlainText("Set min area to 61")
     a.send()
     end = time.time() + 20
@@ -651,7 +653,7 @@ def test_assistant_window_built_in_model_and_the_draft_question(win, monkeypatch
     QtWidgets.QApplication.processEvents()
     QtWidgets.QApplication.processEvents()
     assert "It works on this computer" in d.progress.text() and d.buttons["Check it works"].isEnabled()
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
     d.remove()
     assert local.find_model() is None and "Not installed" in d.text.text()
 
@@ -740,3 +742,104 @@ def test_marking_vrc_on_a_corrected_mask(win):
     assert "Corrected mask by <b>ana</b>" in w.masks.mask_src.text() and "2 nuclei marked" in w.masks.mask_src.text()
     n_pos = sum(calls.values()) + 1
     assert f"{n_pos} VRC+" in w.masks.counts.text()
+
+
+def test_tools_menu_opens_the_workspace_notebooks(win, monkeypatch):
+    from recap import notebook
+    from recap.gui import common
+
+    served, shown = [], []
+    monkeypatch.setattr(
+        notebook, "serve", lambda root, name=None, edit=False: served.append((root, name, edit)) or "URL"
+    )
+    monkeypatch.setattr(notebook, "show", shown.append)
+    labels = {a.text(): a for a in win.tools_menu.actions()}
+    labels["Measure notebook"].trigger()
+    assert served == [(common.STATE.workspace.root, "measure", False)] and shown == ["URL"]
+    assert "notebooks/measure.py" in win.images.msg.text()
+
+    def background(fn, done, err, bridge=None):
+        try:
+            res = fn()
+        except Exception as e:  # noqa: BLE001 (as napari's worker reports it)
+            return err(e)
+        return done(res)
+
+    monkeypatch.setattr(common, "run_in_background", background)
+    monkeypatch.setattr(notebook, "serve", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no marimo")))
+    labels["Results notebook"].trigger()
+    assert "Could not open the analysis notebook: no marimo" in win.images.msg.text()
+    labels["All the workspace's notebooks"].trigger()
+    assert "Could not open the workspace's notebooks" in win.images.msg.text()
+    assert any("no marimo" in text for _, text in common.STATE.history)  # (History keeps every message)
+
+
+def test_measure_tab(win, monkeypatch):
+    from recap.gui import common
+
+    w = win
+    sha = _open(w, "img1.tif")
+    w.tabs.setCurrentIndex(TABS.index("measure"))
+    m = w.measure
+    keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
+    assert keys[0][0] == "quantify" and ("quantify", "localization") in keys
+    m.analysis.setCurrentIndex(keys.index(("quantify", "object_colocalization")))
+    m.build_form()
+    m.fields["channel_a"].setCurrentText("icp8")
+    m.fields["channel_b"].setCurrentText("dapi")
+    m.fields["objects"].setCurrentText("otsu")
+    m.measure()
+    assert m.result is not None and m.numbers.rowCount() > 0, m.status.text()
+    layers = {ly.name for ly in w.viewer.layers if ly.name.startswith("measure: ")}
+    assert {"measure: cell", "measure: objects A", "measure: objects B"} <= layers
+    assert all(ly.visible for ly in w.viewer.layers if ly.name in layers)
+    assert "objects A" in w.legend.text()
+    m.save(every=False)
+    w.tabs.setCurrentIndex(TABS.index("images"))
+    assert not any(ly.visible for ly in w.viewer.layers if ly.name in layers)  # (only in the Measure tab)
+    from recap import notebook_data as nd
+
+    numbers, _ = nd.load_analysis(common.STATE.workspace, "quantify", "object_colocalization")
+    assert len(numbers) == 1  # (saved: the Results notebook shows it)
+    assert common.STATE.sha == sha
+
+
+def test_dialogs_block_only_their_own_window(win, monkeypatch):
+    from qtpy.QtCore import QTimer
+
+    a = win.show_assistant()
+    seen = {}
+
+    def answer():
+        box = QtWidgets.QApplication.activeModalWidget()
+        seen["modality"] = box.windowModality()
+        seen["owner"] = box.parentWidget().window()
+        box.done(QtWidgets.QMessageBox.StandardButton.Yes)
+
+    monkeypatch.undo()  # (the real messages.question, not the fixture's stand-in)
+    QTimer.singleShot(50, answer)
+    assert messages.ask(a.input, "Delete it?") is True
+    assert seen == {"modality": QtCore.Qt.WindowModality.WindowModal, "owner": a}
+
+
+def test_settings_choose_the_segmentation_model(win):
+    w = win
+    _open(w, "img1.tif")
+    w.tabs.setCurrentIndex(TABS.index("settings"))
+    row = w.guided.rows["segmentation.method"]
+    assert [row.edit.itemText(i) for i in range(row.edit.count())] == ["stardist", "cellpose", "classical"]
+    before = row.get()
+    other = "cellpose" if before != "cellpose" else "stardist"
+    row.edit.setCurrentText(other)
+    assert w.guided.unsaved() == ["segmentation.method"] and row.get() == other
+    row.edit.setCurrentText(before)
+    assert not w.guided.unsaved()
+
+
+def test_the_app_shows_recaps_logo(win):
+    from recap.gui.app import set_identity
+
+    app = QtWidgets.QApplication.instance()
+    set_identity(app)
+    assert app.applicationName() == "recap" and not app.windowIcon().isNull()
+    assert app.windowIcon().cacheKey() == win.windowIcon().cacheKey() or not win.windowIcon().isNull()

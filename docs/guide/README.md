@@ -2,7 +2,7 @@
 
 How to use recap from start to finish, for the lab and for the undergrads who test and develop
 it. Each page follows one stage of the workflow and is organised by the **user stories** of the
-test plan (US-01 to US-48): what you want to do, how to do it in the app and in a terminal, how
+test plan (US-01 to US-53): what you want to do, how to do it in the app and in a terminal, how
 to tell it worked, and what tends to go wrong.
 
 ```mermaid
@@ -14,6 +14,7 @@ flowchart LR
     E --> F["6. Train and run all<br/>model versions, report"]
     F --> G["7. Keep and share<br/>move, update, import"]
     C -.-> H["9. Modules and assistant<br/>analyses, AI, sharing"]
+    C -.-> M["10. Measure, notebooks, AI apps<br/>spots, colocalization, marimo, MCP"]
     D -.-> C
     E -.-> C
 ```
@@ -36,6 +37,7 @@ go back to counting and correcting whenever the settings change.
 | 6. Train and run all | [Model versions, the full run, the report](06-train-and-run-all.md) | US-18 to US-20 |
 | 7. Keep and share work | [Import, move, share settings and models, update, terminal and app together](07-keep-and-share.md) | US-21, US-22, US-32, US-23 to US-25, US-28 |
 | 9. Modules and the assistant | [Analyses, adding and sharing modules, writing your own, the AI assistant and its drafts, the built-in model](09-modules-and-assistant.md) | US-39 to US-47 |
+| 10. Measuring, notebooks and AI apps | [Spots, colocalization, localization and ICP8 across the image (Measure tab); results and your own analyses as marimo notebooks; asking an AI for new pipelines and analyses; Claude Desktop, Claude Code or VS Code through MCP](10-measure-notebooks-and-ai-apps.md) | US-49 to US-53 |
 | Handoff and testing | [Using the test plan, recap's logs, reporting problems](08-testing-and-handoff.md) | US-38, US-26, US-27 |
 | How recap counts | [The pipeline step by step, and the recovery step in detail](../pipeline.md) | |
 | Words used | [Glossary](glossary.md) | |
@@ -57,11 +59,13 @@ go back to counting and correcting whenever the settings change.
 
 ## The recap window at a glance
 
-![The recap window: the image on the left, six tabs on the right](../images/window.png)
+![The recap window: the image on the left, the tabs on the right](../images/window.png)
 
 1. **Add images**: image files or a folder, into a staining batch (US-29).
-2. **Tuning and training**, **Modules**, **Assistant**: each in its own window (US-17, US-18;
-   US-39 to US-46); **Method**: the counting method the window shows (US-47).
+2. **Tools** (Tuning and training, Modules, notebooks) and **Assistant**: each in its own window
+   (US-17, US-18; US-39 to US-46, US-50); **Method**: the counting method the window shows
+   (US-47). **Results** opens the workspace's results and your analyses as notebooks in a window
+   of their own (US-50). *(This picture shows the 5.6 top bar.)*
 3. **◀ the image list ▶**: the open image and its state; the arrows open the previous or next one.
 4. **The tabs**: **Images** (the workspace, its images, running recap), **Raw image** (every
    channel of the file, thresholding), **Masks** (the mask over the stains, VRC+ and VRC− apart),

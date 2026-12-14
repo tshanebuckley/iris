@@ -128,6 +128,40 @@ def keep_tensorflow_out() -> None:
     use_worker()
 
 
+APP_ID = f"recap.app.{__version__}"
+
+
+def set_identity(app=None) -> None:
+    """recap's name and logo for the app, its windows and the taskbar / dock, instead of napari's
+    (napari's get_qapp gives the app napari's). On Windows the taskbar groups windows by the
+    process's AppUserModelID: without recap's own, they show Python's (or napari's) icon."""
+    from importlib import resources
+
+    from qtpy.QtGui import QIcon
+    from qtpy.QtWidgets import QApplication
+
+    app = app or QApplication.instance()
+    if app is None:
+        return
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        except (AttributeError, OSError):
+            pass
+    app.setApplicationName("recap")
+    app.setApplicationDisplayName("recap")
+    app.setApplicationVersion(__version__)
+    if hasattr(app, "setDesktopFileName"):
+        app.setDesktopFileName("recap")  # (Linux: matches recap.desktop, so the dock shows its icon)
+    with resources.as_file(resources.files("recap") / "assets" / "recap.png") as png:
+        icon = QIcon(str(png))
+    app.setWindowIcon(icon)
+    for w in app.topLevelWidgets():
+        w.setWindowIcon(icon)
+
+
 def finish(code: int = 0) -> None:
     """Leave the app: stop the helper process, flush the logs, then exit at once. Python's own
     shutdown, run after Qt and the native libraries have been torn down, could stall."""
@@ -174,7 +208,7 @@ def run(path: Path | None = None, full_napari: bool = False) -> bool:
 
         from recap.gui import common, panels
 
-        get_qapp()
+        set_identity(get_qapp())
         if not opengl_works():
             say_no_opengl()
             guard.release()
@@ -199,6 +233,7 @@ def run(path: Path | None = None, full_napari: bool = False) -> bool:
         import napari
 
         viewer = napari.Viewer(title=TITLE)
+        set_identity()  # (napari's window has napari's logo otherwise)
         guard.on_activate = lambda: bring_to_front(viewer)
         guard.listen()
         main = panels.RecapPanel(viewer)

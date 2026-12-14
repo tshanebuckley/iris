@@ -1,0 +1,221 @@
+"""recap.quantify (spots, colocalization, localization) on images whose answers are known, and the
+built-in quantify module in a workspace."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from helpers import img, make_ws, run_cli
+from recap import quantify as q
+from recap.errors import RecapError
+
+H = W = 200
+YY, XX = np.mgrid[:H, :W]
+
+
+def nuclei2():
+    lab = np.zeros((H, W), np.int32)
+    lab[(YY - 60) ** 2 + (XX - 60) ** 2 < 25**2] = 1
+    lab[(YY - 140) ** 2 + (XX - 140) ** 2 < 25**2] = 2
+    return lab
+
+
+def spot(img, y, x, amp=100.0, s=1.5):
+    img += amp * np.exp(-((YY - y) ** 2 + (XX - x) ** 2) / (2 * s * s))
+
+
+PTS1 = [(50, 50), (60, 70), (70, 55), (55, 62), (68, 68)]
+PTS2 = [(130, 140), (150, 145), (140, 130)]
+
+
+def test_spots_are_found_and_counted_per_nucleus():
+    rng = np.random.default_rng(1)
+    image = rng.normal(10, 1, (H, W))
+    for p in PTS1 + PTS2:
+        spot(image, *p)
+    lab = nuclei2()
+    found = q.detect_spots(image, lab)
+    assert len(found) == 8 and set(found.label) == {1, 2}
+    counts = q.count_spots(found, lab).set_index("label")
+    assert counts.n_spots.to_dict() == {1: 5, 2: 3}
+    assert q.count_spots(q.detect_spots(rng.normal(10, 1, (H, W)), lab), lab).n_spots.sum() <= 1  # noise only
+    pos = q.spot_positions(found, lab, pixel_size=0.2)
+    assert (pos.edge_distance_px < 0).all() and set(pos.nucleus) == {1, 2} and "edge_distance_um" in pos
+
+
+def test_pixel_colocalization_correlated_independent_and_significance():
+    rng = np.random.default_rng(2)
+    lab = nuclei2()
+    a = rng.gamma(2, 10, (H, W))
+    b = a + rng.normal(0, 2, (H, W))
+    b[lab == 2] = rng.gamma(2, 10, int((lab == 2).sum()))  # nucleus 2: unrelated
+    t = q.pixel_colocalization(a, b, lab, randomizations=40).set_index("label")
+    assert t.loc[1, "pearson"] > 0.98 and t.loc[1, "manders_m1"] > 0.95 and t.loc[1, "costes_p"] < 0.05
+    assert abs(t.loc[2, "pearson"]) < 0.1 and t.loc[2, "costes_p"] > 0.05
+    assert -0.5 <= t.loc[2, "li_icq"] <= 0.5 and t.loc[1, "li_icq"] > 0.4
+    fixed = q.pixel_colocalization(a, b, lab, thresholds=(1e9, 1e9)).set_index("label")
+    assert np.isnan(fixed.loc[1, "manders_m1"])  # (nothing above the thresholds)
+    with pytest.raises(RecapError, match="same shape"):
+        q.pixel_colocalization(a, b[:10], lab)
+
+
+def test_costes_threshold_separates_signal_from_background():
+    rng = np.random.default_rng(3)
+    a = np.concatenate([rng.normal(10, 2, 3000), rng.normal(200, 20, 500)])  # background, then signal
+    b = np.concatenate([rng.normal(10, 2, 3000), a[3000:] * 0.8 + rng.normal(0, 5, 500)])
+    ta, tb = q.costes_threshold(a, b)
+    assert 15 < ta < 150 and 10 < tb < 130  # between the background and the signal
+
+
+def test_object_colocalization_against_random_placement():
+    lab = nuclei2()
+    A, B = np.zeros((H, W)), np.zeros((H, W))
+    for p in PTS1:
+        spot(A, *p)
+    for p in PTS1[:3]:
+        spot(B, p[0] + 1, p[1])  # 3 of the 5, one pixel off
+    spot(B, 75, 45)  # and one alone
+    oa = q.segment_objects(A, lab, method="spots", k=3)
+    ob = q.segment_objects(B, lab, method="spots", k=3)
+    objs, cells = q.object_colocalization(oa, ob, lab, max_distance_px=2, randomizations=100)
+    c = cells.set_index("label")
+    assert (c.loc[1, "n_a"], c.loc[1, "n_b"], c.loc[1, "n_a_colocalized"]) == (5, 4, 3)
+    assert c.loc[1, "fraction_colocalized"] == 0.6
+    assert c.loc[1, "expected_fraction"] < 0.2 and c.loc[1, "p_value"] < 0.05
+    assert c.loc[2, "n_a"] == 0 and np.isnan(c.loc[2, "fraction_colocalized"])
+    assert len(objs) == 5 and objs.colocalized.sum() == 3
+
+
+def test_localization_and_radial_profile():
+    lab = nuclei2()
+    cells = q.regions(lab, "cell", ring_px=8)
+    assert (cells[lab > 0] == lab[lab > 0]).all() and (cells > 0).sum() > (lab > 0).sum()
+    cyto = q.regions(lab, "cytoplasm", ring_px=8)
+    assert not (cyto[lab > 0]).any()
+    sig = np.where(lab > 0, 200.0, np.where(cells > 0, 100.0, 5.0))
+    bg = q.background(sig, cells)
+    assert bg == 5.0
+    t = q.localization(sig, lab, cells, bg=bg).set_index("label")
+    assert t.nc_ratio.round(3).tolist() == [round(195 / 95, 3)] * 2
+    rp = q.radial_profile(sig, lab, cells, bin_px=2)
+    one = rp[rp.label == 1].set_index("distance_px")["mean"]
+    assert one[one.index < 0].eq(200).all() and one[one.index > 0].eq(100).all()
+    # cells kept inside a cell stain's foreground
+    stain = np.where((XX < 60), 50.0, 0.0)
+    limited = q.regions(lab, "cell", ring_px=8, cell_channel=stain)
+    assert (limited[(lab == 0) & (XX >= 60)] == 0).all()
+    with pytest.raises(RecapError, match="region"):
+        q.regions(lab, "everywhere")
+
+
+def _workspace(synth_dir):
+    make_ws(synth_dir)
+    assert run_cli("run", synth_dir).exit_code == 0
+    return synth_dir
+
+
+def test_quantify_module_in_a_workspace(synth_dir):
+    root = _workspace(synth_dir)
+    one = img(root, "img1.tif")
+    res = run_cli("modules", "run", "quantify", "localization", one, "-w", root, "--param", "channel=icp8")
+    assert res.exit_code == 0, res.output
+    assert "median_nc_ratio" in res.output
+    out = next((root / "processed").rglob("modules/quantify/*/localization.json"))
+    rec = json.loads(out.read_text(encoding="utf-8"))
+    assert rec["numbers"]["cells"] == 4 and (out.parent / "localization.csv").is_file()
+    table = pd.read_csv(out.parent / "localization.csv")
+    assert len(table) == 4 and table.nc_ratio.max() > 3  # the infected nucleus: ICP8 fills it
+    res = run_cli("modules", "run", "quantify", "colocalization", one, "-w", root,
+                  "--param", "channel_a=icp8", "--param", "channel_b=dapi")  # fmt: skip
+    assert res.exit_code == 0 and "median_pearson" in res.output
+    res = run_cli("modules", "run", "quantify", "spots", one, "-w", root, "--param", "channel=9")
+    assert res.exit_code != 0 or "channel" in res.output.lower()  # (no channel 9: a plain message)
+
+
+def test_workspaces_from_before_get_the_quantify_module(synth_dir):
+    from recap.modules.manager import ModuleManager
+
+    root = _workspace(synth_dir)
+    ModuleManager(root).ensure_files()
+    (root / "recap-modules.yaml").write_text("pipeline: hsv1-nuclei\nmodules:\n  hsv1-nuclei: {builtin: true}\n",
+                                             encoding="utf-8")  # fmt: skip
+    lock = yaml.safe_load((root / "recap-modules.lock").read_text(encoding="utf-8"))
+    lock["modules"].pop("quantify")
+    (root / "recap-modules.lock").write_text(yaml.safe_dump(lock), encoding="utf-8")  # (as 5.6 wrote them)
+    mm = ModuleManager(root)
+    assert "quantify" in mm.spec().modules and mm.check_current().modules["quantify"].source == "built in"
+    with pytest.raises(RecapError, match="part of recap"):
+        mm.remove("quantify")
+    assert run_cli("modules", "run", "quantify", "spots", img(root, "img2.tif"), "-w", root).exit_code == 0
+
+
+def _two_nuclei():
+    """A VRC+ nucleus (signal 100, with a halo that fades over 20 px) and a VRC- one (signal 10)."""
+    labels = np.zeros((200, 200), int)
+    yy, xx = np.mgrid[:200, :200]
+    labels[(yy - 50) ** 2 + (xx - 50) ** 2 <= 15**2] = 1
+    labels[(yy - 150) ** 2 + (xx - 150) ** 2 <= 15**2] = 2
+    d = np.hypot(yy - 50, xx - 50) - 15
+    sig = np.where(d <= 0, 100.0, np.clip(40 * (1 - d / 20), 0, None))
+    sig[labels == 2] = 10.0
+    table = pd.DataFrame({"label": [1, 2], "infected": [True, False]})
+    return labels, sig, table
+
+
+def test_signal_across_the_image_known_answers():
+    labels, sig, table = _two_nuclei()
+    vrc = q.vrc_status(labels, table)
+    assert vrc == {1: True, 2: False}
+    assert q.vrc_status(labels, table, {2: True}) == {1: True, 2: True}  # (a person's mark wins)
+    per = q.signal_per_nucleus(sig, labels, vrc).set_index("label")
+    assert per.loc[1, "mean"] == pytest.approx(100) and per.loc[2, "mean"] == pytest.approx(10)
+    assert per.loc[1, "integrated"] == pytest.approx(100 * per.loc[1, "area_px"]) and per.loc[1, "vrc_pos"]
+    s = q.signal_summary(sig, labels, vrc, threshold=50)
+    inside = 100 * (labels == 1).sum() + 10 * (labels == 2).sum()
+    assert s["total"] == pytest.approx(sig.sum()) and s["fraction_in_nuclei"] == pytest.approx(inside / sig.sum())
+    assert s["positive_area_fraction"] == pytest.approx((labels == 1).mean())  # (only the VRC+ nucleus is > 50)
+    assert s["fraction_positive_area_in_nuclei"] == 1.0
+    assert s["mean_vrc_pos_nuclei"] == pytest.approx(100) and s["mean_vrc_neg_nuclei"] == pytest.approx(10)
+    m = q.signal_map(sig, labels, vrc, tile_px=100, threshold=50)
+    assert len(m) == 4 and m.loc[(m.row == 0) & (m.col == 0), "vrc_pos_nuclei"].item() == 1
+    assert m.loc[(m.row == 1) & (m.col == 1), "nuclei"].item() == 1 and m["mean"].idxmax() == 0
+    prof = q.signal_around(sig, labels, vrc, bin_px=5, max_px=60)
+    assert prof["mean"].iloc[0] == pytest.approx(100) and prof["mean"].is_monotonic_decreasing
+    assert 5 <= q.falloff_px(prof) <= 15  # (40 at the edge, gone by 20 px)
+    assert q.signal_around(sig, labels, {1: False, 2: False}).empty
+
+
+def test_icp8_analyses_in_a_workspace(synth_dir):
+    make_ws(synth_dir)
+    assert run_cli("run", synth_dir).exit_code == 0
+    for analysis in ("icp8_signal", "icp8_map", "icp8_around_infected"):
+        res = run_cli("modules", "run", "quantify", analysis, img(synth_dir, "img1.tif"), "-w", synth_dir)
+        assert res.exit_code == 0, res.output
+    folder = next(synth_dir.rglob("modules/quantify/*/icp8_signal.json")).parent
+    rec = json.loads((folder / "icp8_signal.json").read_text())
+    assert rec["numbers"]["nuclei"] == 4 and rec["numbers"]["vrc_pos_nuclei"] == 1
+    assert rec["numbers"]["mean_vrc_pos_nuclei"] > rec["numbers"]["mean_vrc_neg_nuclei"]
+    assert len(pd.read_csv(folder / "icp8_signal.csv")) == 4 and len(pd.read_csv(folder / "icp8_map.csv")) > 1
+
+
+def test_built_in_modules_follow_recap_within_their_major_version(synth_dir):
+    from recap.modules.manager import ModuleManager
+    from recap.modules.spec import read_lock, write_lock
+
+    make_ws(synth_dir)
+    mm = ModuleManager(synth_dir)
+    mm.lock()
+    current = read_lock(synth_dir).modules["quantify"].version
+    lk = read_lock(synth_dir)
+    lk.modules["quantify"].version, lk.modules["quantify"].hash = "1.0.0", "old"  # (a workspace from 5.7.0-rc)
+    write_lock(synth_dir, lk)
+    assert "icp8_signal" in mm.load_all()["quantify"].module.analyses  # (no `recap modules lock --update`)
+    assert read_lock(synth_dir).modules["quantify"].version == current
+    lk = read_lock(synth_dir)
+    lk.modules["quantify"].version = "0.9.0"  # (another MAJOR version: results can differ)
+    write_lock(synth_dir, lk)
+    with pytest.raises(RecapError, match="lock --update quantify"):
+        mm.load_all()

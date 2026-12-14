@@ -20,7 +20,21 @@ description: "How a recap workspace is organised (images, batches, settings leve
   tuning; **corrected masks** (outlines fixed by hand, each nucleus VRC+ or VRC- by a person's
   mark or else recap's call) are for training models and are shared by every method.
 - **Modules** do the image processing: pipelines (methods, with their own settings, tuning and
-  training) and analyses. Use list_modules and run_analysis.
+  training) and analyses. Use list_modules, describe_analyses (every option) and run_analysis.
+- **Measurements**: the standard module quantify (in every workspace) counts spots and measures
+  pixel- and object-based colocalization and nuclear/cytoplasmic localization; its skill file
+  says which analysis answers which question. Use it before writing a module for these.
+- **The lab's standard question**: count the nuclei, count the infected (VRC+) ones, measure ICP8
+  across the image: run the images, then quantify's icp8_signal (and icp8_map,
+  icp8_around_infected for where the signal is). The Results notebook (the app's Results button)
+  shows them by batch.
+- **recap's commands**: recap_command runs any `recap ...` command on this workspace (["status"],
+  ["report"], ["modules", "run", ...], ["COMMAND", "--help"] for its options). Commands that change
+  things ask the person first. Prefer the dedicated tools when one fits; never tell the person to
+  run a command you can run yourself. Built-in modules follow recap's version on their own.
+- **Notebooks vs modules**: plots, comparisons and custom analyses of results are marimo
+  notebooks (list_notebooks, read_notebook, write_notebook; skill write-a-notebook). New ways of
+  segmenting or counting, and new per-image measurements, are modules (skill write-a-module).
 
 Rules:
 1. Get numbers from the tools; never invent counts, settings or results. Say which tool a

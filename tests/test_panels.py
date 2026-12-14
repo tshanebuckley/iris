@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("qtpy.QtWidgets")
 
 from helpers import img, make_ws, run_cli  # noqa: E402
-from recap.gui import common, panels  # noqa: E402
+from recap.gui import common, messages, panels  # noqa: E402
 from recap.io import file_sha256  # noqa: E402
 from recap.workspace import Workspace  # noqa: E402
 
@@ -61,8 +61,8 @@ def ws(synth_dir, monkeypatch):
     monkeypatch.setattr(common, "run_in_background", lambda fn, done, err, bridge=None: done(fn()))
     monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: "ana")
     yes = QtWidgets.QMessageBox.StandardButton.Yes
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: yes)
-    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: yes)
+    monkeypatch.setattr(messages, "information", lambda *a, **k: None)
     from qtpy.QtGui import QDesktopServices
 
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda *a: True)
@@ -244,7 +244,7 @@ def test_questions_from_a_background_thread(app, monkeypatch):
     import time
 
     yes = QtWidgets.QMessageBox.StandardButton.Yes
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: yes)
+    monkeypatch.setattr(messages, "question", lambda *a, **k: yes)
     asker = common.Asker(None)
     got = []
     th = threading.Thread(target=lambda: got.append(asker.yesno("Import 3 points?")))

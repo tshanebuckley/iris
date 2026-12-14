@@ -21,8 +21,11 @@ gui ─┤         │           └──► counts               │  └─�
      ├──► modules (manager) ──► loader, spec, store, vcs, github ──► secrets
      │        └──► runner, pipeline (count_image: the run's counting method, a module's or recap's own)
      ├──► corrected (a corrected mask's table and VRC marks; mask_and_table for analyses, Masks tab, training)
-     └──► ai (agent) ──► tools ──► workspace, runner, modules, ai.drafts
-              └──► providers, auth, copilot, config ──► secrets
+     ├──► ai (agent) ──► tools ──► workspace, runner, modules, ai.drafts
+     │        └──► providers, auth, copilot, config ──► secrets
+     ├──► mcp_server ──► ai.tools (the same tools, for AI apps over MCP)
+     └──► notebook ──► notebooks/*.py (marimo) ──► notebook_data ──► workspace, modules, quantify
+modules/builtin/quantify ──► quantify (pure functions on arrays)
 errors: used everywhere
 ```
 
@@ -56,7 +59,7 @@ errors: used everywhere
 | `fijicount` | Counting in Fiji (started as its own program with `assets/fiji_count.groovy`). | Yes. |
 | `explore` | Looking at raw channels: `merge` (scaled channels, one weighted, the brightest kept), `threshold` (recap's classical method, Otsu and watershed, on any channel), `classify` (the VRC+ call for any mask). | Yes (the Raw image and Masks tabs, `recap threshold`). |
 | `levels` | Settings per staining batch and image on top of the workspace's: allowed keys, merge, diff, `nest` / `flatten` (recap.yaml's layout), `settings_hash` (the out-of-date check). Stored in recap.yaml by `workspace`. | Yes: the run, tuning, training and guided mode use it. |
-| `gui` (package) | `recap gui`: recap's window (Images, Raw image, Masks, Count, Fix outlines and Settings tabs; Tuning and training in their own window); with `--napari` the 4.3 layout, napari with recap's docked panels (`napari.yaml`); one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. |
+| `gui` (package) | `recap gui`: recap's window (Images, Raw image, Masks, Count, Fix outlines, Settings and Measure tabs; the Measure tab and opening notebooks (`gui/results.py`); every dialog through `gui/messages.py`; Tuning and training in their own window); with `--napari` the 4.3 layout, napari with recap's docked panels (`napari.yaml`); one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. |
 | `desktop` | `recap desktop-icon`: per-OS shortcut that runs `recap gui`; replaces recap's old icons. | Only for the icon command. |
 | `fiji` | Find, save and check the Fiji installation; per-OS launchers and folders. | Via `fijicount`. |
 | `spotcheck` | Random spot check; counting is done by a `counter` callback (Fiji or napari). | Via `runner`. |
@@ -64,6 +67,10 @@ errors: used everywhere
 | `runlog` | Log file setup, config diffs, package versions. | Indirectly. |
 | `modules` (package) | Modules: `api` (what module code uses: `Module`, `ImageContext`, `make_result`, `measure_objects`; the module API version, `API_VERSION`), `spec` (the manifest, `recap-modules.yaml`, `recap-modules.lock`), `manager` (`ModuleManager`: add, lock, sync, run analyses, counting methods (`Method`: a pipeline with its settings, preview, tuning and training; `ModuleCounter`, picklable for worker processes), the active method, `preview`, new; tests, release, publish), `loader` (importing a module's code, compatibility: module API, recap version, Python packages), `store` (the per-computer cache by content hash, `.recapmod` files), `vcs` (git with dulwich), `github`, `testing` (made-up images for module tests), `builtin/hsv1-nuclei` (recap's counting as a module) and `template`. See [modules.md](modules.md). | Yes (the Modules window). |
 | `ai` (package) | The assistant (Pydantic AI and Pydantic AI Harness): `agent` (the agent, its skill catalogue, `Session` with approvals), `tools` (what the AI may call: recap's library functions, each change marked as needing approval, previews gated by the data policy), `drafts` (modules the AI writes or changes, in `modules/drafts/`; enabled automatically when their tests pass if the person chose so when the draft was started, else by a person), `local` (the built-in model: Qwen3.5-4B in llama.cpp's `llama-server`, started on the first message on 127.0.0.1 with its own key; installing the model file from a file, a release's parts or a download, SHA-256 checked; `split_model` for releases; `check`: does it work on this computer), `providers` (the built-in model, Claude, Azure OpenAI / Foundry, Copilot, OpenAI, Gemini, Ollama, any Pydantic AI model), `auth` (API keys; Microsoft sign-in with MSAL), `copilot` (the Microsoft 365 Copilot Chat API as a Pydantic AI model; text only, tool calls written as text), `config` (the chosen AI and the data policy, in the user settings), `skills/` (recap's own skill files). | Yes (the Assistant window). |
+| `quantify` | Measurements on arrays, no files: `regions` (nucleus, cell, cytoplasm), `background`, `detect_spots` (LoG, median + k·MAD) and `count_spots`, `pixel_colocalization` (Pearson, Spearman, Manders with Costes / Otsu thresholds, overlap, Li's ICQ, Costes randomization), `segment_objects` and `object_colocalization` (overlap or nearest-neighbour distance, random-placement expected value), `localization` (N/C), `radial_profile`, `spot_positions`. The standard module `modules/builtin/quantify` offers them as analyses. | Yes, and in notebooks and scripts. |
+| `mcp_server` | `recap mcp`: an MCP server (the `mcp` SDK, stdio) offering `ai.tools`' functions to AI apps, each marked read-only, writes-results or changes (`ToolAnnotations`); `--read-only` leaves out the changing ones; previews follow the AI policy; recap's and modules' skill files as `recap://skills/...` resources; `client_config` for `--config`. | No (it is for AI apps). |
+| `notebook`, `notebook_data`, `notebooks/` | `recap notebook` and the app's Results button / Tools menu: copies a marimo notebook (`analysis`, `measure`, `starter`) into the workspace's `notebooks/` and starts `marimo run` or `edit` (`--mcp`: marimo's own MCP server); from the app, one server per workspace on its notebooks/ folder (`serve`), shown in an app window (`show`). `notebook_data`: what the notebooks read (images with counts, saved analyses as tables, one image's context, running an analysis live, overlays). | `notebook.launch`. |
+| `notebook_authoring`, `widgets` | Notebooks an AI writes (`write`: checked with `marimo check` and a run on the workspace before they replace anything; the old version kept in notebooks/.kept/); `widgets.image_view`: an anywidget of the image with clickable nuclei for notebooks. | Via the assistant, MCP and notebooks. |
 | `corrected` | Corrected masks' VRC marks and their tables (`measure_mask`: recap's measurements, the person's mark or else recap's call); `mask_and_table`: an image's mask with the table that belongs to it (corrected, else the method's run). | Yes (Masks tab, Fix outlines). |
 | `secrets` | Keys and tokens in the system's password store (keyring), or a private file where there is none. | Via `ai`, `modules`. |
 | `cli` | Typer commands (`cli_modules`: `recap modules`; `cli_ai`: `recap ai`): argument parsing, messages, exit codes. Nothing else. | No. |
@@ -182,6 +189,17 @@ from recap.ai.agent import Session
 
 s = Session(ws, config.load(), approve=lambda tool, args: True, allow_preview=lambda image: False)
 print(s.send("Which image has the highest % VRC+?"))  # s.events: the tools it used
+```
+
+The same tools serve AI apps through MCP (`recap.mcp_server.build_server(root, read_only=True)`),
+where the AI app asks for approval instead (from each tool's annotations).
+
+```python
+from recap import notebook_data as nd, quantify as q
+
+ctx = nd.image_context(ws, "img1.tif")  # an image's channels, mask and table
+t = q.pixel_colocalization(ctx.channel("icp8"), ctx.channel("marker"), ctx.require_labels(), randomizations=100)
+numbers, table = nd.load_analysis(ws, "quantify", "spots")  # saved results of every image
 ```
 
 `approve` is asked before any change; the app shows a dialog, `recap ai chat` a yes/no question.

@@ -49,6 +49,14 @@ set "RECAP_LAUNCHER=%~f0"
 "%~dp0env\python.exe" -m recap %*
 '@ | Set-Content -Encoding ASCII $launcher
 & $launcher --version
+
+# the Cellpose add-on, if its zip was unpacked next to this bundle (recap-@VERSION@-win-64-cellpose)
+$cp = Get-ChildItem (Split-Path -Parent $here) -Filter 'install-cellpose.ps1' -File -Recurse -Depth 2 `
+    -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($cp) {
+    try { & $cp.FullName $target }
+    catch { Write-Host "Cellpose was not installed ($_); recap works with StarDist. Its installer: $($cp.FullName)" }
+}
 if ($aiPart) {
     if (& $launcher ai model status | Select-String '^file: [A-Za-z]:') { Write-Host "AI model already installed (kept)" }
     else {

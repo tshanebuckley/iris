@@ -26,6 +26,7 @@ from qtpy.QtWidgets import (
 from recap.counts import default_counter_name
 from recap.errors import RecapError
 from recap.gui import common as C
+from recap.gui import messages
 
 
 class ReviewDialog(QDialog):
@@ -216,7 +217,7 @@ class ModulesWindow(QDialog):
         name = self.selected()
         if (
             name
-            and QMessageBox.question(self, "recap", f"Remove {name} from this workspace?")
+            and messages.question(self, "recap", f"Remove {name} from this workspace?")
             == QMessageBox.StandardButton.Yes
         ):
             self._do(lambda: self.mm().remove(name), f"Removed {name}.")
@@ -422,7 +423,7 @@ class ModulesWindow(QDialog):
         name = self.drafts.currentData()
         if not name:
             return
-        ok = QMessageBox.question(
+        ok = messages.question(
             self, "recap", f"Enable {name}? Its code will run on this workspace's images. Have you reviewed it?"
         )
         if ok != QMessageBox.StandardButton.Yes:
@@ -439,5 +440,5 @@ class ModulesWindow(QDialog):
         from recap.ai import drafts
 
         name = self.drafts.currentData()
-        if name and QMessageBox.question(self, "recap", f"Delete draft {name}?") == QMessageBox.StandardButton.Yes:
+        if name and messages.question(self, "recap", f"Delete draft {name}?") == QMessageBox.StandardButton.Yes:
             self._do(lambda: drafts.discard(self.ws.root, name), f"Draft {name} deleted.")

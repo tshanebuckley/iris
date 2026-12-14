@@ -39,7 +39,9 @@ def test_new_workspaces_use_the_builtin_module_and_its_tests_pass(tmp_path):
     ws = init_workspace(tmp_path / "w")
     spec = yaml.safe_load((ws.root / "recap-modules.yaml").read_text(encoding="utf-8"))
     lock = yaml.safe_load((ws.root / "recap-modules.lock").read_text(encoding="utf-8"))
-    assert spec == {"pipeline": "hsv1-nuclei", "modules": {"hsv1-nuclei": {"builtin": True}}}
+    builtin = {"builtin": True}
+    assert spec == {"pipeline": "hsv1-nuclei", "modules": {"hsv1-nuclei": builtin, "quantify": builtin}}
+    assert lock["modules"]["quantify"]["source"] == "built in"  # (recap's standard analyses: every workspace)
     assert lock["modules"]["hsv1-nuclei"]["version"] == "1.0.0" and lock["modules"]["hsv1-nuclei"]["hash"].startswith(
         "sha256:"
     )
@@ -75,7 +77,7 @@ def test_own_module_analysis_versions_and_lock(synth_dir):
         mm.sync()
     assert release(folder, "0.2.0", who="ana") == "v0.2.0" and not vcs.dirty(folder)
     assert mm.lock().modules["area-stats"].version == "0.2.0"
-    assert {r.name for r in mm.sync()} == {"hsv1-nuclei", "area-stats"}
+    assert {r.name for r in mm.sync()} == {"hsv1-nuclei", "quantify", "area-stats"}
     with pytest.raises(RecapError, match="already tagged"):
         vcs.tag(folder, "0.2.0")
     # a module whose tests fail is not released
@@ -130,7 +132,7 @@ def test_export_import_offline_and_tampering(synth_dir, tmp_path, monkeypatch):
     res = run_cli("modules", "import", archive, "-w", other)
     assert res.exit_code == 0, res.output
     assert (other / "modules" / "archives" / archive.name).is_file()
-    assert {r.name for r in ModuleManager(other).sync()} == {"hsv1-nuclei", "area-stats"}
+    assert {r.name for r in ModuleManager(other).sync()} == {"hsv1-nuclei", "quantify", "area-stats"}
     import zipfile
 
     bad = tmp_path / "bad.recapmod"
@@ -154,7 +156,8 @@ def test_git_source_picks_the_newest_fitting_tag_and_works_offline_once_cached(s
     assert locked.version == "1.1.0" and locked.commit
     assert mm.lock(update=True).modules["area-stats"].version == "1.1.0"
     monkeypatch.setenv("RECAP_OFFLINE", "1")
-    assert {r.name for r in ModuleManager(ws.root).sync()} == {"hsv1-nuclei", "area-stats"}  # from the cache
+    from_cache = {r.name for r in ModuleManager(ws.root).sync()}
+    assert from_cache == {"hsv1-nuclei", "quantify", "area-stats"}
     shutil.rmtree(tmp_path / "module-cache")
     with pytest.raises(RecapError, match="recap is offline"):
         ModuleManager(ws.root).sync()

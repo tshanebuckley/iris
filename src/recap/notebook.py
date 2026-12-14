@@ -1,0 +1,189 @@
+"""marimo notebooks of a workspace: recap's own (analysis, measure), a starter for your own
+analyses, and any notebook kept in the workspace's notebooks/ folder.
+
+    recap notebook [NAME] [-w WORKSPACE]      open it as an app (marimo run): controls and results
+    recap notebook NAME --edit                open it to change (marimo edit); --mcp lets an AI
+                                              assistant see it too (marimo's MCP server)
+
+recap's notebooks are copied into <workspace>/notebooks/ the first time, so changes stay with the
+workspace (and travel with it); --reset copies recap's version again (keeping yours in
+notebooks/.kept/). A new name starts from the starter. Notebooks read the workspace with
+recap.notebook_data.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+import shutil
+import subprocess
+import sys
+from importlib import resources
+from pathlib import Path
+
+from recap.errors import RecapError
+
+_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+
+TEMPLATES = {
+    "analysis": "Results across the workspace: counts by batch, recap vs manual, every saved analysis",
+    "measure": "Try an analysis on one image with live parameters and overlay; save it or run it on all",
+    "starter": "A blank notebook with the workspace loaded, to write your own analysis",
+}
+
+
+def template(name: str) -> Path:
+    with resources.as_file(resources.files("recap") / "notebooks" / f"{name}.py") as p:
+        return Path(p)
+
+
+def available(root: Path) -> dict[str, str]:
+    """Notebooks that can be opened: recap's, and those in the workspace's notebooks/ folder."""
+    out = {k: v for k, v in TEMPLATES.items() if k != "starter"}
+    folder = Path(root) / "notebooks"
+    for p in sorted(folder.glob("*.py")) if folder.is_dir() else []:
+        if p.stem.count(".") == 0:  # (not a kept <name>.<date>.py)
+            out.setdefault(p.stem, "your notebook")
+    return out
+
+
+def prepare(root: Path, name: str, reset: bool = False) -> Path:
+    """The workspace's copy of notebook `name` (made from recap's version, or from the starter for
+    a new name)."""
+    if not name or not _NAME.match(name):
+        raise RecapError(f"{name!r} is not a notebook name (letters, digits, - and _)")
+    folder = Path(root) / "notebooks"
+    folder.mkdir(exist_ok=True)
+    dest = folder / f"{name}.py"
+    src = template(name if name in TEMPLATES else "starter")
+    if dest.exists() and reset and name in TEMPLATES:
+        (folder / ".kept").mkdir(exist_ok=True)
+        dest.rename(folder / ".kept" / f"{name}.{dt.datetime.now():%Y%m%d_%H%M%S}.py")
+    if not dest.exists():
+        shutil.copyfile(src, dest)
+    return dest
+
+
+def command(path: Path, root: Path, edit: bool = False, mcp: bool = False, port: int | None = None,
+            browser: bool = True) -> list[str]:  # fmt: skip
+    """The marimo command for a notebook of the workspace at root."""
+    argv = [sys.executable, "-m", "marimo", "edit" if edit else "run", str(path)]
+    if port:
+        argv += ["--port", str(port)]
+    if not browser:
+        argv += ["--headless"]
+    if mcp:
+        if not edit:
+            raise RecapError("--mcp works with --edit (marimo's MCP server serves notebooks being edited)")
+        argv += ["--mcp", "--no-token"]
+    return argv + ["--", "--workspace", str(Path(root).resolve())]
+
+
+def launch(root: Path, name: str, edit: bool = False, mcp: bool = False, wait: bool = True, **kw):
+    """Open notebook `name` of the workspace; returns the process (wait=False) or its exit code."""
+    path = prepare(root, name)
+    argv = command(path, root, edit=edit, mcp=mcp, **kw)
+    proc = subprocess.Popen(argv, cwd=str(root))
+    return proc.wait() if wait else proc
+
+
+# ---- from the app: one server per notebook, shown in a window of its own -----------------------------
+_OPEN: dict[tuple[str, str, bool], tuple[subprocess.Popen, str]] = {}
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _wait_until_up(port: int, proc: subprocess.Popen, timeout: float = 60) -> None:
+    import socket
+    import time
+
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if proc.poll() is not None:
+            raise RecapError(f"marimo stopped (exit {proc.returncode}) before the notebook opened")
+        with socket.socket() as s:
+            s.settimeout(0.5)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                return
+        time.sleep(0.25)
+    raise RecapError(f"marimo did not start within {timeout:.0f} s")
+
+
+def serve(root: Path, name: str | None = None, edit: bool = False) -> str:
+    """The address of notebook `name` of the workspace (None: the list of its notebooks), from the
+    workspace's notebook server: one per workspace (marimo run on its notebooks/ folder; with edit,
+    marimo edit), started on first use and reused, local to this computer, with a token only this
+    recap knows. recap's own notebooks are copied in first. Stopped by stop_all()."""
+    import secrets
+
+    root = Path(root).resolve()
+    for own in ("analysis", "measure"):
+        prepare(root, own)
+    if name is not None:
+        prepare(root, name)
+    folder = root / "notebooks"
+    key = (str(root), "*", edit)
+    proc, url = _OPEN.get(key, (None, ""))
+    if proc is None or proc.poll() is not None:
+        port, token = _free_port(), secrets.token_urlsafe(24)
+        argv = command(folder, root, edit=edit, port=port, browser=False)
+        cut = argv.index("--")
+        argv[cut:cut] = ["--token-password-file", "-"]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.Popen(argv, cwd=str(root), stdin=subprocess.PIPE, creationflags=flags)
+        proc.stdin.write(token.encode())
+        proc.stdin.close()
+        _wait_until_up(port, proc)
+        url = f"http://127.0.0.1:{port}/?access_token={token}"
+        _OPEN[key] = (proc, url)
+    return url + (f"&file={name}.py" if name else "")
+
+
+def app_window_command(url: str) -> list[str] | None:
+    """A browser started as a plain app window (no tabs or address bar): Edge or Chrome, which
+    nearly every Windows and Mac has; None if neither is found."""
+    import os
+
+    cands = []
+    if sys.platform == "win32":
+        for base in (
+            os.environ.get("PROGRAMFILES(X86)"),
+            os.environ.get("PROGRAMFILES"),
+            os.environ.get("LOCALAPPDATA"),
+        ):
+            if base:
+                cands += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
+                          Path(base) / "Google/Chrome/Application/chrome.exe"]  # fmt: skip
+    elif sys.platform == "darwin":
+        cands += [Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+                  Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")]  # fmt: skip
+    else:
+        cands += [Path(p) for p in (shutil.which(n) for n in ("microsoft-edge", "google-chrome", "chromium",
+                                                               "chromium-browser")) if p]  # fmt: skip
+    exe = next((p for p in cands if p.is_file()), None)
+    return [str(exe), f"--app={url}", "--new-window"] if exe else None
+
+
+def show(url: str) -> None:
+    """Open the address in an app window, else in the default browser."""
+    import webbrowser
+
+    argv = app_window_command(url)
+    if argv:
+        subprocess.Popen(argv, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        webbrowser.open(url)
+
+
+def stop_all() -> None:
+    """Stop the notebook servers this recap started."""
+    for proc, _ in list(_OPEN.values()):
+        if proc.poll() is None:
+            proc.terminate()
+    _OPEN.clear()

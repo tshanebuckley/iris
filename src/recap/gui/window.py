@@ -37,12 +37,14 @@ from qtpy.QtWidgets import (
     QSlider,
     QSplitter,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from recap.errors import RecapError
 from recap.gui import common as C
+from recap.gui import messages
 from recap.gui.channelview import (
     EXCLUDED,
     NEW,
@@ -58,6 +60,7 @@ from recap.gui.channelview import (
 from recap.gui.editing import CountEdit, OutlineEdit
 from recap.gui.guided import PREVIEW_LAYERS, GuidedPage
 from recap.gui.main_panel import RecapPanel
+from recap.gui.results import MEASURE_PREFIX
 
 TITLE = "recap"
 EXTRAS = {  # layers without a layer list: a checkbox each, shown only in these tabs
@@ -65,8 +68,8 @@ EXTRAS = {  # layers without a layer list: a checkbox each, shown only in these 
     "recovered (DAPI + ICP8)": ("settings",),
     "preview: excluded": ("settings",),
 }
-TABS = ("images", "raw", "masks", "count", "outlines", "settings")
-TAB_LABELS = ("Images", "Raw image", "Masks", "Count", "Fix outlines", "Settings")
+TABS = ("images", "raw", "masks", "count", "outlines", "settings", "measure")
+TAB_LABELS = ("Images", "Raw image", "Masks", "Count", "Fix outlines", "Settings", "Measure")
 COUNT_LAYER = "count"
 DRAW_LAYER = "drawing"
 MARK_LAYER = "VRC marks"  # (Fix outlines: a person's VRC+ / VRC- marks)
@@ -78,6 +81,7 @@ HELP = {
     "count": "Click = VRC- · Shift+click = VRC+ · Right-click = remove · Ctrl+Z = undo · Zoom: scroll · Pan: drag",
     "outlines": "Choose a tool on the right · Ctrl+Z = undo · Zoom: scroll · Pan: drag (except while drawing)",
     "settings": "Change a setting and the outlines update · VRC+ magenta, VRC- cyan · Zoom: scroll · Pan: drag",
+    "measure": "Choose an analysis and its options, then Measure this image · Zoom: scroll · Pan: drag",
 }
 
 
@@ -197,7 +201,7 @@ class CountTab(QWidget):
             self.redraw()
 
     def clear(self) -> None:
-        if self.edit.points and QMessageBox.question(self, "recap", "Remove all points of this count?") \
+        if self.edit.points and messages.question(self, "recap", "Remove all points of this count?") \
                 == QMessageBox.StandardButton.Yes:  # fmt: skip
             self.edit.add(0, 0, 0)  # (so Undo brings them back)
             self.edit.points = []
@@ -573,18 +577,24 @@ class RecapWindow(QMainWindow):
         top.layout().setContentsMargins(0, 0, 0, 0)
         self.top_bar = sideways(top)
         l_lay.addWidget(self.top_bar)
+        image_area = QWidget()
+        i_lay = QVBoxLayout(image_area)
+        i_lay.setContentsMargins(0, 0, 0, 0)
         if canvas is not None:
-            l_lay.addWidget(canvas, 1)
+            i_lay.addWidget(canvas, 1)
         self.view = ViewBox(self)
         self.view_bar = sideways(self.view)
-        l_lay.addWidget(self.view_bar)
+        i_lay.addWidget(self.view_bar)
         self.legend = QLabel()
         self.legend.setWordWrap(True)
-        l_lay.addWidget(self.legend)
+        i_lay.addWidget(self.legend)
         self.help = QLabel()
         self.help.setWordWrap(True)
         self.help.setStyleSheet("color: gray")
-        l_lay.addWidget(self.help)
+        i_lay.addWidget(self.help)
+        if canvas is None:
+            i_lay.addStretch()
+        l_lay.addWidget(image_area, 1)
         split.addWidget(left)
 
         right = QWidget()
@@ -598,14 +608,25 @@ class RecapWindow(QMainWindow):
         self.settings = SettingsTab(self.guided, self.viewer)  # (a module method's settings, or recap's own)
         self.settings.method_page.saved.connect(self.images._settings_saved)
         r_lay.addWidget(self.images.banner)  # out-of-date banner and messages: above every tab
-        r_lay.addWidget(self.images.msg)
+        msg_row = QHBoxLayout()
+        msg_row.addWidget(self.images.msg, 1)
+        self.history_btn = QToolButton()
+        self.history_btn.setText("History")
+        self.history_btn.setToolTip("Every message of this session, with its time")
+        self.history_btn.setAutoRaise(True)
+        self.history_btn.clicked.connect(self.show_history)
+        msg_row.addWidget(self.history_btn, 0, Qt.AlignmentFlag.AlignTop)
+        r_lay.addLayout(msg_row)
         self.tabs = QTabWidget()
         self.count = CountTab(self)
         self.outlines = OutlinesTab(self)
         self.raw = ChannelPage(self.viewer, "raw", on_new_window=lambda: self.page_window("raw"))
         self.masks = ChannelPage(self.viewer, "masks", on_new_window=lambda: self.page_window("masks"))
         self.page_windows: list = []
-        pages = (self.images, self.raw, self.masks, self.count, self.outlines, self.settings)
+        from recap.gui.results import MeasureTab
+
+        self.measure = MeasureTab(self)
+        pages = (self.images, self.raw, self.masks, self.count, self.outlines, self.settings, self.measure)
         for w, label in zip(pages, TAB_LABELS, strict=True):
             self.tabs.addTab(scrolling(w), label)
         self._tab = 0
@@ -617,7 +638,8 @@ class RecapWindow(QMainWindow):
         )
         right.setMinimumWidth(380)  # (narrower than a page: the page scrolls sideways)
         widest = max(w.minimumSizeHint().width() for w in pages) + 30
-        self._side_width = max(430, rows + 40, widest)  # its width when the screen allows (see fit_to_screen)
+        tabs_w = self.tabs.tabBar().sizeHint().width() + 30  # (every tab's name visible, no scroll arrows)
+        self._side_width = max(430, rows + 40, widest, tabs_w)  # its width when the screen allows (fit_to_screen)
         split.addWidget(right)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 1)
@@ -646,17 +668,28 @@ class RecapWindow(QMainWindow):
         menu.addAction("A folder of images...", lambda: self.images.add_images(True))
         add.setMenu(menu)
         row.addWidget(add)
-        jobs = QPushButton("Tuning and training")
-        jobs.setToolTip("Workspace-wide jobs: tune settings (from the manual counts), train a model (from the "
-                        "corrected masks)")  # fmt: skip
-        jobs.clicked.connect(self.show_jobs)
-        row.addWidget(jobs)
-        mods = QPushButton("Modules")
-        mods.setToolTip("The workspace's modules: add, version, share, run analyses; drafts the assistant wrote")
-        mods.clicked.connect(self.show_modules)
-        row.addWidget(mods)
+        tools = QPushButton("Tools")
+        tools.setToolTip("Workspace-wide tools: tuning and training, modules, marimo notebooks")
+        tmenu = QMenu(tools)
+        tmenu.addSection("Whole workspace")
+        tmenu.addAction("Tuning and training...", self.show_jobs)
+        tmenu.addAction("Modules...", self.show_modules)
+        tmenu.addSection("Notebooks (marimo, in a window of their own)")
+        tmenu.addAction("Results notebook", lambda: self.images.open_notebook("analysis"))
+        tmenu.addAction("Measure notebook", lambda: self.images.open_notebook("measure"))
+        tmenu.addAction("All the workspace's notebooks", lambda: self.images.open_notebook(None))
+        tmenu.addAction("Edit or write a notebook...", self.new_notebook)
+        tools.setMenu(tmenu)
+        self.tools_menu = tmenu
+        row.addWidget(tools)
+        res = QPushButton("Results")
+        res.setToolTip("The workspace's results and your analyses, as marimo notebooks in a window of their own: "
+                       "counts by batch, recap vs manual, ICP8 across the images, every saved measurement")  # fmt: skip
+        res.clicked.connect(lambda: self.images.open_notebook("analysis"))
+        row.addWidget(res)
         ai = QPushButton("Assistant")
-        ai.setToolTip("Ask an AI (Claude, Copilot, ...) about this workspace; it can write modules for you")
+        ai.setToolTip("Ask an AI about this workspace (the built-in model on this computer, Claude, Copilot, ...); "
+                      "it can measure, change settings with your yes, and write modules")  # fmt: skip
         ai.clicked.connect(self.show_assistant)
         row.addWidget(ai)
         row.addSpacing(12)
@@ -737,6 +770,9 @@ class RecapWindow(QMainWindow):
             w.close()
         if self.images._fiji is not None:
             self.images._fiji.close()
+        from recap import notebook
+
+        notebook.stop_all()  # (the notebook servers this window started)
         super().closeEvent(event)
 
     def show_jobs(self) -> QDialog:
@@ -763,8 +799,8 @@ class RecapWindow(QMainWindow):
         if getattr(self, "_modules", None) is None:
             self._modules = ModulesWindow(self)
         self._modules.refresh()
-        self._modules.show()
-        self._modules.raise_()
+        messages.show(self._modules)
+        messages.bring_blocking_dialog_forward()
         return self._modules
 
     def show_assistant(self):
@@ -773,8 +809,8 @@ class RecapWindow(QMainWindow):
 
         if getattr(self, "_assistant", None) is None:
             self._assistant = AssistantWindow(self)
-        self._assistant.show()
-        self._assistant.raise_()
+        messages.show(self._assistant)
+        messages.bring_blocking_dialog_forward()  # (a question still waiting would grey it out)
         return self._assistant
 
     def fill_images(self, *_) -> None:
@@ -909,6 +945,8 @@ class RecapWindow(QMainWindow):
             self.tabs.blockSignals(False)
             return
         self._tab = index
+        if TABS[index] == "measure" and self.measure.analysis.count() == 0:
+            self.measure.fill_analyses()
         if TABS[index] == "settings" and C.STATE.sha:
             self.settings.load(C.STATE.sha)
             self.settings.schedule()
@@ -946,6 +984,8 @@ class RecapWindow(QMainWindow):
                 layer.visible = tab == "settings"
             elif name in EXTRAS:
                 layer.visible = tab in EXTRAS[name] and self.view.extra_on.get(name, False)
+            elif name.startswith(MEASURE_PREFIX):
+                layer.visible = tab == "measure"
             elif name.startswith("last count") or name == DRAW_LAYER:
                 layer.visible = name == DRAW_LAYER
         self.help.setText(HELP[tab])
@@ -973,6 +1013,15 @@ class RecapWindow(QMainWindow):
             items = [swatch(OBJECTS, "objects found by the threshold")]
         elif tab == "masks":
             items = [swatch(VRC_POS, "VRC+ nucleus"), swatch(VRC_NEG, "VRC- nucleus")]
+        elif tab == "measure":
+            have = {ly.name[len(MEASURE_PREFIX) :] for ly in self.viewer.layers if ly.name.startswith(MEASURE_PREFIX)}
+            keys = (
+                ("cell", "yellow", "cell (nucleus + ring)", "line"),
+                ("objects A", "magenta", "objects A", "line"),
+                ("objects B", "cyan", "objects B", "line"),
+                ("spots", "red", "spots", "point"),
+            )
+            items = [swatch(c, text, kind) for name, c, text, kind in keys if name in have]
         else:
             items = []
         return "Legend:  " + "   ".join(items) if items else ""
@@ -991,6 +1040,29 @@ class RecapWindow(QMainWindow):
 
     def say(self, text: str) -> None:
         self.images.say(text)
+
+    def show_history(self) -> None:
+        from .dialogs import text_dialog
+
+        lines = [f"{when}  {text}" for when, text in C.STATE.history] or ["(no messages yet)"]
+        text_dialog(self, "recap: messages", "\n".join(lines))
+
+    def new_notebook(self) -> None:
+        """A marimo notebook of your own in the workspace's notebooks/ folder (from the starter)."""
+        from qtpy.QtWidgets import QInputDialog
+
+        from recap import notebook
+
+        ws = C.STATE.workspace
+        if ws is None:
+            return
+        have = [n for n in notebook.available(ws.root) if n not in notebook.TEMPLATES]
+        name, ok = QInputDialog.getItem(self, "recap: your notebook", "Name (a new name starts from a template):",
+                                        have or ["my-analysis"], 0, True)  # fmt: skip
+        if ok and name.strip():
+            from .results import open_notebook_edit
+
+            open_notebook_edit(self, name.strip())
 
     # ---- mouse on the image --------------------------------------------------------------------------
     def _mouse(self, viewer, event):
@@ -1026,11 +1098,15 @@ def open_window(folder: Path | None):
     from napari.qt import QtViewer, get_qapp, get_stylesheet
 
     app = get_qapp()
+    from recap.gui.app import set_identity
+
+    set_identity(app)
     viewer = ViewerModel(title=TITLE)
     qt_viewer = QtViewer(viewer, show_welcome_screen=False)
     win = RecapWindow(viewer, qt_viewer.canvas.native)
     win._qt_viewer = qt_viewer  # keep it alive
     win.setStyleSheet(get_stylesheet("dark"))
+    win.setWindowIcon(app.windowIcon())
     fit_to_screen(win)
     win.show()
     return app, win

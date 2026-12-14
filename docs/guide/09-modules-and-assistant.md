@@ -34,7 +34,7 @@ Developers: the reference for writing modules is [`docs/modules.md`](../modules.
 *As a lab member, I get a number recap does not give by default (say, the fraction of VRC+
 nuclei per image, or the size of each nucleus) without writing code.*
 
-**In the app:** **Modules** (top bar) > *Run an analysis*: choose the module, the analysis and
+**In the app:** **Tools > Modules** > *Run an analysis*: choose the module, the analysis and
 *the open image*, *images selected in the Images tab* or *every image with results*, then
 **Run**. Options are JSON, for example `{"min_area": 50}` for *nucleus_sizes*; leave the box
 empty for the defaults.
@@ -154,7 +154,7 @@ them; recap's own is *hsv1-nuclei*). Each method keeps its own counts, states, o
 folders; switching between them changes nothing on disk.
 
 **In the app:** top bar > **Method**: choose one. The Images table, its states (*not run* until
-you run that method), the outlines, the Masks tab and Summary now show that method. **Run all**
+you run that method), the outlines, the Masks tab and Summary now show that method. **Run all images**
 counts with it. The **Settings** tab shows its own settings with a live preview (for recap's own
 method: the guided steps), saved to the workspace, a batch or an image as usual; **Tuning and
 training** tunes and trains that method (if its module offers it: `recap modules list` says

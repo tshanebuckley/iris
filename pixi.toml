@@ -46,6 +46,9 @@ anthropic = ">=1.15,<3"          # assistant: Claude (what pydantic-ai-slim[anth
 openai = ">=3.50,<4"             # assistant: OpenAI, Azure OpenAI / Foundry, Ollama (pydantic-ai-slim[openai])
 pydantic-ai-harness = ">=0.77,<0.78"   # assistant: skill files (pre-1.0: upgrade on purpose)
 "llama.cpp" = { version = ">=10000", build = "cpu*" }   # assistant: llama-server, runs the built-in model (src/recap/ai/local.py)
+mcp = ">=2.3,<3"                 # `recap mcp`: lets Claude Desktop, Claude Code or VS Code use recap (src/recap/mcp_server.py)
+marimo = ">=0.26,<0.27"          # `recap notebook`: analysis notebooks (src/recap/notebooks; pre-1.0: upgrade on purpose)
+anywidget = ">=0.9.9"            # notebook widgets: the image linked to results (src/recap/widgets.py)
 
 # recap itself, installed in editable mode: the `recap` command is on PATH in every
 # environment, and code changes take effect without reinstalling.
@@ -57,6 +60,12 @@ recap = { path = ".", editable = true }
 # project instead, uncomment:
 # [activation.env]
 # RECAP_FIJI = "/opt/Fiji.app"
+
+# Windows: conda-forge's llama.cpp 12767 (cpu_mkl) links OpenSSL 4 without depending on it, so
+# llama-server.exe cannot start (exit 0xC0000135, a DLL not found). 12418 uses OpenSSL 3. Lift this
+# once a newer build runs (recap ai model check).
+[target.win-64.dependencies]
+"llama.cpp" = { version = ">=10000,<12767", build = "cpu*" }
 
 # ---------------------------------------------------------------- optional parts
 # conda-forge has current TensorFlow and StarDist for Linux and Apple silicon, but only very old
@@ -85,10 +94,13 @@ napari = ">=0.10,<0.11"      # desktop app (`recap gui`); napari changes between
 pyqt6 = ">=6.7"              # Qt 6 backend for napari
 
 # ---------------------------------------------------------------- environments
-# TensorFlow (StarDist) and PyTorch (Cellpose) live in separate environments.
+# TensorFlow (StarDist) and PyTorch (Cellpose) live in separate environments; recap in the default
+# one runs Cellpose in a helper process with the cellpose environment's Python (recap.stardist_worker),
+# so both models can be chosen from the default environment: `pixi install --all` installs both.
 [environments]
 default = ["stardist", "gui"]
 cellpose = ["cellpose", "gui"]
+cellpose-helper = ["cellpose"]   # Cellpose without the desktop app: the installers' Cellpose add-on
 
 # ---------------------------------------------------------------- tasks
 # The `recap` command itself needs no task: `pixi run recap run examples`, or `pixi shell`

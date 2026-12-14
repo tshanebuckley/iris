@@ -189,3 +189,27 @@ def test_windows_shortcut_script(icon_home, monkeypatch):
     assert "$s.TargetPath = 'C:\\pixi\\pixi.exe'" in script and "'run \"a b\"'" in script
     assert "recap.ico" in script and (icon_home / "settings" / "recap.ico").is_file()
     assert len(created) == 2 and all(str(p).endswith("\\recap.lnk") for p in created)
+
+
+def test_on_windows_the_app_starts_without_a_terminal_window(tmp_path, monkeypatch):
+    import subprocess
+
+    from recap.gui import launch
+
+    started = []
+
+    def popen(argv, creationflags=0, **kw):
+        started.append((argv, creationflags, kw))
+        if creationflags & launch.CREATE_BREAKAWAY_FROM_JOB:
+            raise OSError("access denied")  # (a job that forbids breaking away)
+        return "proc"
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.delenv("RECAP_GUI_CHILD", raising=False)
+    res = run_cli("gui", tmp_path)
+    assert res.exit_code == 0 and "opens in its own window" in res.output
+    (argv, flags, kw), (_, flags2, _) = started
+    assert str(tmp_path.resolve()) in argv and argv[-1] == "--foreground"
+    assert flags & launch.CREATE_NO_WINDOW and not flags2 & launch.CREATE_BREAKAWAY_FROM_JOB
+    assert kw["env"]["RECAP_GUI_CHILD"] == "1" and kw["stdout"] == subprocess.DEVNULL

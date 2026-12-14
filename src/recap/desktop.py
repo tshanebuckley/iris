@@ -159,6 +159,7 @@ def desktop_entry(launch: Launch, icon: Path) -> str:
         f"Path={launch.cwd}\n"
         f"Icon={icon}\n"
         "Terminal=false\n"
+        "StartupWMClass=recap\n"  # (the running window belongs to this entry: its icon in the dock)
         "Categories=Science;Biology;Graphics;\n"
         f"{MARKER}=true\n"
     )

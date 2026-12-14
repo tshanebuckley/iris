@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -82,7 +85,46 @@ def cellpose_model(path: str | None):
 
 
 def cellpose_labels(comb, seg: SegmentationConfig) -> np.ndarray:
+    from recap.stardist_worker import cellpose_worker
+
+    remote = cellpose_worker()  # the app, or a Python without Cellpose: its helper process
+    if remote is not None:
+        found = model_path(seg.cellpose_model)
+        model = str(found) if found else seg.cellpose_model
+        return remote.call("cellpose", img=np.asarray(comb), model=model, diameter=seg.diameter)
     return cellpose_model(seg.cellpose_model).eval(comb, diameter=seg.diameter)[0].astype(np.int32)
+
+
+def keras_models_dir() -> Path:
+    """Where Keras keeps downloaded models (~/.keras/models, or $KERAS_HOME/models)."""
+    return Path(os.path.expanduser(os.environ.get("KERAS_HOME", "~/.keras"))) / "models"
+
+
+def unlink_extracted_models(root: Path | None = None) -> list[Path]:
+    """Copy each pretrained StarDist model Keras extracted (`<key>/<key>_extracted`) to the folder
+    csbdeep looks for (`<key>/<key>`), where that is missing. csbdeep (0.8, with Keras >= 3.6) makes
+    that folder a symbolic link, which Windows refuses without Developer Mode or admin rights
+    ([WinError 1314] A required privilege is not held by the client). Returns the folders made."""
+    made = []
+    base = (root or keras_models_dir()) / "StarDist2D"
+    for ext in sorted(base.glob("*/*_extracted")) if base.is_dir() else []:
+        target = ext.with_name(ext.name[: -len("_extracted")])
+        if ext.is_dir() and not target.exists() and not target.is_symlink():
+            shutil.copytree(ext, target)
+            made.append(target)
+    return made
+
+
+def _pretrained(cls, name: str):
+    """cls.from_pretrained(name), working around csbdeep's symbolic link on Windows (see
+    unlink_extracted_models)."""
+    try:
+        return cls.from_pretrained(name)
+    except OSError as e:
+        if not unlink_extracted_models():
+            raise
+        log.info("pretrained StarDist model copied instead of linked (%s)", e)
+        return cls.from_pretrained(name)
 
 
 def stardist_model(name: str):
@@ -94,7 +136,7 @@ def stardist_model(name: str):
         if found is None and ("/" in name or "\\" in name):
             raise ValueError(f"StarDist model folder not found: {name} (relative to the workspace folder)")
         _MODELS[key] = (
-            StarDist2D(None, name=found.name, basedir=str(found.parent)) if found else StarDist2D.from_pretrained(name)
+            StarDist2D(None, name=found.name, basedir=str(found.parent)) if found else _pretrained(StarDist2D, name)
         )
         if _MODELS[key] is None:
             raise ValueError(f"unknown StarDist model '{name}'")

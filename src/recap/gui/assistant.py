@@ -38,6 +38,7 @@ from recap.ai import config
 from recap.counts import default_counter_name
 from recap.errors import RecapError
 from recap.gui import common as C
+from recap.gui import messages
 
 
 class PolicyDialog(QDialog):
@@ -220,7 +221,7 @@ class ModelDialog(QDialog):
     def remove(self) -> None:
         from recap.ai import local
 
-        if QMessageBox.question(self, "recap", "Delete the built-in model from this computer?") == (
+        if messages.question(self, "recap", "Delete the built-in model from this computer?") == (
             QMessageBox.StandardButton.Yes
         ):
             local.stop_server()
@@ -369,7 +370,7 @@ class AssistantWindow(QDialog):
     def edit_settings(self) -> None:
         s = config.load()
         d = SettingsDialog(s, self)
-        if d.exec():
+        if messages.run(d):
             d.apply(s)
             config.save(s)
             self.session = None
@@ -378,7 +379,7 @@ class AssistantWindow(QDialog):
     def edit_policy(self) -> bool:
         s = config.load()
         d = PolicyDialog(s.policy, self)
-        if not d.exec():
+        if not messages.run(d):
             return False
         s.policy = d.choice()
         config.save(s)
@@ -393,7 +394,7 @@ class AssistantWindow(QDialog):
         s = config.load()
         p = PROVIDERS[s.provider]
         if p.login == "model":
-            ModelDialog(self).exec()
+            messages.run(ModelDialog(self))
             self.session = None
             self.show_status()
             return
@@ -414,7 +415,7 @@ class AssistantWindow(QDialog):
         self.show_status()
 
     def _ask_microsoft(self) -> bool:
-        b = QMessageBox.question(self, "recap", "Sign in with your Microsoft work account? (No: use an API key)")
+        b = messages.question(self, "recap", "Sign in with your Microsoft work account? (No: use an API key)")
         return b == QMessageBox.StandardButton.Yes
 
     def _microsoft(self, s) -> None:
@@ -455,7 +456,7 @@ class AssistantWindow(QDialog):
         if s.policy is None and not self.edit_policy():
             raise RecapError("Choose what the AI may see first.")
         if s.provider == "local" and not _local_model_installed():
-            ModelDialog(self).exec()
+            messages.run(ModelDialog(self))
             if not _local_model_installed():
                 raise RecapError("The built-in model is not installed yet (Set up the model...).")
         if self.session is None or self.session.ws is not C.STATE.workspace:
@@ -482,7 +483,7 @@ class AssistantWindow(QDialog):
         auto = box.addButton("Enable it when its tests pass", QMessageBox.ButtonRole.YesRole)
         box.addButton("Let me review it first", QMessageBox.ButtonRole.NoRole)
         box.setDefaultButton(auto)
-        box.exec()
+        messages.run(box)
         return box.clickedButton() is auto
 
     def _approve(self, tool: str, args: dict) -> bool:
@@ -498,7 +499,7 @@ class AssistantWindow(QDialog):
         return self.bridge.wait_for("preview", text) if self.threaded else self._ask_now(text)
 
     def _ask_now(self, text: str) -> bool:
-        return QMessageBox.question(self, "recap: assistant", text) == QMessageBox.StandardButton.Yes
+        return messages.question(self, "recap: assistant", text) == QMessageBox.StandardButton.Yes
 
     def _answer(self, kind: str, text: str, holder: dict) -> None:
         try:

@@ -16,7 +16,9 @@ Workflow (tools):
 4. enable_when_ready: a passing test_draft enables it (the result names the version); tell the
    person what the module does and how to run it (Modules > Run an analysis, or ask you).
    Otherwise: tell them it is ready to review and enable (Modules window > Drafts).
-Look at existing modules with read_module_file (hsv1-nuclei: module.py). Keep a change small and
+Look at existing modules with read_module_file (hsv1-nuclei: module.py; quantify: module.py,
+analyses with typed options). A new measurement can call recap.quantify's functions (spots,
+colocalization, localization) instead of reimplementing them. Keep a change small and
 say in the module's description what changed.
 
 ## Files

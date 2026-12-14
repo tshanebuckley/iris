@@ -1,5 +1,109 @@
 # Changelog
 
+## 5.7.0 — 2026-12-13
+recap becomes easier to use with AI apps and adds measurements beyond counting: spots,
+colocalization and localization, looked at in marimo notebooks next to the napari app.
+
+- **Measurements (the standard module `quantify`).** Every workspace now has a second built-in
+  module, old workspaces included; it cannot be removed (`STANDARD` in `recap.modules.spec`).
+  Analyses, in each nucleus, cell (nucleus + `ring_px`) or cytoplasm: `spots` (LoG puncta per
+  object), `spot_positions` (distance to the nuclear edge), `colocalization` (pixel-based:
+  Pearson, Spearman, Manders M1/M2 with Costes, Otsu or no thresholds, overlap, Li's ICQ,
+  optional Costes randomization p-value), `object_colocalization` (objects as spots or by Otsu;
+  overlap or centroid distance; fraction colocalized, Jaccard, Dice, expected fraction and
+  p-value from random placements), `localization` (N/C ratio, fraction nuclear) and
+  `radial_profile`. The functions are plain Python in `recap.quantify`. Guide: US-49.
+- **marimo notebooks.** `recap notebook [analysis|measure|NAME]` (and More > Analysis /
+  Measure notebook in the app) opens a notebook in the browser: *analysis* (counts by batch,
+  recap vs manual, every saved analysis, CSV downloads) and *measure* (one image, an analysis's
+  options as controls, its result and an overlay, save or run on every image). Notebooks are
+  copied into the workspace's `notebooks/`; `--edit` to change them, `--reset` for recap's
+  version, `--edit --mcp` for marimo's MCP server. `recap.notebook_data` reads a workspace for
+  your own notebooks. Guide: US-50.
+- **ICP8 across the image** (the lab's standard question: nuclei, infected nuclei, ICP8): quantify
+  1.1.0 adds `icp8_signal` (per nucleus: mean and integrated ICP8, VRC+ vs VRC-; the whole image:
+  total, mean, ICP8+ area, share inside nuclei and inside VRC+ nuclei), `icp8_map` (a map in
+  tiles) and `icp8_around_infected` (fall-off with the distance from the nearest VRC+ nucleus).
+  The Results notebook shows them by batch, with one row per image. Guide: US-49, US-50.
+- **Results are notebooks; the app does the image work.** The top bar's **Results** opens the
+  workspace's marimo notebooks (one local server per workspace, in a window of its own). The new
+  **Measure** tab runs an analysis on the open image with its options as controls and draws what
+  it measured on the image (cells, objects, spots); **Save for this image** / **Run on every
+  image**. `recap.widgets.image_view`: the image with clickable nuclei for notebooks, linked to
+  any table. Guide: US-49, US-50.
+- **Ask an AI for a new pipeline or analysis.** The assistant (and AI apps through `recap mcp`)
+  can write notebooks (`write_notebook`: checked with `marimo check` and a run on the workspace
+  before it is saved; the old version kept) and module drafts for new segmentation, counting or
+  measurements (as before; through MCP too); a person enables a module. Skill: write-a-notebook.
+  Guide: US-53.
+- **recap Setup**, an installer app for Windows, Mac and Linux (each release:
+  `recap-setup-windows.exe`, `recap-setup-macos.zip`, `recap-setup-linux`). It downloads what it
+  needs (recap, the Cellpose add-on and its weights, the AI model, Fiji) into a kit next to itself,
+  checked and resumable, installs it all (and tells recap where Fiji is), and copies itself with the
+  kit to a flash drive, for systems you choose, so other computers install with no internet.
+- **Cellpose next to StarDist.** The Settings tab's 2. Segmentation has **Model** (stardist,
+  cellpose, classical), for the workspace, a batch or an image. Cellpose runs in a helper process
+  of its own (as StarDist does), with the `cellpose` pixi environment's Python when this one has no
+  Cellpose (`pixi install -e cellpose` once, or `RECAP_CELLPOSE_PYTHON`), so the app and
+  `recap run` use either model from the default environment; training a Cellpose version from the
+  app runs there too. Offline installs: the release's second zip per system,
+  `recap-<version>-<system>-cellpose.zip`, installed by recap's installer when it is unpacked next to
+  the bundle, or later by its own **Install Cellpose.bat** / `install-cellpose.sh`; `recap cellpose`
+  checks that it runs.
+- **recap's logo** in the window, the taskbar (Windows: recap's own AppUserModelID) and the dock,
+  instead of napari's.
+- **No terminal window (Windows).** `recap gui`, the desktop icon and `pixi run recap gui` start the
+  app as a process of its own with no console window and return at once; `--foreground` keeps it
+  in the terminal. Messages: logs\recap.log in recap's settings folder.
+- **Built-in modules follow recap.** A newer MINOR / PATCH version of a built-in module (e.g.
+  quantify 1.1.0's ICP8 analyses) is locked without `recap modules lock --update`; a new MAJOR
+  version (results can change) still waits for it.
+- **The AI can run recap's commands** (`recap_command`, in the assistant and through `recap mcp`):
+  commands that only look (status, modules list, settings show, --help, ...) run at once, others
+  ask the person first; gui, notebook, mcp, count, uninstall and the person's own AI settings are
+  not available to it.
+- **Fixed:** the built-in AI answered the first question but failed on the next (*System message
+  must be at the beginning*): Qwen's chat template takes one system message, first; recap now
+  merges them.
+- **The app, tidied.** Top bar: **Add images**, **Tools** (Tuning and training, Modules, the
+  notebooks), **Results**, **Assistant**, **Method**, ◀ images ▶. Images tab: one
+  **Run out-of-date (N)** button whose arrow runs the selected images or all; Set batch,
+  Summary; **More** grouped (images, counts, settings); a hint when the workspace has no images.
+  Above the tabs, **History** lists every message of the session.
+- **Dialogs grey out only their own window** (`recap.gui.messages`): a question or dialog that
+  ended up behind another window (or on another screen) used to leave every recap window greyed
+  out and unclickable; the Assistant, which opens its model setup and approval questions this
+  way, looked frozen (its text box took no clicks). Opening the Assistant or Modules now brings a
+  waiting question to the front, and the log names it.
+- **Notebooks from the app** open in a window of their own (Edge or Chrome as an app window, else
+  the browser); one server per workspace (marimo on its notebooks/ folder), reused, with a private
+  token, stopped when recap closes.
+- **`recap mcp`: recap for AI apps.** An MCP server so Claude Desktop, Claude Code, VS Code and
+  other MCP apps use recap's functions (the assistant's tools, each marked read-only, writes
+  results or changes; `--read-only`), with recap's skill files as resources. `--config` prints
+  the setup for each app. What the AI may see follows the AI policy (numbers only by default).
+  Guide: US-51.
+- **`describe_analyses`** (assistant and MCP): every analysis's options with their types,
+  choices, defaults and descriptions. `run_analysis` now also returns the table's file, rows
+  and columns (its description promised them).
+- **New dependencies:** `mcp` (2.3), `marimo` (0.26) and `anywidget` (0.9). Run `pixi install` after updating.
+- **Fixed:** a live preview in the Settings tab could still run after another workspace was
+  opened, and failed there.
+- **Fixed (Windows):** the first StarDist run failed with *[WinError 1314] A required privilege
+  is not held by the client*: csbdeep links the downloaded model's folder, which Windows allows
+  only with Developer Mode or admin rights. recap now copies the folder instead.
+- **Fixed (Windows):** the built-in AI did not start: conda-forge's newest llama.cpp build (12767)
+  needs OpenSSL 4 DLLs it does not install. pixi.toml keeps Windows on the build before it
+  (12418); `recap ai model check` now says when a DLL is missing instead of only an exit code.
+- The AI assistant's model and training are unchanged in this release.
+
+## 5.6.2 — 2026-12
+- **Fixed:** uninstalling on Windows waited for recap's own process to end; it no longer waits
+  for the process that runs the uninstall.
+
+## 5.6.1 — 2026-12
+- Uninstalling writes a log of what it removed, to find out why an uninstall fails.
+
 ## 5.6.0 — 2026-11-30
 recap becomes modular, with version-pinned modules that can be shared on GitHub or offline, and
 gets an AI assistant, offline by default, that can write new modules.

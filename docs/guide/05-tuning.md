@@ -25,7 +25,7 @@ they are for training (stage 6), the later step that teaches the model itself.
 | In the app | In a terminal |
 |---|---|
 | Count at least 3 images by hand, from different batches (US-09, US-10 or US-21) | |
-| **Tuning and training** > **Tuning**: **Trials** 30, **Run tuning** | `recap tune --trials 30` |
+| **Tools > Tuning and training** > **Tuning**: **Trials** 30, **Run tuning** | `recap tune --trials 30` |
 | *Use the best settings for:* the workspace or a batch, **Apply** | `recap tune --apply-to workspace` (or `batch:NAME`) |
 | **Run out-of-date** in the Images tab | `recap run --out-of-date` |
 

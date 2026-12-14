@@ -6,6 +6,13 @@
                                                         dist/<model file>.part1of2, .part2of2
     pixi run bundle win-64 --with-ai-model [FILE]       a bundle with the whole model inside, for a
                                                         flash drive (over 2 GiB: not for a release)
+    pixi run bundle cellpose <platform> [--with-weights [FILE]]
+                                                        the Cellpose add-on (PyTorch, Cellpose-SAM):
+                                                        dist/recap-<version>-<platform>-cellpose.zip.
+                                                        --with-weights: Cellpose-SAM's weights inside
+                                                        (about 1.1 GB; FILE, or ~/.cellpose/models/cpsam,
+                                                        downloaded if needed), so the first Cellpose
+                                                        run needs no internet
     (FILE: the model file; without it, it is downloaded once. Its SHA-256 is checked either way.)
 
 Makes dist/recap-<version>-<platform>.zip holding:
@@ -23,6 +30,13 @@ Makes dist/recap-<version>-<platform>.zip holding:
     Install recap.exe              Windows: starts install.ps1; carries the publisher's name and recap's
                                    icon (packaging/installer.cs; "Install recap.bat" if no C# compiler)
     README.txt
+The Cellpose add-on (`cellpose`) is a second zip, because PyTorch would take the bundle over
+GitHub's 2 GiB limit: recap-cellpose-env.sh / .tar (the `cellpose-helper` environment: PyTorch,
+Cellpose and recap, no desktop app), install-cellpose script(s) and, with --with-weights,
+cellpose-models/. The bundle's installer installs it too when its zip is unpacked next to the
+bundle (into <install folder>/cellpose); or its own installer adds it to an installed recap. recap
+finds it there (recap.stardist_worker.cellpose_python).
+
 Everything except Fiji. Linux and Mac bundles can be built from any system; the Windows bundle
 is built on Windows (it ships the Windows pixi-unpack.exe). Each installs only on its own system.
 """
@@ -140,10 +154,92 @@ def ai_model_parts(source: Path | None) -> None:
     shutil.rmtree(work, ignore_errors=True)
 
 
+CELLPOSE_WEIGHTS = Path.home() / ".cellpose" / "models" / "cpsam"
+
+
+def cellpose_weights(dest: Path, source: Path | None) -> None:
+    """Cellpose-SAM's weights (cellpose downloads them to ~/.cellpose/models/cpsam on first use)."""
+    if source is None:
+        if not CELLPOSE_WEIGHTS.is_file():
+            code = "from cellpose import models; models.CellposeModel(gpu=False)"
+            run(["pixi", "run", "-e", "cellpose-helper", "python", "-c", code], cwd=ROOT)
+        source = CELLPOSE_WEIGHTS
+    dest.mkdir(parents=True)
+    shutil.copy2(source, dest / source.name)
+
+
+def zip_folder(out: Path, name: str) -> Path:
+    archive = out.parent / f"{name}.zip"
+    archive.unlink(missing_ok=True)
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED, allowZip64=True) as z:  # the pack is compressed already
+        for p in sorted(out.rglob("*")):
+            info = zipfile.ZipInfo.from_file(p, Path(name) / p.relative_to(out))
+            if p.is_file():
+                info.external_attr = (0o755 if p.suffix in (".sh", ".command") else 0o644) << 16
+                info.compress_type = zipfile.ZIP_STORED
+                with open(p, "rb") as src, z.open(info, "w", force_zip64=True) as dst:
+                    shutil.copyfileobj(src, dst, 16 * 2**20)
+    size = archive.stat().st_size / 2**30
+    print(f"\n{archive}  ({size:.2f} GiB)")
+    if size >= 2:
+        print("WARNING: over 2 GiB: too large for one GitHub release file (fine on a flash drive)", file=sys.stderr)
+    return archive
+
+
+def wheel() -> Path:
+    wheels = ROOT / "dist" / "wheel"
+    shutil.rmtree(wheels, ignore_errors=True)
+    run([sys.executable, "-m", "pip", "wheel", str(ROOT), "--no-deps", "-q", "-w", str(wheels)])
+    return next(wheels.glob("recap-*.whl"))
+
+
+def cellpose_bundle(platform: str, with_weights: bool, weights_file: Path | None) -> Path:
+    """dist/recap-<version>-<platform>-cellpose.zip: the Cellpose add-on (see the module's text)."""
+    v = version()
+    name = f"recap-{v}-{platform}-cellpose"
+    out = ROOT / "dist" / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    windows = platform == "win-64"
+    env_file = out / f"recap-cellpose-env.{PLATFORMS[platform]}"
+    if windows:
+        shutil.copy2(pixi_unpack_exe(), out / "pixi-unpack.exe")
+    pixi_pack = ["pixi", "exec", "--spec", f"pixi-pack=={PIXI_PACK}", "pixi-pack"]
+    whl = wheel()
+    run([*pixi_pack, "-e", "cellpose-helper", "-p", platform, *([] if windows else ["--create-executable"]),
+         "--ignore-pypi-non-wheel", "--inject", str(whl), "-o", str(env_file), str(ROOT / "pixi.toml")])  # fmt: skip
+    if with_weights:
+        cellpose_weights(out / "cellpose-models", weights_file)
+    files = ["README-cellpose.txt"] + (["install-cellpose.ps1", "Install Cellpose.bat"] if windows
+                                       else ["install-cellpose.sh"])  # fmt: skip
+    if platform == "osx-arm64":
+        files.append("Install Cellpose.command")
+    for f in files:
+        text = (HERE / f).read_text(encoding="utf-8").replace("@VERSION@", v).replace("@PUBLISHER@", publisher())
+        newline = "\r\n" if f.endswith((".bat", ".ps1")) else "\n"
+        (out / f).write_text(text, encoding="utf-8", newline=newline)
+        if f.endswith((".sh", ".command")):
+            (out / f).chmod(0o755)
+    return zip_folder(out, name)
+
+
 def main() -> None:
     args = sys.argv[1:]
     if args and args[0] == "ai-model":
         ai_model_parts(Path(args[1]) if len(args) > 1 else None)
+        return
+    if args and args[0] == "cellpose":
+        rest = args[1:]
+        weights, weights_file = "--with-weights" in rest, None
+        if weights:
+            i = rest.index("--with-weights")
+            if i + 1 < len(rest) and not rest[i + 1].startswith("-") and rest[i + 1] not in PLATFORMS:
+                weights_file = Path(rest.pop(i + 1))
+            rest.pop(i)
+        platform = rest[0] if rest else "linux-64"
+        if platform not in PLATFORMS:
+            raise SystemExit(f"platform must be one of {', '.join(PLATFORMS)}")
+        cellpose_bundle(platform, weights, weights_file)
         return
     with_model = "--with-ai-model" in args
     model_file = None
@@ -161,10 +257,7 @@ def main() -> None:
     out = dist / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    wheels = dist / "wheel"
-    shutil.rmtree(wheels, ignore_errors=True)
-    run([sys.executable, "-m", "pip", "wheel", str(ROOT), "--no-deps", "-q", "-w", str(wheels)])
-    wheel = next(wheels.glob("recap-*.whl"))
+    whl = wheel()
     pixi_pack = ["pixi", "exec", "--spec", f"pixi-pack=={PIXI_PACK}", "pixi-pack"]
     env_file = out / f"recap-env.{PLATFORMS[platform]}"
     windows = platform == "win-64"
@@ -172,7 +265,7 @@ def main() -> None:
         shutil.copy2(pixi_unpack_exe(), out / "pixi-unpack.exe")
     # recap is installed editable in the lock (not a wheel): skip that entry and inject the built wheel
     run([*pixi_pack, "-e", "default", "-p", platform, *([] if windows else ["--create-executable"]),
-         "--ignore-pypi-non-wheel", "--inject", str(wheel), "-o", str(env_file), str(ROOT / "pixi.toml")])  # fmt: skip
+         "--ignore-pypi-non-wheel", "--inject", str(whl), "-o", str(env_file), str(ROOT / "pixi.toml")])  # fmt: skip
     stardist_model(out / "stardist-models")
     if with_model:
         ai_model(out / "ai-models", model_file)
@@ -187,20 +280,7 @@ def main() -> None:
         (out / f).write_text(text, encoding="utf-8", newline=newline)
         if f.endswith((".sh", ".command")):
             (out / f).chmod(0o755)
-    archive = dist / f"{name}.zip"
-    archive.unlink(missing_ok=True)
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED, allowZip64=True) as z:  # the pack is compressed already
-        for p in sorted(out.rglob("*")):
-            info = zipfile.ZipInfo.from_file(p, Path(name) / p.relative_to(out))
-            if p.is_file():
-                info.external_attr = (0o755 if p.suffix in (".sh", ".command") else 0o644) << 16
-                info.compress_type = zipfile.ZIP_STORED
-                with open(p, "rb") as src, z.open(info, "w", force_zip64=True) as dst:
-                    shutil.copyfileobj(src, dst, 16 * 2**20)
-    size = archive.stat().st_size / 2**30
-    print(f"\n{archive}  ({size:.2f} GiB)")
-    if size >= 2:
-        print("WARNING: over 2 GiB: too large for one GitHub release file (fine on a flash drive)", file=sys.stderr)
+    zip_folder(out, name)
 
 
 if __name__ == "__main__":

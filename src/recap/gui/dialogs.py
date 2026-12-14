@@ -25,6 +25,7 @@ from qtpy.QtWidgets import (
 
 from recap.errors import RecapError
 from recap.gui import common as C
+from recap.gui import messages
 from recap.workspace import Workspace
 
 
@@ -138,7 +139,7 @@ class BatchesDialog(QDialog):
             try:
                 self.ws.rename_batch(old, new.strip())
             except RecapError as e:
-                QMessageBox.warning(self, "recap", str(e))
+                messages.warning(self, "recap", str(e))
             self.refresh()
             C.STATE.changed()
 
@@ -146,7 +147,7 @@ class BatchesDialog(QDialog):
         name = self.selected()
         if (
             name
-            and QMessageBox.question(
+            and messages.question(
                 self, "recap", f"Delete batch {name!r} and its settings? Its images stay, in no batch."
             )
             == QMessageBox.StandardButton.Yes
@@ -205,7 +206,7 @@ class FijiDialog(QDialog):
         except ValueError as e:
             return self.log.setText(str(e))
         self.log.setText("\n".join(f"[{st.upper()}] {msg}" for st, msg in results))
-        if not saved and QMessageBox.question(self, "recap", "Some checks failed. Save this Fiji anyway?") \
+        if not saved and messages.question(self, "recap", "Some checks failed. Save this Fiji anyway?") \
                 == QMessageBox.StandardButton.Yes:  # fmt: skip
             set_default(folder, force=True)
         self.show_current()
@@ -228,7 +229,7 @@ def make_workspace(parent, folder: Path) -> Workspace | None:
     copy = m.addButton("Copy a settings file...", QMessageBox.ButtonRole.AcceptRole)
     defaults = m.addButton("Start from defaults", QMessageBox.ButtonRole.ActionRole)
     m.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-    m.exec()
+    messages.run(m)
     try:
         if m.clickedButton() is copy:
             path, _ = QFileDialog.getOpenFileName(
@@ -238,7 +239,7 @@ def make_workspace(parent, folder: Path) -> Workspace | None:
         if m.clickedButton() is defaults:
             return init_workspace(folder)
     except (RecapError, ValueError) as e:
-        QMessageBox.warning(parent, "recap", f"Could not make the workspace:\n{e}")
+        messages.warning(parent, "recap", f"Could not make the workspace:\n{e}")
     return None
 
 
@@ -251,7 +252,7 @@ def text_dialog(parent, title: str, text: str) -> None:
     t.setPlainText(text)
     lay.addWidget(t)
     d.resize(560, 360)
-    d.exec()
+    messages.run(d)
 
 
 NEW_BATCH, NO_BATCH = "\0new", "\0none"
@@ -339,15 +340,15 @@ def add_images(parent, ws: Workspace, folder: bool = False):
         return None
     files = image_files_in(sources)
     if not files:
-        QMessageBox.information(parent, "recap", "No .tif / .tiff images there.")
+        messages.information(parent, "recap", "No .tif / .tiff images there.")
         return None
     d = AddImagesDialog(ws, files, parent)
-    if d.exec() != QDialog.DialogCode.Accepted:
+    if messages.run(d) != QDialog.DialogCode.Accepted:
         return None
     try:
         return ws.add_images(files, d.batch(), note=d.note.text().strip() or None)
     except RecapError as e:
-        QMessageBox.warning(parent, "recap", str(e))
+        messages.warning(parent, "recap", str(e))
         return None
 
 

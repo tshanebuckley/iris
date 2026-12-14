@@ -2,6 +2,9 @@ name: Offline bundles
 
 # Builds the offline install bundle for each system (packaging/build_bundle.py), installs it on
 # that system as a test, and on a version tag (v4.3.0, v4.3.0-rc.1, ...) attaches it to the GitHub Release.
+# Each system also gets the Cellpose add-on (recap-<v>-<system>-cellpose.zip: PyTorch, Cellpose), a
+# second zip because PyTorch would take the bundle over GitHub's 2 GiB limit; the test unpacks it next
+# to the bundle, so the installer installs it too, and checks it runs (`recap cellpose`).
 # Bundles are about 1.4 GiB each: under the 2 GiB limit per release file, but far over the free
 # plan's 500 MB of Actions artifact storage, so they are kept as run artifacts only on request.
 # Each bundle's test also runs `recap ai model check`: llama-server must run on that system.
@@ -84,6 +87,9 @@ jobs:
       - name: Build the bundle
         run: pixi run bundle ${{ matrix.platform }}
 
+      - name: "Build the Cellpose add-on (a second zip: PyTorch would take the bundle over 2 GiB)"
+        run: pixi run bundle cellpose ${{ matrix.platform }}
+
       - name: Install it and run recap (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
@@ -91,7 +97,10 @@ jobs:
           RECAP_NO_ICON: "1"
         run: |
           cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE"/dist/recap-*-${{ matrix.platform }}.zip
-          ./recap-*-${{ matrix.platform }}/install.sh "$RUNNER_TEMP/recap"
+          unzip -q "$GITHUB_WORKSPACE"/dist/recap-*-${{ matrix.platform }}-cellpose.zip  # (next to it: installed too)
+          ./recap-*-${{ matrix.platform }}/install.sh "$RUNNER_TEMP/recap" | tee install.log
+          grep -q "Cellpose is installed" install.log  # (Cellpose and PyTorch import in the add-on's environment)
+          "$RUNNER_TEMP/recap/recap" cellpose
           "$RUNNER_TEMP/recap/recap" --version
           "$RUNNER_TEMP/recap/recap" ai model check  # llama-server runs here (no model in this test)
           mkdir ws && "$RUNNER_TEMP/recap/recap" init ws && "$RUNNER_TEMP/recap/recap" status ws
@@ -108,11 +117,15 @@ jobs:
         run: |
           $zip = Get-ChildItem dist -Filter "recap-*-win-64.zip" | Select-Object -First 1
           Expand-Archive $zip.FullName -DestinationPath $env:RUNNER_TEMP
+          $cpzip = Get-ChildItem dist -Filter "recap-*-win-64-cellpose.zip" | Select-Object -First 1
+          Expand-Archive $cpzip.FullName -DestinationPath $env:RUNNER_TEMP  # (next to it: installed too)
           $dir = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "recap-*-win-64" | Select-Object -First 1
           $exe = Get-Item (Join-Path $dir.FullName "Install recap.exe")
           if ($exe.VersionInfo.CompanyName -ne "Shane Buckley") { throw "installer publisher: $($exe.VersionInfo.CompanyName)" }
           & (Join-Path $dir.FullName "install.ps1") "$env:RUNNER_TEMP\recap"
           & "$env:RUNNER_TEMP\recap\recap.bat" --version
+          & "$env:RUNNER_TEMP\recap\recap.bat" cellpose  # (Cellpose and PyTorch import in the add-on's environment)
+          if ($LASTEXITCODE -ne 0) { throw "Cellpose does not run on Windows" }
           & "$env:RUNNER_TEMP\recap\recap.bat" ai model check  # llama-server runs here (no model in this test)
           if ($LASTEXITCODE -ne 0) { throw "llama-server does not run on Windows" }
           New-Item -ItemType Directory ws | Out-Null
@@ -137,13 +150,55 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/recap-*-${{ matrix.platform }}.zip
+          files: |
+            dist/recap-*-${{ matrix.platform }}.zip
+            dist/recap-*-${{ matrix.platform }}-cellpose.zip
 
       - name: Keep as a run artifact
         if: inputs.keep_artifacts
         uses: actions/upload-artifact@v7
         with:
           name: recap-${{ matrix.platform }}
-          path: dist/recap-*-${{ matrix.platform }}.zip
+          path: |
+            dist/recap-*-${{ matrix.platform }}.zip
+            dist/recap-*-${{ matrix.platform }}-cellpose.zip
           compression-level: 0 # already compressed
           retention-days: 3
+
+  setup:
+    # recap Setup (packaging/setup): the installer app for each system; it downloads this release's
+    # files (and Fiji, Cellpose's weights) into a kit next to itself and installs from it offline.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: recap-setup-windows.exe }
+          - { os: macos-latest, file: recap-setup-macos.zip }
+          - { os: ubuntu-latest, file: recap-setup-linux }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write # to attach files to the release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build recap Setup
+        run: |
+          python -m pip install pyinstaller pillow
+          python packaging/setup/build.py ${{ github.repository }}
+      - name: It starts (--version, --list)
+        shell: bash
+        run: |
+          case "${{ matrix.file }}" in
+            *.zip) cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE/dist/${{ matrix.file }}" && \
+                   "./recap Setup.app/Contents/MacOS/recap Setup" --version ;;
+            *) chmod +x "dist/${{ matrix.file }}"; "dist/${{ matrix.file }}" --version && \
+               "dist/${{ matrix.file }}" --list --kit "$RUNNER_TEMP/kit" ;;
+          esac
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/${{ matrix.file }}
+

@@ -70,6 +70,30 @@ text; mark it `requires_approval=True` if it changes anything, and gate any imag
 `deps.policy`. Say when to use it in `src/recap/ai/skills/` (skill descriptions in quotes, at
 most 1024 characters). Test it with a scripted `FunctionModel` (`tests/test_ai.py`), never a
 real AI or real account.
+The same tools are offered to AI apps by `recap mcp` (`src/recap/mcp_server.py`): add the new
+tool's name to `TOOLS` there with its annotations (read-only, writes results, or changes; a
+changing tool also goes in `CHANGING`, left out by `--read-only`). Errors a person should read
+are `RecapError`s (the server turns them into MCP tool errors). `tests/test_mcp.py` runs a real
+MCP client against the server.
+
+**A new measurement** (spots, colocalization, localization)
+Write it as a function on arrays in `src/recap/quantify.py` with a known-answer test
+(`tests/test_quantify.py`), then an analysis in the standard module
+(`src/recap/modules/builtin/quantify/module.py`: a Pydantic options model with a `description`
+on every field, since notebooks and AI apps build forms from them), raise its MINOR version and
+say when to use it in its skill file.
+
+**Notebooks** (`src/recap/notebooks/`, marimo)
+Edit with `pixi run marimo edit src/recap/notebooks/NAME.py -- --workspace examples` and check
+with `pixi run marimo check src/recap/notebooks`. Each name is defined in one cell only (prefix
+cell-local names with `_`); data comes from `recap.notebook_data`, never from reading
+recap-data's files directly. `tests/test_notebooks.py` runs each notebook top to bottom on a
+synthetic workspace.
+Results belong in notebooks, not in the app's Qt code: the app does image work (and the Measure
+tab's one-image preview); a new view of results is a notebook (recap's `analysis`, or a new
+template in `notebook.TEMPLATES`). Widgets for notebooks go in `src/recap/widgets.py`
+(anywidget: Python traits plus a small ES module; test them by setting their traits, as
+`tests/test_notebooks.py` does). Notebooks an AI writes go through `notebook_authoring.write`.
 
 **Changing results** (segmentation, filters, measurements)
 Re-run the example workspace (`recap run examples`, expect 472 / 248) and note the count before
@@ -107,6 +131,15 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/bundle.yml`: each system builds i
 GitHub Release. Bundles are not kept as run artifacts unless you start the workflow by hand and
 tick "keep artifacts" (they are larger than the free plan's Actions storage). Each bundle's test
 runs `recap ai model check`, so a release fails if llama-server does not run on one of the systems.
+The `setup` job builds recap Setup for each system (`python packaging/setup/build.py
+OWNER/REPO`: PyInstaller, with the repository written into the app) and attaches
+`recap-setup-windows.exe`, `recap-setup-macos.zip` and `recap-setup-linux`. Setup finds a release's
+files by their names (`recap-<v>-<system>.zip`, `-cellpose.zip`, `*.gguf.part*`, the setup files):
+keep those names. `tests/test_setup_app.py` runs it against a release served from the test.
+Each system also builds the Cellpose add-on (`pixi run bundle cellpose <system>`: the
+`cellpose-helper` environment, PyTorch and Cellpose without the desktop app, as
+`recap-<version>-<system>-cellpose.zip`); the test unpacks it next to the bundle, so the
+installer installs it too, and runs `recap cellpose` (Cellpose and PyTorch must import there).
 
 The assistant's built-in model (about 3 GB, the same for every system) is over GitHub's 2 GiB
 limit per release file. The workflow's `ai-model` job downloads it (cached by its SHA-256), runs

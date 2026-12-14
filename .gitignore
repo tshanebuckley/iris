@@ -32,3 +32,6 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+# made when the app opens the example workspace
+examples/notebooks/
+examples/recap-modules.lock

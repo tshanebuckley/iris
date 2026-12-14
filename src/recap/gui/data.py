@@ -97,7 +97,9 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
     if view.labels is not None and cfg is not None:
         classify_view(view, img, cfg)
     if view.labels is None:
-        view.messages.append(f"no outlines for {path.name} yet: press Run selected (or Run all) to make them")
+        view.messages.append(
+            f"no outlines for {path.name} yet: run it to make them (Images tab: Run > Run selected images)"
+        )
     return view
 
 

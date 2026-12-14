@@ -1,6 +1,7 @@
 """Tests that need neither Fiji nor StarDist. Run from the project folder:  pytest   (or: pixi run test)"""
 
 import pandas as pd
+import pytest
 import yaml
 
 from helpers import BASE, run_cli, runs, summary  # noqa: F401
@@ -47,3 +48,28 @@ def test_run_log_is_closed_after_a_run(write_config, synth_dir):
     import shutil
 
     shutil.rmtree(synth_dir / "processed" / "runs")
+
+
+def test_pretrained_stardist_model_is_copied_where_windows_refuses_the_link(tmp_path, monkeypatch):
+    from recap import segment
+
+    ext = tmp_path / "models" / "StarDist2D" / "2D_versatile_fluo" / "2D_versatile_fluo_extracted"
+    ext.mkdir(parents=True)
+    (ext / "config.json").write_text("{}")
+    monkeypatch.setenv("KERAS_HOME", str(tmp_path))
+    calls = []
+
+    class Fake:
+        @staticmethod
+        def from_pretrained(name):
+            calls.append(name)
+            if not (ext.parent / "2D_versatile_fluo").exists():  # csbdeep: symlink_to, refused on Windows
+                raise OSError(22, "A required privilege is not held by the client")
+            return "model"
+
+    assert segment._pretrained(Fake, "2D_versatile_fluo") == "model" and len(calls) == 2
+    assert (ext.parent / "2D_versatile_fluo" / "config.json").is_file()
+    assert segment.unlink_extracted_models() == []  # (once only)
+    Fake.from_pretrained = staticmethod(lambda name: (_ for _ in ()).throw(OSError("other")))
+    with pytest.raises(OSError, match="other"):
+        segment._pretrained(Fake, "2D_versatile_fluo")

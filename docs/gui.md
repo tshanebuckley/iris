@@ -5,14 +5,20 @@ pixi run recap gui [FOLDER]                # recap's window (default: the last w
 pixi run recap gui --napari [FOLDER]       # the 4.3 layout: full napari with recap's docked panels
 pixi run recap desktop-icon                # icon that runs the first line
 xvfb-run -a pixi run recap gui             # Linux without a screen (testing)
+pixi run recap gui --foreground            # Windows: keep it in this terminal (by default: no terminal window)
 ```
 
-One window: the image on the left, drawn by napari's canvas alone (no layer list, layer
+On Windows the app runs as a process of its own, with no console window (`gui/launch.py`); its
+windows and its taskbar button show recap's logo (`app.set_identity`). One window: the image on the left, drawn by napari's canvas alone (no layer list, layer
 controls or napari menus), a **Show** bar under it (the lock, the outline width, each stain on or
-off, the extras of the current tab, brightness), a legend of the current tab's colours, and six
+off, the extras of the current tab, brightness), a legend of the current tab's colours, and seven
 tabs on the right: **Images**, **Raw image**, **Masks**, **Count**, **Fix outlines**,
-**Settings**. The top bar has **Add images**, **Tuning and training**, **Modules** and
-**Assistant** (each in its own window) and ◀ the image list ▶. How to use them, step by step: the [user guide](guide/README.md). Every
+**Settings**, **Measure**. The top bar has **Add images**, **Tools** (Tuning and training,
+Modules, notebooks; each in its own window), **Results** (the workspace's marimo notebooks, in a
+window of their own: results live there, not in the app), **Assistant**, **Method** and ◀ the
+image list ▶. Above the tabs: the latest
+message and **History**. Every question or dialog greys out only the window it belongs to
+(`recap.gui.messages`). How to use them, step by step: the [user guide](guide/README.md). Every
 button calls the same library function as the command beside it, on the same `recap.yaml` and
 `recap-data/recap.db`:
 
@@ -27,7 +33,7 @@ button calls the same library function as the command beside it, on the same `re
 | Images: right-click > Show image file in its folder, Open output folder, Copy path | (the paths: `recap status`) | `Workspace.image_path`, `image_folder` |
 | Raw image: a channel or a merge, Find objects | `recap threshold IMG -c N [-c M --weight-channel M --weight W] [-o FILE]` | `explore.merge`, `explore.threshold` |
 | Masks: VRC+ / VRC- (and the Images tab's outline colours) | (the run's `*_nuclei.csv`, column `infected`) | `explore.classify` |
-| Images: Run selected / out-of-date / all, Run this image | `recap run [-i IMG] [--out-of-date]` | `runner.run_workspace` |
+| Images: Run out-of-date (arrow: selected images / all images), Run this image | `recap run [-i IMG] [--out-of-date]` | `runner.run_workspace` |
 | Images: Set batch..., More > Batches... (files move to the batch's folders) | `recap batch assign / remove / rename / delete / list` | `Workspace.assign_batch`, `rename_batch`, `delete_batch` (then `Workspace.organize`) |
 | Settings: Save to workspace / batch / this image (all into recap.yaml) | `recap settings set [--batch / --image --reason]` | `Workspace.save_effective`, `update_level` |
 | Settings: Clear this image's own settings | `recap settings clear --image IMG` | `Workspace.set_level_settings` |
@@ -37,12 +43,15 @@ button calls the same library function as the command beside it, on the same `re
 | Fix outlines: Save corrected mask | (none: drawing needs the app) | `Workspace.save_mask` |
 | Images: More > Import counts... | `recap import-counts IMG FILE` | `Workspace.import_count` |
 | Images: More > Report (processed/reports/) | `recap report` | `Workspace.report` |
+| Results (top bar): the workspace's notebooks (analysis first) | `recap notebook [analysis]` | `notebook.serve`, `notebook.show` |
+| Measure tab: an analysis on the open image, its overlay; Save for this image / Run on every image | `recap modules run MODULE ANALYSIS [IMG] --param K=V` | `notebook_data.run_live`, `overlay`, `ModuleManager.run_analysis` |
+| Tools > Results / Measure notebook, All the workspace's notebooks, Edit or write a notebook... | `recap notebook analysis` / `measure` / `NAME --edit` | `notebook.serve(root, name, edit)`, `notebook.show` |
 | Images: More > Fiji location... | `recap fiji show / set` | `Workspace.fiji`, `fiji.set_default` |
 | Images: More > Your name for counts... | `recap count --by NAME --remember` | `counts.remember_counter_name` |
 | Images: More > Edit settings file | edit `recap.yaml` | |
 | Images: More > Export / Import settings file... (with the model: a .zip) | `recap settings export FILE [--with-model] / import FILE` | `transfer.export_settings`, `import_settings` |
 | Images: Summary | `recap status` (one image) | `Workspace.image` |
-| Tuning: Run tuning, Apply (scored against the manual counts) | `recap tune [--apply-to workspace / batch:NAME]` | `tune.tune`, `tune.apply_tuned` |
+| Tools > Tuning and training > Tuning: Run tuning, Apply (scored against the manual counts) | `recap tune [--apply-to workspace / batch:NAME]` | `tune.tune`, `tune.apply_tuned` |
 | Images: More > Uninstall recap... | `recap uninstall [--all-versions] [--remove-settings] [--remove-model]` | `uninstall.plan`, `uninstall.uninstall` |
 | (start-up details and messages in the terminal; log file) | `recap --log-level DEBUG COMMAND`, `RECAP_LOG_LEVEL` | `logs.configure`, `logs.log_startup` |
 | Training: Train, Compare, Use selected / standard | `recap train`, `recap models compare`, `recap models use` | `train.train`, `train.compare_models`, `Workspace.use_model` |

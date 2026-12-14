@@ -50,6 +50,10 @@ SPEC = "recap-modules.yaml"
 LOCK = "recap-modules.lock"
 LOCK_VERSION = 1
 DEFAULT_PIPELINE = "hsv1-nuclei"
+STANDARD = ("quantify",)
+# Built-in modules every workspace has, recap's standard library of analyses (spots,
+# colocalization, localization): added to a workspace's modules when they are read, so workspaces
+# made before a module joined the list get it too. They cannot be removed.
 
 
 def method_module(method: str) -> str:
@@ -161,6 +165,12 @@ class WorkspaceModules(BaseModel):
     model_config = ConfigDict(extra="forbid")
     pipeline: str = DEFAULT_PIPELINE
     modules: dict[str, Source] = Field(default_factory=lambda: {DEFAULT_PIPELINE: Source(builtin=True)})
+
+    @model_validator(mode="after")
+    def _standard_modules(self) -> WorkspaceModules:
+        for name in STANDARD:
+            self.modules.setdefault(name, Source(builtin=True))
+        return self
 
     @model_validator(mode="after")
     def _pipeline_listed(self) -> WorkspaceModules:

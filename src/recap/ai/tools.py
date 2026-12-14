@@ -95,6 +95,14 @@ def describe_request(tool: str, args: dict) -> str:
             f"run the tests of its draft module {args.get('name')}. This runs code the assistant wrote, on this "
             "computer, with your permissions. To read it first: Modules > Drafts > Review."
         )
+    if tool == "recap_command":
+        return f"run `recap {' '.join(str(a) for a in args.get('args') or [])}` in this workspace's folder"
+    if tool == "write_notebook":
+        lines = len(str(args.get("content", "")).splitlines())
+        return (
+            f"write the notebook {args.get('name')} ({lines} lines) into the workspace's notebooks/ folder. recap "
+            "runs it once to check it (its code runs on this computer); the version it replaces is kept."
+        )
     return f"use {tool} with {args}"
 
 
@@ -322,6 +330,40 @@ def list_modules(ctx: RunContext[Deps]) -> list[dict]:
 
 
 @toolset_builder.tool
+def describe_analyses(ctx: RunContext[Deps], module: str | None = None) -> list[dict]:
+    """Every analysis of the workspace's modules (or of one module) with what it does and its
+    parameters (type, default, description), to choose one and its params for run_analysis."""
+    from recap.modules.manager import ModuleManager
+
+    out = []
+    for name, lm in ModuleManager(ctx.deps.ws.root).load_all().items():
+        if module and name != module:
+            continue
+        for aname, fn in lm.module.analyses.items():
+            params = {}
+            if fn.params is not None:
+                schema = fn.params.model_json_schema()
+                for pname, prop in schema.get("properties", {}).items():
+                    kind = prop.get("type") or " | ".join(
+                        str(a.get("type", a.get("enum", a.get("const", "?")))) for a in prop.get("anyOf", [])
+                    )
+                    params[pname] = {
+                        k: v
+                        for k, v in {
+                            "type": kind or ("one of " + ", ".join(map(str, prop["enum"])) if "enum" in prop else None),
+                            "choices": prop.get("enum"),
+                            "default": prop.get("default"),
+                            "description": prop.get("description"),
+                        }.items()
+                        if v is not None
+                    }
+            out.append({"module": name, "analysis": aname, "description": fn.description, "params": params})
+    if module and not out:
+        raise RecapError(f"no module {module} with analyses in this workspace")
+    return out
+
+
+@toolset_builder.tool
 def run_analysis(
     ctx: RunContext[Deps], module: str, analysis: str, images: list[str], params: dict | None = None
 ) -> list[dict]:
@@ -332,7 +374,20 @@ def run_analysis(
     ws = ctx.deps.ws
     out = ModuleManager(ws.root).run_analysis(ws, module, analysis, [_sha(ws, i) for i in images], params)
     keep = _numbers_only if ctx.deps.policy == "numbers" else (lambda d: d)
-    return [{"image": r["image"], "numbers": keep(r["numbers"]), "table": r.get("table")} for r in out]
+    return [{"image": r["image"], "numbers": keep(r["numbers"]), "table": _table_info(ws, r.get("table"))} for r in out]
+
+
+def _table_info(ws, rel: str | None) -> dict | None:
+    """Where an analysis's table was saved, with its size and columns (not its values)."""
+    if not rel:
+        return None
+    import pandas as pd
+
+    try:
+        t = pd.read_csv(ws.root / rel)
+    except (OSError, ValueError):
+        return {"file": rel}
+    return {"file": rel, "rows": len(t), "columns": [str(c) for c in t.columns]}
 
 
 def _numbers_only(numbers: dict) -> dict:
@@ -442,3 +497,99 @@ def test_draft(ctx: RunContext[Deps], name: str) -> dict:
         except RecapError as e:
             result["enabled"] = f"not enabled: {e}"
     return result
+
+
+# ---- notebooks: the workspace's analyses beyond recap's own ------------------------------------------
+@toolset_builder.tool
+def list_notebooks(ctx: RunContext[Deps]) -> list[dict]:
+    """The workspace's marimo notebooks (notebooks/ folder): recap's analysis (Results) and measure
+    notebooks and the person's own. Analyses that combine or plot results belong in a notebook;
+    new segmentation, counting or per-image measurements belong in a module (create_module_draft)."""
+    from recap import notebook_authoring
+
+    return notebook_authoring.list_notebooks(ctx.deps.ws.root)
+
+
+@toolset_builder.tool
+def read_notebook(ctx: RunContext[Deps], name: str) -> str:
+    """The text of one of the workspace's notebooks (or recap's version of analysis / measure / starter)."""
+    from recap import notebook_authoring
+
+    return notebook_authoring.read(ctx.deps.ws.root, name)
+
+
+@toolset_builder.tool(requires_approval=True)
+def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
+    """Write a whole marimo notebook into the workspace (new, or a changed version of one): recap
+    checks it (marimo check, then a run from top to bottom on this workspace) and saves it only if
+    both pass, keeping the version it replaces; otherwise the errors come back: fix and write it
+    again. Follow the skill write-a-notebook. The person approves each write (its code runs)."""
+    from recap import notebook_authoring
+
+    return notebook_authoring.write(ctx.deps.ws.root, name, content)
+
+
+# ---- recap's command line ----------------------------------------------------------------------------
+# Commands that only look (run without asking); every other one asks the person first.
+LOOK_ONLY = {("status",), ("validate",), ("modules", "list"), ("settings", "show"), ("batch", "list"),
+             ("models", "list"), ("fiji", "show"), ("ai", "drafts", "list"), ("ai", "model", "status")}  # fmt: skip
+# Commands the assistant cannot run: they open windows or servers, sign in, or remove recap itself.
+NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "count", "template"}
+NOT_FOR_THE_AI_AI = {"login", "logout", "setup", "chat", "policy"}  # (recap ai ...: the person's own settings)
+COMMAND_TIMEOUT_S = 1800
+
+
+def _command_kind(args: list[str]) -> str:
+    """ "look", "change" or "refused" for `recap ARGS`."""
+    words = [a for a in args if not a.startswith("-")]
+    if not words:
+        return "look"  # (recap --help, --version)
+    if words[0] in NOT_FOR_THE_AI or (words[0] == "ai" and len(words) > 1 and words[1] in NOT_FOR_THE_AI_AI):
+        return "refused"
+    if "--help" in args or any(tuple(words[: len(k)]) == k for k in LOOK_ONLY):
+        return "look"
+    return "change"
+
+
+@toolset_builder.tool
+def recap_command(ctx: RunContext[Deps], args: list[str]) -> dict:
+    """Run one of recap's own commands on this workspace, as the person would in a terminal (in the
+    workspace's folder): args are the words after `recap`, e.g. ["status"], ["modules", "list"],
+    ["modules", "lock", "--update", "quantify"], ["run", "--out-of-date"], ["report"],
+    ["modules", "run", "quantify", "icp8_signal", "--param", "channel=icp8"]. ["COMMAND", "--help"]
+    shows a command's options. Commands that only look run at once; others ask the person first
+    (say what it will do). Not available: gui, notebook, mcp, count, uninstall, desktop-icon, and the
+    person's own AI settings (ai login/setup/policy). Use the dedicated tools when there is one."""
+    from pydantic_ai.exceptions import ApprovalRequired
+
+    args = [str(a) for a in args]
+    if args[:1] == ["recap"]:
+        args = args[1:]
+    kind = _command_kind(args)
+    if kind == "refused":
+        raise RecapError(f"`recap {' '.join(args)}` is not available to the assistant: ask the person to run it")
+    if kind == "change" and not ctx.tool_call_approved:
+        raise ApprovalRequired()
+    import subprocess
+    import sys
+
+    root = ctx.deps.ws.root
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    import os
+
+    env = {**os.environ, "COLUMNS": "120", "NO_COLOR": "1", "RECAP_LOG_LEVEL": "WARNING"}
+    try:
+        res = subprocess.run(
+            [sys.executable, "-m", "recap", *args],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_S,
+            creationflags=flags,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired:
+        raise RecapError(f"`recap {' '.join(args)}` took longer than {COMMAND_TIMEOUT_S // 60} minutes") from None
+    out = (res.stdout + ("\n" + res.stderr if res.stderr.strip() else "")).strip()
+    return {"command": "recap " + " ".join(args), "exit_code": res.returncode, "output": out[-6000:]}

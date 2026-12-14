@@ -37,6 +37,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {key}":
             return self._send(401, {"error": {"message": "Invalid API Key"}})
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        roles = [m["role"] for m in req["messages"]]
+        if "system" in roles[1:]:  # (as Qwen's chat template: the reason for local.system_first)
+            return self._send(500, {"error": {"code": 500, "message": "System message must be at the beginning.",
+                                              "type": "server_error"}})  # fmt: skip
         tools = [t["function"]["name"] for t in req.get("tools", [])]
         last = req["messages"][-1]
         if last["role"] == "tool":

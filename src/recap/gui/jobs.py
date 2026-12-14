@@ -29,6 +29,7 @@ from qtpy.QtWidgets import (
 
 from recap.errors import ConfigError, RecapError
 from recap.gui import common as C
+from recap.gui import messages
 
 
 class _JobPanel(QWidget):
@@ -287,7 +288,7 @@ class TrainingPanel(_JobPanel):
         src = Path(path)
         if src.name == "config.json":
             src = src.parent
-        use = QMessageBox.question(self, "recap", "Segment the whole workspace with the imported model now?\n"
+        use = messages.question(self, "recap", "Segment the whole workspace with the imported model now?\n"
                                    "(Every image becomes out of date.)") == QMessageBox.StandardButton.Yes  # fmt: skip
         try:
             res = import_model(ws, src, use=use)
@@ -362,12 +363,15 @@ class TrainingPanel(_JobPanel):
         start = self.start.text() or None
         epochs, note, b = self.epochs.value(), self.note.text() or None, self.bridge
         self.busy(True)
-        helper = worker()
+        try:
+            helper = worker(fam)
+        except RecapError as e:
+            return self.log.append(str(e))
         if method is not None:  # a module's method: its own training
             from recap.train import train_method
 
             job = lambda: train_method(ws, method, note=note, progress=b.message.emit)  # noqa: E731
-        elif helper is not None and fam == "stardist":  # TensorFlow stays out of the window's process
+        elif helper is not None:  # TensorFlow / PyTorch stay out of the window's process
 
             def job():
                 return helper.call("train", progress=b.message.emit, workspace=str(ws.root), family=fam,
@@ -414,7 +418,7 @@ class TrainingPanel(_JobPanel):
         if ws is None:
             return
         what = f"v{version}" if version else "the standard model"
-        if QMessageBox.question(self, "recap", f"Segment every image of {ws.root.name} with {what}? "
+        if messages.question(self, "recap", f"Segment every image of {ws.root.name} with {what}? "
                                 "All results become out of date until they are run again.") \
                 != QMessageBox.StandardButton.Yes:  # fmt: skip
             return

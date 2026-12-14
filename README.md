@@ -1,4 +1,4 @@
-# recap 5.6.0
+# recap 5.7.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -29,6 +29,11 @@ only after you agree, and can write new modules (enabled automatically when thei
 or after you review them: you choose when it starts). By default it uses a built-in open model
 that runs on your computer, offline; Claude, Microsoft 365 Copilot, Azure OpenAI, OpenAI,
 Gemini or Ollama can be chosen instead.
+
+For measuring, the built-in module `quantify` counts spots and measures colocalization (pixel-
+and object-based) and nuclear/cytoplasmic localization; [marimo](https://marimo.io) notebooks
+show a workspace's results and let you measure one image interactively; and `recap mcp` lets AI
+apps such as Claude Desktop, Claude Code or VS Code use recap's functions directly.
 
 A **workspace** is a folder of images with one settings file, `recap.yaml`, and one database,
 `recap-data/recap.db`. The command line and the app work on the same workspace and call the same
@@ -82,6 +87,7 @@ the command for every button in the app. **New to recap? Start with the
 | `docs/architecture.md` | Module map and the library interface (for a GUI or scripts) |
 | `docs/output_columns.md` | Every column of every output CSV |
 | `docs/gui.md` | The desktop app: running it, code layout, next steps, useful napari plugins |
+| `src/recap/notebooks/` | marimo notebooks (`recap notebook`): workspace results, measuring one image, a starter |
 | `pyproject.toml` | Package definition; installs the `recap` command; lint settings |
 | `pixi.toml` | pixi project: `default` environment (StarDist) and `cellpose` environment |
 | `config_template.yaml` | Every setting, with comments and defaults (same as `recap template`) |
@@ -121,11 +127,15 @@ Then, in a terminal (on Windows: PowerShell or Windows Terminal) in the unpacked
 cd recap                     # the unpacked folder (recap-<version> from a release zip)
 pixi install                 # default environment: StarDist + Fiji support + desktop app + recap
 pixi run test                # tests, under a minute
-pixi install -e cellpose     # optional: Cellpose environment (CPU PyTorch)
+pixi install -e cellpose     # Cellpose (CPU PyTorch), to choose it as the segmentation model
 ```
 
-Use `pixi run recap ...` (or `pixi run -e cellpose recap ...`), or `pixi shell` and then plain
-`recap ...`. Commit the `pixi.lock` that the first install writes: it covers all three systems,
+Use `pixi run recap ...`, or `pixi shell` and then plain `recap ...`. TensorFlow (StarDist)
+and PyTorch (Cellpose) stay in separate environments, but recap in the default environment
+uses both: Cellpose runs in a helper process with the `cellpose` environment's Python
+(`RECAP_CELLPOSE_PYTHON` names another), so the app's Settings tab (2. Segmentation > Model) and
+`segmentation.method: cellpose` work from the default environment once `pixi install -e cellpose`
+has run. Commit the `pixi.lock` that the first install writes: it covers all three systems,
 so every machine gets the same packages.
 
 **Windows notes.** Keep the project in a short path such as `C:\Users\you\recap`: TensorFlow
@@ -152,6 +162,27 @@ direnv allow
 use `pixi shell -e cellpose` or `pixi run -e cellpose ...` as above. On Windows, use
 `pixi shell` instead.)
 
+### recap Setup (the easiest; online or from a flash drive)
+
+Each GitHub Release has a small installer app per system: `recap-setup-windows.exe`,
+`recap-setup-macos.zip` (*recap Setup.app*) and `recap-setup-linux`. Run it, tick what you want
+(recap always; Cellpose and its weights, the assistant's AI model, Fiji) and press **Install**. It
+downloads what is missing into a **kit**, the folder `recap-kit/` next to itself (each file checked
+against its SHA-256, interrupted downloads resumed), runs recap's own installer, installs the AI
+model, Cellpose's weights and Fiji, and tells recap where Fiji is.
+
+**For computers without internet:** tick the systems under *Download for offline use* (Windows,
+Mac, Linux), press **Download for offline use**, then **Copy to a flash drive...**: it copies the
+kit and the Setup app for each of those systems. On the other computer, run Setup from the drive:
+it installs from the kit, with no internet. The kit for one system with everything is about
+8 GB (recap 1.4, Cellpose 1.5, its weights 1.2, the AI model 3, Fiji 0.6).
+
+From a terminal: `recap-setup --download --system win-64 --system osx-arm64`, `--install
+[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,ai-model,...` to choose). The
+app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, right-click *recap
+Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
+built with PyInstaller by `packaging/setup/build.py`).
+
 ### Offline bundle (flash drive)
 
 For computers without pixi or internet: each GitHub Release has one zip per system
@@ -168,6 +199,14 @@ and takes a few minutes. It needs about 12 GB free while installing (7 GB once i
 3 GB for the AI model). Build a bundle yourself with `pixi run bundle win-64` (or `osx-arm64`,
 `linux-64`; any system can build any of them) and the model's parts with `pixi run bundle
 ai-model`, into `dist/`.
+
+**Cellpose** comes as a second zip per system, `recap-<version>-<system>-cellpose.zip` (PyTorch
+and Cellpose-SAM; together with recap's bundle it would be over 2 GiB). Unzip it next to the
+bundle before installing and the installer adds it (into the install folder's `cellpose/`); or add
+it later with its own **Install Cellpose.bat** / `install-cellpose.sh`. `recap cellpose` checks
+that it runs. Cellpose-SAM's weights (about 1.1 GB) download once on first use, unless the add-on
+was built with them (`pixi run bundle cellpose win-64 --with-weights`, for flash drives). Build the
+add-on with `pixi run bundle cellpose <system>`.
 
 ### pip + venv (tested with Python 3.13 on Linux)
 
@@ -217,7 +256,7 @@ A typical comparison of StarDist, Cellpose and manual counting:
 ```bash
 # 1. run both methods on the same images
 pixi run recap run examples                 # -> examples/processed/runs/<date>/ and processed/.../<image>/
-pixi run -e cellpose recap run examples --settings examples/other_settings/cellpose.yaml
+pixi run recap run examples --settings examples/other_settings/cellpose.yaml
                                             # -> examples/processed/comparisons/results_cellpose/
 
 # 2. count by hand: recap opens Fiji; counts go into examples/recap-data/recap.db
@@ -496,18 +535,22 @@ pixi run recap desktop-icon              # desktop icon that opens the app
 ![The recap window](docs/images/window.png)
 
 One window: the image on the left (drawn by [napari](https://napari.org), with only what
-counting and correcting need), and six tabs on the right. Ctrl+1 to Ctrl+6 switch tabs; Ctrl+Z
+counting and correcting need), and seven tabs on the right. Ctrl+1 to Ctrl+7 switch tabs; Ctrl+Z
 undoes the last point or outline edit. Under the image: the **Show** bar (a lock that stops
 panning and zooming, the outline width, each stain, brightness) and a legend of the colours. The [user guide](docs/guide/README.md) shows each tab
 with its buttons numbered.
 
 - **Top bar**: **Add images** (files or a folder; asks which batch, or makes a new one),
-  **Tuning and training** (their own window), **Modules**, **Assistant**, and ◀ the image
-  list ▶.
+  **Tools** (Tuning and training, Modules, the notebooks), **Results** (the workspace's results
+  and your analyses: marimo notebooks in a window of their own), **Assistant**, **Method**, and ◀
+  the image list ▶. Above the tabs: the latest message, and **History** for every message of the
+  session.
+- **Measure**: an analysis on the open image, its options as controls, its result next to an
+  overlay on the image (cells, objects, spots); Save for this image, or Run on every image.
 - **Images**: the workspace (Open... / New..., recent workspaces), the image table (filter: out
-  of date, not counted, no corrected mask), **Run selected / Run out-of-date / Run all**, Set
-  batch, Summary, and More: batches, import counts, report, Fiji location, your name, edit
-  recap.yaml. Right-click a row: open, run, set batch, set channels (which channel is DAPI / ICP8,
+  of date, not counted, no corrected mask), **Run out-of-date** (its arrow: selected images, or
+  all), Set batch, Summary, and More: open, batches, ignore, rescan, import counts, report, your
+  name, Fiji location, recap.yaml, export / import settings. Right-click a row: open, run, set batch, set channels (which channel is DAPI / ICP8,
   per image, batch or workspace), ignore, summary, count in Fiji, show its files, copy the path,
   delete. A banner says when the open image's results are out of date, with **Run this image**.
   Outlines are magenta for VRC+ nuclei and cyan for VRC−.
@@ -532,7 +575,8 @@ napari with recap's docked panels) for anything the window does not cover. See
 
 Every workspace has `recap-modules.yaml` (the modules it uses, and its active counting method)
 and `recap-modules.lock` (their exact versions, commits and content hashes, written by recap).
-New workspaces get the built-in `hsv1-nuclei`, so nothing changes until you add a module.
+New workspaces get the built-in `hsv1-nuclei`, so nothing changes until you add a module, and
+every workspace also has the built-in `quantify` (measurements, below).
 
 **Counting methods.** Every pipeline of a module is a counting method next to recap's own; an
 image can be counted by several, and each keeps its own counts, states, outlines (in the image's
@@ -558,15 +602,102 @@ recap modules use-pipeline NAME                     # the active counting method
 recap modules new NAME; recap modules test NAME; recap modules release NAME 1.0.0; recap modules publish NAME OWNER/REPO
 ```
 
-The app has the same in **Modules** (top bar). Modules are Python code that runs on your
+The app has the same in **Tools > Modules**. Modules are Python code that runs on your
 computer: add them only from people you trust. Writing one: [`docs/modules.md`](docs/modules.md);
 using them: [guide page 9](docs/guide/09-modules-and-assistant.md).
+
+## Measurements: spots, colocalization, localization
+
+Every workspace also has the built-in module `quantify` (part of recap: it cannot be removed).
+Its analyses measure one image's channels inside recap's nuclei, or inside cells (each nucleus
+grown by `ring_px`, optionally kept inside a cell channel's foreground):
+
+| Analysis | Question | Per object (table) |
+|---|---|---|
+| `spots` | How many puncta of a channel per nucleus or cell? | `n_spots`, spot intensity |
+| `spot_positions` | Where are the spots: inside the nucleus, near its edge, in the cytoplasm? | distance to the nuclear edge (negative inside), px or µm |
+| `colocalization` | Do two channels' intensities go together (pixel-based)? | Pearson, Spearman, Manders M1/M2 (Costes, Otsu or no thresholds), overlap, Li's ICQ, optional Costes p-value |
+| `object_colocalization` | How many of A's objects sit on B's (object-based)? | per cell: fraction of A colocalized, Jaccard, Dice, optional expected fraction and p-value from random placements |
+| `localization` | Nuclear or cytoplasmic? | nucleus and cytoplasm means, N/C ratio, fraction nuclear |
+| `radial_profile` | How does a signal change from the nuclear edge outwards? | mean intensity per distance bin |
+| `icp8_signal` | How much ICP8 (or any channel) in each nucleus, VRC+ vs VRC-, and in the whole image; how much inside nuclei? | per nucleus: area, mean, integrated, VRC+; numbers: total, mean, positive area, share in nuclei and in VRC+ nuclei |
+| `icp8_map` | Where is the ICP8 in the image? | per tile: mean, positive fraction, nuclei and VRC+ nuclei |
+| `icp8_around_infected` | How far does ICP8 reach from the infected nuclei? | mean signal by distance from the nearest VRC+ nucleus; the half fall-off distance |
+
+```bash
+recap modules run quantify spots --param channel=icp8 --param k=5
+recap modules run quantify colocalization --param channel_a=icp8 --param channel_b=marker --param randomizations=100
+recap modules run quantify localization --param channel=icp8 --param ring_px=8
+```
+
+Backgrounds are subtracted from outside the cells by default (`background=outside`). `spots`
+(Laplacian of Gaussian, threshold = median + k·MAD) is for punctate signal: on large, flat
+compartments it also finds "spots" along their edges, so measure those with
+`object_colocalization --param objects=otsu`, `localization`, or recap's own VRC call. Which
+analysis for which question, and good practice: the skill file
+`src/recap/modules/builtin/quantify/skills/measure-spots-and-colocalization/SKILL.md`. The same
+functions are plain Python for scripts and notebooks (`recap.quantify`).
+
+## Results and your own analyses (marimo notebooks)
+
+recap's app does the image work (segmenting, counting, correcting, and the Measure tab's preview
+of an analysis on one image). Everything about results is a [marimo](https://marimo.io) notebook,
+so analysis code and plots live in one place: reactive (change a control and what depends on it
+updates), stored as plain Python files in the workspace's `notebooks/` folder, runnable as
+scripts. The app's **Results** button opens them in a window of their own (one local notebook
+server per workspace, stopped when recap closes).
+
+- **analysis** (the Results notebook): counts and % VRC+ by batch, recap against the manual
+  counts; **nuclei, infected nuclei and ICP8 across the images** (one row per image, the lab's
+  standard question; a button measures ICP8 on the images that lack it); for one image, its
+  nuclei coloured by ICP8 (click one to see its numbers), the ICP8 map and its fall-off around
+  infected nuclei; every saved analysis, plotted by batch; CSV downloads.
+- **measure**: one image, any analysis, its options as controls.
+- **Your own**: Tools > *Edit or write a notebook...*, or ask the Assistant (or an AI app
+  through `recap mcp`) for one: it writes the notebook, recap checks it (marimo check, then a run
+  on the workspace) and saves it only if it works, keeping the version it replaces.
+  `recap.widgets.image_view` puts the image with clickable nuclei in a notebook, linked to any
+  table (`view.value["selected"]`).
+
+```bash
+recap notebook                        # the notebooks of the workspace
+recap notebook analysis -w WORKSPACE  # results: % VRC+ by batch, recap vs manual counts, every saved analysis, CSV downloads
+recap notebook measure                # one image: choose an analysis and its settings, see the result and an overlay, save it or run it on every image
+recap notebook my-analysis --edit     # your own notebook (starts from a template), opened for editing
+recap notebook analysis --reset       # back to recap's version (yours is kept in notebooks/.kept/)
+```
+
+Notebooks are copied into the workspace's `notebooks/` folder the first time, so your edits stay
+with the workspace. In your own notebooks, `recap.notebook_data` reads a workspace (`images`,
+`load_analysis`, `image_context`, `run_live`, `overlay`), `recap.quantify` measures, and
+`recap.widgets` shows the image. `--edit --mcp` also lets an AI app work in the notebook
+(marimo's MCP server).
+
+## Using recap from an AI app (MCP)
+
+`recap mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server: Claude
+Desktop, Claude Code, VS Code (Copilot) and other MCP apps can then use a workspace through
+recap's own functions, as the assistant does: workspace overview, images, settings, nucleus and
+image statistics, modules and their analyses (`describe_analyses` gives every option),
+`run_analysis`, and (unless `--read-only`) changing settings and running images. recap's skill
+files are offered as resources (`recap://skills/...`).
+
+```bash
+recap mcp WORKSPACE --config              # prints the setup for Claude Desktop, Claude Code and VS Code
+claude mcp add recap -- recap mcp WORKSPACE --read-only   # e.g. Claude Code, read-only
+```
+
+What the AI may see follows the workspace's AI policy (`recap ai policy`; numbers only by
+default: image previews only with `previews` or `anything`). The AI app's own settings decide
+which of its tool calls need your approval; tools are marked read-only, writes-results or
+changes-the-workspace so that it can ask.
 
 ## Assistant
 
 **Assistant** (top bar), or `recap ai chat`, is a chat with an AI that reads the workspace
-through recap's own functions (settings, counts, measurements, modules). It asks before it
-changes settings or runs images. It can write a new module, or change one it wrote, as a draft
+through recap's own functions (settings, counts, measurements, modules) and can run recap's
+commands. It asks before it changes settings, runs images or runs a command that changes
+anything. It can write a new module, or change one it wrote, as a draft
 (`modules/drafts/`): when it starts, recap asks whether to **enable it automatically once its
 tests pass** (no code review needed) or to **let you review it first** (then it also asks before
 running the draft's tests, since they run its code).

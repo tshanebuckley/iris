@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -366,6 +367,11 @@ def server_version(timeout: float = 60) -> str:
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RecapError(f"llama-server ({cmd[-1]}) does not run on this computer: {e}") from e
     out = (res.stdout + res.stderr).strip()
+    if res.returncode in (0xC0000135, -0x3FFFFECB):  # Windows: STATUS_DLL_NOT_FOUND
+        raise RecapError(
+            f"llama-server ({cmd[-1]}) does not run on this computer: a library (DLL) it needs is missing. "
+            "Update recap's environment (pixi install), or report it with recap's version."
+        )
     if res.returncode != 0:
         raise RecapError(
             f"llama-server ({cmd[-1]}) does not run on this computer (exit {res.returncode}): {out[-500:]}"
@@ -456,7 +462,52 @@ def build_model(context: int = CONTEXT):
             ensure_started(srv)
             return super().request_stream(*a, **k)
 
-    return _Local(OpenAIChatModel(MODEL.name, provider=OpenAIProvider(base_url=srv.base_url, api_key=srv.key)))
+    import httpx
+    from openai import AsyncOpenAI
+
+    http = httpx.AsyncClient(transport=SystemFirst(), timeout=httpx.Timeout(600, connect=10))
+    provider = OpenAIProvider(openai_client=AsyncOpenAI(base_url=srv.base_url, api_key=srv.key, http_client=http))
+    return _Local(OpenAIChatModel(MODEL.name, provider=provider))
+
+
+def system_first(messages: list[dict]) -> list[dict]:
+    """The conversation with one system message, first: Qwen's chat template refuses a system
+    message anywhere else ("System message must be at the beginning"), and Pydantic AI sends one
+    per instruction (recap's, each skill's), some after the first question."""
+
+    def text(m: dict) -> str:
+        c = m.get("content")
+        if isinstance(c, list):
+            return "\n".join(p.get("text", "") for p in c if isinstance(p, dict))
+        return c or ""
+
+    system = [text(m) for m in messages if m.get("role") in ("system", "developer")]
+    rest = [m for m in messages if m.get("role") not in ("system", "developer")]
+    joined = "\n\n".join(s for s in system if s.strip())
+    return ([{"role": "system", "content": joined}] if joined else []) + rest
+
+
+try:
+    import httpx as _httpx
+
+    class SystemFirst(_httpx.AsyncBaseTransport):
+        """Rewrites chat requests to the built-in model with system_first()."""
+
+        def __init__(self, inner: _httpx.AsyncBaseTransport | None = None):
+            self.inner = inner or _httpx.AsyncHTTPTransport()
+
+        async def handle_async_request(self, request: _httpx.Request) -> _httpx.Response:
+            if request.method == "POST" and request.url.path.endswith("/chat/completions"):
+                body = json.loads(await request.aread() or b"{}")
+                body["messages"] = system_first(body.get("messages", []))
+                headers = {k: v for k, v in request.headers.items() if k.lower() != "content-length"}
+                request = _httpx.Request("POST", request.url, headers=headers, json=body)
+            return await self.inner.handle_async_request(request)
+
+        async def aclose(self) -> None:
+            await self.inner.aclose()
+except ImportError:  # (httpx comes with the assistant's packages)
+    SystemFirst = None  # type: ignore[assignment,misc]
 
 
 async def _start(srv: LocalServer) -> None:

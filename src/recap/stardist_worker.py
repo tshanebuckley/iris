@@ -13,6 +13,12 @@ stops) and gets the labels back. Training from the app runs there too (`Worker.c
 with its progress messages passed back. The command line keeps running StarDist in its own process,
 as before (no window, none of these problems).
 
+Cellpose (PyTorch) runs the same way, in a helper process of its own: in the app always, and
+from the command line when this Python has no Cellpose. TensorFlow and PyTorch live in separate
+pixi environments (`default` and `cellpose`), so that helper is started with the `cellpose`
+environment's Python (next to this one, in .pixi/envs/), or $RECAP_CELLPOSE_PYTHON: one
+installation offers both models, and the Settings tab chooses between them.
+
 Protocol: pickled frames on the worker's stdin / stdout, each a length (8 bytes) and the pickle. A
 request is {"op": ..., ...}; the worker answers {"progress": text} frames, then {"ok": result} or
 {"error": text, "traceback": text}. stdout is kept for the frames: everything printed (StarDist and
@@ -59,13 +65,61 @@ class WorkerError(RuntimeError):
     """The helper process stopped, or the work it was given failed."""
 
 
+def cellpose_python() -> str | None:
+    """A Python with Cellpose: this one, $RECAP_CELLPOSE_PYTHON, or the `cellpose` pixi environment
+    next to this one; None if there is none."""
+    import importlib.util
+
+    if importlib.util.find_spec("cellpose") is not None:
+        return sys.executable
+    given = os.environ.get("RECAP_CELLPOSE_PYTHON")
+    if given:
+        return given if Path(given).is_file() else None
+    exe = "python.exe" if sys.platform == "win32" else "bin/python"
+    here = Path(sys.prefix).parent
+    places = [
+        here / "cellpose" / "env" / exe
+    ]  # an installed recap: <install>/env and the add-on's <install>/cellpose/env
+    if here.name == "envs":  # pixi: .pixi/envs/default next to .pixi/envs/cellpose
+        places += [here / "cellpose" / exe, here / "cellpose-helper" / exe]
+    return next((str(p) for p in places if p.is_file()), None)
+
+
+def environment_of(python: str, env: dict[str, str]) -> dict[str, str]:
+    """The variables for running another environment's Python: its own folders first on PATH (its
+    libraries, not this environment's: PyTorch's DLLs on Windows), CONDA_PREFIX set to it."""
+    exe = Path(python)
+    prefix = exe.parent if sys.platform == "win32" else exe.parent.parent
+    if sys.platform == "win32":
+        dirs = [prefix, prefix / "Library" / "mingw-w64" / "bin", prefix / "Library" / "usr" / "bin",
+                prefix / "Library" / "bin", prefix / "Scripts"]  # fmt: skip
+    else:
+        dirs = [prefix / "bin"]
+    out = {**env, "CONDA_PREFIX": str(prefix)}
+    out["PATH"] = os.pathsep.join([str(d) for d in dirs] + [env.get("PATH", "")])
+    for k in ("PYTHONHOME", "PIXI_ENVIRONMENT_NAME"):
+        out.pop(k, None)
+    return out
+
+
+NO_CELLPOSE = (
+    "Cellpose is not installed with this recap. An installed recap: run the Cellpose add-on's installer "
+    "(recap-<version>-<system>-cellpose.zip from the release). With pixi: `pixi install -e cellpose` (once). "
+    "Or set RECAP_CELLPOSE_PYTHON to a Python that has cellpose and recap."
+)
+
+
 class Worker:
     """The client: one helper process, used by one request at a time."""
 
-    def __init__(self) -> None:
+    def __init__(self, family: str = "stardist", python: str | None = None) -> None:
+        self.family = family
+        self.python = python or sys.executable
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
-        self.log_path = Path(tempfile.gettempdir()) / LOG_NAME
+        self.log_path = Path(tempfile.gettempdir()) / (
+            LOG_NAME if family == "stardist" else f"recap_{family}_worker.log"
+        )
 
     def _start(self) -> subprocess.Popen:
         if self._proc is not None and self._proc.poll() is None:
@@ -74,12 +128,15 @@ class Worker:
         err = self.log_path.open("ab")
         env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         env.pop("GALLIUM_DRIVER", None)  # (the helper draws nothing)
+        if Path(self.python).resolve() != Path(sys.executable).resolve():
+            env = environment_of(self.python, env)
         self._proc = subprocess.Popen(
-            [sys.executable, "-m", "recap.stardist_worker"],
+            [self.python, "-m", "recap.stardist_worker"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=env, creationflags=flags,
         )  # fmt: skip
         err.close()
-        log.info("StarDist helper process started (pid %s; log %s)", self._proc.pid, self.log_path)
+        log.info("%s helper process started (pid %s; log %s)", "StarDist" if self.family == "stardist" else
+                 self.family.capitalize(), self._proc.pid, self.log_path)  # fmt: skip
         return self._proc
 
     def call(self, op: str, progress: Callable[[str], None] | None = None, **kwargs) -> Any:
@@ -128,22 +185,46 @@ class Worker:
         self._proc = None
 
 
-_WORKER: Worker | None = None
+_WORKER: Worker | None = None  # StarDist's (the app)
+_CELLPOSE: Worker | None = None
 
 
 def use_worker(on: bool = True) -> Worker | None:
-    """From now on, run StarDist in the helper process (the app calls this at start)."""
-    global _WORKER
+    """From now on, run StarDist (and Cellpose) in helper processes (the app calls this at start)."""
+    global _WORKER, _CELLPOSE
     if on and _WORKER is None:
         _WORKER = Worker()
-    elif not on and _WORKER is not None:
-        _WORKER.stop()
-        _WORKER = None
+    elif not on:
+        for w in (_WORKER, _CELLPOSE):
+            if w is not None:
+                w.stop()
+        _WORKER = _CELLPOSE = None
     return _WORKER
 
 
-def worker() -> Worker | None:
-    return _WORKER
+def worker(family: str = "stardist") -> Worker | None:
+    """The helper process for a model family, or None to run it in this process."""
+    return _WORKER if family == "stardist" else cellpose_worker()
+
+
+def cellpose_worker() -> Worker | None:
+    """Cellpose's helper process: in the app always; elsewhere only when this Python has no Cellpose
+    (then the `cellpose` environment's). None: run Cellpose here."""
+    global _CELLPOSE
+    import importlib.util
+
+    if _CELLPOSE is not None:
+        return _CELLPOSE
+    here = importlib.util.find_spec("cellpose") is not None
+    if here and _WORKER is None:
+        return None
+    python = cellpose_python()
+    if python is None:
+        from recap.errors import RecapError
+
+        raise RecapError(NO_CELLPOSE)
+    _CELLPOSE = Worker("cellpose", python)
+    return _CELLPOSE
 
 
 # ---- the helper process ---------------------------------------------------------------------------------
@@ -158,6 +239,31 @@ def _predict(req: dict) -> Any:
     import numpy as np
 
     return lab.astype(np.int32)
+
+
+def _versions() -> dict:
+    """Cellpose's helper: what it runs with (imports Cellpose and PyTorch, as segmenting would)."""
+    import cellpose
+    import torch
+
+    from recap import __version__
+
+    weights = Path.home() / ".cellpose" / "models" / "cpsam"
+    version = getattr(cellpose, "__version__", None)
+    if version is None:
+        from importlib.metadata import version as _v
+
+        version = _v("cellpose")
+    return {"python": sys.executable, "recap": __version__, "cellpose": version, "torch": torch.__version__,
+            "gpu": bool(torch.cuda.is_available()), "weights": str(weights) if weights.is_file() else None}  # fmt: skip
+
+
+def _cellpose(req: dict) -> Any:
+    import numpy as np
+
+    from recap.segment import cellpose_model
+
+    return cellpose_model(req["model"]).eval(req["img"], diameter=req["diameter"])[0].astype(np.int32)
 
 
 def _train(req: dict, progress: Callable[[str], None]) -> Any:
@@ -187,9 +293,14 @@ def serve(inp=None, out=None) -> None:
         try:
             op = req.get("op")
             if op == "ping":
-                result: Any = {"pid": os.getpid(), "tensorflow_loaded": "tensorflow" in sys.modules}
+                result: Any = {"pid": os.getpid(), "tensorflow_loaded": "tensorflow" in sys.modules,
+                               "torch_loaded": "torch" in sys.modules, "python": sys.executable}  # fmt: skip
             elif op == "predict":
                 result = _predict(req)
+            elif op == "cellpose":
+                result = _cellpose(req)
+            elif op == "versions":
+                result = _versions()
             elif op == "train":
                 result = _train(req, lambda text: _send(out, {"progress": text}))
             elif op == "fail":  # (tests)

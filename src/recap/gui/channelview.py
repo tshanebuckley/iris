@@ -480,7 +480,7 @@ class ChannelPage(QWidget):
             labels, table, source, marks = None, None, "", {}
             self.counts.setText(str(e))
         if labels is None:
-            self.mask_src.setText("No mask yet: run the image first (Images tab > Run selected).")
+            self.mask_src.setText("No mask yet: run the image first (Images tab: Run > Run selected images).")
             self.counts.setText("")
             return
         if source.startswith("corrected"):

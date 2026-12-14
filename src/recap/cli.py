@@ -4,6 +4,7 @@ done by the library modules (see docs/architecture.md)."""
 from __future__ import annotations
 
 import datetime as dt
+import os
 import sys
 from pathlib import Path
 from typing import Annotated
@@ -794,6 +795,32 @@ def compare(
     compare_runs(run_a, run_b, names, iou, out)
 
 
+@app.command("cellpose")
+def cellpose_check() -> None:
+    """Check that Cellpose runs here: where it is, its versions, its weights.
+
+    Cellpose (PyTorch) runs in a helper process with its own Python: an installed recap's Cellpose
+    add-on, pixi's `cellpose` environment, or $RECAP_CELLPOSE_PYTHON. This starts it once and asks it
+    which versions it runs.
+    """
+    from recap.stardist_worker import NO_CELLPOSE, Worker, WorkerError, cellpose_python
+
+    python = cellpose_python()
+    if python is None:
+        _fail(NO_CELLPOSE)
+    helper = Worker("cellpose", python)
+    try:
+        info = helper.call("versions")
+    except WorkerError as e:
+        _fail(f"Cellpose does not run with {python}: {e}")
+    finally:
+        helper.stop()
+    typer.echo(
+        f"Cellpose {info['cellpose']} (PyTorch {info['torch']}, {'GPU' if info['gpu'] else 'CPU'}) runs: {python}"
+    )
+    typer.echo(f"Cellpose-SAM weights: {info['weights'] or 'not here yet (downloaded once, on first use)'}")
+
+
 # ---------------------------------------------------------------- desktop app
 @app.command()
 def gui(
@@ -807,6 +834,14 @@ def gui(
     napari: Annotated[
         bool, typer.Option("--napari", help="Full napari with recap's panels docked (all of napari's tools).")
     ] = False,
+    foreground: Annotated[
+        bool,
+        typer.Option(
+            "--foreground",
+            help="Windows: keep the app attached to this terminal (its messages here) until it closes. By default "
+            "the app runs on its own, with no terminal window.",
+        ),
+    ] = False,
 ) -> None:
     """Open the recap desktop app.
 
@@ -816,6 +851,12 @@ def gui(
     with recap's panels instead. Only one copy of the app runs at a time: starting it again
     brings the open window to the front.
     """
+    if sys.platform == "win32" and not foreground and os.environ.get("RECAP_GUI_CHILD") != "1":
+        from recap.gui.launch import start_detached
+
+        start_detached(path, napari)
+        typer.echo("recap opens in its own window. Its messages: logs\\recap.log in recap's settings folder.")
+        return
     try:
         from recap.gui.app import run as run_app
     except ImportError as e:
@@ -1424,6 +1465,80 @@ app.add_typer(modules_app, name="modules", help="Modules: what a workspace count
 from recap.cli_ai import ai_app  # noqa: E402
 
 app.add_typer(ai_app, name="ai", help="The assistant: chat about a workspace, sign in, data policy, module drafts.")
+
+
+@app.command("mcp")
+def mcp_cmd(
+    workspace: Annotated[
+        Path | None, typer.Argument(help="The workspace to serve (default: none; the client opens one).")
+    ] = None,
+    read_only: Annotated[
+        bool, typer.Option("--read-only", help="Leave out the tools that change settings or count images.")
+    ] = False,
+    config: Annotated[
+        bool, typer.Option("--config", help="Print what to give Claude Desktop, Claude Code or VS Code, and stop.")
+    ] = False,
+) -> None:
+    """Let AI assistants work with a workspace: an MCP server (Claude Desktop, Claude Code, VS Code...).
+
+    The client starts it (stdio) and asks you before each tool call that changes something; your
+    data policy (`recap ai policy`) decides whether image previews may be sent. Same tools as
+    recap's own assistant, plus recap's skills as resources."""
+    import json
+
+    from recap import mcp_server
+
+    if workspace is not None and not (Path(workspace) / "recap.yaml").is_file():
+        _fail(f"{workspace} is not a recap workspace (no recap.yaml): `recap init {workspace}` makes one")
+    if config:
+        c = mcp_server.client_config(workspace, read_only=read_only)
+        quoted = " ".join([json.dumps(c["command"])] + [json.dumps(a) for a in c["args"]])
+        typer.echo("Claude Desktop (Settings > Developer > Edit Config), in mcpServers:")
+        typer.echo(json.dumps({"recap": c}, indent=2))
+        typer.echo("\nClaude Code:\n  claude mcp add recap -- " + quoted)
+        typer.echo("\nVS Code (.vscode/mcp.json), in servers:")
+        typer.echo(json.dumps({"recap": {"type": "stdio"} | c}, indent=2))
+        return
+    mcp_server.serve(workspace, read_only=read_only)
+
+
+@app.command("notebook")
+def notebook_cmd(
+    name: Annotated[
+        str | None, typer.Argument(help="analysis, measure, or your own (a new name starts from the starter).")
+    ] = None,
+    workspace: Annotated[Path, typer.Option("--workspace", "-w", help="Workspace (default: current folder's).")] = Path(
+        "."
+    ),
+    edit: Annotated[bool, typer.Option("--edit", help="Open it to change (marimo edit), not as an app.")] = False,
+    mcp: Annotated[bool, typer.Option("--mcp", help="With --edit: let an AI assistant see it (marimo's MCP).")] = False,
+    reset: Annotated[bool, typer.Option("--reset", help="Take recap's version again (yours is kept, dated).")] = False,
+    port: Annotated[int | None, typer.Option(help="Port to serve it on (default: marimo's).")] = None,
+    no_browser: Annotated[bool, typer.Option("--no-browser", help="Do not open a browser.")] = False,
+) -> None:
+    """Open a marimo notebook of a workspace: analysis (results across images: plots, tables, CSV),
+    measure (try an analysis on one image, then save it or run it on all), or your own.
+
+    recap's notebooks are copied to <workspace>/notebooks/ the first time, so your changes stay
+    with the workspace. Without a name: lists them. Stop it with Ctrl+C."""
+    from recap import notebook
+    from recap.workspace import workspace_root
+
+    root = workspace_root(workspace)
+    if name is None:
+        for k, what in notebook.available(root).items():
+            typer.echo(f"  {k:<12} {what}")
+        typer.echo("\nOpen one: recap notebook NAME  (--edit to change it; a new name starts from the starter)")
+        return
+    try:
+        if reset:
+            notebook.prepare(root, name, reset=True)
+        path = notebook.prepare(root, name)
+        typer.echo(f"{path} ({'editing' if edit else 'app'}); stop with Ctrl+C.")
+        code = notebook.launch(root, name, edit=edit, mcp=mcp, port=port, browser=not no_browser)
+    except RecapError as e:
+        _fail(str(e))
+    raise typer.Exit(code or 0)
 
 
 def _fiji_location(workspace: Path | None):

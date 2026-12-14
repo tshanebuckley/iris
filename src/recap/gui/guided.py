@@ -31,6 +31,7 @@ from qtpy.QtWidgets import (
 from recap.config import PipelineConfig
 from recap.errors import RecapError
 from recap.gui import common as C
+from recap.gui import messages
 
 SAVE_HELP = {
     "workspace": "Every image in the workspace, unless its batch or the image sets its own value. "
@@ -64,6 +65,7 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("normalization.vrc_range", "ICP8 range (min, max)", "range", 0, 65535, 1, nullable=True),
     ]),
     ("2. Segmentation", [
+        Param("segmentation.method", "Model", "choice", choices=("stardist", "cellpose", "classical")),
         Param("segmentation.prob_thresh", "StarDist threshold", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.nms_thresh", "StarDist overlap", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.diameter", "Nucleus diameter (px)", "float", 5, 200, 1),
@@ -95,6 +97,11 @@ HELP = {  # tooltips: what each setting does, in plain words
     ),
     "normalization.vrc_range": (
         "ICP8 values mapped to dark and bright. Fix it per imaging session from an infected control; off = per image."
+    ),
+    "segmentation.method": (
+        "What finds the nuclei: StarDist (recap's default for dense tissue), Cellpose (Cellpose-SAM, often better "
+        "on irregular or touching nuclei; slower without a GPU) or classical thresholding. Thresholds and overlap "
+        "below are StarDist's; the diameter is used by Cellpose and classical."
     ),
     "segmentation.prob_thresh": (
         "How sure the model must be that something is a nucleus. Lower finds more (and more false ones)."
@@ -509,7 +516,7 @@ class GuidedPage(QWidget):
         ws = C.STATE.workspace
         if self.sha is None:
             return
-        if QMessageBox.question(self, "recap", "Remove this image's own settings?") != QMessageBox.StandardButton.Yes:
+        if messages.question(self, "recap", "Remove this image's own settings?") != QMessageBox.StandardButton.Yes:
             return
         stale_before = _out_of_date(ws)
         ws.set_level_settings("image", self.sha, {})
@@ -527,4 +534,4 @@ def _newly_stale(ws, before: set[str]) -> str:
     if not new:
         return ""
     return (f" {len(new)} image(s) are now out of date (their counts were made with the old settings): "
-            "Run out-of-date to count them again.")  # fmt: skip
+            "Run out-of-date (Images tab) to count them again.")  # fmt: skip

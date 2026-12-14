@@ -42,6 +42,9 @@ dependencies = [
     "anthropic>=1.15,<3",
     "openai>=3.50,<4",
     "pydantic-ai-harness>=0.77,<0.78",
+    "mcp>=2.3,<3",                   # `recap mcp` (src/recap/mcp_server.py)
+    "marimo>=0.26,<0.27",            # `recap notebook` (src/recap/notebooks)
+    "anywidget>=0.9.9",              # notebook widgets (src/recap/widgets.py)
 ]
 
 [project.optional-dependencies]
@@ -71,6 +74,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP"]
+per-file-ignores = { "src/recap/notebooks/*.py" = ["B018"] }  # (marimo shows a cell's last expression)
 ignore = [
     "B905",   # zip() without strict=: lengths are equal by construction throughout
     "E741",   # single-letter names such as l are used for labels in image code

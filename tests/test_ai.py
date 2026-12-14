@@ -104,7 +104,14 @@ def test_the_data_policy_decides_whether_pixels_leave(ws):
 def test_skills_of_recap_and_of_the_modules(ws):
     out = gather_skills(ws)
     names = sorted(p.name for p in out.iterdir())
-    assert names == ["hsv1-nuclei-check-a-count", "hsv1-nuclei-count-hsv1-nuclei", "recap-basics", "write-a-module"]
+    assert names == [
+        "hsv1-nuclei-check-a-count",
+        "hsv1-nuclei-count-hsv1-nuclei",
+        "quantify-measure-spots-and-colocalization",
+        "recap-basics",
+        "write-a-module",
+        "write-a-notebook",
+    ]
     text = (out / "hsv1-nuclei-count-hsv1-nuclei" / "SKILL.md").read_text(encoding="utf-8")
     assert "name: hsv1-nuclei-count-hsv1-nuclei" in text
     import warnings
@@ -373,6 +380,8 @@ def test_the_built_in_model_runs_in_llama_server_and_the_assistant_uses_it(ws, s
         assert flag["--host"] == "127.0.0.1" and flag["--reasoning"] == "off" and flag["-np"] == "1"
         assert flag["-m"] == str(local.find_model()) and "--offline" in args and len(flag["--api-key"]) == 32
         assert any("workspace_overview" in e for e in s.events) and local.status()["running"]
+        # a second question: Qwen's template takes one system message, first (local.system_first)
+        assert s.send("And now?") == "The workspace has 6 images."
     finally:
         local.stop_server()
     assert not local.status()["running"]
@@ -457,3 +466,58 @@ def test_skill_files_are_read_with_the_backend_for_this_system(tmp_path, monkeyp
     monkeypatch.setattr(workspaces, "WindowsWorkspaceBackend", Windows)
     chosen = agent._skill_files(tmp_path)
     assert isinstance(chosen, Windows) and chosen.folder == tmp_path
+
+
+def test_llama_server_missing_a_dll_is_said_plainly(monkeypatch):
+    import subprocess
+
+    from recap.ai import local
+
+    monkeypatch.setattr(local, "server_command", lambda: ["llama-server.exe"])
+    monkeypatch.setattr(local.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0xC0000135, "", ""))
+    with pytest.raises(RecapError, match="a library \\(DLL\\) it needs is missing"):
+        local.server_version()
+
+
+def test_the_built_in_model_gets_one_system_message_first():
+    from recap.ai.local import system_first
+
+    msgs = [
+        {"role": "system", "content": "recap"},
+        {"role": "user", "content": "q1"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "system", "content": [{"type": "text", "text": "skill"}]},
+        {"role": "user", "content": "q2"},
+    ]
+    out = system_first(msgs)
+    assert out[0] == {"role": "system", "content": "recap\n\nskill"}
+    assert [m["role"] for m in out] == ["system", "user", "assistant", "user"]
+    assert system_first([{"role": "user", "content": "q"}]) == [{"role": "user", "content": "q"}]
+
+
+def test_the_assistant_runs_recap_commands(ws):
+    from types import SimpleNamespace
+
+    from pydantic_ai.exceptions import ApprovalRequired
+
+    from recap.ai import tools
+    from recap.ai.tools import Deps, _command_kind, recap_command
+
+    assert _command_kind(["status"]) == "look" and _command_kind(["modules", "list"]) == "look"
+    assert _command_kind(["run", "--help"]) == "look" and _command_kind(["modules", "lock", "--update", "quantify"])
+    assert _command_kind(["uninstall", "--yes"]) == "refused" and _command_kind(["ai", "login"]) == "refused"
+    assert _command_kind(["run", "--out-of-date"]) == "change"
+    ctx = SimpleNamespace(deps=Deps(ws=ws), tool_call_approved=False)
+    out = recap_command(ctx, ["status"])
+    assert out["exit_code"] == 0 and "img1.tif" in out["output"]
+    with pytest.raises(ApprovalRequired):  # (changes: the person is asked first)
+        recap_command(ctx, ["modules", "lock", "--update", "quantify"])
+    ctx.tool_call_approved = True
+    out = recap_command(ctx, ["recap", "modules", "lock", "--update", "quantify"])
+    assert out["exit_code"] == 0 and out["command"] == "recap modules lock --update quantify"
+    with pytest.raises(RecapError, match="not available to the assistant"):
+        recap_command(ctx, ["gui"])
+    assert "recap_command" in {t for t in tools.toolset.tools}
+    assert "run `recap run --out-of-date`" in tools.describe_request(
+        "recap_command", {"args": ["run", "--out-of-date"]}
+    )
