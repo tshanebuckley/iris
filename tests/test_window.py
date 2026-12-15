@@ -498,6 +498,11 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     _open(w, "img1.tif")
     m = w.show_modules()
     assert m.table.item(0, 0).text() == "★ hsv1-nuclei" and "infection_summary" in m.table.item(0, 4).text()
+    from qtpy.QtCore import Qt
+
+    m.table.horizontalHeader().setSortIndicator(0, Qt.SortOrder.AscendingOrder)  # (as Mac and Windows had it)
+    m.refresh()
+    assert m.table.item(0, 0).text() == "★ hsv1-nuclei"  # (the workspace's order, not sorted by name)
     m.module_box.setCurrentIndex(m.module_box.findText("hsv1-nuclei"))
     m.analysis_box.setCurrentText("infection_summary")
     m.on_box.setCurrentIndex(0)  # the open image

@@ -144,7 +144,9 @@ def table(columns: list[str], multi: bool = False) -> QTableWidget:
     return t
 
 
-def fill(t: QTableWidget, rows: list[list], keys: list | None = None) -> None:
+def fill(t: QTableWidget, rows: list[list], keys: list | None = None, sortable: bool = True) -> None:
+    """Fill a table. sortable: people can sort it by a column (turning sorting on sorts it at once,
+    by the header's sort column, which differs between systems); False keeps the rows' order."""
     t.setSortingEnabled(False)
     t.setRowCount(len(rows))
     for i, row in enumerate(rows):
@@ -155,7 +157,7 @@ def fill(t: QTableWidget, rows: list[list], keys: list | None = None) -> None:
             t.setItem(i, j, item)
     t.resizeColumnsToContents()
     t.setColumnWidth(0, min(t.columnWidth(0), 240))  # long file names: the other columns stay visible
-    t.setSortingEnabled(True)
+    t.setSortingEnabled(sortable)
 
 
 def fit_height(t: QTableWidget, max_rows: int = 8) -> QTableWidget:

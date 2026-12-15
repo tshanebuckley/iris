@@ -174,8 +174,8 @@ class ModulesWindow(QDialog):
                 ]
                 for r in rows
             ],
+            sortable=False,  # (the workspace's order: the active method first, as listed)
         )
-        self.table.setSortingEnabled(False)  # (the workspace's order: the active method first, as listed)
         self.rows = rows
         self.module_box.blockSignals(True)
         self.module_box.clear()
