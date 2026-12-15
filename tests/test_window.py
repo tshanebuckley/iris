@@ -203,7 +203,7 @@ def test_add_images_dialog(win, tmp_path_factory, monkeypatch):
     d.choice.setCurrentIndex(d.choice.findData(dialogs.NO_BATCH))
     assert d.batch() is None and not d.name.isEnabled()
     # the whole flow: a folder, then the batch question
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(src))
+    monkeypatch.setattr(messages, "open_folder", lambda *a, **k: src)
 
     def answer(dialog):
         dialog.choice.setCurrentIndex(dialog.choice.findData(dialogs.NEW_BATCH))
@@ -246,13 +246,13 @@ def test_settings_and_model_export_import_in_the_app(win, tmp_path_factory, monk
 
     ws, panel = common.STATE.workspace, win.images
     shared = tmp_path_factory.mktemp("shared")
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(shared / "s.yaml"), ""))
+    monkeypatch.setattr(messages, "save_file", lambda *a, **k: shared / "s.yaml")
     panel.export_settings()
     assert "Settings written" in panel.msg.text() and (shared / "s.yaml").is_file()
     doc = yaml.safe_load((shared / "s.yaml").read_text(encoding="utf-8"))
     doc["filters"] = {**(doc.get("filters") or {}), "min_focus": 0.42}
     (shared / "s.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(shared / "s.yaml"), ""))
+    monkeypatch.setattr(messages, "open_file", lambda *a, **k: shared / "s.yaml")
 
     def keep_ours(box):
         box.clickedButton = lambda: box.buttons()[0]  # "Keep this workspace's batch settings"
@@ -268,10 +268,10 @@ def test_settings_and_model_export_import_in_the_app(win, tmp_path_factory, monk
     training = win.show_jobs().findChild(QtWidgets.QTabWidget).widget(1)
     training.show_versions()
     training.versions.selectRow(0)
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(shared / "v1.zip"), ""))
+    monkeypatch.setattr(messages, "save_file", lambda *a, **k: shared / "v1.zip")
     training.export_selected()
     assert (shared / "v1.zip").is_file() and "written to" in training.log.toPlainText()
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(shared / "v1.zip"), ""))
+    monkeypatch.setattr(messages, "open_file", lambda *a, **k: shared / "v1.zip")
     no = QtWidgets.QMessageBox.StandardButton.No
     monkeypatch.setattr(messages, "question", lambda *a, **k: no)
     training.import_model()
@@ -842,6 +842,34 @@ def test_dialogs_block_only_their_own_window(win, monkeypatch):
     QTimer.singleShot(50, answer)
     assert messages.ask(a.input, "Delete it?") is True
     assert seen == {"modality": QtCore.Qt.WindowModality.WindowModal, "owner": a}
+
+
+def test_a_file_dialog_that_never_opened_is_asked_again_with_qts_own(win, tmp_path, monkeypatch):
+    """On Windows the system's file dialog sometimes never opens and Qt comes straight back with
+    nothing chosen, so Add images looked dead (reported on 5.6.0). recap asks again with Qt's own."""
+    from qtpy.QtWidgets import QFileDialog
+
+    f = tmp_path / "picked.tif"
+    f.write_bytes(b"")
+    native = []
+
+    def fake_run(d):
+        use_native = not d.testOption(QFileDialog.Option.DontUseNativeDialog)
+        native.append(use_native)
+        if use_native:
+            return QtWidgets.QDialog.DialogCode.Rejected  # (the system's dialog never opened)
+        d.selectFile(str(f))
+        return QtWidgets.QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(messages, "run", fake_run)
+    assert messages.open_file(win.images, "A file") == f
+    assert native == [True, False]  # the system's own first, then Qt's
+    native.clear()
+    monkeypatch.setattr(messages, "TOO_FAST_S", 0)  # a person who cancels is not asked again
+    assert messages.open_file(win.images, "A file") is None and native == [True]
+    native.clear()
+    monkeypatch.setenv("RECAP_QT_FILE_DIALOGS", "1")  # Qt's own from the start
+    assert messages.open_file(win.images, "A file") == f and native == [False]
 
 
 def test_settings_choose_the_segmentation_model(win):

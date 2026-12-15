@@ -139,15 +139,31 @@ def online(timeout: float = 5) -> bool:
         return False
 
 
-def find_release(repo: str, tag: str | None = None, api: str | None = None) -> Release:
-    """recap's release (the latest, or `tag`): its files with sizes and SHA-256 (GitHub's digests)."""
-    url = f"{api or API}/repos/{repo}/releases/" + (f"tags/{tag}" if tag else "latest")
+def usable(release: Release, system: str) -> bool:
+    """Whether a release has recap itself for this system (a release whose build failed has not)."""
+    return f"recap-{release.version}-{system}.zip" in release.assets
+
+
+def newest_usable(repo: str, systems: list[str], api: str | None = None, look: int = 10) -> Release | None:
+    """The newest release with recap for every one of these systems. A release whose build failed
+    carries only some of its files (v5.7.0 had the Setup apps and nothing else), and installing
+    from it stops with "has no recap-<version>-<system>.zip"; Setup then offers this one instead."""
+    url = f"{api or API}/repos/{repo}/releases?per_page={look}"
     try:
-        rel = json.loads(_get(url, headers={"Accept": "application/vnd.github+json"}))
-    except urllib.error.HTTPError as e:
-        raise SetupError(f"no release {tag or '(latest)'} of {repo} on GitHub ({e.code})") from e
-    except (urllib.error.URLError, OSError) as e:
-        raise SetupError(f"GitHub cannot be reached ({e}): offline, Setup installs from its kit") from e
+        rels = json.loads(_get(url, headers={"Accept": "application/vnd.github+json"}))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    for rel in rels:
+        if rel.get("draft"):
+            continue
+        r = _release(repo, rel)
+        if all(usable(r, s) for s in systems):
+            return r
+    return None
+
+
+def _release(repo: str, rel: dict) -> Release:
+    """One of GitHub's releases, as recap Setup uses it."""
     assets = {}
     for a in rel.get("assets", []):
         digest = a.get("digest") or ""
@@ -157,6 +173,36 @@ def find_release(repo: str, tag: str | None = None, api: str | None = None) -> R
     return Release(repo, tag, tag.lstrip("v"), assets)
 
 
+def release_to_install(repo: str, tag: str | None, systems: list[str], say=lambda msg: None) -> Release:
+    """The release to install from: the one asked for, the latest, or — when the latest has no files
+    for these systems because its build failed — the newest release that has them."""
+    rel = find_release(repo, tag)
+    if tag or all(usable(rel, s) for s in systems):
+        return rel
+    older = newest_usable(repo, systems)
+    missing = ", ".join(SYSTEMS[s] for s in systems if not usable(rel, s))
+    if older is None or older.tag == rel.tag:
+        raise SetupError(
+            f"recap {rel.version}'s release has no files for {missing}: they were not built (or are still "
+            "being built). Try again later, or --tag an earlier version."
+        )
+    say(f"recap {rel.version}'s release has no files for {missing} (its build failed): installing "
+        f"{older.version}, the newest version that has them.")  # fmt: skip
+    return older
+
+
+def find_release(repo: str, tag: str | None = None, api: str | None = None) -> Release:
+    """recap's release (the latest, or `tag`): its files with sizes and SHA-256 (GitHub's digests)."""
+    url = f"{api or API}/repos/{repo}/releases/" + (f"tags/{tag}" if tag else "latest")
+    try:
+        rel = json.loads(_get(url, headers={"Accept": "application/vnd.github+json"}))
+    except urllib.error.HTTPError as e:
+        raise SetupError(f"no release {tag or '(latest)'} of {repo} on GitHub ({e.code})") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise SetupError(f"GitHub cannot be reached ({e}): offline, Setup installs from its kit") from e
+    return _release(repo, rel)
+
+
 def plan(release: Release, systems: list[str], components: list[str]) -> list[Part]:
     """The kit's files for these systems and components."""
     v, parts = release.version, []
@@ -164,7 +210,13 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
     def asset(component: str, system: str, name: str) -> None:
         a = release.assets.get(name)
         if a is None:
-            raise SetupError(f"the release {release.tag} has no {name} (was it built for {SYSTEMS[system]}?)")
+            older = newest_usable(release.repo, [system])
+            instead = (f" recap {older.version} ({older.tag}) has them: use --tag {older.tag}"
+                       if older is not None and older.tag != release.tag else "")  # fmt: skip
+            raise SetupError(
+                f"recap {release.version}'s release has no {name}: its files for {SYSTEMS[system]} were not "
+                f"built (or are still being built).{instead}"
+            )
         parts.append(Part(component, system, name, a["url"], a["size"], a["sha256"]))
 
     for system in systems:
@@ -593,7 +645,7 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
 
     def look_up():
         try:
-            events.put(("release", find_release(repo)))
+            events.put(("release", release_to_install(repo, None, [system], say)))
         except SetupError as e:
             events.put(("release", None))
             say(str(e))
@@ -661,13 +713,13 @@ def main(argv: list[str] | None = None) -> int:
                 have = [c for c, ok in kit.available(s).items() if ok]
                 print(f"  {SYSTEMS[s]}: {', '.join(have) or '-'}")
             try:
-                rel = find_release(a.repo, a.tag)
+                rel = release_to_install(a.repo, a.tag, [this_system()], print)
                 print(f"release: {rel.tag} of {rel.repo} ({len(rel.assets)} files)")
             except SetupError as e:
                 print(f"release: {e}")
         if a.download or (a.install is not None and online()):
-            rel = find_release(a.repo, a.tag)
             wanted = set(systems) | ({this_system()} if a.install is not None else set())
+            rel = release_to_install(a.repo, a.tag, sorted(wanted), print)
             fill(kit, rel, plan(rel, sorted(wanted), comps))
             kit = Kit(a.kit)
         if a.install is not None:

@@ -13,6 +13,7 @@ Every action calls the same library function as the matching command (see docs/g
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +22,6 @@ from qtpy.QtGui import QColor, QDesktopServices
 from qtpy.QtWidgets import (
     QButtonGroup,
     QComboBox,
-    QFileDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -42,6 +42,8 @@ from recap.errors import ConfigError, RecapError
 from recap.gui import common as C
 from recap.gui import messages
 from recap.gui.guided import PREVIEW_LAYERS, GuidedPage
+
+log = logging.getLogger(__name__)
 
 COUNT_LAYERS = {0: ("count: VRC-", "deepskyblue"), 1: ("count: VRC+", "orange")}
 GUIDED_ONLY = (*PREVIEW_LAYERS, "recovered (DAPI + ICP8)")
@@ -255,7 +257,7 @@ class RecapPanel(QWidget):
         from recap.gui.dialogs import make_workspace
 
         if not folder:
-            folder = QFileDialog.getExistingDirectory(self, "Folder with the images")
+            folder = messages.open_folder(self, "Folder with the images")
             if not folder:
                 return
         try:
@@ -647,7 +649,11 @@ class RecapPanel(QWidget):
 
         if C.STATE.workspace is None:
             return self.say("Open a workspace first.")
-        res = add_images(self, C.STATE.workspace, folder)
+        try:
+            res = add_images(self, C.STATE.workspace, folder)
+        except (RecapError, OSError, ValueError) as e:  # (never nothing at all: say what went wrong)
+            log.exception("adding images failed")
+            return self.say(f"Could not add the images: {e}")
         if res is not None:
             self.refresh()
             C.STATE.changed()
@@ -681,7 +687,6 @@ class RecapPanel(QWidget):
 
     def export_settings(self) -> None:
         """Write the workspace's whole settings file (recap.yaml) for another workspace or person."""
-        from qtpy.QtWidgets import QFileDialog
 
         from recap.transfer import export_settings
 
@@ -693,7 +698,7 @@ class RecapPanel(QWidget):
             "file (.zip), so the other workspace gets both?") == QMessageBox.StandardButton.Yes  # fmt: skip
         name = f"{ws.root.name}_settings" + (".zip" if with_model else ".yaml")
         kinds = "Settings + model (*.zip)" if with_model else "Settings files (*.yaml *.yml)"
-        path, _ = QFileDialog.getSaveFileName(self, "Export settings file", name, kinds)
+        path = messages.save_file(self, "Export settings file", name, kinds)
         if not path:
             return
         images = bool(ws._levels().get("images")) and messages.question(
@@ -707,15 +712,13 @@ class RecapPanel(QWidget):
 
     def import_settings(self) -> None:
         """Make a settings file this workspace's settings (recap.yaml is backed up first)."""
-        from qtpy.QtWidgets import QFileDialog
 
         from recap.transfer import import_settings
 
         ws = C.STATE.workspace
         if ws is None or not self.confirm_leave():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Import settings file", "",
-                                              "Settings files (*.yaml *.yml *.zip)")  # fmt: skip
+        path = messages.open_file(self, "Import settings file", filter="Settings files (*.yaml *.yml *.zip)")
         if not path:
             return
         box = QMessageBox(self)
@@ -749,9 +752,7 @@ class RecapPanel(QWidget):
         sha = self.selected_sha()
         if sha is None:
             return self.say("Select the image the counts belong to first.")
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Counts made in Fiji", "", "Cell Counter XML or points CSV (*.xml *.csv)"
-        )
+        path = messages.open_file(self, "Counts made in Fiji", filter="Cell Counter XML or points CSV (*.xml *.csv)")
         if not path:
             return
         name = self._set_name()

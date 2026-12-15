@@ -92,6 +92,7 @@ class ImageContext:
     model_path: Path | None = None  # the trained model version in use (modules with @MODULE.train), if any
     source: str = ""  # where labels and table come from, for people: "corrected mask 2 (ana)", "run ..."
     vrc_marks: dict[int, bool] = field(default_factory=dict)  # a person's VRC marks on a corrected mask
+    pixel_size: float | None = None  # micrometres per pixel, where the image file says (None: unknown)
 
     def channel(self, role: str) -> np.ndarray:
         """A stain by role: "dapi", "icp8" or "marker" (from the image's channel settings), or a number."""

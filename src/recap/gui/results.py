@@ -19,7 +19,6 @@ from qtpy.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -64,12 +63,12 @@ def save_csv(parent, df: pd.DataFrame, name: str) -> Path | None:
     if df is None or df.empty:
         messages.information(parent, "recap", "Nothing to export yet.")
         return None
-    start = str((C.STATE.workspace.root if C.STATE.workspace else Path.home()) / f"{name}.csv")
-    path, _ = QFileDialog.getSaveFileName(parent, "Export as CSV", start, "CSV (*.csv)")
-    if not path:
+    start = (C.STATE.workspace.root if C.STATE.workspace else Path.home()) / f"{name}.csv"
+    path = messages.save_file(parent, "Export as CSV", start, "CSV (*.csv)")
+    if path is None:
         return None
     df.to_csv(path, index=False)
-    return Path(path)
+    return path
 
 
 # ---- Measure -------------------------------------------------------------------------------------
@@ -365,7 +364,8 @@ class MeasureTab(QWidget):
 
         def work():
             out = nd.run_live(ctx, *key, params, ws=ws)
-            lay = nd.overlay(ctx, key[1], params) if key[0] == "quantify" else nd.group_overlay(ctx, out.table)
+            lay = nd.overlay(ctx, key[1], params) if key[0] == "quantify" else {"masks": [], "points": None}
+            lay["masks"] = lay["masks"] + nd.group_overlay(ctx, out.table)["masks"]  # (a layer per group)
             return out, lay
 
         self._worker = C.run_in_background(work, self._shown, self._failed)

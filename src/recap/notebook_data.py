@@ -206,7 +206,17 @@ def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:
     reg = q.regions(nuclei, region, ring_px=getattr(p, "ring_px", 8), cell_channel=cell_img)
     if region != "nucleus":
         out["masks"].append((region, reg))
-    if analysis in ("spots", "spot_positions"):
+    if analysis == "vrc_per_nucleus":
+        from recap.modules.builtin.quantify.module import recap_vrc_level  # (its own threshold)
+
+        sig = np.asarray(ctx.channel(p.channel), dtype=float)
+        base = q.background(sig, nuclei) if p.background == "outside" else 0.0
+        level = (
+            recap_vrc_level(ctx, sig) - base if p.threshold == "recap" else q.signal_threshold(sig - base, p.threshold)
+        )
+        pieces = q.compartments_image(sig - base, nuclei, level, p.min_area_px)
+        out["masks"].append(("ICP8 compartments", pieces))
+    elif analysis in ("spots", "spot_positions"):
         out["points"] = q.detect_spots(ctx.channel(p.channel), reg, sigma=p.sigma, k=p.k, min_distance=p.min_distance)
     elif analysis == "object_colocalization":
         for name, ch in (("objects A", p.channel_a), ("objects B", p.channel_b)):

@@ -629,11 +629,13 @@ grown by `ring_px`, optionally kept inside a cell channel's foreground):
 | `icp8_signal` | How much ICP8 (or any channel) in each nucleus, VRC+ vs VRC-, and in the whole image; how much inside nuclei? | per nucleus: area, mean, integrated, VRC+; numbers: total, mean, positive area, share in nuclei and in VRC+ nuclei |
 | `icp8_map` | Where is the ICP8 in the image? | per tile: mean, positive fraction, nuclei and VRC+ nuclei |
 | `icp8_around_infected` | How far does ICP8 reach from the infected nuclei? | mean signal by distance from the nearest VRC+ nucleus; the half fall-off distance |
+| `vrc_per_nucleus` | What does the ICP8 look like in each nucleus: one replication compartment (VRC) or scattered puncta, and how big? | per nucleus: `cell_id`, area, ICP8 mean and integrated, compartments, their area, the largest one, `pattern` (vrc / puncta / none), `vrc_pos` |
 
 ```bash
 recap modules run quantify spots --param channel=icp8 --param k=5
 recap modules run quantify colocalization --param channel_a=icp8 --param channel_b=marker --param randomizations=100
 recap modules run quantify localization --param channel=icp8 --param ring_px=8
+recap modules run quantify vrc_per_nucleus                  # one row per nucleus: its ICP8 compartments
 ```
 
 Backgrounds are subtracted from outside the cells by default (`background=outside`). `spots`

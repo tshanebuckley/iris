@@ -9,6 +9,18 @@ from recap.modules.testing import load_module_under_test
 MODULE = load_module_under_test(Path(__file__).resolve().parents[1])
 
 
+def test_vrc_per_nucleus():
+    """Nucleus 1 has three ICP8 spots (puncta), nucleus 2 has two: with no settings, a number says
+    which pixels count."""
+    numbers, table = MODULE.analyses["vrc_per_nucleus"].run(Ctx(), threshold="30", min_area_px=3)
+    assert numbers["nuclei"] == 2 and numbers["none_nuclei"] == 0
+    assert list(table.cell_id) == [1, 2] and list(table.pattern) == ["puncta", "puncta"]
+    assert list(table.compartments) == [3, 2] and (table.compartment_area_px > 0).all()
+    assert table.area_px.iloc[0] > table.compartment_area_px.iloc[0]  # (the spots are inside the nucleus)
+    assert "area_um2" not in table  # (no pixel size given)
+    assert MODULE.analyses["vrc_per_nucleus"].needs == ("vrc", "channel:{channel}")
+
+
 def _image():
     """Two round nuclei; channel 0 DAPI, 1 'icp8' with spots, 2 'marker' that copies them in nucleus 1."""
     h = w = 160
@@ -35,6 +47,7 @@ class Ctx:  # (what recap gives an analysis: channels by number, the mask, param
     def __init__(self):
         self.channels, self.labels = _image()
         self.params, self.name, self.cfg = None, "synthetic.tif", None
+        self.table, self.vrc_marks, self.pixel_size = None, {}, None
 
     def channel(self, role):
         return self.channels[int({"dapi": 0, "icp8": 1, "marker": 2}.get(role, role))]

@@ -28,6 +28,11 @@ and anyone's own scripts:
     surround(signal, nuclei, ring_px, ...)    per nucleus: how much of a ring around it a marker
                                               covers, in how many directions (e.g. Vimentin around
                                               NPC nuclei); cell_types() names each nucleus by it
+    vrc_compartments(signal, nuclei, ...)     per nucleus: its area, its ICP8 (mean, integrated),
+                                              and the ICP8 compartments inside it: how many, their
+                                              area, the largest one, and whether the ICP8 has formed
+                                              one replication compartment (VRC) or is scattered as
+                                              puncta
 
 Conventions: images are 2D (y, x); `labels` is an integer image, 0 = background, one label per
 object (nucleus or cell); distances are in pixels unless a pixel size is given. Costes' thresholds
@@ -695,4 +700,112 @@ def cell_type_counts(t: pd.DataFrame, positive: str = "NPC", negative: str = "ne
         f"pct_{p}_of_vrc_pos": pct(out[f"{p}_vrc_pos"], vrc_pos),
         "no_vrc_call": int(t["vrc_pos"].isna().sum()) if len(t) else 0,
     })  # fmt: skip
+    return out
+
+
+# ---- ICP8 inside each nucleus: one compartment (VRC) or many puncta ------------------------------------
+PATTERNS = ("vrc", "puncta", "none")
+
+
+def vrc_compartments(
+    signal: np.ndarray,
+    nuclei: np.ndarray,
+    vrc: dict[int, bool] | None = None,
+    bg: float = 0.0,
+    threshold: str | float = "otsu",
+    min_area_px: int = 6,
+    min_signal_fraction: float = 0.02,
+    vrc_fraction: float = 0.15,
+    dominance: float = 0.5,
+    pixel_size: float | None = None,
+) -> pd.DataFrame:
+    """Each nucleus with its ICP8 (or any signal) and the compartments the signal forms inside it.
+
+    The signal, background subtracted, is cut at `threshold` (otsu, triangle or a number, over the
+    whole image, so nuclei can be compared); inside each nucleus the pieces above it that are at
+    least `min_area_px` pixels are its compartments. A nucleus is called:
+
+        none    the compartments cover less than `min_signal_fraction` of it (no real ICP8)
+        vrc     one compartment dominates: the largest covers at least `vrc_fraction` of the
+                nucleus and at least `dominance` of the compartment area (a replication compartment)
+        puncta  otherwise: the signal is scattered over several smaller compartments
+
+    One row per nucleus: `cell_id` (1, 2, 3 ... in label order, for referring to a cell), `label`
+    (its number in the mask), where it is, its area, its signal, the compartments, and `pattern`.
+    With `pixel_size` (um per pixel) the areas are also given in square micrometres."""
+    sig = np.asarray(signal, dtype=float) - bg
+    lab = np.asarray(nuclei)
+    thr = signal_threshold(sig, threshold)
+    rows = []
+    for i, sl, mask in _objects(lab):
+        inside = sig[sl]
+        area = int(mask.sum())
+        total = float(inside[mask].sum())
+        pieces, _ = ndi.label((inside > thr) & mask)
+        sizes = np.bincount(pieces.ravel())[1:]
+        sizes = np.sort(sizes[sizes >= min_area_px])[::-1]
+        covered, largest = int(sizes.sum()), int(sizes[0]) if len(sizes) else 0
+        share = largest / area if area else 0.0
+        if not len(sizes) or covered / max(area, 1) < min_signal_fraction:
+            pattern = "none"
+        elif share >= vrc_fraction and largest / max(covered, 1) >= dominance:
+            pattern = "vrc"
+        else:
+            pattern = "puncta"
+        ys, xs = np.nonzero(mask)
+        rows.append({
+            "label": int(i),
+            "y": float(ys.mean() + sl[0].start), "x": float(xs.mean() + sl[1].start),
+            "area_px": area,
+            "signal_mean": round(total / max(area, 1), 4), "signal_integrated": round(total, 2),
+            "compartments": int(len(sizes)),
+            "compartment_area_px": covered,
+            "largest_compartment_px": largest,
+            "largest_of_nucleus": round(share, 4),
+            "largest_of_compartments": round(largest / covered, 4) if covered else None,
+            "occupancy": round(covered / max(area, 1), 4),
+            "pattern": pattern,
+            "vrc_pos": (vrc or {}).get(int(i)),
+        })  # fmt: skip
+    cols = ["cell_id", "label", "y", "x", "area_px", "signal_mean", "signal_integrated", "compartments",
+            "compartment_area_px", "largest_compartment_px", "largest_of_nucleus", "largest_of_compartments",
+            "occupancy", "pattern", "vrc_pos"]  # fmt: skip
+    t = pd.DataFrame(rows, columns=[c for c in cols if c != "cell_id"])
+    t.insert(0, "cell_id", np.arange(1, len(t) + 1))
+    if pixel_size:
+        for c in ("area_px", "compartment_area_px", "largest_compartment_px"):
+            t[c.replace("_px", "_um2")] = (t[c] * pixel_size**2).round(4)
+    return t
+
+
+def compartments_image(signal: np.ndarray, nuclei: np.ndarray, level: float, min_area_px: int = 6) -> np.ndarray:
+    """The compartments vrc_compartments() counts, as a label image (for drawing them on the image)."""
+    pieces, _ = ndi.label((np.asarray(signal, dtype=float) > level) & (np.asarray(nuclei) > 0))
+    sizes = np.bincount(pieces.ravel())
+    keep = sizes >= min_area_px
+    keep[0] = False
+    return np.where(keep[pieces], pieces, 0)
+
+
+def compartment_summary(t: pd.DataFrame, threshold: float | None = None) -> dict:
+    """The numbers of a vrc_compartments() table for one image: how many nuclei of each pattern,
+    and the middle (median) nucleus of each."""
+
+    def med(sel, col) -> float | None:
+        s = t.loc[sel, col].dropna() if len(t) else pd.Series(dtype=float)
+        return round(float(s.median()), 4) if len(s) else None
+
+    pos = t["vrc_pos"].map(lambda v: v is True) if len(t) else pd.Series(dtype=bool)
+    out: dict = {"nuclei": len(t), "vrc_pos_nuclei": int(pos.sum()) if len(t) else 0}
+    for p in PATTERNS:
+        sel = t["pattern"] == p if len(t) else pd.Series(dtype=bool)
+        out[f"{p}_nuclei"] = int(sel.sum()) if len(t) else 0
+        out[f"pct_{p}"] = round(100 * float(sel.mean()), 2) if len(t) else None
+        if p != "none":
+            out[f"median_{p}_area_px"] = med(sel, "compartment_area_px")
+    out["median_nucleus_area_px"] = med(slice(None), "area_px")
+    out["median_signal_mean"] = med(slice(None), "signal_mean")
+    out["median_compartments_when_puncta"] = med(t["pattern"] == "puncta" if len(t) else None, "compartments")
+    if threshold is not None:
+        out["threshold"] = round(float(threshold), 3)
     return out

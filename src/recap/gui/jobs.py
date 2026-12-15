@@ -255,7 +255,6 @@ class TrainingPanel(_JobPanel):
         return self.versions.item(items[0].row(), 0).data(Qt.ItemDataRole.UserRole)
 
     def export_selected(self) -> None:
-        from qtpy.QtWidgets import QFileDialog
 
         from recap.transfer import export_model
 
@@ -264,8 +263,8 @@ class TrainingPanel(_JobPanel):
             return
         if self.method.currentText() != "stardist":
             return self.log.append("Exporting is for StarDist versions (a module's model: copy its folder).")
-        path, _ = QFileDialog.getSaveFileName(self, "Export model version", f"{ws.root.name}_stardist_v{v}.zip",
-                                              "Zip files (*.zip)")  # fmt: skip
+        path = messages.save_file(self, "Export model version", f"{ws.root.name}_stardist_v{v}.zip",
+                                  "Zip files (*.zip)")  # fmt: skip
         if not path:
             return
         try:
@@ -275,14 +274,14 @@ class TrainingPanel(_JobPanel):
         self.log.append(f"StarDist v{v} written to {res.path}.")
 
     def import_model(self) -> None:
-        from qtpy.QtWidgets import QFileDialog, QMessageBox
+        from qtpy.QtWidgets import QMessageBox
 
         from recap.transfer import import_model
 
         ws = self.workspace()
         if ws is None:
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Import a StarDist model", "", "Zip files (*.zip);;All files (*)")
+        path = messages.open_file(self, "Import a StarDist model", filter="Zip files (*.zip)")
         if not path:  # (a model folder: choose its config.json)
             return
         src = Path(path)

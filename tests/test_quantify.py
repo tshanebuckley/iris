@@ -272,3 +272,65 @@ def test_npc_neurons_is_added_from_recap_and_counts_in_a_workspace(synth_dir):
     assert nd.group_overlay(ctx, pd.DataFrame({"label": [1]}))["masks"] == []
     run_cli("modules", "remove", "npc-neurons", "-w", synth_dir)
     assert "npc-neurons" not in ModuleManager(synth_dir).spec().modules
+
+
+def _compartment_image():
+    """Three nuclei: one with a big ICP8 compartment (a VRC), one with four small puncta, one with
+    no ICP8 at all. Background 5, signal 200."""
+    yy, xx = np.mgrid[:200, :200]
+    nuclei = np.zeros((200, 200), np.int32)
+    sig = np.full((200, 200), 5.0)
+    for k, (cy, cx) in enumerate([(50, 50), (50, 150), (150, 50)], start=1):
+        nuclei[(yy - cy) ** 2 + (xx - cx) ** 2 < 30**2] = k
+    sig[(yy - 50) ** 2 + (xx - 50) ** 2 < 20**2] = 200  # nucleus 1: one compartment
+    for py, px in [(40, 140), (55, 160), (60, 145), (45, 155)]:  # nucleus 2: four puncta
+        sig[(yy - py) ** 2 + (xx - px) ** 2 < 4**2] = 200
+    return sig, nuclei
+
+
+def test_icp8_compartments_tell_a_vrc_from_puncta():
+    sig, nuclei = _compartment_image()
+    t = q.vrc_compartments(sig, nuclei, {1: True, 2: True, 3: False}, bg=5.0, threshold=50, pixel_size=0.2)
+    assert list(t.cell_id) == [1, 2, 3] and list(t.label) == [1, 2, 3]  # a number per cell, in label order
+    assert list(t.pattern) == ["vrc", "puncta", "none"]
+    one, two, three = (t.iloc[i] for i in range(3))
+    assert one.compartments == 1 and 1200 < one.compartment_area_px < 1300  # pi * 20^2
+    assert one.largest_compartment_px == one.compartment_area_px and one.largest_of_compartments == 1.0
+    assert two.compartments == 4 and two.compartment_area_px < one.compartment_area_px / 5
+    assert three.compartments == 0 and three.compartment_area_px == 0 and not three.vrc_pos
+    assert round(one.area_um2, 1) == round(one.area_px * 0.04, 1)  # micrometres where the pixel size is known
+    assert one.signal_mean > two.signal_mean > three.signal_mean  # (background subtracted)
+    assert round(three.signal_mean, 3) == 0.0
+    n = q.compartment_summary(t, 50)
+    assert (n["vrc_nuclei"], n["puncta_nuclei"], n["none_nuclei"]) == (1, 1, 1)
+    assert n["nuclei"] == 3 and n["vrc_pos_nuclei"] == 2 and n["threshold"] == 50
+    assert n["median_compartments_when_puncta"] == 4 and n["pct_vrc"] == 33.33
+    # the same pieces, as an image to draw
+    pieces = q.compartments_image(sig - 5.0, nuclei, 50, min_area_px=6)
+    assert pieces.max() == 5 and int((pieces > 0).sum()) == int(t.compartment_area_px.sum())
+    # a nucleus whose signal is scattered but covers little is puncta; raising vrc_fraction makes
+    # the big one puncta too (the lab can tune where the line is)
+    strict = q.vrc_compartments(sig, nuclei, bg=5.0, threshold=50, vrc_fraction=0.9)
+    assert list(strict.pattern) == ["puncta", "puncta", "none"]
+
+
+def test_vrc_per_nucleus_in_a_workspace(synth_dir):
+    """The analysis saves one row per nucleus, with recap's own ICP8-positive level by default."""
+    make_ws(synth_dir)
+    assert run_cli("run", synth_dir).exit_code == 0
+    one = img(synth_dir, "img1.tif")
+    res = run_cli("modules", "run", "quantify", "vrc_per_nucleus", one, "-w", synth_dir)
+    assert res.exit_code == 0, res.output
+    folder = next(synth_dir.rglob("modules/quantify/*/vrc_per_nucleus.json")).parent
+    rec = json.loads((folder / "vrc_per_nucleus.json").read_text())
+    assert rec["numbers"]["nuclei"] == 4 and rec["numbers"]["vrc_pos_nuclei"] == 1
+    assert rec["numbers"]["vrc_nuclei"] + rec["numbers"]["puncta_nuclei"] == 1  # the infected nucleus
+    assert rec["numbers"]["none_nuclei"] == 3 and rec["numbers"]["threshold"] > 0
+    t = pd.read_csv(folder / "vrc_per_nucleus.csv")
+    assert list(t.cell_id) == [1, 2, 3, 4] and set(t.group) <= {"VRC", "puncta", "no ICP8"}
+    infected = t[t.vrc_pos]
+    assert len(infected) == 1 and infected.iloc[0].pattern in ("vrc", "puncta")
+    assert infected.iloc[0].compartment_area_px > 0 and (t[~t.vrc_pos].compartment_area_px == 0).all()
+    out = run_cli("modules", "run", "quantify", "vrc_per_nucleus", one, "-w", synth_dir,
+                  "--param", "threshold=otsu").output  # fmt: skip
+    assert "nuclei=4" in out

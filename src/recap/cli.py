@@ -196,7 +196,7 @@ def add(
     no_batch: Annotated[bool, typer.Option("--no-batch", help="Add without a batch.")] = False,
     note: Annotated[str | None, typer.Option(help="Note for a new batch.")] = None,
 ) -> None:
-    """Add images to a workspace: files, or every .tif / .tiff in folders (subfolders included).
+    """Add images to a workspace: files, or every image in folders (.tif, .tiff, .nd2; subfolders included).
 
     \b
     Images from outside the workspace are copied into raw/batches/<batch>/ (raw/unbatched/
@@ -212,7 +212,7 @@ def add(
 
     files = image_files_in(sources)
     if not files:
-        _fail("No .tif / .tiff images found in what was given.")
+        _fail("No images (.tif, .tiff, .nd2) found in what was given.")
     if batch and no_batch:
         _fail("Give --batch or --no-batch, not both.")
     if not batch and not no_batch:

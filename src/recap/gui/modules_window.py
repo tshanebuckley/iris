@@ -10,7 +10,6 @@ from pathlib import Path
 from qtpy.QtWidgets import (
     QComboBox,
     QDialog,
-    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -229,12 +228,12 @@ class ModulesWindow(QDialog):
             self._do(lambda: self.mm().add(url.strip()), "Added {out[0]} {out[1].version}.")
 
     def add_folder(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "A module folder (with recap-module.yaml)")
+        d = messages.open_folder(self, "A module folder (with recap-module.yaml)")
         if d:
             self._do(lambda: self.mm().add(d), "Added {out[0]} {out[1].version}.")
 
     def add_file(self) -> None:
-        f, _ = QFileDialog.getOpenFileName(self, "A module file", "", "recap modules (*.recapmod)")
+        f = messages.open_file(self, "A module file", filter="recap modules (*.recapmod)")
         if f:
             self._do(lambda: self.mm().add(f), "Added {out[0]} {out[1].version} (its hash was checked).")
 
@@ -282,7 +281,7 @@ class ModulesWindow(QDialog):
         name = self.selected()
         if not name:
             return
-        d = QFileDialog.getExistingDirectory(self, "Save the .recapmod file in")
+        d = messages.open_folder(self, "Save the .recapmod file in")
         if d:
             folder = next(r.folder for r in self.mm().sync() if r.name == name)
             self._do(lambda: export_archive(folder, Path(d)), "Saved {out}.")

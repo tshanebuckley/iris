@@ -1,6 +1,6 @@
 ---
 name: measure-spots-and-colocalization
-description: "Choose and run recap's standard measurements on segmented images: spots (puncta) per nucleus or cell, pixel- or object-based colocalization of two channels, nuclear vs cytoplasmic localization, radial profiles, and ICP8 (any channel) across the whole image. Use when someone asks how many spots or compartments, whether two stains colocalize, where a signal sits in the cell, or how much ICP8 an image has and where."
+description: "Choose and run recap's standard measurements on segmented images: spots (puncta) per nucleus or cell, pixel- or object-based colocalization of two channels, nuclear vs cytoplasmic localization, radial profiles, ICP8 (any channel) across the whole image, and the ICP8 compartments inside each nucleus (one replication compartment or scattered puncta). Use when someone asks how many spots or compartments, whether two stains colocalize, where a signal sits in the cell, how much ICP8 an image has and where, or what each infected nucleus looks like."
 ---
 
 # Spots, colocalization and localization (module quantify)
@@ -23,6 +23,16 @@ channel holds which stain (the workspace overview, or ask) before choosing.
 | How much ICP8 per nucleus (VRC+ vs VRC-) and in the whole image; how much is inside nuclei? | `icp8_signal` | channel (default icp8), threshold (otsu or a number) |
 | Where is the ICP8 in the image (a map)? | `icp8_map` | tile_px |
 | How far does ICP8 reach from the infected (VRC+) nuclei? | `icp8_around_infected` | bin_px, max_px |
+| What does the ICP8 look like in each nucleus: one replication compartment (VRC) or scattered puncta? How big is it? | `vrc_per_nucleus` | channel, threshold (recap, otsu, triangle, a number), min_area_px, vrc_fraction, dominance, pixel_size |
+
+`vrc_per_nucleus` gives one row per nucleus, with `cell_id` (1, 2, 3 ... per image) to refer to a
+cell by: its area, its ICP8 (mean and integrated, background subtracted), the compartments the
+ICP8 forms inside it (`compartments`, `compartment_area_px`, `largest_compartment_px`,
+`occupancy`), `pattern` (vrc / puncta / none) and recap's own `vrc_pos`. Its default threshold,
+`recap`, uses the workspace's own ICP8-positive level (`normalization.vrc_range` and
+`measurement.vrc_threshold`), so the patterns agree with the VRC+ counts; with `pixel_size` (or
+an image that records one) the areas are also in square micrometres. Report counts of each
+pattern, and say which threshold was used when it is not `recap`.
 
 Regions: `nucleus`; `cell` = nucleus grown by `ring_px` (recap segments nuclei, so cells are
 approximated; give `cell_channel` to keep them inside a cytoplasm stain); `cytoplasm` = cell

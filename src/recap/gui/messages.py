@@ -5,6 +5,10 @@
   application-modal: a box that ended up behind another window, or on another screen, left every
   recap window greyed out and unclickable, with nothing to show why.)
 - **They come to the front** of their window when they open.
+- **Choosing a file always opens a dialog.** The system's own file dialog sometimes never appears
+  (on Windows it needs COM, which the window recap runs in may not have set up), and Qt comes
+  straight back with nothing chosen, so the button looks dead. recap then asks again with Qt's own
+  dialog, which always opens. `$RECAP_QT_FILE_DIALOGS=1` uses Qt's own from the start.
 - **Same words and button order**: the title is always "recap" or "recap: <what>"; the questions
   are Yes / No with the safe answer as the default where something is deleted or replaced.
 
@@ -15,9 +19,12 @@ same; tests replace them with `monkeypatch.setattr(messages, "question", ...)`.
 from __future__ import annotations
 
 import logging
+import os
+import time
+from pathlib import Path
 
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
+from qtpy.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QWidget
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +83,67 @@ def critical(parent, title: str, text: str, buttons=SB.Ok, default=SB.NoButton) 
 def ask(parent, text: str, title: str = "recap") -> bool:
     """A yes/no question; True for Yes."""
     return question(parent, title, text) == SB.Yes
+
+
+# ---- choosing files and folders ---------------------------------------------------------------
+TOO_FAST_S = 0.4  # a dialog that came back faster than anyone could answer it never opened
+
+
+def _choose(parent, caption: str, start, filter: str, mode, save: bool, native: bool) -> list[Path]:
+    d = QFileDialog(owner(parent), caption)
+    d.setFileMode(mode)
+    if filter:
+        d.setNameFilter(filter)
+    if save:
+        d.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+    if mode == QFileDialog.FileMode.Directory:
+        d.setOption(QFileDialog.Option.ShowDirsOnly, True)
+    if not native:
+        d.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+    if start:
+        p = Path(start)
+        if p.is_dir():
+            d.setDirectory(str(p))
+        else:
+            if str(p.parent) not in ("", "."):
+                d.setDirectory(str(p.parent))
+            d.selectFile(p.name)
+            if save and p.suffix:
+                d.setDefaultSuffix(p.suffix.lstrip("."))
+    started = time.monotonic()
+    if run(d) == QDialog.DialogCode.Accepted:
+        return [Path(f) for f in d.selectedFiles() if f]
+    if native and time.monotonic() - started < TOO_FAST_S:
+        log.warning("the system's file dialog did not open (%s): asking with Qt's own instead", caption)
+        return _choose(parent, caption, start, filter, mode, save, native=False)
+    return []
+
+
+def _native() -> bool:
+    return os.environ.get("RECAP_QT_FILE_DIALOGS") != "1"
+
+
+def open_file(parent, caption: str, start: str | Path = "", filter: str = "") -> Path | None:
+    """Choose one file to open; None if the person cancels."""
+    got = _choose(parent, caption, start, filter, QFileDialog.FileMode.ExistingFile, False, _native())
+    return got[0] if got else None
+
+
+def open_files(parent, caption: str, start: str | Path = "", filter: str = "") -> list[Path]:
+    """Choose any number of files to open; empty if the person cancels."""
+    return _choose(parent, caption, start, filter, QFileDialog.FileMode.ExistingFiles, False, _native())
+
+
+def open_folder(parent, caption: str, start: str | Path = "") -> Path | None:
+    """Choose a folder; None if the person cancels."""
+    got = _choose(parent, caption, start, "", QFileDialog.FileMode.Directory, False, _native())
+    return got[0] if got else None
+
+
+def save_file(parent, caption: str, start: str | Path = "", filter: str = "") -> Path | None:
+    """Choose where to save a file; None if the person cancels."""
+    got = _choose(parent, caption, start, filter, QFileDialog.FileMode.AnyFile, True, _native())
+    return got[0] if got else None
 
 
 def blocking_dialog() -> QWidget | None:

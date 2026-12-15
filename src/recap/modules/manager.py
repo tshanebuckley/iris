@@ -933,6 +933,7 @@ def image_context(ws, sha: str, params=None, method: str | None = None, source: 
     labels, table, used, marks = mask_and_table(ws, sha, channels, cfg, method, source)
     return ImageContext(
         name=path.name,
+        pixel_size=ws.image(sha)["image"].get("pixel_size"),
         channels=channels,
         cfg=cfg,
         labels=labels,

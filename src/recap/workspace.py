@@ -51,14 +51,14 @@ from recap.db import (
 )
 from recap.errors import RecapError
 from recap.ignore import IgnoreList
-from recap.io import file_sha256
+from recap.io import ND2, file_sha256
 
 log = logging.getLogger(__name__)
 
 DATA_DIR = "recap-data"
 DB_NAME = "recap.db"
 SETTINGS_NAME = "recap.yaml"
-IMAGE_SUFFIXES = (".tif", ".tiff")
+IMAGE_SUFFIXES = (".tif", ".tiff", ".nd2")  # what recap.io.load_channels reads
 DERIVED_SUFFIXES = ("_labels", "_excluded_labels")  # recap outputs, not images to analyse
 
 
@@ -67,7 +67,11 @@ def now() -> str:
 
 
 def image_metadata(path: Path) -> dict[str, Any]:
-    """Shape, type and pixel size from the TIFF header (pixels are not read)."""
+    """Shape, type and pixel size from the file's header (pixels are not read)."""
+    if Path(path).suffix.lower() == ND2:
+        from recap.io import nd2_metadata
+
+        return nd2_metadata(Path(path))
     with tifffile.TiffFile(path) as tf:
         series = tf.series[0]
         shape, axes = series.shape, series.axes
@@ -1400,7 +1404,7 @@ class Workspace:
 
         files = image_files_in(sources)
         if not files:
-            raise RecapError("No .tif / .tiff images found in what was chosen.")
+            raise RecapError(f"No images found in what was chosen ({', '.join(IMAGE_SUFFIXES)}).")
         known = {r["sha256"]: r["name"] for r in self.status()}
         dest = Organizer(self).raw_folder(batch)
         added, existing, copied = [], [], []

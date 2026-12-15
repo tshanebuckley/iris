@@ -1,5 +1,34 @@
 # Changelog
 
+## 5.8.0 — 2026-12-15
+Nikon ND2 images, the ICP8 compartments of each nucleus, and fixes to the file dialogs and the
+release builds.
+
+- **ND2 files are images like TIFFs** (`recap.io`): Add images, folder rescans, `recap add`,
+  running, correcting, the Measure tab and every analysis take `.nd2`. A Z stack is projected;
+  a file with several time points or stage positions is refused with a message saying to export
+  them separately. The Channels dialog shows the stain names the file carries (*channel 0: DAPI*),
+  and the image's pixel size comes from the file. The `nd2` package is installed with recap (as a
+  wheel: conda-forge's build would add about 100 MB of dask to every bundle). Guide: US-57.
+- **`quantify / vrc_per_nucleus` (quantify 1.3.0):** one row per nucleus with `cell_id`, its area,
+  its ICP8 (mean and integrated), and the compartments that ICP8 forms inside it: how many, their
+  area, the largest one, and `pattern` — `vrc` (one replication compartment), `puncta` (scattered)
+  or `none` — beside recap's own `vrc_pos`. Its default threshold, `recap`, is the workspace's own
+  ICP8-positive level, so the patterns agree with the VRC+ counts; areas come in square
+  micrometres where the pixel size is known. The Measure tab draws a layer per group and one for
+  the compartments. `recap.quantify.vrc_compartments`, `compartments_image`,
+  `compartment_summary`; `signal_threshold` also takes `triangle`. Guide: US-58.
+- **Every file and folder dialog goes through `recap.gui.messages`** (`open_file`, `open_files`,
+  `open_folder`, `save_file`): it belongs to its window and comes to the front, and when the
+  system's dialog never opens (reported on Windows: Add images did nothing) recap asks again with
+  Qt's own, which always opens. `$RECAP_QT_FILE_DIALOGS=1` uses Qt's own from the start. Add
+  images also reports what went wrong instead of doing nothing.
+- **A release can no longer carry recap Setup without the bundles it installs** (v5.7.0 did): the
+  workflow attaches Setup only when the bundle and model jobs attached theirs. recap Setup, faced
+  with a release that has no files for a system, says so and installs the newest release that has
+  them (`release_to_install`, `newest_usable`).
+- `ImageContext.pixel_size`: an image's micrometres per pixel, for analyses.
+
 ## 5.7.5 — 2026-12-15
 Fixes for the CI and the release builds (the 5.7.0 tag's builds failed; found in GitHub's logs).
 

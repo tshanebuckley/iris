@@ -65,7 +65,11 @@ def server(tmp_path):
     }  # fmt: skip
     fiji = _zip(tmp_path / "f.zip", "Fiji", {"fiji-linux-x64": "#!/bin/sh\n"})
     extra = {"cpsam": os.urandom(4000), "fiji-latest-linux64-jdk.zip": fiji}
-    served = {**files, **extra}
+    older = {n.replace("9.9.9", "9.9.8"): b for n, b in files.items()}  # an earlier, complete release
+    served = {**files, **extra, **older}
+    # the releases GitHub serves, newest first: (tag, the files it carries). A test can replace them,
+    # e.g. with a release whose bundles were never built.
+    state = {"releases": [("v9.9.9", list(files))]}
     hits = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -74,12 +78,22 @@ def server(tmp_path):
 
         def do_GET(self):
             hits.append((self.path, self.headers.get("Range")))
-            if self.path.endswith("/releases/latest"):
+            if "/releases" in self.path:
                 base = f"http://127.0.0.1:{self.server.server_port}/dl/"
-                assets = [{"name": n, "browser_download_url": base + n, "size": len(b),
-                           "digest": "sha256:" + hashlib.sha256(b).hexdigest()} for n, b in files.items()]  # fmt: skip
-                body = json.dumps({"tag_name": "v9.9.9", "assets": assets}).encode()
-                return self._send(200, body)
+
+                def rel(tag, names):
+                    return {"tag_name": tag, "draft": False, "assets": [
+                        {"name": n, "browser_download_url": base + n, "size": len(served[n]),
+                         "digest": "sha256:" + hashlib.sha256(served[n]).hexdigest()} for n in names]}  # fmt: skip
+
+                rels = state["releases"]
+                if self.path.endswith("/releases/latest"):
+                    return self._send(200, json.dumps(rel(*rels[0])).encode())
+                if "/releases/tags/" in self.path:
+                    tag = self.path.rsplit("/", 1)[-1]
+                    hit = next((r for r in rels if r[0] == tag), None)
+                    return self._send(200, json.dumps(rel(*hit)).encode()) if hit else self._send(404, b"")
+                return self._send(200, json.dumps([rel(*r) for r in rels]).encode())  # the list
             name = self.path.rsplit("/", 1)[-1]
             if name not in served:
                 return self._send(404, b"")
@@ -98,7 +112,7 @@ def server(tmp_path):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_port}"
-    yield {"base": base, "files": files, "extra": extra, "hits": hits}
+    yield {"base": base, "files": files, "extra": extra, "hits": hits, "state": state}
     srv.shutdown()
 
 
@@ -197,3 +211,27 @@ def test_the_command_line(rs, server, tmp_path, monkeypatch, capsys):
     assert (tmp_path / "r" / "recap").is_file()
     assert rs.main(["--kit", str(tmp_path / "none"), "--install", str(tmp_path / "r2"), "--repo", "x/none"]) == 1
     assert "the kit has no recap for Linux" in capsys.readouterr().err
+
+
+def test_a_release_whose_bundles_were_not_built_falls_back_to_the_newest_one_that_has_them(rs, server, tmp_path):
+    """v5.7.0's release carried the Setup apps and nothing else (its bundle jobs failed), so Setup
+    stopped with "has no recap-5.7.0-win-64.zip". It now says so and installs the newest release
+    that does have them."""
+    broken = [n for n in server["files"] if n.startswith("recap-setup")]
+    server["state"]["releases"] = [("v9.9.9", broken), ("v9.9.8", [n.replace("9.9.9", "9.9.8")
+                                                                   for n in server["files"]])]  # fmt: skip
+    said = []
+    rel = rs.release_to_install("o/recap", None, ["linux-64"], said.append)
+    assert rel.version == "9.9.8" and "9.9.9's release has no files for Linux" in said[0]
+    assert "installing 9.9.8" in said[0]
+    assert rs.find_release("o/recap").version == "9.9.9"  # (the latest, whatever it holds)
+    assert rs.release_to_install("o/recap", "v9.9.9", ["linux-64"], said.append).version == "9.9.9"  # --tag wins
+    kit = rs.Kit(tmp_path / "recap-kit")
+    rs.fill(kit, rel, rs.plan(rel, ["linux-64"], ["recap"]), lambda t: None)
+    assert kit.version == "9.9.8" and kit.available("linux-64")["recap"]
+    # nothing usable anywhere: a message that says what to do, not a traceback
+    server["state"]["releases"] = [("v9.9.9", broken)]
+    with pytest.raises(rs.SetupError, match="no files for Linux.*Try again later"):
+        rs.release_to_install("o/recap", None, ["linux-64"], said.append)
+    with pytest.raises(rs.SetupError, match="were not built"):
+        rs.plan(rs.find_release("o/recap"), ["linux-64"], ["recap"])

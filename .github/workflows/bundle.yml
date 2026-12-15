@@ -180,6 +180,11 @@ jobs:
   setup:
     # recap Setup (packaging/setup): the installer app for each system; it downloads this release's
     # files (and Fiji, Cellpose's weights) into a kit next to itself and installs from it offline.
+    # It is built and tested whatever the other jobs do, but attached to the release only when they
+    # attached theirs: a release with Setup and no bundles (v5.7.0) leaves Setup with nothing to
+    # install, and it stops with "has no recap-<version>-<system>.zip".
+    needs: [bundle, ai-model]
+    if: always()
     strategy:
       fail-fast: false
       matrix:
@@ -208,8 +213,10 @@ jobs:
             *) chmod +x "dist/${{ matrix.file }}"; "dist/${{ matrix.file }}" --version && \
                "dist/${{ matrix.file }}" --list --kit "$RUNNER_TEMP/kit" ;;
           esac
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach to the release (only with the bundles it installs)
+        if: |
+          startsWith(github.ref, 'refs/tags/v')
+          && needs.bundle.result == 'success' && needs.ai-model.result == 'success'
         uses: softprops/action-gh-release@v3
         with:
           files: dist/${{ matrix.file }}

@@ -240,11 +240,9 @@ class ModelDialog(QDialog):
         self.refresh()
 
     def from_file(self) -> None:
-        from qtpy.QtWidgets import QFileDialog
-
         from recap.ai import local
 
-        f, _ = QFileDialog.getOpenFileName(self, "The model file", "", "Model (*.gguf *.gguf.part1of*)")
+        f = messages.open_file(self, "The model file", filter="Model (*.gguf *.gguf.part1of*)")
         if f:
             self._start_progress()
             self._run(lambda: local.install(Path(f), self._say))
@@ -287,12 +285,10 @@ class ModelDialog(QDialog):
         self.refresh()
 
     def gpu_from_file(self) -> None:
-        from qtpy.QtWidgets import QFileDialog
-
         from recap.ai import gpu, local
 
         b = gpu.build_for()
-        f, _ = QFileDialog.getOpenFileName(self, "llama.cpp's GPU build", "", f"GPU build ({b.file})")
+        f = messages.open_file(self, "llama.cpp's GPU build", filter=f"GPU build ({b.file})")
         if f:
             self._start_progress()
             local.stop_server()

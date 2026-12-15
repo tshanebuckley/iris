@@ -243,7 +243,9 @@ def radial_profile(ctx: ImageContext):
 class SignalOptions(Options):
     channel: str = Field("icp8", description=CHANNEL)
     background: Literal["outside", "none"] = Field("outside", description="Subtract the channel's background")
-    threshold: str = Field("otsu", description="Positive pixels: above Otsu's threshold, or above this number")
+    threshold: str = Field(
+        "otsu", description="Positive pixels: otsu, triangle (a sparse bright stain), or above this number"
+    )
 
 
 def _signal(ctx: ImageContext, p: SignalOptions):
@@ -251,7 +253,7 @@ def _signal(ctx: ImageContext, p: SignalOptions):
     vrc = q.vrc_status(nuclei, ctx.table, ctx.vrc_marks)
     sig = ctx.channel(p.channel)
     bg = q.background(sig, nuclei) if p.background == "outside" else 0.0
-    thr = p.threshold if p.threshold == "otsu" else float(p.threshold)
+    thr = p.threshold if p.threshold in ("otsu", "triangle", "recap") else float(p.threshold)
     return nuclei, vrc, sig, bg, thr
 
 
@@ -267,6 +269,59 @@ def icp8_signal(ctx: ImageContext):
     numbers = q.signal_summary(sig, nuclei, vrc, bg=bg, threshold=thr)
     numbers.update(background=round(float(bg), 3), channel=p.channel)
     return numbers, q.signal_per_nucleus(sig, nuclei, vrc, bg=bg)
+
+
+class CompartmentOptions(SignalOptions):
+    threshold: str = Field(
+        "recap",
+        description="ICP8-positive pixels: recap (the workspace's own VRC+ cut-off), otsu, triangle, or a number",
+    )
+    min_area_px: int = Field(6, ge=1, le=10000, description="Ignore pieces of signal smaller than this (px)")
+    min_signal_fraction: float = Field(
+        0.02, ge=0, le=1, description="Below this much of the nucleus covered, the nucleus counts as having none"
+    )
+    vrc_fraction: float = Field(
+        0.15, ge=0, le=1, description="A VRC: its largest compartment covers at least this much of the nucleus"
+    )
+    dominance: float = Field(
+        0.5, ge=0, le=1, description="A VRC: its largest compartment is at least this much of all of them"
+    )
+    pixel_size: float | None = Field(None, gt=0, description="Micrometres per pixel (default: what the image says)")
+
+
+@MODULE.analysis(
+    description="Each nucleus with its area, its ICP8 (or any channel), and the compartments that signal forms "
+    "inside it: how many, their area, and whether it is one replication compartment (VRC) or scattered puncta",
+    params=CompartmentOptions,
+    needs=("vrc", "channel:{channel}"),
+)
+def vrc_per_nucleus(ctx: ImageContext):
+    p = ctx.params or CompartmentOptions()
+    nuclei, vrc, sig, bg, thr = _signal(ctx, p)
+    if p.threshold == "recap":  # exactly the pixels recap calls ICP8-positive when it counts
+        thr = recap_vrc_level(ctx, sig) - bg
+    t = q.vrc_compartments(
+        sig, nuclei, vrc, bg=bg, threshold=thr, min_area_px=p.min_area_px,
+        min_signal_fraction=p.min_signal_fraction, vrc_fraction=p.vrc_fraction, dominance=p.dominance,
+        pixel_size=p.pixel_size or ctx.pixel_size,
+    )  # fmt: skip
+    t["group"] = t["pattern"].map({"vrc": "VRC", "puncta": "puncta", "none": "no ICP8"})
+    numbers = q.compartment_summary(t, q.signal_threshold(sig - bg, thr))
+    numbers.update(background=round(float(bg), 3), channel=p.channel,
+                   pixel_size_um=p.pixel_size or ctx.pixel_size)  # fmt: skip
+    return numbers, t
+
+
+def recap_vrc_level(ctx: ImageContext, signal: np.ndarray) -> float:
+    """The signal value above which recap's own counting calls a pixel ICP8-positive: the image's
+    normalization.vrc_range and measurement.vrc_threshold (what `vrc_area_fraction` is made of)."""
+    from recap.errors import RecapError
+    from recap.segment import vrc_range_for
+
+    if ctx.cfg is None:
+        raise RecapError(f"{ctx.name} has no settings, so recap's own VRC+ level is unknown: choose a threshold")
+    lo, hi = vrc_range_for(np.asarray(signal, dtype=float), ctx.cfg.normalization)
+    return float(lo + ctx.cfg.measurement.vrc_threshold * (hi - lo))
 
 
 class MapOptions(SignalOptions):

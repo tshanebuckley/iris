@@ -32,7 +32,7 @@ errors: used everywhere
 | Module | Responsibility | Use from a GUI? |
 |---|---|---|
 | `config` | Pydantic models for every YAML section; `TEMPLATE`; `load_config`. | Yes: settings forms (see below). |
-| `io` | Read images (TIFF, Fiji hyperstacks, RGB exports), blank `exclude_regions`, file hashes. | Yes. |
+| `io` | Read images (TIFF, Fiji hyperstacks, RGB exports, Nikon ND2 through the `nd2` package: Z projected, several time points or positions refused), blank `exclude_regions`, file hashes. | Yes. |
 | `segment` | Channel combination; classical / StarDist / Cellpose segmentation; merging; small bodies. | Yes, for previews. |
 | `geometry` | Ellipse fitting, clipped-nucleus estimates, circularity. | Rarely. |
 | `measure` | Per-nucleus intensities, infection call, focus and clipping features. | Via `pipeline`. |

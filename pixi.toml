@@ -54,6 +54,10 @@ anywidget = ">=0.9.9"            # notebook widgets: the image linked to results
 # environment, and code changes take effect without reinstalling.
 [pypi-dependencies]
 recap = { path = ".", editable = true }
+# Nikon ND2 images (recap.io). From PyPI, not conda-forge: conda-forge's nd2 pulls in the whole
+# dask metapackage (distributed, bokeh and more, about 100 MB in every bundle), the wheel only
+# dask's core.
+nd2 = ">=0.10"
 
 # Fiji (opened for counting): set it per user with `pixi run recap fiji set /path/to/Fiji.app`
 # and validate with `pixi run recap fiji check`. To pin one location for everyone using this

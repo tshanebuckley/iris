@@ -31,6 +31,7 @@ nuclear/cytoplasmic distribution of a protein, in the nuclei recap found, withou
 | How much ICP8 each nucleus (VRC+ vs VRC-) and the whole image has; how much is inside nuclei | `icp8_signal` | `channel` (icp8), `threshold` (otsu or a number) |
 | Where the ICP8 is in the image (a map) | `icp8_map` | `tile_px` |
 | How far ICP8 reaches from the infected nuclei | `icp8_around_infected` | `bin_px`, `max_px` |
+| What the ICP8 looks like in each nucleus: one compartment (VRC) or puncta, and how big | `vrc_per_nucleus` | `threshold` (recap, otsu, triangle, a number), `min_area_px`, `vrc_fraction`, `dominance`, `pixel_size` (US-58) |
 
 `region` is `nucleus`, `cell` (the nucleus grown by `ring_px` pixels, kept inside
 `cell_channel`'s foreground if you name one) or `cytoplasm` (the cell without the nucleus).
@@ -233,3 +234,75 @@ number) and on `min_surround`; if NPCs are missed or nuclei next to a Vimentin c
 look at the layers, change one setting, and note which in your results. A nucleus whose own
 Vimentin cell is out of the focal plane is called a neuron. Percentages of small groups (a few
 dozen NPCs) are uncertain.
+
+## US-57 Count nuclei in Nikon ND2 files
+
+*As a lab member, I add the .nd2 files the microscope writes and recap counts them like the TIFFs
+I export today.*
+
+recap reads Nikon ND2 files wherever it reads TIFFs: **Add images**, a folder rescan, `recap add`,
+running, correcting, the Measure tab and every analysis. A Z stack is projected (the brightest
+pixel of each column), as a Fiji hyperstack is. A file that holds several **time points or stage
+positions** is refused with a message saying so: export them as separate images first
+(NIS-Elements: File > Export; Fiji: Image > Stacks > Tools > Make Substack).
+
+**In the app:** **Add images > Image files...** (the dialog lists .tif, .tiff and .nd2) or drop
+the folder in. Then **Settings > Channels**: an ND2 file names its own channels, so the list reads
+*channel 0: DAPI*, *channel 1: ICP8* and so on; pick which is which as usual.
+
+**In a terminal:** `recap add day79_01.nd2`, then `recap run`.
+
+**Done when:** the image appears with its size and channel count, the channels show the right
+stains in the Raw tab, and a run counts nuclei as it does for the same field exported as TIFF
+(compare both for one image the first time).
+
+**Watch out for:** ND2 files keep every channel the microscope recorded, so check the channel
+settings before the first run. recap reads the pixel size from the file when it is there (it
+shows in the image's summary), so spot distances and areas can be given in micrometres without
+typing it in.
+
+## US-58 See what the ICP8 looks like in each infected nucleus
+
+*As the PI, I want per-cell numbers: how big each nucleus is, how much ICP8 it holds, and whether
+that ICP8 has formed one replication compartment (VRC) or is still scattered as puncta.*
+
+**In the app:** open the image > **Measure** tab > *vrc per nucleus (quantify)* > **Measure this
+image**. The numbers say how many nuclei are *vrc*, *puncta* or *none*; the table has one row per
+nucleus; the image gets a layer per group (VRC, puncta, no ICP8) and one for the ICP8
+compartments themselves. **Save for this image**, or **Run on every image**, keeps it.
+
+**In a terminal:**
+
+```bash
+recap modules run quantify vrc_per_nucleus                      # every image, saved
+recap modules run quantify vrc_per_nucleus --param pixel_size=0.203   # areas in square micrometres too
+recap modules run quantify vrc_per_nucleus --param threshold=otsu     # another ICP8 cut-off
+```
+
+**The table** (`modules/quantify/<source>/vrc_per_nucleus.csv`), one row per nucleus:
+
+| Column | What it is |
+|---|---|
+| `cell_id` | 1, 2, 3 ... within the image, to refer to a cell by; `label` is its number in the mask |
+| `y`, `x`, `area_px` (`area_um2`) | where the nucleus is and how big it is |
+| `signal_mean`, `signal_integrated` | its ICP8, background subtracted |
+| `compartments` | how many separate pieces of ICP8 it holds (at least `min_area_px` pixels each) |
+| `compartment_area_px` (`_um2`) | all of them together: the VRC's area, or the puncta's summed area |
+| `largest_compartment_px` (`_um2`), `largest_of_nucleus`, `largest_of_compartments` | the biggest piece, and its share of the nucleus and of all the pieces |
+| `occupancy` | how much of the nucleus the ICP8 covers |
+| `pattern` | `vrc` (one dominant compartment), `puncta` (scattered), `none` (no real ICP8) |
+| `vrc_pos` | recap's own VRC+ / VRC- call for that nucleus |
+
+**How the pattern is decided:** the ICP8 above the workspace's own VRC+ level (the `recap`
+threshold: `normalization.vrc_range` with `measurement.vrc_threshold`, the same pixels the VRC+
+count is made of) is split into pieces of at least `min_area_px` pixels. A nucleus is *none* when
+they cover less than `min_signal_fraction` of it; *vrc* when the largest piece covers at least
+`vrc_fraction` of the nucleus and is at least `dominance` of all the pieces; *puncta* otherwise.
+
+**Done when:** the three counts add up to the image's nuclei, every *none* nucleus is VRC- and
+every *vrc* nucleus is VRC+, and the layers sit where the ICP8 is. On the day-79 example (472
+nuclei, 248 VRC+): 169 *vrc*, 91 *puncta* (79 of them VRC+), 212 *none*.
+
+**Watch out for:** `vrc_fraction` and `dominance` are where the line between one compartment and
+puncta sits; look at the overlay before changing them, and say in your results which you used. A
+nucleus with one bright punctum and nothing else can land either side of the line.

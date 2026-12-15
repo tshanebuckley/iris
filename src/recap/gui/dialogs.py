@@ -10,7 +10,6 @@ from qtpy.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QInputDialog,
@@ -198,7 +197,7 @@ class FijiDialog(QDialog):
     def choose(self) -> None:
         from recap.fiji import set_default
 
-        folder = QFileDialog.getExistingDirectory(self, "Fiji folder (Fiji.app)")
+        folder = messages.open_folder(self, "Fiji folder (Fiji.app)")
         if not folder:
             return
         try:
@@ -232,10 +231,8 @@ def make_workspace(parent, folder: Path) -> Workspace | None:
     messages.run(m)
     try:
         if m.clickedButton() is copy:
-            path, _ = QFileDialog.getOpenFileName(
-                parent, "Settings file to copy", str(folder), "Settings (*.yaml *.yml)"
-            )
-            return init_workspace(folder, Path(path)) if path else None
+            path = messages.open_file(parent, "Settings file to copy", folder, "Settings (*.yaml *.yml)")
+            return init_workspace(folder, path) if path else None
         if m.clickedButton() is defaults:
             return init_workspace(folder)
     except (RecapError, ValueError) as e:
@@ -326,21 +323,27 @@ class AddImagesDialog(QDialog):
         self.accept()
 
 
+def image_filter() -> str:
+    """The file dialog's filter: every image file type recap reads (recap.workspace.IMAGE_SUFFIXES)."""
+    from recap.workspace import IMAGE_SUFFIXES
+
+    return "Images (" + " ".join(f"*{s}" for s in IMAGE_SUFFIXES) + ")"
+
+
 def add_images(parent, ws: Workspace, folder: bool = False):
     """Ask for files (or a folder), then for their batch, and add them. Returns the AddResult or None."""
-    from recap.workspace import image_files_in
+    from recap.workspace import IMAGE_SUFFIXES, image_files_in
 
     if folder:
-        d = QFileDialog.getExistingDirectory(parent, "Folder with images (subfolders included)")
-        sources = [Path(d)] if d else []
+        d = messages.open_folder(parent, "Folder with images (subfolders included)")
+        sources = [d] if d else []
     else:
-        paths, _ = QFileDialog.getOpenFileNames(parent, "Images to add", "", "TIFF images (*.tif *.tiff)")
-        sources = [Path(p) for p in paths]
+        sources = messages.open_files(parent, "Images to add", filter=image_filter())
     if not sources:
         return None
     files = image_files_in(sources)
     if not files:
-        messages.information(parent, "recap", "No .tif / .tiff images there.")
+        messages.information(parent, "recap", "No images there (" + ", ".join(IMAGE_SUFFIXES) + ").")
         return None
     d = AddImagesDialog(ws, files, parent)
     if messages.run(d) != QDialog.DialogCode.Accepted:
@@ -350,6 +353,14 @@ def add_images(parent, ws: Workspace, folder: bool = False):
     except RecapError as e:
         messages.warning(parent, "recap", str(e))
         return None
+
+
+def channel_names(path: Path, how_many: int) -> list[str]:
+    """What to call each channel: "channel 0", with the stain's name where the file has one (ND2)."""
+    from recap.io import ND2, nd2_info
+
+    names = nd2_info(path).get("channels") or [] if Path(path).suffix.lower() == ND2 else []
+    return [f"channel {i}" + (f": {names[i]}" if i < len(names) and names[i] else "") for i in range(how_many)]
 
 
 def thumbnail(a, size: int = 150):
@@ -384,14 +395,16 @@ class ChannelsDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel(f"<b>{names[0]}</b>" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
                              + ": which channel is which stain?"))  # fmt: skip
-        img = load_channels(ws.image_path(shas[0]))
+        path = ws.image_path(shas[0])
+        img = load_channels(path)
+        self.names = channel_names(path, len(img))
         self.thumbs = QWidget()
         grid = QGridLayout(self.thumbs)
         for i, ch in enumerate(img):
             pic = QLabel()
             pic.setPixmap(thumbnail(ch))
             grid.addWidget(pic, 0, i)
-            grid.addWidget(QLabel(f"channel {i}"), 1, i, alignment=Qt.AlignmentFlag.AlignHCenter)
+            grid.addWidget(QLabel(self.names[i]), 1, i, alignment=Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(self.thumbs)
         cfg = ws.resolve(shas[0]).cfg.input
         form = QFormLayout()
@@ -403,7 +416,7 @@ class ChannelsDialog(QDialog):
             if none:
                 box.addItem("none", None)
             for i in range(len(img)):
-                box.addItem(f"channel {i}", i)
+                box.addItem(self.names[i], i)
             box.setCurrentIndex(max(box.findData(now), 0) if now is not None else 0)
             box.currentIndexChanged.connect(self._check)
             form.addRow(label, box)

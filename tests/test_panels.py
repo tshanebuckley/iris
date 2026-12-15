@@ -177,7 +177,7 @@ def test_more_menu_import_report_and_dialogs(app, ws, monkeypatch):
     p = panels.RecapPanel(viewer)
     p.open_folder(ws)
     xml = cell_counter_xml(ws / "m.xml", "img1.tif", CENTRES)
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(xml), ""))
+    monkeypatch.setattr(messages, "open_file", lambda *a, **k: xml)
     _select(p, "img1.tif")
     p.import_counts()
     assert "Imported: 4 nuclei" in p.msg.text()
@@ -201,7 +201,7 @@ def test_new_workspace_from_a_settings_file(app, synth_dir, monkeypatch):
         return 0
 
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", press_copy)
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(synth_dir / "old.yaml"), ""))
+    monkeypatch.setattr(messages, "open_file", lambda *a, **k: synth_dir / "old.yaml")
     new = dialogs.make_workspace(None, synth_dir)
     assert new.has_settings and len(new.status()) == 6  # every image of the folder
     assert "images" not in (synth_dir / "recap.yaml").read_text(encoding="utf-8")  # input.images is not copied
