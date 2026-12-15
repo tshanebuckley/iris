@@ -212,6 +212,18 @@ def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:
     return out
 
 
+def group_overlay(ctx, table: pd.DataFrame | None) -> dict:
+    """Any module's analysis whose table has `label` and `group` columns (e.g. npc-neurons: "NPC
+    VRC+", ...): one mask of the image's nuclei per group, for drawing like overlay()."""
+    out: dict = {"masks": [], "points": None}
+    if table is None or not {"label", "group"} <= set(table.columns) or ctx.labels is None:
+        return out
+    nuclei = np.asarray(ctx.labels)
+    for group, g in table.groupby("group", sort=True):
+        out["masks"].append((str(group), np.where(np.isin(nuclei, g["label"].astype(int)), nuclei, 0)))
+    return out
+
+
 def _quantify():
     """The built-in quantify module (loaded once)."""
     global _QUANTIFY

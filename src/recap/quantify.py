@@ -25,6 +25,9 @@ and anyone's own scripts:
                                               ratio, the fraction in the nucleus
     radial_profile(signal, nuclei, cells)     per cell: mean intensity by distance from the nucleus
                                               edge (negative inside, positive outside)
+    surround(signal, nuclei, ring_px, ...)    per nucleus: how much of a ring around it a marker
+                                              covers, in how many directions (e.g. Vimentin around
+                                              NPC nuclei); cell_types() names each nucleus by it
 
 Conventions: images are 2D (y, x); `labels` is an integer image, 0 = background, one label per
 object (nucleus or cell); distances are in pixels unless a pixel size is given. Costes' thresholds
@@ -485,13 +488,19 @@ def vrc_status(labels: np.ndarray, table: pd.DataFrame | None = None, marks: dic
 
 
 def signal_threshold(signal: np.ndarray, how: str | float = "otsu") -> float:
-    """The level above which a (background-subtracted) pixel counts as positive: Otsu, or a number."""
+    """The level above which a (background-subtracted) pixel counts as positive: Otsu, triangle
+    (for a sparse bright stain on a dark background, such as Vimentin), or a number."""
     if not isinstance(how, str):
         return float(how)
-    if how != "otsu":
-        raise RecapError(f"threshold must be otsu or a number, not {how!r}")
+    if how not in ("otsu", "triangle"):
+        try:
+            return float(how)
+        except ValueError:
+            raise RecapError(f"threshold must be otsu, triangle or a number, not {how!r}") from None
     s = np.asarray(signal, dtype=float)
-    return float(filters.threshold_otsu(s)) if np.ptp(s) > 0 else float(s.max())
+    if np.ptp(s) <= 0:
+        return float(s.max())
+    return float(filters.threshold_otsu(s) if how == "otsu" else filters.threshold_triangle(s))
 
 
 def signal_per_nucleus(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], bg: float = 0.0) -> pd.DataFrame:
@@ -598,3 +607,92 @@ def falloff_px(profile: pd.DataFrame) -> float | None:
     half = far + (near - far) / 2
     below = profile[profile["mean"] <= half]
     return float(below["distance_px"].iloc[0]) if len(below) else None
+
+
+def surround(
+    signal: np.ndarray,
+    nuclei: np.ndarray,
+    ring_px: int = 5,
+    threshold: str | float = "triangle",
+    sigma: float = 1.0,
+    directions: int = 16,
+) -> tuple[pd.DataFrame, float]:
+    """How much a marker surrounds each nucleus: in a ring ring_px wide just outside it, the mean
+    marker signal, the share of the ring's pixels above the threshold (`ring_positive`), and the
+    share of `directions` equal angles around the nucleus's centre in which most of the ring is
+    above it (`surround`, 0-1: 1 = all the way round). The signal is smoothed (Gaussian, sigma
+    px) first, so single noisy pixels do not count. Returns the table and the threshold used."""
+    from skimage.segmentation import expand_labels
+
+    lab = np.asarray(nuclei)
+    sig = filters.gaussian(np.asarray(signal, dtype=float), sigma, preserve_range=True) if sigma else signal
+    thr = signal_threshold(sig, threshold)
+    ring = expand_labels(lab, ring_px)
+    ring[lab > 0] = 0
+    ids = np.unique(lab[lab > 0])
+    cols = ["label", "y", "x", "ring_px", "ring_mean", "ring_positive", "surround"]
+    if not len(ids):
+        return pd.DataFrame(columns=cols), thr
+    centres = dict(zip(ids, ndi.center_of_mass(np.ones_like(lab), lab, ids), strict=True))
+    rows = []
+    for k, sl in enumerate(ndi.find_objects(ring)):
+        lb = k + 1
+        if sl is None or lb not in centres:
+            continue
+        m = ring[sl] == lb
+        cy, cx = centres[lb]
+        yy, xx = np.nonzero(m)
+        ang = np.arctan2(yy + sl[0].start - cy, xx + sl[1].start - cx)
+        sector = ((ang + np.pi) / (2 * np.pi) * directions).astype(int) % directions
+        pos = sig[sl][m] > thr
+        hit = np.bincount(sector, weights=pos, minlength=directions)
+        n = np.bincount(sector, minlength=directions)
+        covered = (hit[n > 0] / n[n > 0]) > 0.5
+        rows.append((int(lb), float(cy), float(cx), int(m.sum()), float(sig[sl][m].mean()), float(pos.mean()),
+                     float(covered.sum() / directions)))  # fmt: skip
+    return pd.DataFrame(rows, columns=cols), thr
+
+
+def cell_types(
+    table: pd.DataFrame,
+    vrc: dict[int, bool],
+    min_surround: float = 0.5,
+    positive: str = "NPC",
+    negative: str = "neuron",
+) -> pd.DataFrame:
+    """Each nucleus of a surround() table named `positive` (marker around at least min_surround of
+    it) or `negative`, with its VRC status (vrc_pos: True, False, or None if it has none) and a
+    `group` such as "NPC VRC+" (for overlays and counts)."""
+    t = table.copy()
+    t["cell_type"] = np.where(t["surround"] >= min_surround, positive, negative)
+    t["vrc_pos"] = pd.Series([vrc.get(int(lb)) for lb in t["label"]], index=t.index, dtype=object)
+    t["group"] = [f"{c} {'VRC+' if v else 'VRC-'}" if v is not None else f"{c} (no VRC call)"
+                  for c, v in zip(t["cell_type"], t["vrc_pos"], strict=True)]  # fmt: skip
+    return t
+
+
+def cell_type_counts(t: pd.DataFrame, positive: str = "NPC", negative: str = "neuron") -> dict:
+    """VRC+ and VRC- counts of each cell type in a cell_types() table, and their percentages."""
+
+    def n(kind: str, v: bool | None = None) -> int:
+        sel = t["cell_type"] == kind
+        if v is not None:
+            sel &= t["vrc_pos"].map(lambda x: x is not None and not pd.isna(x) and bool(x) == v)
+        return int(sel.sum())
+
+    def pct(a: int, b: int) -> float | None:
+        return round(100 * a / b, 2) if b else None
+
+    p, q_ = positive.lower(), negative.lower()
+    out = {"nuclei": len(t), p: n(positive), q_: n(negative)}
+    for kind, key in ((positive, p), (negative, q_)):
+        out[f"{key}_vrc_pos"], out[f"{key}_vrc_neg"] = n(kind, True), n(kind, False)
+    vrc_pos = out[f"{p}_vrc_pos"] + out[f"{q_}_vrc_pos"]
+    out.update({
+        f"pct_{p}": pct(out[p], len(t)),
+        f"pct_vrc_pos_of_{p}": pct(out[f"{p}_vrc_pos"], out[f"{p}_vrc_pos"] + out[f"{p}_vrc_neg"]),
+        f"pct_vrc_pos_of_{q_}": pct(out[f"{q_}_vrc_pos"], out[f"{q_}_vrc_pos"] + out[f"{q_}_vrc_neg"]),
+        f"pct_{p}_of_vrc_pos": pct(out[f"{p}_vrc_pos"], vrc_pos),
+        "no_vrc_call": int(t["vrc_pos"].isna().sum()) if len(t) else 0,
+    })  # fmt: skip
+    return out

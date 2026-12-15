@@ -71,6 +71,9 @@ class ModulesWindow(QDialog):
         row = QHBoxLayout()
         add = QPushButton("Add")
         menu = QMenu(add)
+        built_in = menu.addMenu("Comes with recap")
+        self._built_in_menu = built_in
+        built_in.aboutToShow.connect(self._fill_built_in)
         menu.addAction("From GitHub...", self.add_github)
         menu.addAction("From a git address...", self.add_git)
         menu.addAction("From a folder...", self.add_folder)
@@ -189,6 +192,25 @@ class ModulesWindow(QDialog):
         self._show_choice()
 
     # ---- adding and changing ---------------------------------------------------------------------
+    def _fill_built_in(self) -> None:
+        """recap's own optional modules not in this workspace yet (e.g. npc-neurons)."""
+        from recap.modules.loader import builtin_folder, builtin_names
+        from recap.modules.spec import read_manifest
+
+        m = self._built_in_menu
+        m.clear()
+        have = set(self.mm().spec().modules)
+        for name in builtin_names():
+            if name in have:
+                continue
+            title = read_manifest(builtin_folder(name)).title
+            m.addAction(f"{name}: {title}", lambda n=name: self.add_built_in(n))
+        if m.isEmpty():
+            m.addAction("(all of them are in this workspace)").setEnabled(False)
+
+    def add_built_in(self, name: str) -> None:
+        self._do(lambda: self.mm().add(f"builtin:{name}"), "Added {out[0]} {out[1].version}.")
+
     def add_github(self) -> None:
         repo, ok = QInputDialog.getText(self, "recap", "GitHub repository (OWNER/REPO):")
         if ok and repo.strip():

@@ -95,6 +95,10 @@ class ImageContext:
     def channel(self, role: str) -> np.ndarray:
         """A stain by role: "dapi", "icp8" or "marker" (from the image's channel settings), or a number."""
         if isinstance(role, int) or str(role).isdigit():
+            if not 0 <= int(role) < len(self.channels):
+                raise RecapError(
+                    f"{self.name} has no channel {role} (it has {len(self.channels)}: 0-{len(self.channels) - 1})"
+                )
             return self.channels[int(role)]
         if self.cfg is None:
             raise RecapError(f"{self.name}: no settings, so no channel is known as {role}; use a channel number.")

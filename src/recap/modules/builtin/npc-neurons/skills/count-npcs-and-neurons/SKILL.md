@@ -1,0 +1,27 @@
+---
+name: count-npcs-and-neurons
+description: Count VRC+ and VRC- NPCs (nuclei surrounded by Vimentin, the marker channel) and neurons (the other nuclei), per image, batch or workspace; compare ICP8 between them.
+---
+
+# NPCs and neurons by VRC status (module npc-neurons)
+
+The lab's organoids: an NPC (neural progenitor cell) is a nucleus that Vimentin (the
+workspace's **marker** channel; red in the example image) surrounds; every other nucleus is
+counted as a neuron. VRC+ / VRC- comes from the counting method (with a person's marks first).
+
+- `npc_neurons`: per image, `npc`, `neuron`, `npc_vrc_pos`, `npc_vrc_neg`, `neuron_vrc_pos`,
+  `neuron_vrc_neg`, `pct_vrc_pos_of_npc`, `pct_vrc_pos_of_neuron`, `pct_npc_of_vrc_pos`, and a
+  table with each nucleus's `surround` (0-1), `cell_type`, `vrc_pos` and `group`.
+- `icp8_by_cell_type`: ICP8 (background subtracted) in each nucleus, with its group; mean per group.
+
+Parameters: `channel` (marker), `ring_px` (5), `threshold` (triangle | otsu | a number),
+`min_surround` (0.5: half way round), `sigma` (1). If the counts look wrong, look at the overlay
+in the Measure tab (each group is a layer) before changing `min_surround` or `threshold`, and say
+which you changed.
+
+Run: `recap_command(["modules", "run", "npc-neurons", "npc_neurons"])` for every image (saved),
+or the Measure tab for one. The workspace needs a marker channel (`input.neuron_channel`) and a
+counting run first; if the module is not in the workspace yet, `recap modules add
+builtin:npc-neurons` adds it (ask first). In a notebook: `recap.notebook_data.load_analysis(ws,
+"npc-neurons", "npc_neurons")`. Report counts as numbers; percentages of small groups (under about
+20 nuclei) are uncertain, so say so.

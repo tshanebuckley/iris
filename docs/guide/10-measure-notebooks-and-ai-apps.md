@@ -6,7 +6,8 @@ colocalize, whether a signal is nuclear or cytoplasmic. These are the analyses o
 module that is part of recap and in every workspace (US-49). Results, and your own analyses, are
 **marimo notebooks** opened from the app (US-50). An AI app such as Claude Desktop, Claude Code
 or VS Code can do the same work through recap's own functions (US-51), and an AI can write new
-pipelines and analyses for you (US-53).
+pipelines and analyses for you (US-53). NPCs and neurons, VRC+ and VRC-, are counted by the
+optional module **npc-neurons** (US-56).
 
 All of them use the outlines recap already has: the image's corrected mask if it has one, else the
 latest run of the active counting method (as every analysis does, US-39). Run or correct an
@@ -179,3 +180,43 @@ tests pass, and once enabled its method or analysis runs like recap's own.
 new pipeline or a long notebook, use Claude (in the Assistant or through `recap mcp`). Check a new
 counting method against your manual counts (`recap report`) before using its numbers.
 
+## US-56 Count VRC+ and VRC- NPCs and neurons
+
+*As a lab member, I want to know how many of the infected (VRC+) and uninfected nuclei are NPCs,
+the cells whose nucleus Vimentin surrounds, and how many are neurons (all the others), image by
+image and batch by batch.*
+
+The marker channel of the workspace's settings (**Settings > Channels > Marker**; channel 0, red,
+in the example) is Vimentin. The module **npc-neurons** comes with recap; add it to a workspace
+once.
+
+**In the app:** **Tools > Modules > Add > Comes with recap > npc-neurons**. Then:
+
+- **Measure tab** (one image): *npc-neurons / npc_neurons* > **Measure**: the numbers, a row per
+  nucleus (`surround` 0-1, `cell_type`, `vrc_pos`, `group`), and a layer per group on the image
+  (*NPC VRC+*, *NPC VRC-*, *neuron VRC+*, *neuron VRC-*). **Save for this image** keeps it.
+- **Results** (every image): the section *NPCs and neurons, VRC+ and VRC-*: **Count NPCs and
+  neurons...** for the images that have no counts yet, then the counts by batch and by image (CSV
+  downloads), a stacked bar of the four groups and *% VRC+ of NPCs* against *% VRC+ of neurons*
+  by batch, and one image with each nucleus coloured by its group (the slider tries another
+  `min_surround`, not saved).
+
+**In a terminal:**
+
+```bash
+recap modules add builtin:npc-neurons
+recap modules run npc-neurons npc_neurons                         # every image, saved
+recap modules run npc-neurons npc_neurons --param min_surround=0.6 # stricter: the marker further round
+recap modules run npc-neurons icp8_by_cell_type                    # ICP8 in each nucleus, by group
+```
+
+**Done when:** the four counts add up to the image's nuclei and the VRC+ ones to its VRC+ count
+(the example: 30 NPCs, 20 VRC+ and 10 VRC-; 442 neurons, 228 VRC+ and 214 VRC-); in the Measure
+tab, the *NPC* layers sit on nuclei inside a red cell body, not on nuclei with a red speck beside
+them.
+
+**Watch out for:** the calls depend on the marker's threshold (`threshold`: triangle, otsu or a
+number) and on `min_surround`; if NPCs are missed or nuclei next to a Vimentin cell are counted,
+look at the layers, change one setting, and note which in your results. A nucleus whose own
+Vimentin cell is out of the focal plane is called a neuron. Percentages of small groups (a few
+dozen NPCs) are uncertain.

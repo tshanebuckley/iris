@@ -68,7 +68,13 @@ def modules_list(workspace: WsOpt = Path(".")) -> None:
 
 @modules_app.command("add")
 def modules_add(
-    source: Annotated[str, typer.Argument(help="github:OWNER/REPO, a git URL, a module folder or a .recapmod file.")],
+    source: Annotated[
+        str,
+        typer.Argument(
+            help="builtin:NAME (comes with recap, e.g. builtin:npc-neurons), github:OWNER/REPO, a git URL, a module "
+            "folder or a .recapmod file."
+        ),
+    ],
     version: Annotated[str, typer.Option(help="Version range, e.g. '>=1.2,<2' (git and GitHub).")] = "",
     name: Annotated[str | None, typer.Option(help="Name in this workspace (default: the module's own).")] = None,
     workspace: WsOpt = Path("."),
@@ -77,6 +83,7 @@ def modules_add(
 
     \b
     Examples:
+      recap modules add builtin:npc-neurons
       recap modules add github:lab/recap-cell-area --version ">=1.0,<2"
       recap modules add ~/Downloads/cell-area-1.0.0.recapmod
       recap modules add modules/my-module

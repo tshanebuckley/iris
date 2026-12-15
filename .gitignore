@@ -35,3 +35,6 @@ Thumbs.db
 # made when the app opens the example workspace
 examples/notebooks/
 examples/recap-modules.lock
+
+# marimo session caches (outputs of a run: may hold lab data)
+__marimo__/

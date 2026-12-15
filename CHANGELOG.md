@@ -1,5 +1,32 @@
 # Changelog
 
+## 5.7.2 — 2026-12-14
+NPCs and neurons: a second built-in analysis module, across the Vimentin and VRC results.
+
+- **New optional built-in module `npc-neurons` 1.0.0.** An NPC is a nucleus that the marker
+  channel (Vimentin) surrounds; every other nucleus is a neuron. `npc_neurons` counts VRC+ and
+  VRC- NPCs and neurons per image (`npc_vrc_pos`, `npc_vrc_neg`, `neuron_vrc_pos`,
+  `neuron_vrc_neg`, their percentages, `pct_npc_of_vrc_pos`), with a row per nucleus (`surround`,
+  `cell_type`, `vrc_pos`, `group`); `icp8_by_cell_type` gives ICP8 per nucleus by group. VRC
+  calls come from the counting method, with a person's marks first. Calibrated on the day-79
+  example image: 30 NPCs (20 VRC+, 10 VRC-), 442 neurons (228 VRC+, 214 VRC-). With a skill
+  file for the assistant and its own tests.
+- `recap.quantify`: `surround` (how much of a ring around each nucleus a marker covers, in 16
+  directions), `cell_types`, `cell_type_counts`; `signal_threshold` also takes `triangle` and a
+  number given as text.
+- **Adding recap's own optional modules:** `recap modules add builtin:NAME`; the Modules window's
+  Add > Comes with recap. The example workspace (`examples/recap-modules.yaml`) uses npc-neurons.
+- **Results notebook:** a section *NPCs and neurons, VRC+ and VRC-*: add the module, count the
+  images that have no counts yet, counts by batch and image (CSV), a stacked bar of the four
+  groups and % VRC+ of NPCs vs neurons by batch, and one image coloured by group (clickable).
+  `recap.widgets.image_view` takes `colours=` (label -> colour) and `caption=`.
+- **Measure tab:** any module's analysis whose table has `label` and `group` gets an overlay, a
+  layer per group (`notebook_data.group_overlay`).
+- Fixes: `--param channel=2` (a number for a channel or threshold) was refused by quantify's
+  options (now taken as text; quantify 1.1.1); a channel number the image does not have now says
+  so instead of an IndexError.
+- Docs: guide US-56; README, modules, glossary.
+
 ## 5.7.1 — 2026-12-14
 The built-in AI on the graphics card.
 

@@ -282,7 +282,7 @@ class MeasureTab(QWidget):
 
         def work():
             out = nd.run_live(ctx, *key, params, ws=ws)
-            lay = nd.overlay(ctx, key[1], params) if key[0] == "quantify" else {"masks": [], "points": None}
+            lay = nd.overlay(ctx, key[1], params) if key[0] == "quantify" else nd.group_overlay(ctx, out.table)
             return out, lay
 
         self._worker = C.run_in_background(work, self._shown, self._failed)

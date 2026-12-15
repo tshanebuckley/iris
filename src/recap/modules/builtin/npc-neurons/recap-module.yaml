@@ -1,0 +1,16 @@
+name: npc-neurons
+version: 1.0.0
+title: NPCs and neurons (Vimentin) by VRC status
+description: >-
+  Names each nucleus an NPC when a marker (Vimentin by default: the workspace's marker channel)
+  surrounds it, else a neuron, and counts VRC+ and VRC- NPCs and neurons per image, using the
+  counting method's nuclei and VRC calls. Also ICP8 per nucleus by cell type. Comes with recap;
+  add it to a workspace with `recap modules add builtin:npc-neurons`.
+api: 1
+recap: ">=5.7.2"
+entry: module.py
+python: []
+skills: skills
+tests: tests
+authors: [Shane Buckley]
+license: MIT

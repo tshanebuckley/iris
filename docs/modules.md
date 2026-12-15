@@ -19,6 +19,13 @@ writing its own colocalization or spot detection. They are an example of analyse
 options (`params=` a Pydantic model: `describe_analyses`, the Measure notebook and AI apps build
 their forms from its fields, so give every field a `description`).
 
+recap's third built-in module, `npc-neurons` (`src/recap/modules/builtin/npc-neurons/`: NPCs,
+the nuclei a marker such as Vimentin surrounds, and neurons, the others, by VRC status), is
+**optional**: a workspace adds it with `recap modules add builtin:npc-neurons` (Modules window:
+Add > Comes with recap). It is a short example of an analysis that combines a marker channel
+with the counting method's VRC calls (`recap.quantify.surround`, `cell_types`,
+`cell_type_counts`).
+
 For using modules (adding, pinning, sharing, the Modules window) see the user guide,
 [page 9](guide/09-modules-and-assistant.md). This page is for writing them.
 
@@ -114,7 +121,12 @@ them in the image's folder (`processed/batches/<batch>/<image>/`) as `modules/<m
 source and the image's number of manual counts), shows them in the Modules window, and gives
 them to the assistant (with the *numbers only* policy, only numbers and short labels). Analyses must not change recap's results.
 Options come from the window's JSON box, `--param KEY=VALUE` or the assistant, and are checked
-against the `params` model before the function runs.
+against the `params` model before the function runs. (`--param channel=2` arrives as the number
+2: a text field such as a channel takes it as `"2"` only with `model_config =
+ConfigDict(coerce_numbers_to_str=True)`, as recap's own modules have.)
+
+A table with `label` and `group` columns (one row per nucleus) gets an overlay in the app's
+Measure tab: one layer of nuclei per group (e.g. npc-neurons' *NPC VRC+*, *neuron VRC-*).
 
 ### A pipeline: a counting method
 
@@ -244,7 +256,7 @@ and a sha256 over every file), written by `recap modules lock` and checked on ev
 module whose files changed since it was locked is *changed* until you lock it again (your own
 modules) or `recap modules sync` restores it (everyone else's). `lock --update NAME` (or
 `--update-all`) moves to the newest allowed version; plain `lock` keeps the locked versions.
-**Built-in modules** (`hsv1-nuclei`, `quantify`) come with recap: when a newer recap brings a new
+**Built-in modules** (`hsv1-nuclei`, `quantify`, and `npc-neurons` where added) come with recap: when a newer recap brings a new
 MINOR or PATCH version of one (new analyses, fixes that change no result), the workspace's lock
 follows it on its own the next time the modules are loaded (logged: *built-in module ... updated
 with recap*). A new MAJOR version (its results can differ) waits for `recap modules lock --update
@@ -315,4 +327,5 @@ while `API_VERSION` is still 1.
 | `src/recap/modules/vcs.py`, `github.py` | git (dulwich) and GitHub |
 | `src/recap/modules/testing.py` | Made-up images and contexts for tests |
 | `src/recap/quantify.py`, `src/recap/modules/builtin/quantify/` | Measurement functions (spots, colocalization, localization) and the standard module that offers them |
+| `src/recap/modules/builtin/npc-neurons/` | The optional built-in module: NPCs (marker around the nucleus) and neurons by VRC status |
 | `src/recap/cli_modules.py`, `src/recap/gui/modules_window.py` | `recap modules ...` and the Modules window |

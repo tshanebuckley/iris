@@ -197,6 +197,131 @@ def _(map_ctx, mo, nd, plt, tile, ws):
 
 
 @app.cell
+def _(ModuleManager, mo, ws):
+    has_npc = "npc-neurons" in ModuleManager(ws.root).spec().modules
+    add_npc = mo.ui.run_button(label="Add npc-neurons to this workspace")
+    count_npc = mo.ui.run_button(label="Count NPCs and neurons on the images that have no counts yet")
+    mo.vstack([
+        mo.md("## NPCs and neurons, VRC+ and VRC-\n\nAn **NPC** is a nucleus that the marker channel "
+              "(Vimentin) surrounds; every other nucleus is a **neuron**. VRC+ / VRC- comes from the "
+              "counting method (`npc-neurons / npc_neurons`)."),
+        count_npc if has_npc else add_npc,
+    ])  # fmt: skip
+    return add_npc, count_npc, has_npc
+
+
+@app.cell
+def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
+    if add_npc.value and not has_npc:
+        ModuleManager(ws.root).add("builtin:npc-neurons")
+
+    def _saved_npc():
+        _n, _ = nd.load_analysis(ws, "npc-neurons", "npc_neurons")
+        return _n
+
+    if count_npc.value:
+        _done = set(_saved_npc().get("image", pd.Series(dtype=str)))
+        _todo = [n for n in shown[shown.n_nuclei.notna()].name if n not in _done]
+        with mo.status.spinner(title=f"Counting NPCs and neurons on {len(_todo)} image(s)..."):
+            if _todo:
+                ModuleManager(ws.root).run_analysis(ws, "npc-neurons", "npc_neurons", _todo)
+    npc = _saved_npc()
+    _cols = ["npc_vrc_pos", "npc_vrc_neg", "neuron_vrc_pos", "neuron_vrc_neg"]
+    mo.stop(not len(npc) or not set(_cols) <= set(npc.columns),
+            mo.md("_No NPC counts yet: add the module (if needed), then press the button above._"))  # fmt: skip
+    npc = npc[npc.image.isin(shown.name)] if "image" in npc else npc
+    npc_batch = npc.groupby("batch")[["nuclei", "npc", "neuron", *_cols]].sum().reset_index()
+
+    def _pct(a, b):
+        return (100 * a / b.where(b > 0)).round(1)
+
+    npc_batch["% VRC+ of NPCs"] = _pct(npc_batch.npc_vrc_pos, npc_batch.npc_vrc_pos + npc_batch.npc_vrc_neg)
+    npc_batch["% VRC+ of neurons"] = _pct(npc_batch.neuron_vrc_pos, npc_batch.neuron_vrc_pos + npc_batch.neuron_vrc_neg)
+    npc_batch["% NPCs"] = _pct(npc_batch.npc, npc_batch.nuclei)
+    _per_image = npc[["image", "batch", "nuclei", "npc", "neuron", *_cols,
+                      "pct_vrc_pos_of_npc", "pct_vrc_pos_of_neuron"]]  # fmt: skip
+    mo.vstack([
+        mo.md(f"**By batch** ({len(npc_batch)})"), mo.ui.table(npc_batch, selection=None),
+        mo.md(f"**By image** ({len(npc)})"), mo.ui.table(_per_image, selection=None),
+        mo.hstack([
+            mo.download(npc_batch.to_csv(index=False).encode(), filename="npc_neurons_by_batch.csv",
+                        label="By batch (CSV)"),
+            mo.download(_per_image.to_csv(index=False).encode(), filename="npc_neurons_by_image.csv",
+                        label="By image (CSV)"),
+        ], justify="start"),
+    ])  # fmt: skip
+    return (npc_batch,)
+
+
+@app.cell
+def _(mo, npc_batch, plt):
+    _groups = [("npc_vrc_pos", "NPC VRC+", "#d6604d"), ("npc_vrc_neg", "NPC VRC-", "#f4a582"),
+               ("neuron_vrc_pos", "neuron VRC+", "#4393c3"), ("neuron_vrc_neg", "neuron VRC-", "#92c5de")]  # fmt: skip
+    _fig, (_a1, _a2) = plt.subplots(1, 2, figsize=(10, 3.8))
+    _x = range(len(npc_batch))
+    _bottom = [0] * len(npc_batch)
+    for _col, _label, _c in _groups:
+        _a1.bar(_x, npc_batch[_col], bottom=_bottom, label=_label, color=_c, edgecolor="white")
+        _bottom = [b + v for b, v in zip(_bottom, npc_batch[_col], strict=True)]
+    _a1.set_xticks(list(_x), npc_batch.batch, rotation=30, ha="right")
+    _a1.set_ylabel("nuclei")
+    _a1.set_title("NPCs and neurons, VRC+ and VRC-")
+    _a1.legend(fontsize=8, frameon=False)
+    _w = 0.38
+    _a2.bar([i - _w / 2 for i in _x], npc_batch["% VRC+ of NPCs"], _w, label="NPCs", color="#d6604d")
+    _a2.bar([i + _w / 2 for i in _x], npc_batch["% VRC+ of neurons"], _w, label="neurons", color="#4393c3")
+    _a2.set_xticks(list(_x), npc_batch.batch, rotation=30, ha="right")
+    _a2.set_ylabel("% VRC+")
+    _a2.set_ylim(0, 100)
+    _a2.set_title("% infected (VRC+) by cell type")
+    _a2.legend(fontsize=8, frameon=False)
+    _fig.tight_layout()
+    _fig
+    return
+
+
+@app.cell
+def _(mo, npc_batch, shown):
+    _have = shown[shown.n_nuclei.notna()].name.tolist() if len(npc_batch) else []  # (once there are counts)
+    npc_image = mo.ui.dropdown(_have, value=_have[0] if _have else None, label="Image")
+    surround = mo.ui.slider(0.1, 1.0, value=0.5, step=0.05, label="NPC when the marker surrounds at least")
+    mo.vstack([mo.md("### NPCs and neurons: one image"), mo.hstack([npc_image, surround], justify="start")])
+    return npc_image, surround
+
+
+@app.cell
+def _(method, mo, nd, npc_image, surround, ws):
+    mo.stop(npc_image.value is None)
+    from recap import widgets as _widgets
+
+    _ctx = nd.image_context(ws, npc_image.value, method.value)
+    npc_cells = nd.run_live(_ctx, "npc-neurons", "npc_neurons", {"min_surround": surround.value}, ws=ws)
+    _palette = {"NPC VRC+": (255, 80, 40), "NPC VRC-": (255, 220, 0), "neuron VRC+": (255, 0, 255),
+                "neuron VRC-": (0, 255, 255)}  # fmt: skip
+    _t = npc_cells.table
+    _colours = {int(lb): _palette.get(g, (255, 255, 255)) for lb, g in zip(_t.label, _t.group, strict=True)}
+    npc_view = mo.ui.anywidget(_widgets.image_view(
+        _ctx, colours=_colours, outline_px=2,
+        caption="NPC VRC+ orange, NPC VRC- yellow, neuron VRC+ magenta, neuron VRC- cyan; click one"))  # fmt: skip
+    _n = npc_cells.numbers
+    mo.vstack([
+        mo.md(f"{_n['npc']} NPCs ({_n['npc_vrc_pos']} VRC+, {_n['npc_vrc_neg']} VRC-) and {_n['neuron']} neurons "
+              f"({_n['neuron_vrc_pos']} VRC+, {_n['neuron_vrc_neg']} VRC-) with this setting (not saved: the "
+              "counts above use the saved ones). **Click a nucleus**: its numbers appear below."),
+        npc_view,
+    ])  # fmt: skip
+    return npc_cells, npc_view
+
+
+@app.cell
+def _(mo, npc_cells, npc_view):
+    _lab = (npc_view.value or {}).get("selected", 0)
+    _t = npc_cells.table
+    mo.md("_No nucleus selected._") if not _lab else mo.ui.table(_t[_t.label == _lab], selection=None)
+    return
+
+
+@app.cell
 def _(mo, nd, ws):
     saved = nd.saved_analyses(ws)
     kinds = sorted({f"{m} / {a}" for m, a in zip(saved.module, saved.analysis)}) if len(saved) else []

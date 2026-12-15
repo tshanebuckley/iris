@@ -503,6 +503,15 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     m.on_box.setCurrentIndex(0)  # the open image
     m.run_analysis()
     assert m.results.rowCount() == 1 and "nuclei=4" in m.results.item(0, 1).text()
+    # Add > Comes with recap: the optional built-in modules not in the workspace yet
+    m._fill_built_in()
+    assert any(a.text().startswith("npc-neurons: NPCs and neurons") for a in m._built_in_menu.actions())
+    m.add_built_in("npc-neurons")
+    from recap.modules.manager import ModuleManager
+
+    assert "npc-neurons" in ModuleManager(ws.root).spec().modules
+    m._fill_built_in()
+    assert not any(a.text().startswith("npc-neurons") for a in m._built_in_menu.actions())
     # a draft (as the assistant makes them): reviewed, then enabled by a person
     drafts.create(ws.root, "area-stats", "Area stats", "Mean area")
     m.refresh()

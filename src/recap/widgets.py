@@ -119,10 +119,12 @@ class ImageView(anywidget.AnyWidget):
 
 
 def image_view(ctx, values: pd.Series | dict | None = None, points: pd.DataFrame | None = None,
-               cmap: str = "viridis", vrc_colours: bool = True, outline_px: int = 1) -> ImageView:  # fmt: skip
+               cmap: str = "viridis", vrc_colours: bool = True, outline_px: int = 1,
+               colours: dict | None = None, caption: str | None = None) -> ImageView:  # fmt: skip
     """The image (a context from recap.notebook_data.image_context) with its nuclei outlined:
-    coloured by `values` (label -> number, e.g. each nucleus's ICP8 mean) if given, else VRC+
-    magenta / VRC- cyan; `points` (a table with x, y, optional colour) drawn on top."""
+    coloured by `values` (label -> number, e.g. each nucleus's ICP8 mean) if given, or by
+    `colours` (label -> (r, g, b), e.g. by cell type), else VRC+ magenta / VRC- cyan; `points` (a
+    table with x, y, optional colour) drawn on top; `caption` replaces the default one."""
     from skimage.segmentation import find_boundaries
 
     from recap import notebook_data as nd
@@ -136,15 +138,18 @@ def image_view(ctx, values: pd.Series | dict | None = None, points: pd.DataFrame
 
         edge = ndi.binary_dilation(edge, iterations=outline_px - 1) & (labels > 0)
     over = np.zeros((*labels.shape, 4), np.uint8)
-    if values is not None:
+    if colours is not None:
+        series = pd.Series(dtype=float)
+        caption = caption or "nuclei coloured by group; click one"
+    elif values is not None:
         series = pd.Series(values)
         colours = _colours(series, cmap)
-        caption = f"nuclei coloured by value ({cmap}: low to high); click one"
+        caption = caption or f"nuclei coloured by value ({cmap}: low to high); click one"
     else:
         series = pd.Series(dtype=float)
         vrc = q.vrc_status(labels, ctx.table, ctx.vrc_marks) if vrc_colours else {}
         colours = {k: ((255, 0, 255) if v else (0, 255, 255)) for k, v in vrc.items()}
-        caption = "VRC+ magenta, VRC- cyan; click a nucleus"
+        caption = caption or "VRC+ magenta, VRC- cyan; click a nucleus"
     lut = np.zeros((int(labels.max()) + 1, 4), np.uint8)
     lut[1:] = (255, 255, 255, 255)
     for k, c in colours.items():

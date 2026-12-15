@@ -596,6 +596,7 @@ recap modules list                                  # modules, versions, what ea
 recap modules run hsv1-nuclei infection_summary     # an analysis; results in processed/.../modules/
 recap run --method otsu-count --jobs 2              # count with a module's method, 2 images at a time
 recap settings set modules.otsu-count.min_area=60   # a method's own settings (also --batch / --image)
+recap modules add builtin:npc-neurons              # one that comes with recap (Add > Comes with recap)
 recap modules add github:OWNER/REPO --version ">=1.0,<2"   # or a git URL, a folder, a .recapmod file
 recap modules sync                                  # get exactly the locked versions (on another computer)
 recap modules export NAME / import FILE.recapmod    # without internet
@@ -638,6 +639,26 @@ compartments it also finds "spots" along their edges, so measure those with
 analysis for which question, and good practice: the skill file
 `src/recap/modules/builtin/quantify/skills/measure-spots-and-colocalization/SKILL.md`. The same
 functions are plain Python for scripts and notebooks (`recap.quantify`).
+
+### NPCs and neurons, VRC+ and VRC- (`npc-neurons`)
+
+An optional module that comes with recap: an **NPC** is a nucleus that the marker channel
+(Vimentin, red in the example image) surrounds; every other nucleus is a **neuron**. It counts
+VRC+ and VRC- of each, from the counting method's calls (a person's marks first).
+
+```bash
+recap modules add builtin:npc-neurons
+recap modules run npc-neurons npc_neurons           # npc, neuron, npc_vrc_pos, npc_vrc_neg, neuron_vrc_pos, ...
+recap modules run npc-neurons icp8_by_cell_type     # ICP8 per nucleus by NPC/neuron and VRC status
+```
+
+How a nucleus is called an NPC: the marker is smoothed (1 px) and thresholded (triangle, for a
+sparse bright stain on a dark background); in a ring `ring_px` (5) wide outside the nucleus,
+recap looks in 16 directions; the nucleus is an NPC when the marker covers most of the ring in at
+least `min_surround` (0.5) of them, so a speck of marker on one side is not enough. On the example
+image: 30 NPCs (20 VRC+, 10 VRC-) and 442 neurons (228 VRC+, 214 VRC-). The Results notebook has
+a section for it (counts by batch and image, plots, and one image coloured by group), and the
+Measure tab draws each group as a layer. Guide: US-56.
 
 ## Results and your own analyses (marimo notebooks)
 

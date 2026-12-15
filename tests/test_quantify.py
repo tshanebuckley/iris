@@ -219,3 +219,56 @@ def test_built_in_modules_follow_recap_within_their_major_version(synth_dir):
     write_lock(synth_dir, lk)
     with pytest.raises(RecapError, match="lock --update quantify"):
         mm.load_all()
+
+
+def test_surround_tells_a_ring_of_marker_from_a_speck():
+    yy, xx = np.mgrid[:120, :120]
+    nuclei = np.zeros((120, 120), np.int32)
+    marker = np.random.default_rng(0).normal(5, 1, (120, 120))
+    for lb, (cy, cx) in {1: (30, 30), 2: (30, 90), 3: (90, 60)}.items():
+        r = np.hypot(yy - cy, xx - cx)
+        nuclei[r < 12] = lb
+    marker[(np.hypot(yy - 30, xx - 30) >= 12) & (np.hypot(yy - 30, xx - 30) < 20)] += 100  # all round 1
+    right = (np.hypot(yy - 30, xx - 90) >= 12) & (np.hypot(yy - 30, xx - 90) < 20) & (xx > 90)
+    marker[right] += 100  # half way round 2
+    marker[np.hypot(yy - 90, xx - 75) < 3] += 150  # a speck beside 3
+    t, thr = q.surround(marker, nuclei, ring_px=5)
+    s = t.set_index("label")["surround"]
+    assert s[1] == 1.0 and 0.4 <= s[2] <= 0.6 and s[3] < 0.2 and 5 < thr < 105
+    typed = q.cell_types(t, {1: True, 2: False}, min_surround=0.4)
+    assert list(typed.cell_type) == ["NPC", "NPC", "neuron"] and list(typed.group)[2] == "neuron (no VRC call)"
+    n = q.cell_type_counts(typed)
+    assert (n["npc_vrc_pos"], n["npc_vrc_neg"], n["neuron"], n["no_vrc_call"]) == (1, 1, 1, 1)
+    assert q.signal_threshold(marker, "40") == 40.0
+    with pytest.raises(RecapError, match="otsu, triangle or a number"):
+        q.signal_threshold(marker, "li")
+
+
+def test_npc_neurons_is_added_from_recap_and_counts_in_a_workspace(synth_dir):
+    from recap import notebook_data as nd
+    from recap.modules.manager import ModuleManager
+
+    make_ws(synth_dir)
+    assert run_cli("run", synth_dir).exit_code == 0
+    res = run_cli("modules", "add", "builtin:npc-neurons", "-w", synth_dir)
+    assert res.exit_code == 0 and "Added npc-neurons" in res.output, res.output
+    assert "npc-neurons" in ModuleManager(synth_dir).spec().modules
+    with pytest.raises(RecapError, match="no built-in module 'nope'.*npc-neurons"):
+        ModuleManager(synth_dir).add("builtin:nope")
+    # (the synthetic images have no marker channel: ICP8, channel 1, stands in for it)
+    res = run_cli("modules", "run", "npc-neurons", "npc_neurons", img(synth_dir, "img1.tif"), "-w", synth_dir,
+                  "--param", "channel=1")  # fmt: skip
+    assert res.exit_code == 0, res.output
+    rec = json.loads(next(synth_dir.rglob("modules/npc-neurons/*/npc_neurons.json")).read_text())["numbers"]
+    assert rec["nuclei"] == 4 and rec["npc"] + rec["neuron"] == 4
+    assert rec["npc_vrc_pos"] + rec["neuron_vrc_pos"] == 1 and rec["no_vrc_call"] == 0
+    ws = nd.find_workspace(str(synth_dir))
+    numbers, rows = nd.load_analysis(ws, "npc-neurons", "npc_neurons")
+    assert len(numbers) == 1 and set(rows.group) <= {"NPC VRC+", "NPC VRC-", "neuron VRC+", "neuron VRC-"}
+    ctx = nd.image_context(ws, "img1.tif")
+    out = nd.run_live(ctx, "npc-neurons", "npc_neurons", {"channel": "1"}, ws=ws)
+    lay = nd.group_overlay(ctx, out.table)  # (the Measure tab draws a layer per group)
+    assert sum(int((m > 0).any()) for _, m in lay["masks"]) == len(set(out.table.group))
+    assert nd.group_overlay(ctx, pd.DataFrame({"label": [1]}))["masks"] == []
+    run_cli("modules", "remove", "npc-neurons", "-w", synth_dir)
+    assert "npc-neurons" not in ModuleManager(synth_dir).spec().modules

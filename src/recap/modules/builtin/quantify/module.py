@@ -13,7 +13,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from recap import quantify as q
 from recap.modules.api import ImageContext, Module
@@ -24,7 +24,13 @@ Region = Literal["nucleus", "cell", "cytoplasm"]
 CHANNEL = "Channel: a role (dapi, icp8, marker) or a channel number"
 
 
-class Where(BaseModel):
+class Options(BaseModel):
+    """(A channel or threshold given as a number, e.g. --param channel=2, is taken as its text.)"""
+
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+
+class Where(Options):
     region: Region = Field("nucleus", description="Measure in each nucleus, each cell (nucleus + ring) or cytoplasm")
     ring_px: int = Field(8, ge=0, le=200, description="Cell = nucleus grown by this many pixels")
     cell_channel: str | None = Field(None, description="Keep cells inside this channel's foreground (optional)")
@@ -172,7 +178,7 @@ def object_colocalization(ctx: ImageContext):
 
 
 # ---- localization -------------------------------------------------------------------------------------
-class LocalizationOptions(BaseModel):
+class LocalizationOptions(Options):
     channel: str = Field("icp8", description=CHANNEL)
     ring_px: int = Field(8, ge=1, le=200, description="Cytoplasm = a ring this wide around each nucleus")
     cell_channel: str | None = Field(None, description="Keep cells inside this channel's foreground (optional)")
@@ -225,7 +231,7 @@ def radial_profile(ctx: ImageContext):
 
 
 # ---- a signal across the whole image: ICP8 by default -------------------------------------------------
-class SignalOptions(BaseModel):
+class SignalOptions(Options):
     channel: str = Field("icp8", description=CHANNEL)
     background: Literal["outside", "none"] = Field("outside", description="Subtract the channel's background")
     threshold: str = Field("otsu", description="Positive pixels: above Otsu's threshold, or above this number")

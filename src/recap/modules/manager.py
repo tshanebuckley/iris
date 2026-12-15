@@ -412,8 +412,16 @@ class ModuleManager:
 
     # ---- changing the workspace's list -------------------------------------------------------------------
     def add(self, source: str, name: str | None = None, version: str = "") -> tuple[str, Locked]:
-        """source: github:OWNER/REPO, a git URL, a folder, or a .recapmod file. Adds it and locks."""
-        if source.startswith("github:"):
+        """source: builtin:NAME (one that comes with recap), github:OWNER/REPO, a git URL, a folder,
+        or a .recapmod file. Adds it and locks."""
+        if source.startswith("builtin:"):
+            name = source.split(":", 1)[1].strip()
+            if builtin_folder(name) is None:
+                from recap.modules.loader import builtin_names
+
+                raise RecapError(f"recap has no built-in module {name!r} (it has: {', '.join(builtin_names())})")
+            src = Source(builtin=True)
+        elif source.startswith("github:"):
             src = Source(github=source.split(":", 1)[1], version=version)
         elif source.startswith(("https://", "http://", "git@", "ssh://", "file://")) or source.endswith(".git"):
             src = Source(git=source, version=version)
