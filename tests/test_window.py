@@ -860,3 +860,34 @@ def test_the_app_shows_recaps_logo(win):
     set_identity(app)
     assert app.applicationName() == "recap" and not app.windowIcon().isNull()
     assert app.windowIcon().cacheKey() == win.windowIcon().cacheKey() or not win.windowIcon().isNull()
+
+
+def test_measure_tab_says_what_an_image_needs_first(win, monkeypatch):
+    """An image that is not counted yet: the Measure tab says to run the VRC counting first, keeps
+    Measure off, and its button runs the counting; then the analysis works."""
+    w = win
+    _open(w, "img2.tif")  # (the fixture counted img1 only)
+    w.tabs.setCurrentIndex(TABS.index("measure"))
+    m = w.measure
+    keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
+    m.analysis.setCurrentIndex(keys.index(("quantify", "icp8_signal")))
+    m.build_form()
+    assert not m.need_box.isHidden() and "run the VRC counting first" in m.need_text.text()
+    assert not m.measure_btn.isEnabled() and not m.save_btn.isEnabled()
+    assert m.need_btn.text() == "Run the counting on this image"
+    m.fix_need()  # (runs the counting: synchronously in tests)
+    assert m.need_box.isHidden() and m.measure_btn.isEnabled(), m.need_text.text()
+    m.measure()
+    assert m.result is not None and m.result.numbers["nuclei"] == 4
+    # a module that needs a channel the settings do not have
+    from recap.gui import common
+    from recap.modules.manager import ModuleManager
+
+    ModuleManager(common.STATE.workspace.root).add("builtin:npc-neurons")
+    m.fill_analyses()
+    keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
+    m.analysis.setCurrentIndex(keys.index(("npc-neurons", "npc_neurons")))
+    m.build_form()
+    assert "no marker channel" in m.need_text.text() and m.need_btn.text() == "Open Settings"
+    m.fix_need()
+    assert w.tabs.currentIndex() == TABS.index("settings")

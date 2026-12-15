@@ -215,6 +215,13 @@ recap modules run npc-neurons icp8_by_cell_type                    # ICP8 in eac
 tab, the *NPC* layers sit on nuclei inside a red cell body, not on nuclei with a red speck beside
 them.
 
+**If an image is not ready:** npc-neurons needs the image counted (its nuclei and VRC calls) and a
+marker channel. The Measure tab says so in a yellow bar (*not counted yet: run the VRC counting
+first*, *no marker channel in its settings*) with a button that does it (**Run the counting on this
+image**, **Open Settings**), and Measure stays off until then; the Results notebook lists the
+images that are not ready; `recap modules run` skips them and says why. Every analysis works this
+way (recap's own too: they need the counting).
+
 **Watch out for:** the calls depend on the marker's threshold (`threshold`: triangle, otsu or a
 number) and on `min_surround`; if NPCs are missed or nuclei next to a Vimentin cell are counted,
 look at the layers, change one setting, and note which in your results. A nucleus whose own

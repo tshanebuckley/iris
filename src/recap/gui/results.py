@@ -103,6 +103,20 @@ class MeasureTab(QWidget):
         self.about.setWordWrap(True)
         self.about.setStyleSheet("color: gray")
         lay.addWidget(self.about)
+        # what the analysis needs and this image lacks (recap.modules.api: needs), with the fix
+        self.need_box = QWidget()
+        self.need_box.setStyleSheet("background: #fff3cd; color: #664d03; border-radius: 4px")
+        need_row = QHBoxLayout(self.need_box)
+        need_row.setContentsMargins(8, 4, 8, 4)
+        self.need_text = QLabel("")
+        self.need_text.setWordWrap(True)
+        need_row.addWidget(self.need_text, 1)
+        self.need_btn = QPushButton("")
+        self.need_btn.clicked.connect(self.fix_need)
+        need_row.addWidget(self.need_btn)
+        self.need_box.setVisible(False)
+        self._fix: str | None = None
+        lay.addWidget(self.need_box)
         self.form_box = QGroupBox("Options")
         self.form = QFormLayout(self.form_box)
         lay.addWidget(self.form_box)
@@ -141,6 +155,7 @@ class MeasureTab(QWidget):
         lay.addLayout(row)
         C.STATE.on_workspace.append(lambda ws: self.fill_analyses())
         C.STATE.on_open.append(lambda sha: self.image_changed())
+        C.STATE.on_changed.append(self.check_needs)  # (e.g. a run finished: the notice goes)
 
     # the analyses and their options
     def fill_analyses(self) -> None:
@@ -178,11 +193,14 @@ class MeasureTab(QWidget):
         for f in a["params"]:
             w = self._control(f, chans)
             w.setToolTip(f["description"])
+            if isinstance(w, QComboBox) and "channel" in f["name"]:
+                w.currentTextChanged.connect(lambda *_: self.check_needs())  # (another channel: ready?)
             self.fields[f["name"]] = w
             if same and f["name"] in keep:
                 self._set_value(w, keep[f["name"]])
             self.form.addRow(f["name"].replace("_", " "), w)
         self.form_box.setVisible(bool(self.fields))
+        self.check_needs()
 
     @staticmethod
     def _control(f: dict, chans: list[str]) -> QWidget:
@@ -196,7 +214,8 @@ class MeasureTab(QWidget):
             w.setEditable(True)
             opts = ([""] if f["optional"] else []) + chans
             w.addItems(opts)
-            w.setCurrentText(str(default) if default in opts else opts[0])
+            # (a role this image's settings lack stays shown, so the notice above can say so)
+            w.setCurrentText(str(default) if default is not None else opts[0])
         elif f["type"] == "boolean":
             w = QCheckBox()
             w.setChecked(bool(default))
@@ -249,6 +268,48 @@ class MeasureTab(QWidget):
         out = {name: self._value(w) for name, w in self.fields.items()}
         return {k: v for k, v in out.items() if v is not None}
 
+    # what the analysis needs first
+    def check_needs(self) -> None:
+        """Is the open image ready for the analysis (counted, channels set...)? If not, say what to do
+        first, offer it, and keep Measure off until then; out-of-date counts get a warning only."""
+        from recap.modules.manager import ModuleManager
+
+        ws, sha, key = C.STATE.workspace, C.STATE.sha, self.analysis.currentData()
+        self._fix, ready, text = None, True, ""
+        if ws is not None and sha is not None and key is not None:
+            try:
+                r = ModuleManager(ws.root).readiness(ws, key[0], key[1], [sha], self.params() or None)[0]
+            except (RecapError, ValueError):
+                r = None
+            if r is not None and (r.missing or r.warnings):
+                ready, self._fix = r.ready, r.fix
+                text = (f"{key[0]} / {key[1]} needs more first: " if not r.ready else "Note: ") + r.message() + "."
+        labels = {"count": "Run the counting on this image", "settings": "Open Settings", "correct": "Open Masks"}
+        fix = self._fix or ""
+        self.need_btn.setText(labels.get(fix, f"Run {fix.split(':', 1)[1]}" if fix.startswith("analysis:") else ""))
+        self.need_btn.setVisible(bool(fix))
+        self.need_text.setText(text)
+        self.need_box.setVisible(bool(text))
+        for b in (self.measure_btn, self.save_btn):
+            b.setEnabled(ready)
+
+    def fix_need(self) -> None:
+        fix, win = self._fix or "", self.win
+        if fix == "count" and win is not None and hasattr(win, "images"):
+            win.images.run_images("current")  # (Measure comes back on when the run has finished)
+            self.need_text.setText("Counting this image... Measure comes back on when it has finished.")
+        elif fix in ("settings", "correct") and win is not None and hasattr(win, "tabs"):
+            from recap.gui.window import TABS
+
+            win.tabs.setCurrentIndex(TABS.index("settings" if fix == "settings" else "masks"))
+        elif fix.startswith("analysis:"):
+            module, analysis = fix.split(":", 1)[1].split("/")
+            i = self.analysis.findData((module, analysis))
+            if i >= 0:
+                self.analysis.setCurrentIndex(i)
+                self.build_form()
+                self.status.setText(f"First {analysis} ({module}): Save for this image, then come back.")
+
     # running
     def image_changed(self) -> None:
         self.ctx, self.result = None, None
@@ -256,6 +317,7 @@ class MeasureTab(QWidget):
         fill_frame(self.numbers, pd.DataFrame(columns=["number", "value"]))
         fill_frame(self.table, pd.DataFrame(columns=["label"]))
         self.status.setText("Press Measure this image.")
+        self.check_needs()
 
     def _context(self):
         from recap.modules.manager import image_context
@@ -333,7 +395,11 @@ class MeasureTab(QWidget):
 
         def done(rows):
             self._busy(False)
-            self.status.setText(f"Saved for {len(rows)} image(s). See the Results tab.")
+            skipped = [r for r in rows if "skipped" in r]
+            text = f"Saved for {len(rows) - len(skipped)} image(s). See the Results notebook."
+            if skipped:
+                text += f" {len(skipped)} skipped, e.g. {skipped[0]['image']}: {skipped[0]['skipped']}."
+            self.status.setText(text)
             C.STATE.changed()
 
         self._worker = C.run_in_background(work, done, self._failed)

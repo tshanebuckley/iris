@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -448,20 +448,42 @@ class ModuleManager:
                 src = Source(path=path.resolve().relative_to(self.root).as_posix(), version=version)
             else:
                 raise RecapError(f"{source}: not github:OWNER/REPO, a git URL, a module folder or a .recapmod file")
-        if name is None:
-            folder, _ = self._source_folder("?", src)
-            name = read_manifest(folder).name
+        folder, _ = self._source_folder(name or "?", src)
+        man = read_manifest(folder)
+        name = name or man.name
         check_name(name)
         spec = self.spec()
+        added = self._add_requirements(spec, name, man.requires)
         spec.modules[name] = src
         self.save_spec(spec)
         try:
-            lk = self.lock(update=[name])
+            lk = self.lock(update=[name, *added])
         except RecapError:
-            spec.modules.pop(name)
+            for n in (name, *added):
+                spec.modules.pop(n, None)
             self.save_spec(spec)
             raise
+        if added:
+            log.info("added %s too: module %s needs it", ", ".join(added), name)
         return name, lk.modules[name]
+
+    def _add_requirements(self, spec, name: str, requires: dict[str, str]) -> list[str]:
+        """Modules `name` needs that the workspace lacks: recap's own are added (returned); for any
+        other, an error saying what to add first (a person decides where it comes from)."""
+        added = []
+        for req, rng in requires.items():
+            if req in spec.modules:
+                continue
+            folder = builtin_folder(req)
+            if folder is not None and satisfies(read_manifest(folder).version, rng):
+                spec.modules[req] = Source(builtin=True)
+                added.append(req)
+            else:
+                raise RecapError(
+                    f"module {name} needs module {req} ({rng or 'any version'}), which this workspace does not have: "
+                    f"add {req} first (recap modules add ..., or the Modules window's Add)"
+                )
+        return added
 
     def remove(self, name: str) -> None:
         spec = self.spec()
@@ -471,6 +493,10 @@ class ModuleManager:
             raise RecapError(f"{name} is part of recap (its standard analyses) and cannot be removed")
         if method_module(spec.pipeline) == name:
             raise RecapError(f"{name} is the active counting method: choose another one first")
+        lk = self.lock_file()
+        needed_by = [m for m, locked in (lk.modules.items() if lk else []) if name in locked.requires and m != name]
+        if needed_by:
+            raise RecapError(f"{', '.join(needed_by)} need(s) {name}: remove {' and '.join(needed_by)} first")
         del spec.modules[name]
         self.save_spec(spec)
         self.lock()
@@ -510,6 +536,8 @@ class ModuleManager:
                 "pipelines": [],
                 "analyses": [],
                 "api": None,
+                "requires": {},
+                "needed_by": [],
                 "error": None,
             }
             try:
@@ -517,6 +545,7 @@ class ModuleManager:
                 man = read_manifest(folder)
                 row["title"] = man.title or man.description
                 row["api"] = man.api
+                row["requires"] = dict(man.requires)
                 if locked and src.kind not in ("builtin",) and store.tree_hash(folder) != locked.hash:
                     row["state"] = "changed since locked"
                 mod = load(folder, store.tree_hash(folder))
@@ -524,6 +553,8 @@ class ModuleManager:
             except RecapError as e:
                 row["error"] = str(e)
             rows.append(row)
+        for row in rows:  # (the other way round: which modules need this one)
+            row["needed_by"] = [r["name"] for r in rows if row["name"] in r["requires"]]
         return rows
 
     # ---- analyses ------------------------------------------------------------------------------
@@ -545,22 +576,25 @@ class ModuleManager:
         from recap.modules.api import normalise_output
 
         mods = self.load_all()
-        if module not in mods:
-            raise RecapError(f"this workspace has no module {module} (add it in the Modules window)")
-        fn = mods[module].module.analyses.get(analysis)
-        if fn is None:
-            raise RecapError(
-                f"module {module} has no analysis {analysis} (it has: {', '.join(mods[module].module.analyses)})"
-            )
+        fn = self._analysis(mods, module, analysis)
         p = fn.options(params)
         out = []
         from recap.modules.spec import method_folder_name
 
         method = method or self.spec().pipeline
+        checks = {r.sha: r for r in self.readiness(ws, module, analysis, shas, p, method, source)}
+        if shas and not any(r.ready for r in checks.values()):
+            first = next(iter(checks.values()))
+            more = f" (and {len(checks) - 1} other image(s))" if len(checks) > 1 else ""
+            raise RecapError(f"{module} / {analysis} cannot run yet: {first.name}: {first.message()}{more}")
         n_counts: dict[str, int] = {}
         for c in ws.counts():
             n_counts[c.sha256] = n_counts.get(c.sha256, 0) + 1
         for sha in shas:
+            if not checks[sha].ready:
+                out.append({"image": checks[sha].name, "module": module, "analysis": analysis,
+                            "skipped": checks[sha].message(), "fix": checks[sha].fix})  # fmt: skip
+                continue
             ctx = image_context(ws, sha, p, method=method, source=source)
             res = normalise_output(fn.fn(ctx))
             used = "corrected" if ctx.source.startswith("corrected") else method_folder_name(method)
@@ -582,6 +616,50 @@ class ModuleManager:
                 res.table.to_csv(folder / f"{analysis}.csv", index=False)
                 record["table"] = str(ws.rel(folder / f"{analysis}.csv"))
             out.append(record)
+        return out
+
+    def _analysis(self, mods: dict, module: str, analysis: str):
+        if module not in mods:
+            raise RecapError(f"this workspace has no module {module} (add it in the Modules window)")
+        fn = mods[module].module.analyses.get(analysis)
+        if fn is None:
+            raise RecapError(
+                f"module {module} has no analysis {analysis} (it has: {', '.join(mods[module].module.analyses)})"
+            )
+        return fn
+
+    def readiness(
+        self,
+        ws,
+        module: str,
+        analysis: str,
+        shas: list[str],
+        params=None,
+        method: str | None = None,
+        source: str = "auto",
+    ) -> list[Readiness]:
+        """For each image: can the analysis run on it yet (what it `needs`: recap.modules.api)? If
+        not, what is missing and what to do first; warnings for results that are out of date."""
+        fn = self._analysis(self.load_all(), module, analysis)
+        p = fn.options(params) if params is None or not hasattr(params, "model_dump") else params
+        method = method or self.spec().pipeline
+        needs = list(fn.needs)
+        if "vrc" in needs and "nuclei" not in needs:
+            needs.insert(0, "nuclei")
+        rows = {r["sha256"]: r for r in ws.status(method)} if any(n in ("nuclei", "vrc") for n in needs) else {}
+        out = []
+        for sha in shas:
+            r = Readiness(sha, ws.image_path(sha).name)
+            for need in needs:
+                if need in ("nuclei", "vrc"):
+                    if need == "vrc" and (r.missing or r.fix == "count"):
+                        continue
+                    _check_counted(ws, sha, rows.get(sha), method, source, r)
+                elif need.startswith("channel:"):
+                    _check_channel(ws, sha, need.split(":", 1)[1], p, r)
+                elif need.startswith("analysis:"):
+                    _check_saved(ws, sha, need.split(":", 1)[1], method, r)
+            out.append(r)
         return out
 
     # ---- making and versioning modules ---------------------------------------------------------------------
@@ -786,3 +864,74 @@ def preview(ws, sha: str, method: str, values: dict | None = None):
         cfg = PipelineConfig.model_validate(d)
     img = load_channels(ws.image_path(sha), cfg.input.exclude_regions)
     return m.counter(ws.root, preview=True)(cfg, img, ws.image_path(sha).name)
+
+
+@dataclass
+class Readiness:
+    """Whether an analysis can run on one image: what is missing (people's words), what to do
+    first (fix: "count", "settings" or "analysis:MODULE/NAME"), and warnings."""
+
+    sha: str
+    name: str
+    missing: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    fix: str | None = None
+
+    @property
+    def ready(self) -> bool:
+        return not self.missing
+
+    def message(self) -> str:
+        return "; ".join(self.missing or self.warnings)
+
+
+def _check_counted(ws, sha: str, row: dict | None, method: str, source: str, r: Readiness) -> None:
+    from recap.modules.spec import DEFAULT_PIPELINE
+
+    corrected = ws.corrected_mask(sha) if source in ("auto", "corrected") else None
+    if corrected is not None and Path(corrected["path"]).is_file():
+        return
+    if source == "corrected":
+        r.missing.append("it has no corrected mask")
+        r.fix = r.fix or "correct"
+        return
+    what = "the VRC counting" if method == DEFAULT_PIPELINE else f"the counting ({method})"
+    state = (row or {}).get("state", "not run")
+    if state in ("not run", "ignored"):
+        r.missing.append(f"not counted yet: run {what} first")
+        r.fix = r.fix or "count"
+    elif state == "out of date":
+        r.warnings.append(f"its counts are out of date (settings changed since): run {what} again for current ones")
+        r.fix = r.fix or "count"
+
+
+def _check_channel(ws, sha: str, what: str, params, r: Readiness) -> None:
+    if what.startswith("{"):
+        what = str(getattr(params, what.strip("{}"), "") or "")
+        if not what or what.isdigit():  # (a channel number: checked when the image is loaded)
+            return
+    try:
+        cfg = ws.resolve(sha).cfg
+    except (RecapError, ValueError):
+        cfg = None
+    if cfg is None:
+        r.missing.append(f"no valid settings, so no {what} channel")
+        r.fix = r.fix or "settings"
+        return
+    index = {"dapi": cfg.input.dapi_channel, "icp8": cfg.input.vrc_channel, "vrc": cfg.input.vrc_channel,
+             "marker": cfg.input.neuron_channel}.get(what)  # fmt: skip
+    if index is None:
+        label = {"marker": "Marker"}.get(what, what.upper())
+        r.missing.append(f"no {what} channel in its settings: set it in Settings > Channels ({label})")
+        r.fix = r.fix or "settings"
+
+
+def _check_saved(ws, sha: str, ref: str, method: str, r: Readiness) -> None:
+    from recap.modules.spec import method_folder_name
+
+    module, analysis = ref.split("/")
+    base = ws.image_folder(sha) / "modules" / module
+    if any((base / used / f"{analysis}.json").is_file() for used in ("corrected", method_folder_name(method))):
+        return
+    r.missing.append(f"{module} / {analysis} has not been run on it: run that first")
+    r.fix = r.fix or f"analysis:{ref}"

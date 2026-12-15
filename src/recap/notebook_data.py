@@ -109,7 +109,7 @@ def analyses(ws) -> list[dict]:
     for name, lm in ModuleManager(ws.root).load_all().items():
         for aname, fn in lm.module.analyses.items():
             out.append({"module": name, "analysis": aname, "description": fn.description,
-                        "params": param_fields(fn.params), "fn": fn})  # fmt: skip
+                        "params": param_fields(fn.params), "needs": list(fn.needs), "fn": fn})  # fmt: skip
     return out
 
 
@@ -210,6 +210,32 @@ def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:
             out["masks"].append((name, q.segment_objects(ctx.channel(ch), reg, method=p.objects, sigma=p.sigma,
                                                          k=p.k, min_area=p.min_area)))  # fmt: skip
     return out
+
+
+def not_ready(ws, module: str, analysis: str, names: list[str] | None = None) -> str:
+    """Markdown saying which images an analysis cannot run on yet and what to do first (e.g. "3
+    images are not counted yet: run the VRC counting first"), or "" when every image is ready."""
+    from recap.modules.manager import ModuleManager
+
+    rows = ws.status()
+    shas = [r["sha256"] for r in rows if names is None or ws.image_path(r["sha256"]).name in set(names)]
+    try:
+        checks = ModuleManager(ws.root).readiness(ws, module, analysis, shas)
+    except RecapError as e:
+        return f"**Cannot check:** {e}"
+    waiting = [c for c in checks if not c.ready]
+    stale = [c for c in checks if c.ready and c.warnings]
+    lines = []
+    if waiting:
+        by: dict[str, list[str]] = {}
+        for c in waiting:
+            by.setdefault(c.message(), []).append(c.name)
+        for why, who in by.items():
+            lines.append(f"- **{len(who)} image(s): {why}** ({', '.join(who[:3])}{', ...' if len(who) > 3 else ''})")
+        lines.append("\n  In the app: Images > Run out-of-date (or Settings > Channels); in a terminal: `recap run`.")
+    if stale:
+        lines.append(f"- {len(stale)} image(s) have counts that are out of date: run them again for current results.")
+    return (f"**Not ready yet** for {module} / {analysis}:\n" + "\n".join(lines)) if lines else ""
 
 
 def group_overlay(ctx, table: pd.DataFrame | None) -> dict:

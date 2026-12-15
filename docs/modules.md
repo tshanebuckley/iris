@@ -61,7 +61,12 @@ license: MIT
 ```
 
 recap refuses a module whose `api`, `recap` range, `requires` or `python` packages are not met
-here, and says which. Modules cannot install packages: add one to recap's dependencies (or install it
+here, and says which. `requires` is for modules whose **code** yours needs. Adding a module brings
+along the modules that come with recap that it requires (`builtin:`); any other required module must
+be added first, and a module another one requires cannot be removed until that one is. The Modules
+window shows both (*needs*, *needed by*). Most analyses do not need another module's code: recap's
+measurement functions are a library (`from recap import quantify`). What they need is **data**:
+declare that with `needs=` (below). Modules cannot install packages: add one to recap's dependencies (or install it
 in recap's environment) first.
 
 ## The code
@@ -124,6 +129,29 @@ Options come from the window's JSON box, `--param KEY=VALUE` or the assistant, a
 against the `params` model before the function runs. (`--param channel=2` arrives as the number
 2: a text field such as a channel takes it as `"2"` only with `model_config =
 ConfigDict(coerce_numbers_to_str=True)`, as recap's own modules have.)
+
+#### What an analysis needs first (`needs=`)
+
+```python
+@MODULE.analysis(description="...", params=Options, needs=["vrc", "channel:{channel}"])
+```
+
+| Need | Means | When an image lacks it, recap says (and the app offers) |
+|---|---|---|
+| `nuclei` | a mask: a counting run of the image, or a corrected mask | *not counted yet: run the VRC counting first* (Run the counting on this image) |
+| `vrc` | the nuclei with their VRC+/VRC- calls (counted, or marked by a person) | the same |
+| `channel:ROLE` | `dapi`, `icp8` or `marker` set in the image's settings | *no marker channel in its settings: set it in Settings > Channels* (Open Settings) |
+| `channel:{OPTION}` | the channel an option names, if it is a role (a number is checked when the image loads) | the same |
+| `analysis:MODULE/NAME` | that analysis saved for the image | *MODULE / NAME has not been run on it: run that first* |
+
+Before running, recap checks every image (`ModuleManager.readiness`). Images that are not ready
+are skipped with the reason (`{"image", "skipped", "fix"}` in `run_analysis`'s list; `recap
+modules run` prints them), and the rest run; if none is ready, it stops with the reason. Counts that
+are out of date (settings changed since the run) are a warning, not a stop. The Measure tab shows
+the reason above the options with a button that does the fix, and keeps *Measure* off until the
+image is ready; the Results notebook says how many images are not ready; the assistant and AI apps
+see `needs` in `describe_analyses` and the skipped images in `run_analysis`. Declare what your
+analysis really uses: an undeclared need only shows up as an error when it runs.
 
 A table with `label` and `group` columns (one row per nucleus) gets an overlay in the app's
 Measure tab: one layer of nuclei per group (e.g. npc-neurons' *NPC VRC+*, *neuron VRC-*).

@@ -24,6 +24,8 @@ Developers: the reference for writing modules is [`docs/modules.md`](../modules.
    comes from, whether it is ready, and what it offers. ★ marks the module of the active
    counting method (hsv1-nuclei unless you change it).
 2. **Add / Remove / Use for counting / Update / Lock / Export...**: managing the workspace's list.
+   Adding a module also adds the modules that come with recap it needs (column *needs*); a module
+   that another one needs cannot be removed first (*needed by*).
 3. **New module... / Test / Release... / Publish to GitHub...**: for modules you write.
 4. **Run an analysis**: a module, one of its analyses, which images, and its options; the
    results appear below and are saved next to the image's other results.

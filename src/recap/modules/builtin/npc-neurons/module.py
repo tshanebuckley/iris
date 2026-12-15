@@ -53,6 +53,7 @@ def _types(ctx: ImageContext, p: CellTypeOptions) -> tuple[pd.DataFrame, float]:
     description="NPCs (nuclei the marker, Vimentin, surrounds) and neurons (the others): how many of each are "
     "VRC+ and VRC-",
     params=CellTypeOptions,
+    needs=["vrc", "channel:{channel}"],
 )
 def npc_neurons(ctx: ImageContext):
     p = ctx.params or CellTypeOptions()
@@ -69,6 +70,7 @@ class Icp8Options(CellTypeOptions):
 @MODULE.analysis(
     description="ICP8 (or any channel) in each nucleus by cell type (NPC or neuron) and VRC status",
     params=Icp8Options,
+    needs=["vrc", "channel:{channel}", "channel:{signal_channel}"],
 )
 def icp8_by_cell_type(ctx: ImageContext):
     p = ctx.params or Icp8Options()

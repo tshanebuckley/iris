@@ -357,7 +357,8 @@ def describe_analyses(ctx: RunContext[Deps], module: str | None = None) -> list[
                         }.items()
                         if v is not None
                     }
-            out.append({"module": name, "analysis": aname, "description": fn.description, "params": params})
+            out.append({"module": name, "analysis": aname, "description": fn.description, "params": params,
+                        "needs": list(fn.needs)})  # fmt: skip
     if module and not out:
         raise RecapError(f"no module {module} with analyses in this workspace")
     return out
@@ -368,13 +369,21 @@ def run_analysis(
     ctx: RunContext[Deps], module: str, analysis: str, images: list[str], params: dict | None = None
 ) -> list[dict]:
     """Run a module's analysis on images; returns its numbers per image (tables are saved next to
-    the image's results; their size and columns are returned)."""
+    the image's results; their size and columns are returned). Images that are not ready (e.g. not
+    counted yet: the analysis needs the VRC counting first) come back as {"image", "skipped": why,
+    "fix"}: tell the person what to do first (fix "count": run the counting; "settings": a channel
+    is not set), or run it for them if they agree."""
     from recap.modules.manager import ModuleManager
 
     ws = ctx.deps.ws
     out = ModuleManager(ws.root).run_analysis(ws, module, analysis, [_sha(ws, i) for i in images], params)
     keep = _numbers_only if ctx.deps.policy == "numbers" else (lambda d: d)
-    return [{"image": r["image"], "numbers": keep(r["numbers"]), "table": _table_info(ws, r.get("table"))} for r in out]
+    return [
+        {"image": r["image"], "skipped": r["skipped"], "fix": r.get("fix")}
+        if "skipped" in r
+        else {"image": r["image"], "numbers": keep(r["numbers"]), "table": _table_info(ws, r.get("table"))}
+        for r in out
+    ]
 
 
 def _table_info(ws, rel: str | None) -> dict | None:

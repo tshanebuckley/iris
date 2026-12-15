@@ -608,6 +608,7 @@ class RecapPanel(QWidget):
         done = [d for d in result.images if "n_nuclei" in d]
         errors = [d for d in result.images if "error" in d]
         self.refresh()
+        C.STATE.changed()  # (e.g. the Measure tab: an image that was not counted now is)
         if C.STATE.sha and any(Path(d["image"]).resolve() == C.STATE.workspace.image_path(C.STATE.sha).resolve()
                                for d in done):  # fmt: skip
             self.open_image(C.STATE.sha, keep_view=True)  # show the new outlines

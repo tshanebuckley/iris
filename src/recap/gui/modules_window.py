@@ -53,7 +53,7 @@ class ReviewDialog(QDialog):
 
 
 class ModulesWindow(QDialog):
-    COLUMNS = ["module", "version", "from", "state", "offers"]
+    COLUMNS = ["module", "version", "from", "state", "offers", "needs"]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -169,6 +169,8 @@ class ModulesWindow(QDialog):
                     r["source"],
                     r["state"] + (f": {r['error']}" if r["error"] else ""),
                     ", ".join(r["pipelines"] + r["analyses"]),
+                    ", ".join(f"{k} {v}".strip() for k, v in r.get("requires", {}).items())
+                    + (f" (needed by {', '.join(r['needed_by'])})" if r.get("needed_by") else ""),
                 ]
                 for r in rows
             ],
@@ -385,8 +387,12 @@ class ModulesWindow(QDialog):
             )
         except (RecapError, ValueError) as e:
             return self.say(f"Not run: {e}")
-        C.fill(self.results, [[r["image"], ", ".join(f"{k}={v}" for k, v in r["numbers"].items())] for r in out])
-        self.say(f"Done: saved next to each image's results (modules/{self.module_box.currentText()}/).")
+        C.fill(self.results, [
+            [r["image"], f"skipped: {r['skipped']}" if "skipped" in r else
+             ", ".join(f"{k}={v}" for k, v in r["numbers"].items())] for r in out])  # fmt: skip
+        skipped = [r for r in out if "skipped" in r]
+        self.say(f"Done: saved next to each image's results (modules/{self.module_box.currentText()}/)."
+                 + (f" {len(skipped)} image(s) skipped: not ready (see the list)." if skipped else ""))  # fmt: skip
 
     # ---- drafts ------------------------------------------------------------------------------------
     def _drafts_box(self) -> QGroupBox:

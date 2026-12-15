@@ -192,7 +192,13 @@ def modules_run(
     except (RecapError, ValueError) as e:
         _fail(str(e))
     for r in out:
-        typer.echo(f"{r['image']} [{r['source']}]: " + ", ".join(f"{k}={v}" for k, v in r["numbers"].items()))
+        if "skipped" in r:
+            typer.echo(f"{r['image']}: skipped: {r['skipped']}")
+        else:
+            typer.echo(f"{r['image']} [{r['source']}]: " + ", ".join(f"{k}={v}" for k, v in r["numbers"].items()))
+    skipped = sum("skipped" in r for r in out)
+    if skipped:
+        typer.echo(f"{skipped} of {len(out)} image(s) skipped: they are not ready for {module} / {analysis} (above).")
 
 
 @modules_app.command("new")

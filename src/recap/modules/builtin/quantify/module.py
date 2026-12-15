@@ -54,7 +54,11 @@ class SpotOptions(Where):
     min_distance: int = Field(2, ge=1, le=50, description="Minimum distance between two spots (px)")
 
 
-@MODULE.analysis(description="Count spots (puncta) per nucleus or cell in one channel", params=SpotOptions)
+@MODULE.analysis(
+    description="Count spots (puncta) per nucleus or cell in one channel",
+    params=SpotOptions,
+    needs=("nuclei", "channel:{channel}"),
+)
 def spots(ctx: ImageContext):
     p = ctx.params or SpotOptions()
     reg = _region(ctx, p)
@@ -82,6 +86,7 @@ class SpotPositionOptions(SpotOptions):
 @MODULE.analysis(
     description="Every spot with its position relative to its nucleus (distance to the nuclear edge)",
     params=SpotPositionOptions,
+    needs=("nuclei", "channel:{channel}"),
 )
 def spot_positions(ctx: ImageContext):
     p = ctx.params or SpotPositionOptions()
@@ -112,6 +117,7 @@ class PixelColocOptions(Where):
 @MODULE.analysis(
     description="Pixel-based colocalization of two channels per nucleus or cell: Pearson, Manders, Costes",
     params=PixelColocOptions,
+    needs=("nuclei", "channel:{channel_a}", "channel:{channel_b}"),
 )
 def colocalization(ctx: ImageContext):
     p = ctx.params or PixelColocOptions()
@@ -151,6 +157,7 @@ class ObjectColocOptions(Where):
 @MODULE.analysis(
     description="Object-based colocalization: objects of channel A that overlap or lie near objects of B",
     params=ObjectColocOptions,
+    needs=("nuclei", "channel:{channel_a}", "channel:{channel_b}"),
 )
 def object_colocalization(ctx: ImageContext):
     p = ctx.params or ObjectColocOptions()
@@ -188,6 +195,7 @@ class LocalizationOptions(Options):
 @MODULE.analysis(
     description="Nuclear vs cytoplasmic signal per cell: means, N/C ratio, fraction in the nucleus",
     params=LocalizationOptions,
+    needs=("nuclei", "channel:{channel}"),
 )
 def localization(ctx: ImageContext):
     p = ctx.params or LocalizationOptions()
@@ -216,6 +224,7 @@ class RadialOptions(LocalizationOptions):
 @MODULE.analysis(
     description="Mean signal by distance from the nucleus edge (inside negative, outside positive), per cell",
     params=RadialOptions,
+    needs=("nuclei", "channel:{channel}"),
 )
 def radial_profile(ctx: ImageContext):
     p = ctx.params or RadialOptions()
@@ -250,6 +259,7 @@ def _signal(ctx: ImageContext, p: SignalOptions):
     description="ICP8 (or any channel) across the image: per nucleus (VRC+ vs VRC-) and for the whole image "
     "(total, mean, positive area, share inside nuclei and inside VRC+ nuclei)",
     params=SignalOptions,
+    needs=("vrc", "channel:{channel}"),
 )
 def icp8_signal(ctx: ImageContext):
     p = ctx.params or SignalOptions()
@@ -266,6 +276,7 @@ class MapOptions(SignalOptions):
 @MODULE.analysis(
     description="A map of ICP8 (or any channel) across the image: mean signal, positive area and VRC+ nuclei per tile",
     params=MapOptions,
+    needs=("vrc", "channel:{channel}"),
 )
 def icp8_map(ctx: ImageContext):
     p = ctx.params or MapOptions()
@@ -295,6 +306,7 @@ class AroundOptions(SignalOptions):
     description="How ICP8 (or any channel) falls off with the distance from the nearest VRC+ nucleus, across the "
     "image (0: inside one)",
     params=AroundOptions,
+    needs=("vrc", "channel:{channel}"),
 )
 def icp8_around_infected(ctx: ImageContext):
     p = ctx.params or AroundOptions()

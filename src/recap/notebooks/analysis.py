@@ -76,13 +76,15 @@ def _(mo, plt, shown, table):
 
 
 @app.cell
-def _(mo):
+def _(mo, nd, shown, ws):
     measure_icp8 = mo.ui.run_button(label="Measure ICP8 on the images that have no ICP8 numbers yet")
+    _wait = nd.not_ready(ws, "quantify", "icp8_signal", shown.name.tolist())
     mo.vstack([
         mo.md("## Nuclei, infected nuclei and ICP8 across the images\n\nThe lab's standard question: how "
               "many nuclei, how many infected (VRC+), and how much ICP8 each image has and where "
               "(`quantify / icp8_signal`)."),
         measure_icp8,
+        mo.callout(mo.md(_wait), kind="warn") if _wait else mo.md(""),
     ])  # fmt: skip
     return (measure_icp8,)
 
@@ -197,15 +199,17 @@ def _(map_ctx, mo, nd, plt, tile, ws):
 
 
 @app.cell
-def _(ModuleManager, mo, ws):
+def _(ModuleManager, mo, nd, shown, ws):
     has_npc = "npc-neurons" in ModuleManager(ws.root).spec().modules
     add_npc = mo.ui.run_button(label="Add npc-neurons to this workspace")
     count_npc = mo.ui.run_button(label="Count NPCs and neurons on the images that have no counts yet")
+    _wait = nd.not_ready(ws, "npc-neurons", "npc_neurons", shown.name.tolist()) if has_npc else ""
     mo.vstack([
         mo.md("## NPCs and neurons, VRC+ and VRC-\n\nAn **NPC** is a nucleus that the marker channel "
               "(Vimentin) surrounds; every other nucleus is a **neuron**. VRC+ / VRC- comes from the "
               "counting method (`npc-neurons / npc_neurons`)."),
         count_npc if has_npc else add_npc,
+        mo.callout(mo.md(_wait), kind="warn") if _wait else mo.md(""),
     ])  # fmt: skip
     return add_npc, count_npc, has_npc
 

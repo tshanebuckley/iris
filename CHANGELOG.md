@@ -1,5 +1,29 @@
 # Changelog
 
+## 5.7.3 — 2026-12-14
+What an analysis needs first, and modules that need other modules.
+
+- **Analyses declare what each image needs first** (`@MODULE.analysis(needs=[...])`: `nuclei`,
+  `vrc`, `channel:ROLE`, `channel:{OPTION}`, `analysis:MODULE/NAME`). recap checks every image
+  before running (`ModuleManager.readiness`): images that are not ready are skipped with the reason
+  and what to do (e.g. *not counted yet: run the VRC counting first*; *no marker channel in its
+  settings*), the others run; if none is ready, it stops with the reason. Out-of-date counts are a
+  warning. recap's own analyses declare theirs: quantify 1.2.0, hsv1-nuclei 1.1.0 (their
+  analyses), npc-neurons 1.1.0 (`vrc` and the marker channel). Older recap versions cannot run
+  these module versions (`recap: ">=5.7.3"`); workspaces follow them on their own (minor versions).
+- **Measure tab:** a yellow bar says what the open image needs first, with a button that does it
+  (*Run the counting on this image*, *Open Settings*, or the analysis to run first); Measure and
+  Save stay off until the image is ready, and come back on when the run finishes. A channel the
+  settings lack stays shown (it was replaced by the first channel without a word).
+- **Results notebook:** the ICP8 and NPC sections list the images that are not ready and why.
+  `recap.notebook_data.not_ready`.
+- **`recap modules run`, the Modules window, the assistant and AI apps:** skipped images with their
+  reasons; `describe_analyses` lists each analysis's `needs`.
+- **Modules that need modules (`requires`):** adding one brings along the modules that come with
+  recap it requires; any other must be added first (a clear message); a module another one needs
+  cannot be removed first. The Modules window has a *needs* column (and *needed by*).
+- Docs: modules (needs, requires), guide pages 9 and 10, README.
+
 ## 5.7.2 — 2026-12-14
 NPCs and neurons: a second built-in analysis module, across the Vimentin and VRC results.
 

@@ -21,7 +21,7 @@ def count(ctx: ImageContext):
     return process_channels(ctx.cfg, ctx.channels)
 
 
-@MODULE.analysis(description="Nuclei, VRC+ and VRC- counts, % VRC+, and the mean area of each class")
+@MODULE.analysis(description="Nuclei, VRC+ and VRC- counts, % VRC+, and the mean area of each class", needs=["vrc"])
 def infection_summary(ctx: ImageContext) -> dict:
     t = ctx.require_table()
     n, pos = len(t), int(t.infected.sum()) if len(t) else 0
@@ -44,7 +44,9 @@ class SizeOptions(BaseModel):
 
 
 @MODULE.analysis(
-    description="Distribution of nucleus areas (px): percentiles, and a table of every nucleus", params=SizeOptions
+    description="Distribution of nucleus areas (px): percentiles, and a table of every nucleus",
+    params=SizeOptions,
+    needs=["nuclei"],
 )
 def nucleus_sizes(ctx: ImageContext):
     t = ctx.require_table()
@@ -55,7 +57,9 @@ def nucleus_sizes(ctx: ImageContext):
     return numbers, pd.DataFrame({"label": t.label, "area_px": t.area, "vrc_pos": t.infected})
 
 
-@MODULE.analysis(description="How strongly ICP8-positive the nuclei are: the VRC+ area fraction of each nucleus")
+@MODULE.analysis(
+    description="How strongly ICP8-positive the nuclei are: the VRC+ area fraction of each nucleus", needs=["vrc"]
+)
 def vrc_fractions(ctx: ImageContext):
     t = ctx.require_table()
     if "vrc_area_fraction" not in t.columns:  # (a table from a counting module that does not measure it)

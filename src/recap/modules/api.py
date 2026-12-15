@@ -52,6 +52,7 @@ Example module.py:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -132,6 +133,7 @@ class Function:
     fn: Callable
     description: str = ""
     params: type[BaseModel] | None = None
+    needs: tuple[str, ...] = ()  # what an image must have first (analyses; see Module.analysis)
 
     def options(self, values: dict | BaseModel | None = None) -> BaseModel | None:
         """The validated options (defaults for anything not given); None if it takes none."""
@@ -205,13 +207,17 @@ class Module:
         self.train_fn = fn
         return fn
 
-    def _add(self, kind: str, fn: Callable | None, name: str | None, description: str | None, params):
+    def _add(self, kind: str, fn: Callable | None, name: str | None, description: str | None, params,
+             needs: tuple[str, ...] = ()):  # fmt: skip
+        for need in needs:
+            check_need(need)
+
         def register(f: Callable) -> Callable:
             n = name or f.__name__
             if n in self.functions:
                 raise RecapError(f"two functions named {n!r} in one module")
             doc = (description or (f.__doc__ or "").strip().split("\n\n")[0]).strip()
-            self.functions[n] = Function(n, kind, f, " ".join(doc.split()), params)
+            self.functions[n] = Function(n, kind, f, " ".join(doc.split()), params, tuple(needs))
             return f
 
         return register(fn) if fn is not None else register
@@ -227,10 +233,19 @@ class Module:
         name: str | None = None,
         description: str | None = None,
         params: type[BaseModel] | None = None,
+        needs: tuple[str, ...] | list[str] = (),
     ):
         """fn(ctx: ImageContext) -> dict of numbers, a DataFrame, or (dict, DataFrame). With params
-        (a pydantic model), ctx.params holds the validated parameters."""
-        return self._add("analysis", fn, name, description, params)
+        (a pydantic model), ctx.params holds the validated parameters.
+
+        needs: what each image must have before the analysis can run on it; recap checks them first,
+        skips the images that lack one with the reason, and the app says what to do:
+            "nuclei"              a mask: a counting run (or a corrected mask)
+            "vrc"                 a mask with VRC+/VRC- calls (counted, or marked by a person)
+            "channel:ROLE"        a channel role in the image's settings (dapi, icp8, marker)
+            "channel:{OPTION}"    the channel an option names (e.g. "channel:{channel}"), if a role
+            "analysis:MODULE/NAME"  that analysis saved for the image first"""
+        return self._add("analysis", fn, name, description, params, tuple(needs))
 
     @property
     def pipelines(self) -> dict[str, Function]:
@@ -239,6 +254,19 @@ class Module:
     @property
     def analyses(self) -> dict[str, Function]:
         return {k: f for k, f in self.functions.items() if f.kind == "analysis"}
+
+
+_NEED = re.compile(
+    r"^(nuclei|vrc|channel:(dapi|icp8|vrc|marker|\{[a-z_][a-z0-9_]*\})|analysis:[a-z0-9-]+/[a-z_][a-z0-9_]*)$"
+)
+
+
+def check_need(need: str) -> str:
+    if not _NEED.match(need):
+        raise RecapError(
+            f"needs: {need!r} is not nuclei, vrc, channel:ROLE, channel:{{OPTION}} or analysis:MODULE/NAME"
+        )
+    return need
 
 
 def normalise_output(value: Any) -> AnalysisOutput:

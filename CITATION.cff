@@ -12,7 +12,7 @@ type: software
 authors:
   - given-names: Shane
     family-names: Buckley
-version: 5.7.2
+version: 5.7.3
 license: MIT
 keywords:
   - nuclear segmentation

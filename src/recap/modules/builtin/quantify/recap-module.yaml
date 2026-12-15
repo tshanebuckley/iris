@@ -1,5 +1,5 @@
 name: quantify
-version: 1.1.1
+version: 1.2.0
 title: Spots, colocalization and localization
 description: >-
   recap's standard analyses of segmented images, for any counting method: spots (puncta) per
@@ -7,7 +7,7 @@ description: >-
   randomization), object-based colocalization (overlap and nearest-neighbour distance, against
   random placement), nuclear vs cytoplasmic signal and radial profiles. Every workspace has it.
 api: 1
-recap: ">=5.7"
+recap: ">=5.7.3"
 entry: module.py
 python: []
 skills: skills

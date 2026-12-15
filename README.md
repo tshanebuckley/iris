@@ -597,6 +597,8 @@ recap modules run hsv1-nuclei infection_summary     # an analysis; results in pr
 recap run --method otsu-count --jobs 2              # count with a module's method, 2 images at a time
 recap settings set modules.otsu-count.min_area=60   # a method's own settings (also --batch / --image)
 recap modules add builtin:npc-neurons              # one that comes with recap (Add > Comes with recap)
+# an analysis says what each image needs first (counted, a channel set, another analysis);
+# images that are not ready are skipped with the reason, and the Measure tab offers the fix
 recap modules add github:OWNER/REPO --version ">=1.0,<2"   # or a git URL, a folder, a .recapmod file
 recap modules sync                                  # get exactly the locked versions (on another computer)
 recap modules export NAME / import FILE.recapmod    # without internet
