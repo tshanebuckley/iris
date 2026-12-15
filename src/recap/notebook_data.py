@@ -60,34 +60,37 @@ def images(ws, method: str | None = None) -> pd.DataFrame:
     return df[[c for c in keep if c in df.columns]]
 
 
-def saved_analyses(ws) -> pd.DataFrame:
-    """Every saved analysis result: module, analysis, source, image, batch, json, csv (or None)."""
+def saved_analyses(ws, module: str | None = None, analysis: str | None = None) -> pd.DataFrame:
+    """Every saved analysis result: module, analysis, source, image, batch, state ("current" or
+    "out of date": what made it changed since, recap.modules.pins), why, json, csv (or None)."""
+    from recap.modules.manager import ModuleManager
+
+    batches = {r["sha256"]: r.get("batch") or "(none)" for r in ws.status()}
     rows = []
-    for r in ws.status():
-        folder = ws.image_folder(r["sha256"]) / "modules"
-        for js in sorted(folder.glob("*/*/*.json")) if folder.is_dir() else []:
-            csv = js.with_suffix(".csv")
-            rows.append({"module": js.parts[-3], "source": js.parts[-2], "analysis": js.stem, "image": r["name"],
-                         "batch": r.get("batch") or "(none)", "json": js,
-                         "csv": csv if csv.is_file() else None})  # fmt: skip
-    return pd.DataFrame(rows, columns=["module", "source", "analysis", "image", "batch", "json", "csv"])
+    for r in ModuleManager(ws.root).saved_results(ws, module, analysis):
+        csv = Path(r["json"]).with_suffix(".csv")
+        rows.append({**{k: r[k] for k in ("module", "source", "analysis", "image", "state", "why", "json")},
+                     "batch": batches.get(r["sha256"], "(none)"), "csv": csv if csv.is_file() else None})  # fmt: skip
+    cols = ["module", "source", "analysis", "image", "batch", "state", "why", "json", "csv"]
+    return pd.DataFrame(rows, columns=cols)
 
 
 def load_analysis(ws, module: str, analysis: str, source: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """An analysis's saved results across the workspace: (numbers, table).
 
-    numbers  one row per image: image, batch, source, the analysis's numbers, its params (as JSON)
+    numbers  one row per image: image, batch, source, state and why (current, or out of date and why),
+             the analysis's numbers, its params (as JSON)
     table    every image's table rows, with image, batch and source columns first
     source   only results from this source ("corrected" or a counting method); default: all
     """
-    saved = saved_analyses(ws)
-    saved = saved[(saved.module == module) & (saved.analysis == analysis)]
+    saved = saved_analyses(ws, module, analysis)
     if source:
         saved = saved[saved.source == source]
     nums, tables = [], []
     for s in saved.itertuples():
         rec = json.loads(Path(s.json).read_text(encoding="utf-8"))
-        nums.append({"image": s.image, "batch": s.batch, "source": s.source} | (rec.get("numbers") or {})
+        nums.append({"image": s.image, "batch": s.batch, "source": s.source, "state": s.state, "why": s.why}
+                    | (rec.get("numbers") or {})
                     | {"params": json.dumps(rec.get("params") or {}, sort_keys=True)})  # fmt: skip
         if s.csv is not None:
             t = pd.read_csv(s.csv)

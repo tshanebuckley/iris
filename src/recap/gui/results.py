@@ -284,6 +284,10 @@ class MeasureTab(QWidget):
             if r is not None and (r.missing or r.warnings):
                 ready, self._fix = r.ready, r.fix
                 text = (f"{key[0]} / {key[1]} needs more first: " if not r.ready else "Note: ") + r.message() + "."
+            elif r is not None:
+                stale = self._saved_stale(ws, sha, key)
+                if stale:
+                    text = f"Its saved result for this image is out of date ({stale}): Save for this image again."
         labels = {"count": "Run the counting on this image", "settings": "Open Settings", "correct": "Open Masks"}
         fix = self._fix or ""
         self.need_btn.setText(labels.get(fix, f"Run {fix.split(':', 1)[1]}" if fix.startswith("analysis:") else ""))
@@ -292,6 +296,23 @@ class MeasureTab(QWidget):
         self.need_box.setVisible(bool(text))
         for b in (self.measure_btn, self.save_btn):
             b.setEnabled(ready)
+
+    @staticmethod
+    def _saved_stale(ws, sha: str, key) -> str:
+        """Why the analysis's saved result for this image no longer matches (recap.modules.pins), or ""."""
+        from recap.modules.manager import ModuleManager
+        from recap.modules.spec import method_folder_name
+
+        mm = ModuleManager(ws.root)
+        base = ws.image_folder(sha) / "modules" / key[0]
+        for used in ("corrected", method_folder_name(mm.spec().pipeline)):
+            js = base / used / f"{key[1]}.json"
+            if js.is_file():
+                try:
+                    return "; ".join(mm.saved_state(ws, js))
+                except (RecapError, ValueError, OSError):
+                    return ""
+        return ""
 
     def fix_need(self) -> None:
         fix, win = self._fix or "", self.win

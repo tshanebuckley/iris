@@ -285,6 +285,19 @@ class ModuleManager:
                     raise RecapError(f"module {name} needs module {req} ({rng or 'any version'}): add it")
                 if not satisfies(out.modules[req].version, rng):
                     raise RecapError(f"module {name} needs {req} {rng}; the workspace has {out.modules[req].version}")
+        from recap.modules.pins import code_change, requires_closure
+
+        for name, lk in out.modules.items():  # ... and is pinned, all the way down
+            pins = {req: f"{p['version']} {p['hash']}" for req, p in requires_closure(out, name).items()}
+            before = old.modules.get(name).pins if old and name in old.modules else {}
+            for req, pin in pins.items():
+                if before.get(req) and before[req] != pin:
+                    then, now = before[req].split(maxsplit=1), pin.split(maxsplit=1)
+                    change = code_change({"version": then[0], "hash": then[-1]}, {"version": now[0], "hash": now[-1]})
+                    log.log(logging.WARNING if change else logging.INFO,
+                            "module %s now uses %s %s (was %s)%s", name, req, now[0], then[0],
+                            f": its saved results are out of date ({change})" if change else "")  # fmt: skip
+            out.modules[name] = lk.model_copy(update={"pins": pins})
         write_lock(self.root, out)
         return out
 
@@ -292,8 +305,8 @@ class ModuleManager:
         """The lock, if it matches recap-modules.yaml (else an error saying to lock again)."""
         spec, lk = self.spec(), self.lock_file()
         if lk is None:
-            if set(spec.modules) <= {DEFAULT_PIPELINE, *STANDARD} and all(s.builtin for s in spec.modules.values()):
-                return self.lock()  # the default: locked without asking
+            if all(s.builtin for s in spec.modules.values()):
+                return self.lock()  # only modules that come with recap: locked without asking
             raise RecapError(f"{SPEC} lists modules but there is no {LOCK}: run `recap modules lock`.")
         changed = (
             set(spec.modules) ^ set(lk.modules)
@@ -304,6 +317,14 @@ class ModuleManager:
             raise RecapError(
                 f"{SPEC} changed since {LOCK} was written: run `recap modules lock` (Modules window: Lock)."
             )
+        for name, locked in lk.modules.items():  # what each module needs is what it was locked with
+            for req, pin in locked.pins.items():
+                have = lk.modules.get(req)
+                if have is None or have.pin() != pin:
+                    raise RecapError(
+                        f"module {name} was locked with {req} {pin.split()[0]}, but {LOCK} now has "
+                        f"{req} {have.version if have else 'missing'}: run `recap modules lock` to pin them again"
+                    )
         return lk
 
     def update_builtins(self) -> list[str]:
@@ -578,6 +599,7 @@ class ModuleManager:
         mods = self.load_all()
         fn = self._analysis(mods, module, analysis)
         p = fn.options(params)
+        lock = self.lock_file()
         out = []
         from recap.modules.spec import method_folder_name
 
@@ -595,6 +617,7 @@ class ModuleManager:
                 out.append({"image": checks[sha].name, "module": module, "analysis": analysis,
                             "skipped": checks[sha].message(), "fix": checks[sha].fix})  # fmt: skip
                 continue
+            pins = self._pins_now(ws, sha, module, fn, lock, method, source)
             ctx = image_context(ws, sha, p, method=method, source=source)
             res = normalise_output(fn.fn(ctx))
             used = "corrected" if ctx.source.startswith("corrected") else method_folder_name(method)
@@ -603,6 +626,7 @@ class ModuleManager:
             numbers = {k: _plain(v) for k, v in res.numbers.items()}
             record = {
                 "image": ctx.name,
+                "sha256": sha,
                 "module": module,
                 "version": mods[module].manifest.version,
                 "analysis": analysis,
@@ -610,12 +634,90 @@ class ModuleManager:
                 "source": ctx.source,  # the mask and table it used, which belong together
                 "manual_counts": n_counts.get(sha, 0),
                 "numbers": numbers,
+                "pins": pins,  # exactly what made it (recap.modules.pins): see saved_state
             }
             (folder / f"{analysis}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
             if res.table is not None:
                 res.table.to_csv(folder / f"{analysis}.csv", index=False)
                 record["table"] = str(ws.rel(folder / f"{analysis}.csv"))
             out.append(record)
+        return out
+
+    def _pins_now(self, ws, sha: str, module: str, fn, lock, method: str, source: str = "auto") -> dict:
+        """What an analysis of this image would be made from now: its module and the modules it
+        needs, pinned, the counting it uses, and the saved analyses it uses."""
+        from recap.modules import pins as P
+        from recap.modules.spec import method_folder_name
+
+        counting = P.counting_pin(ws, sha, method, source)  # (also for analyses that do not declare needs)
+        inputs = {}
+        for need in fn.needs:
+            if need.startswith("analysis:"):
+                ref = need.split(":", 1)[1]
+                m, a = ref.split("/")
+                base = ws.image_folder(sha) / "modules" / m
+                for used in ("corrected", method_folder_name(method)):
+                    if (base / used / f"{a}.json").is_file():
+                        inputs[ref] = P.input_pin(base / used / f"{a}.json")
+                        break
+        return P.analysis_pins(lock, module, fn.needs, counting, inputs)
+
+    def _check_input_current(self, ws, sha: str, ref: str, method: str, r) -> None:
+        from recap.modules.spec import method_folder_name
+
+        module, analysis = ref.split("/")
+        base = ws.image_folder(sha) / "modules" / module
+        for used in ("corrected", method_folder_name(method)):
+            if (base / used / f"{analysis}.json").is_file():
+                why = self.saved_state(ws, base / used / f"{analysis}.json", method)
+                if why:
+                    r.warnings.append(f"{module} / {analysis}, which it uses, is out of date ({'; '.join(why)})")
+                    r.fix = r.fix or f"analysis:{ref}"
+                return
+
+    def saved_state(self, ws, record_path: Path, method: str | None = None, _cache: dict | None = None) -> list[str]:
+        """Why a saved analysis result (its JSON) no longer matches what the workspace would make
+        now ([] when it still does): its module or a module it needs changed, the image was counted
+        again or corrected, or an analysis it uses was saved again."""
+        from recap.modules import pins as P
+
+        rec = json.loads(Path(record_path).read_text(encoding="utf-8"))
+        module, analysis = rec.get("module"), rec.get("analysis")
+        cache = _cache if _cache is not None else {}
+        if "mods" not in cache:
+            cache["mods"], cache["lock"] = self.load_all(), self.lock_file()
+        try:
+            fn = self._analysis(cache["mods"], module, analysis)
+        except RecapError as e:
+            return [str(e)]
+        sha = rec.get("sha256")
+        if sha is None:  # (records from before 5.7.4: the image whose folder it is in)
+            folder = Path(record_path).resolve().parents[3]
+            sha = next((r["sha256"] for r in ws.status() if ws.image_folder(r["sha256"]).resolve() == folder), None)
+        if sha is None:
+            return ["the image is no longer in the workspace"]
+        source = "corrected" if str(rec.get("source", "")).startswith("corrected") else "run"
+        made_with = ((rec.get("pins") or {}).get("counting") or {}).get("method")  # (the method it used)
+        now = self._pins_now(ws, sha, module, fn, cache["lock"], made_with or method or self.spec().pipeline, source)
+        why = P.compare(rec.get("pins"), now)
+        if source == "run" and ws.corrected_mask(sha) is not None:
+            why.append("the image has a corrected mask now")
+        return why
+
+    def saved_results(self, ws, module: str | None = None, analysis: str | None = None) -> list[dict[str, Any]]:
+        """Every saved analysis result (of one module / analysis, if given) with whether it still
+        matches what the workspace would make now: state "current" or "out of date", and why."""
+        out, cache = [], {}
+        for row in ws.status():
+            folder = ws.image_folder(row["sha256"]) / "modules"
+            for js in sorted(folder.glob("*/*/*.json")) if folder.is_dir() else []:
+                m, used, a = js.parts[-3], js.parts[-2], js.stem
+                if (module and m != module) or (analysis and a != analysis):
+                    continue
+                why = self.saved_state(ws, js, _cache=cache)
+                out.append({"module": m, "analysis": a, "image": row["name"], "sha256": row["sha256"],
+                            "source": used, "state": "out of date" if why else "current", "why": "; ".join(why),
+                            "json": js})  # fmt: skip
         return out
 
     def _analysis(self, mods: dict, module: str, analysis: str):
@@ -659,6 +761,7 @@ class ModuleManager:
                     _check_channel(ws, sha, need.split(":", 1)[1], p, r)
                 elif need.startswith("analysis:"):
                     _check_saved(ws, sha, need.split(":", 1)[1], method, r)
+                    self._check_input_current(ws, sha, need.split(":", 1)[1], method, r)
             out.append(r)
         return out
 
@@ -897,11 +1000,14 @@ def _check_counted(ws, sha: str, row: dict | None, method: str, source: str, r: 
         return
     what = "the VRC counting" if method == DEFAULT_PIPELINE else f"the counting ({method})"
     state = (row or {}).get("state", "not run")
-    if state in ("not run", "ignored"):
+    if state == "ignored":
+        r.missing.append("it is left out of this workspace (.recapignore)")
+    elif state == "not run":
         r.missing.append(f"not counted yet: run {what} first")
         r.fix = r.fix or "count"
     elif state == "out of date":
-        r.warnings.append(f"its counts are out of date (settings changed since): run {what} again for current ones")
+        why = (row or {}).get("why") or "its settings changed since"
+        r.warnings.append(f"its counts are out of date ({why}): run {what} again for current ones")
         r.fix = r.fix or "count"
 
 

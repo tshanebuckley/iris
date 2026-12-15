@@ -166,6 +166,9 @@ def modules_run(
     source: Annotated[
         str, typer.Option(help="auto (a corrected mask if there is one, else the method's run), corrected or run.")
     ] = "auto",
+    out_of_date: Annotated[
+        bool, typer.Option("--out-of-date", help="Only images without this result, or whose result is out of date.")
+    ] = False,
     workspace: WsOpt = Path("."),
 ) -> None:
     """Run a module's analysis on images; results go to processed/.../<image>/modules/<module>/<source>/.
@@ -180,6 +183,12 @@ def modules_run(
         if images
         else [r["sha256"] for r in ws.status(method) if r["state"] in ("up to date", "out of date")]
     )
+    if out_of_date:
+        current = {r["sha256"] for r in mm.saved_results(ws, module, analysis) if r["state"] == "current"}
+        shas = [s for s in shas if s not in current]
+        if not shas:
+            typer.echo(f"Every image's {module} / {analysis} is current: nothing to run.")
+            return
     params = {}
     for p in param or []:
         k, _, v = p.partition("=")
@@ -325,3 +334,26 @@ def modules_github_login(
     except RecapError as e:
         _fail(str(e))
     typer.echo(f"Signed in to GitHub as {user}.")
+
+
+@modules_app.command("results")
+def modules_results(
+    module: Annotated[str | None, typer.Argument(help="Only this module's results.")] = None,
+    analysis: Annotated[str | None, typer.Argument(help="Only this analysis's results.")] = None,
+    workspace: WsOpt = Path("."),
+) -> None:
+    """Saved analysis results, and whether each still matches what the workspace would make now.
+
+    Each result records exactly what made it (its module, the modules that module needs, the
+    counting run or corrected mask it used, the analyses it used): a result is out of date when one
+    of them changed. `recap modules run MODULE ANALYSIS --out-of-date` runs those again."""
+    ws, mm = _mm(workspace)
+    rows = mm.saved_results(ws, module, analysis)
+    if not rows:
+        typer.echo("No saved analysis results" + (f" of {module}" if module else "") + ".")
+        return
+    for r in rows:
+        line = f"{r['module']} / {r['analysis']}  {r['image']} [{r['source']}]: {r['state']}"
+        typer.echo(line + (f" ({r['why']})" if r["why"] else ""))
+    stale = sum(r["state"] != "current" for r in rows)
+    typer.echo(f"{len(rows)} result(s), {stale} out of date.")

@@ -188,6 +188,12 @@ class Locked(BaseModel):
     hash: str  # sha256 of the module's files (store.tree_hash)
     commit: str | None = None  # git commit (github/git, and path modules in a git repository)
     requires: dict[str, str] = Field(default_factory=dict)
+    # the exact modules it needs, pinned when it was locked: {name: "version sha256:hash"}, all the
+    # way down (a module that needs one that needs another pins both)
+    pins: dict[str, str] = Field(default_factory=dict)
+
+    def pin(self) -> str:
+        return f"{self.version} {self.hash}"
 
 
 class Lock(BaseModel):

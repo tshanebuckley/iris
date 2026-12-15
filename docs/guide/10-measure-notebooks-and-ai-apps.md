@@ -215,6 +215,12 @@ recap modules run npc-neurons icp8_by_cell_type                    # ICP8 in eac
 tab, the *NPC* layers sit on nuclei inside a red cell body, not on nuclei with a red speck beside
 them.
 
+**When results go out of date:** every saved result records exactly what made it (the module
+versions, the counting run or corrected mask, the analyses it used). If you count an image again,
+correct it, or a module changes, its saved NPC counts are marked *out of date* (with why) in the
+Results notebook and in `recap modules results`; **Count NPCs and neurons...** and `recap modules run
+npc-neurons npc_neurons --out-of-date` redo just those.
+
 **If an image is not ready:** npc-neurons needs the image counted (its nuclei and VRC calls) and a
 marker channel. The Measure tab says so in a yellow bar (*not counted yet: run the VRC counting
 first*, *no marker channel in its settings*) with a button that does it (**Run the counting on this

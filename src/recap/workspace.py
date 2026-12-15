@@ -716,7 +716,8 @@ class Workspace:
             s.add(RunRow(run_id=run_id, out_dir=self.rel(log_file.parent), stamp=run.get("timestamp"),
                          status=run.get("status"), config_path=(rl.get("config_file") or {}).get("path"),
                          method=seg.get("method"), model=model, recap_version=run.get("version"),
-                         log_path=self.rel(log_file), module=run.get("method_module")))  # fmt: skip
+                         log_path=self.rel(log_file), module=run.get("method_module"),
+                         pins=run.get("pins")))  # fmt: skip
             for r in rows:
                 s.merge(r)
             s.commit()
@@ -742,20 +743,24 @@ class Workspace:
         own = set(self._levels().get("images") or {})
         ignored = self.ignored_shas()
         current = self.current_hashes([im.sha256 for im in images if im.sha256 not in ignored], method)
+        counting_now = self._counting_module_pin(method)
         rows = []
         for im in images:
             res, run = latest.get(im.sha256, (None, None))
             cs = counts.get(im.sha256, [])
+            why = None
             if im.sha256 in ignored:
                 state = "ignored"  # in .recapignore: not run, counted, tuned or trained on
             elif res is None:
                 state = "not run"
             elif current.get(im.sha256) is None:
                 state = "unknown"  # no valid recap.yaml to compare with
-            elif res.settings_hash == current[im.sha256]:
-                state = "up to date"
+            elif res.settings_hash != current[im.sha256]:
+                state, why = "out of date", "its settings changed since it was run"  # (before 4.3: no fingerprint)
+            elif change := _counting_changed(run, counting_now):
+                state, why = "out of date", f"the counting module changed since it was run ({change})"
             else:
-                state = "out of date"  # (results from before 4.3 have no fingerprint: out of date too)
+                state = "up to date"
             rows.append(
                 {
                     "name": im.name,
@@ -775,9 +780,23 @@ class Workspace:
                     "batch": batches.get(im.sha256),
                     "own_settings": im.path in own,
                     "state": state,  # up to date | out of date (settings changed since) | not run | unknown | ignored
+                    "why": why,  # why it is out of date: its settings, or the counting module, changed
                 }
             )
         return rows
+
+    def _counting_module_pin(self, method: str) -> dict | None:
+        """The counting module's pin in the lock now (None if unknown)."""
+        from recap.modules.manager import ModuleManager
+        from recap.modules.pins import module_pin
+        from recap.modules.spec import method_module
+
+        try:
+            lock = ModuleManager(self.root).lock_file()
+        except (RecapError, ValueError):
+            return None
+        name = method_module(method)
+        return module_pin(lock.modules[name]) if lock and name in lock.modules else None
 
     def image(self, sha: str) -> dict[str, Any]:
         """Everything known about one image (for its summary page)."""
@@ -798,6 +817,12 @@ class Workspace:
             ]  # fmt: skip
             masks = [m.model_dump() for m in s.exec(select(MaskRow).where(MaskRow.sha256 == sha).order_by(MaskRow.id))]
         return {"image": im.model_dump(), "results": results, "counts": self.counts(sha), "masks": masks}
+
+    def run_pins(self, run_id: str) -> dict | None:
+        """What made a run's results, pinned (recap.modules.pins); None for runs before 5.7.4."""
+        with self.session() as s:
+            row = s.get(RunRow, run_id)
+        return row.pins if row is not None else None
 
     def image_path(self, sha: str) -> Path:
         return self.abs(self.image(sha)["image"]["path"])
@@ -1444,3 +1469,15 @@ class Workspace:
         )  # fmt: skip
         added = bool(self.add_count(res.count))
         return res.count, res.notes, added
+
+
+def _counting_changed(run, now: dict | None) -> str | None:
+    """How the module that counted a run has changed since, if in a way that can change results (a
+    new MAJOR version, or other files under the same version; a MINOR or PATCH one does not:
+    recap.modules.pins.code_change), else None. Runs from before 5.7.4 recorded no pins: not
+    counted as changed (recap cannot tell)."""
+    from recap.modules.pins import code_change
+
+    pins = getattr(run, "pins", None) or {}
+    then = (pins.get("modules") or {}).get(pins.get("module") or "")
+    return code_change(then, now) if then and now else None

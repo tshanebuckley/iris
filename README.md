@@ -601,6 +601,8 @@ recap modules add builtin:npc-neurons              # one that comes with recap (
 # images that are not ready are skipped with the reason, and the Measure tab offers the fix
 recap modules add github:OWNER/REPO --version ">=1.0,<2"   # or a git URL, a folder, a .recapmod file
 recap modules sync                                  # get exactly the locked versions (on another computer)
+recap modules results                               # saved analysis results: current, or out of date and why
+recap modules run MODULE ANALYSIS --out-of-date     # only the missing and out-of-date results
 recap modules export NAME / import FILE.recapmod    # without internet
 recap modules use-pipeline NAME                     # the active counting method (the app: top bar > Method)
 recap modules new NAME; recap modules test NAME; recap modules release NAME 1.0.0; recap modules publish NAME OWNER/REPO

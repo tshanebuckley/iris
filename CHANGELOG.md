@@ -1,5 +1,44 @@
 # Changelog
 
+## 5.7.4 — 2026-12-14
+Everything that makes a result is pinned, from the counting module to the analysis module.
+
+- **The lock pins what each module needs:** `recap-modules.lock` records, for every module, the
+  exact version and content hash of each module it `requires`, all the way down (`pins`). If the
+  lock no longer has what a module was locked with, recap stops and says to lock again; when a
+  lock changes a module others need, recap logs that their saved results are out of date.
+- **Every counting run is pinned:** the run log's `run.pins` and the database (`runs.pins`,
+  migration 0006): recap's version, the counting module, and every module's version, hash and
+  commit. A workspace with only recap's modules is locked before its first run, so every run
+  folder has the lock.
+- **Every saved analysis is pinned:** its JSON records `pins` (recap, its module and the modules
+  that module needs, the counting run or corrected mask it used, the records of analyses it used)
+  and the image's SHA-256. `recap.modules.pins`.
+- **Out-of-date results:** a saved analysis is out of date when anything that made it changed:
+  the module or one it needs, the image counted again or corrected, an analysis it uses saved
+  again. `recap modules results` lists every saved result with its state and why; `recap modules
+  run ... --out-of-date` redoes only the missing and out-of-date ones; the Results notebook shows
+  the state (`state`, `why` in `load_analysis`) and its buttons redo out-of-date results; the
+  Measure tab says when the open image's saved result is out of date; an analysis that uses
+  another warns when that one is out of date. Results saved before 5.7.4 show as out of date until
+  run again.
+- **Only a new MAJOR version makes results out of date:** by the module versioning rules (MAJOR
+  when results change, MINOR for new analyses or options, PATCH for fixes that change no number),
+  a module's new MINOR or PATCH version leaves results current; a MAJOR version, or other files
+  under the same version (code changed without a new version), makes them out of date.
+- **Counts go out of date when the counting module changes** (a new MAJOR version, or other files): an image's state
+  is *out of date* when its settings or its counting module changed since it was counted (`why`
+  in `Workspace.status`, shown in the image's banner), so Run out-of-date / `recap run
+  --out-of-date` count it again. Runs from before 5.7.4 recorded no pins and are not flagged.
+  Manual counts are not affected.
+- Fixes found in review: a workspace whose modules all come with recap now locks itself (a fresh
+  clone's example workspace, which lists npc-neurons and has no lock in git, said to run `recap
+  modules lock`); a saved result made with another counting method is compared with that method's
+  counts, not the active one's; every saved analysis pins the counting it used, also one that
+  declares no needs; out-of-date counts give the actual reason; an image left out by .recapignore
+  says so instead of "not counted yet".
+- Docs: modules (pinned results), architecture, README, guide page 10.
+
 ## 5.7.3 — 2026-12-14
 What an analysis needs first, and modules that need other modules.
 

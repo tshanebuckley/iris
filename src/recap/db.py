@@ -73,6 +73,9 @@ class RunRow(SQLModel, table=True):
     recap_version: str | None = None
     log_path: str | None = None
     module: str | None = None  # the module that counted (None: before 5.6, recap's own = hsv1-nuclei)
+    # what made it, pinned (recap.modules.pins): {"recap", "module" (the counting module's name),
+    # "modules": {name: {version, hash, commit, source}}}; None for runs from before 5.7.4
+    pins: dict | None = Field(default=None, sa_column=Column(JSON))
 
 
 class ResultRow(SQLModel, table=True):

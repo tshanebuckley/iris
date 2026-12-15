@@ -415,7 +415,10 @@ def run(
         typer.Option("--image", "-i", dir_okay=False, help="Only this image (repeatable; an old path works)."),
     ] = None,
     out_of_date: Annotated[
-        bool, typer.Option("--out-of-date", help="Only images not run yet or whose settings changed since.")
+        bool,
+        typer.Option(
+            "--out-of-date", help="Only images not run yet, or whose settings or counting module changed since."
+        ),
     ] = False,
     no_spot_check: Annotated[bool, typer.Option("--no-spot-check", help="Skip the manual spot check.")] = False,
     settings: Annotated[

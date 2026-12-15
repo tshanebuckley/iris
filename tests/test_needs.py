@@ -125,3 +125,15 @@ def test_modules_that_need_others(synth_dir):
     assert not c.ready and c.fix == "analysis:quantify/spots" and "quantify / spots has not been run" in c.message()
     mm.run_analysis(ws, "quantify", "spots", one)
     assert mm.readiness(ws, "needer2", "doubled", one)[0].ready
+
+
+def test_a_workspace_with_only_recaps_modules_locks_itself(synth_dir):
+    """(The example workspace in a fresh clone: recap-modules.yaml lists npc-neurons, and the lock
+    is not in git.)"""
+    from recap.modules.spec import LOCK
+
+    make_ws(synth_dir)
+    ModuleManager(synth_dir).add("builtin:npc-neurons")
+    (synth_dir / LOCK).unlink()
+    lk = ModuleManager(synth_dir).check_current()
+    assert "npc-neurons" in lk.modules and (synth_dir / LOCK).is_file()

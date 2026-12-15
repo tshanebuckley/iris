@@ -116,6 +116,7 @@ def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -
                 "overrides JSON, reason TEXT, updated_by TEXT, updated_at TEXT)")  # fmt: skip
     con.execute("ALTER TABLE batches ADD COLUMN note TEXT")
     con.execute("ALTER TABLE runs DROP COLUMN module")  # (5.6)
+    con.execute("ALTER TABLE runs DROP COLUMN pins")  # (5.7.4)
     con.execute("ALTER TABLE masks DROP COLUMN vrc")
     for level, target, overrides, reason in rows:
         con.execute("INSERT INTO level_settings (level, target, overrides, reason, updated_by, updated_at) "

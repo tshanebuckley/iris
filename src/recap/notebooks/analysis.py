@@ -77,7 +77,7 @@ def _(mo, plt, shown, table):
 
 @app.cell
 def _(mo, nd, shown, ws):
-    measure_icp8 = mo.ui.run_button(label="Measure ICP8 on the images that have no ICP8 numbers yet")
+    measure_icp8 = mo.ui.run_button(label="Measure ICP8 on the images with no (or out-of-date) ICP8 numbers")
     _wait = nd.not_ready(ws, "quantify", "icp8_signal", shown.name.tolist())
     mo.vstack([
         mo.md("## Nuclei, infected nuclei and ICP8 across the images\n\nThe lab's standard question: how "
@@ -96,7 +96,8 @@ def _(ModuleManager, measure_icp8, mo, nd, pd, shown, ws):
         return _n
 
     if measure_icp8.value:
-        _done = set(_saved_icp8().get("image", pd.Series(dtype=str)))
+        _s = _saved_icp8()
+        _done = set(_s[_s.state == "current"].image) if len(_s) else set()
         _todo = shown[shown.n_nuclei.notna() & ~shown.name.isin(_done)].sha256.tolist()
         with mo.status.spinner(title=f"Measuring ICP8 on {len(_todo)} image(s)..."):
             if _todo:
@@ -116,7 +117,11 @@ def _(ModuleManager, measure_icp8, mo, nd, pd, shown, ws):
     )
     if len(icp8):
         summary = summary.merge(
-            icp8[["image", *[c for c in _cols if c in icp8]]].rename(columns=_cols), on="image", how="left"
+            icp8[["image", "state", *[c for c in _cols if c in icp8]]].rename(
+                columns={**_cols, "state": "ICP8 numbers"}
+            ),
+            on="image",
+            how="left",
         )
     mo.vstack([
         mo.ui.table(summary, selection=None, label="One row per image"),
@@ -202,7 +207,7 @@ def _(map_ctx, mo, nd, plt, tile, ws):
 def _(ModuleManager, mo, nd, shown, ws):
     has_npc = "npc-neurons" in ModuleManager(ws.root).spec().modules
     add_npc = mo.ui.run_button(label="Add npc-neurons to this workspace")
-    count_npc = mo.ui.run_button(label="Count NPCs and neurons on the images that have no counts yet")
+    count_npc = mo.ui.run_button(label="Count NPCs and neurons on the images with no (or out-of-date) counts")
     _wait = nd.not_ready(ws, "npc-neurons", "npc_neurons", shown.name.tolist()) if has_npc else ""
     mo.vstack([
         mo.md("## NPCs and neurons, VRC+ and VRC-\n\nAn **NPC** is a nucleus that the marker channel "
@@ -224,7 +229,8 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
         return _n
 
     if count_npc.value:
-        _done = set(_saved_npc().get("image", pd.Series(dtype=str)))
+        _s = _saved_npc()
+        _done = set(_s[_s.state == "current"].image) if len(_s) else set()
         _todo = [n for n in shown[shown.n_nuclei.notna()].name if n not in _done]
         with mo.status.spinner(title=f"Counting NPCs and neurons on {len(_todo)} image(s)..."):
             if _todo:
@@ -242,8 +248,8 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
     npc_batch["% VRC+ of NPCs"] = _pct(npc_batch.npc_vrc_pos, npc_batch.npc_vrc_pos + npc_batch.npc_vrc_neg)
     npc_batch["% VRC+ of neurons"] = _pct(npc_batch.neuron_vrc_pos, npc_batch.neuron_vrc_pos + npc_batch.neuron_vrc_neg)
     npc_batch["% NPCs"] = _pct(npc_batch.npc, npc_batch.nuclei)
-    _per_image = npc[["image", "batch", "nuclei", "npc", "neuron", *_cols,
-                      "pct_vrc_pos_of_npc", "pct_vrc_pos_of_neuron"]]  # fmt: skip
+    _per_image = npc[["image", "batch", "state", "nuclei", "npc", "neuron", *_cols,
+                      "pct_vrc_pos_of_npc", "pct_vrc_pos_of_neuron", "why"]]  # fmt: skip
     mo.vstack([
         mo.md(f"**By batch** ({len(npc_batch)})"), mo.ui.table(npc_batch, selection=None),
         mo.md(f"**By image** ({len(npc)})"), mo.ui.table(_per_image, selection=None),

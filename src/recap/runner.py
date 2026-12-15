@@ -27,7 +27,7 @@ from pydantic import ValidationError
 
 from recap import __version__
 from recap.config import PipelineConfig, deprecation_notes, load_config
-from recap.errors import Cancelled, ConfigError
+from recap.errors import Cancelled, ConfigError, RecapError
 from recap.logs import span
 from recap.pipeline import ProgressFn, Result, run_batch
 from recap.runlog import close_logging, diff, dump_yaml, package_versions, setup_logging
@@ -194,6 +194,10 @@ def run_workspace(
         if m.module is not None:
             log.info("Counting with %s (module %s %s, %s)", m.id, m.module.name, m.module.manifest.version,
                      m.module.hash[:19])  # fmt: skip
+        try:
+            mm.check_current()  # (recap's own modules only: locked now, so the run folder has the lock)
+        except RecapError:
+            pass
         mm.copy_lock_to(out_dir)  # which modules this run used
         counts_of = _manual_counts(ws)
         with (
@@ -321,6 +325,7 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
                 "command": " ".join(sys.argv),
                 "comparison": comparison,  # run with another settings file: not the images' results
                 "method_module": _counting_method(),  # the counting method (a module's pipeline)
+                "pins": _pins(ws),  # the exact modules that made these results (recap.modules.pins)
                 "jobs": jobs,
                 "python": sys.version.split()[0],
                 "platform": platform.platform(),
@@ -341,6 +346,22 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
     )
     log.info("Done (%s). Run log and final_config written to %s", status, out_dir)
     return RunResult(status, out_dir, files, images_log, final)
+
+
+def _pins(ws) -> dict | None:
+    """recap's version, the counting module, and every module of the workspace pinned from its lock."""
+    if ws is None:
+        return None
+    from recap.errors import RecapError
+    from recap.modules.manager import ModuleManager
+    from recap.modules.pins import lock_pins
+    from recap.modules.spec import method_module
+
+    try:
+        lock = ModuleManager(ws.root).check_current()  # (a workspace with recap's modules only: locked now)
+    except RecapError:
+        lock = None
+    return {"recap": __version__, "module": method_module(_counting_method()), "modules": lock_pins(lock)}
 
 
 def _counting_method() -> str:

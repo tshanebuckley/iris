@@ -329,7 +329,8 @@ class RecapPanel(QWidget):
             return self.banner.hide()
         self.banner_text.setText(
             f"{r['name']}: not run yet." if r["state"] == "not run" else
-            f"{r['name']}: its settings changed since it was run; the outlines and counts shown are old."
+            f"{r['name']}: {r.get('why') or 'its settings changed since it was run'}; the outlines and counts "
+            "shown are old."
         )  # fmt: skip
         self.banner.show()
 

@@ -268,6 +268,31 @@ filled in); `synthetic_context(with_results=False)` gives the image without resu
 testing a pipeline (`module.pipelines["count"].run(ctx)`).
 Every module needs at least one test; release and enabling refuse a module whose tests fail.
 
+## Pinned results: what made each result
+
+recap pins the whole chain, from the counting (processing) module to the analysis module and what
+each needs (`recap.modules.pins`):
+
+| What | Pinned where |
+|---|---|
+| Every module of the workspace | `recap-modules.lock`: version, content hash, commit; and for each module, `pins`: the exact version and hash of every module it `requires`, all the way down. If the lock no longer has what a module was locked with, recap stops and says to lock again |
+| A counting run | its run folder's copy of the lock, and the run log's `run.pins` (also the database's `runs.pins`): recap's version, the counting module, every module pinned |
+| A saved analysis | its JSON's `pins`: recap's version, its module and the modules that module needs, the counting it used (the run: method, stamp, settings fingerprint, and the counting module's pin from that run; or the corrected mask: its number, when it was saved, the person's VRC marks), and, for `analysis:` needs, the record of each analysis it used (its SHA-256) |
+
+A saved analysis is **out of date** when any of these changed since: its module or a module that
+module needs (a new MAJOR version, or other files under the same version), the image counted
+again or corrected, or an analysis it uses saved again. A new MINOR or PATCH version (new analyses
+or options; fixes that change no number) changes no result by the versioning rules below, so
+results made with the earlier one stay current. The same holds for counts: an image's counts are
+**out of date** when its settings changed or when the counting module has a new MAJOR version (or
+other files) since it was counted (runs from before 5.7.4 recorded no pins and are not flagged), so *Run out-of-date* and `recap run
+--out-of-date` count those images again. `recap modules results [MODULE [ANALYSIS]]` lists every saved result with its
+state and why; `recap modules run MODULE ANALYSIS --out-of-date` runs only the missing and
+out-of-date ones. The Results notebook shows the state next to each result (its buttons redo the
+out-of-date ones), the Measure tab says when the open image's saved result is out of date, and an
+analysis that uses another warns when that one is. Results saved before recap 5.7.4 have no pins:
+they show as out of date until run again.
+
 ## Versions, locking and sharing
 
 | Step | Command | What happens |
