@@ -134,3 +134,17 @@ def test_removing_settings_also_forgets_sign_ins_and_downloaded_modules(tmp_path
     done = "\n".join(u.uninstall(p))
     assert "ai-claude-key" in done and "github-token" in done and not cache.exists()
     assert get_secret("ai-claude-key") is None and get_secret("github-token") is None
+
+
+def test_removing_the_models_also_removes_the_built_in_ais_files(tmp_path, monkeypatch):
+    from recap.ai import gpu, local
+
+    monkeypatch.setattr(u, "STARDIST_MODEL", tmp_path / "no-stardist")
+    local.models_dir().mkdir(parents=True)
+    (local.models_dir() / local.MODEL.file).write_bytes(b"GGUF")
+    (gpu.folder() / "llama-b1").mkdir(parents=True)
+    assert u.plan().ai_gpu is None  # (only with model)
+    p = u.plan(model=True)
+    assert p.ai_gpu == gpu.root() and "GPU build" in "\n".join(p.lines())
+    u.uninstall(p)
+    assert not gpu.root().exists() and not (local.models_dir() / local.MODEL.file).exists()

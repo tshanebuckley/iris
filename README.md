@@ -166,10 +166,11 @@ use `pixi shell -e cellpose` or `pixi run -e cellpose ...` as above. On Windows,
 
 Each GitHub Release has a small installer app per system: `recap-setup-windows.exe`,
 `recap-setup-macos.zip` (*recap Setup.app*) and `recap-setup-linux`. Run it, tick what you want
-(recap always; Cellpose and its weights, the assistant's AI model, Fiji) and press **Install**. It
-downloads what is missing into a **kit**, the folder `recap-kit/` next to itself (each file checked
-against its SHA-256, interrupted downloads resumed), runs recap's own installer, installs the AI
-model, Cellpose's weights and Fiji, and tells recap where Fiji is.
+(recap always; Cellpose and its weights, the assistant's AI model and its graphics-card build,
+Fiji) and press **Install**. It downloads what is missing into a **kit**, the folder `recap-kit/`
+next to itself (each file checked against its SHA-256, interrupted downloads resumed), runs
+recap's own installer, installs the AI model, llama.cpp's GPU build, Cellpose's weights and
+Fiji, and tells recap where Fiji is.
 
 **For computers without internet:** tick the systems under *Download for offline use* (Windows,
 Mac, Linux), press **Download for offline use**, then **Copy to a flash drive...**: it copies the
@@ -178,7 +179,7 @@ it installs from the kit, with no internet. The kit for one system with everythi
 8 GB (recap 1.4, Cellpose 1.5, its weights 1.2, the AI model 3, Fiji 0.6).
 
 From a terminal: `recap-setup --download --system win-64 --system osx-arm64`, `--install
-[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,ai-model,...` to choose). The
+[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,ai-model,ai-gpu,...` to choose). The
 app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, right-click *recap
 Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
 built with PyInstaller by `packaging/setup/build.py`).
@@ -705,7 +706,9 @@ running the draft's tests, since they run its code).
 ```bash
 recap ai providers                           # the AIs and how each signs in
 recap ai model install [FILE]                # the built-in model (the default AI): the file or its first part, or download it
-recap ai model check                         # does the built-in AI work on this computer?
+recap ai model check                         # does the built-in AI work on this computer (on what, how fast)?
+recap ai gpu install [FILE]                  # run it on the graphics card: llama.cpp's GPU build (about 30 MB)
+recap ai gpu use auto|gpu|cpu                # what runs it (auto: the graphics card when it can)
 recap ai setup --provider claude; recap ai login           # Claude: an Anthropic API key
 recap ai setup --provider copilot --tenant TENANT --client-id APP_ID; recap ai login --microsoft
 recap ai policy numbers                      # what the AI may see: numbers (default) | previews | anything
@@ -719,7 +722,13 @@ recap ai drafts list|review|enable|auto|discard   # modules it is writing
   with each release as two parts that the installer installs, from a file or its first part
   (`recap ai model install FILE`, e.g. from a USB stick), or by one download; its SHA-256 is
   checked. `recap ai model check` (or Check it works in the app) starts it once and asks it a
-  question that needs one of recap's tools. Guide: US-46.
+  question that needs one of recap's tools, and says what it ran on and how fast. Guide: US-46.
+- **On the graphics card**: `recap ai gpu install` (or *Assistant > Set up the model... >
+  Download it*, or recap Setup) adds llama.cpp's own GPU build (Vulkan on Windows and Linux, for
+  NVIDIA, AMD and Intel graphics with their ordinary drivers; Metal on Apple-silicon Macs; about
+  30 MB, SHA-256 checked). recap then runs the model on the graphics card, which is usually much faster than
+  the processor, and falls back to the processor build if the GPU build does not start (and
+  remembers that, so it does not wait for it again). Guide: US-55.
 - **Claude**: an Anthropic API key, or Claude through Azure (Microsoft Foundry). Claude.ai
   subscriptions (such as Pitt's) cannot be used by other apps.
 - **Microsoft 365 Copilot**: a work account with a Copilot licence, and a one-time app

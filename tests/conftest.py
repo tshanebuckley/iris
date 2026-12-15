@@ -55,6 +55,7 @@ def _own_user_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("RECAP_SECRETS_FILE", str(tmp_path / "user-settings" / "secrets.json"))
     monkeypatch.setenv("RECAP_AI_MODELS", str(tmp_path / "ai-models"))  # (never the real 3 GB model)
     monkeypatch.delenv("RECAP_AI_MODEL", raising=False)
+    monkeypatch.delenv("RECAP_AI_DEVICE", raising=False)
 
 
 @pytest.fixture

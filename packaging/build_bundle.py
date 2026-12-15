@@ -13,6 +13,9 @@
                                                         (about 1.1 GB; FILE, or ~/.cellpose/models/cpsam,
                                                         downloaded if needed), so the first Cellpose
                                                         run needs no internet
+    pixi run bundle llama-gpu <platform>                llama.cpp's GPU build for that system (the
+                                                        file recap.ai.gpu pins, SHA-256 checked) in
+                                                        dist/, for the release (recap Setup installs it)
     (FILE: the model file; without it, it is downloaded once. Its SHA-256 is checked either way.)
 
 Makes dist/recap-<version>-<platform>.zip holding:
@@ -227,6 +230,15 @@ def main() -> None:
     args = sys.argv[1:]
     if args and args[0] == "ai-model":
         ai_model_parts(Path(args[1]) if len(args) > 1 else None)
+        return
+    if args and args[0] == "llama-gpu":  # llama.cpp's GPU build for a system, attached to the release
+        sys.path.insert(0, str(ROOT / "src"))
+        from recap.ai import gpu
+
+        platform = args[1] if len(args) > 1 else "linux-64"
+        if platform not in PLATFORMS:
+            raise SystemExit(f"platform must be one of {', '.join(PLATFORMS)}")
+        print(gpu.fetch(platform, ROOT / "dist"))
         return
     if args and args[0] == "cellpose":
         rest = args[1:]

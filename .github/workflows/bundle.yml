@@ -5,6 +5,8 @@ name: Offline bundles
 # Each system also gets the Cellpose add-on (recap-<v>-<system>-cellpose.zip: PyTorch, Cellpose), a
 # second zip because PyTorch would take the bundle over GitHub's 2 GiB limit; the test unpacks it next
 # to the bundle, so the installer installs it too, and checks it runs (`recap cellpose`).
+# And llama.cpp's GPU build for that system (the file recap.ai.gpu pins), which the test installs and
+# runs (`recap ai gpu install/status`); recap Setup installs it from the release.
 # Bundles are about 1.4 GiB each: under the 2 GiB limit per release file, but far over the free
 # plan's 500 MB of Actions artifact storage, so they are kept as run artifacts only on request.
 # Each bundle's test also runs `recap ai model check`: llama-server must run on that system.
@@ -90,6 +92,9 @@ jobs:
       - name: "Build the Cellpose add-on (a second zip: PyTorch would take the bundle over 2 GiB)"
         run: pixi run bundle cellpose ${{ matrix.platform }}
 
+      - name: "llama.cpp's GPU build for this system (attached; recap Setup installs it)"
+        run: pixi run bundle llama-gpu ${{ matrix.platform }}
+
       - name: Install it and run recap (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
@@ -103,6 +108,8 @@ jobs:
           "$RUNNER_TEMP/recap/recap" cellpose
           "$RUNNER_TEMP/recap/recap" --version
           "$RUNNER_TEMP/recap/recap" ai model check  # llama-server runs here (no model in this test)
+          "$RUNNER_TEMP/recap/recap" ai gpu install "$GITHUB_WORKSPACE"/dist/llama-*-bin-*.tar.gz
+          "$RUNNER_TEMP/recap/recap" ai gpu status  # (the GPU build runs here; the runner has no graphics card)
           mkdir ws && "$RUNNER_TEMP/recap/recap" init ws && "$RUNNER_TEMP/recap/recap" status ws
           "$RUNNER_TEMP/recap/recap" uninstall --yes
           for i in $(seq 150); do [ -e "$RUNNER_TEMP/recap" ] || break; sleep 2; done  # (up to 5 minutes)
@@ -128,6 +135,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Cellpose does not run on Windows" }
           & "$env:RUNNER_TEMP\recap\recap.bat" ai model check  # llama-server runs here (no model in this test)
           if ($LASTEXITCODE -ne 0) { throw "llama-server does not run on Windows" }
+          $gpuzip = Get-ChildItem dist -Filter "llama-*-bin-win-vulkan-x64.zip" | Select-Object -First 1
+          & "$env:RUNNER_TEMP\recap\recap.bat" ai gpu install $gpuzip.FullName
+          if ($LASTEXITCODE -ne 0) { throw "the GPU build did not install" }
+          & "$env:RUNNER_TEMP\recap\recap.bat" ai gpu status  # (it runs here; the runner has no graphics card)
           New-Item -ItemType Directory ws | Out-Null
           & "$env:RUNNER_TEMP\recap\recap.bat" init ws
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -153,6 +164,7 @@ jobs:
           files: |
             dist/recap-*-${{ matrix.platform }}.zip
             dist/recap-*-${{ matrix.platform }}-cellpose.zip
+            dist/llama-*-bin-*
 
       - name: Keep as a run artifact
         if: inputs.keep_artifacts

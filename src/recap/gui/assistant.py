@@ -137,13 +137,43 @@ class ModelDialog(QDialog):
             (f"Download ({local.MODEL.size / 1e9:.0f} GB)", self.download),
             ("Remove", self.remove),
             ("Check it works", self.check),
-            ("Close", self.accept),
         ):
             b = QPushButton(label)
             b.clicked.connect(fn)
             row.addWidget(b)
             self.buttons[label.split(" (")[0]] = b
         lay.addLayout(row)
+        # the graphics card: llama.cpp's GPU build (recap.ai.gpu), the CPU build as fallback
+        lay.addSpacing(8)
+        self.gpu_text = QLabel()
+        self.gpu_text.setWordWrap(True)
+        self.gpu_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.gpu_text)
+        grow = QHBoxLayout()
+        grow.addWidget(QLabel("Runs on:"))
+        self.device = QComboBox()
+        for label, value in (
+            ("Automatic (the graphics card when it can)", "auto"),
+            ("The graphics card", "gpu"),
+            ("The processor only", "cpu"),
+        ):
+            self.device.addItem(label, value)
+        self.device.currentIndexChanged.connect(self.set_device)
+        grow.addWidget(self.device)
+        for label, key, fn in (
+            ("GPU build from a file...", "GPU file", self.gpu_from_file),
+            ("Download it", "GPU download", self.gpu_download),
+            ("Remove it", "GPU remove", self.gpu_remove),
+        ):
+            b = QPushButton(label)
+            b.clicked.connect(fn)
+            grow.addWidget(b)
+            self.buttons[key] = b
+        grow.addStretch(1)
+        lay.addLayout(grow)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.accept)
+        lay.addWidget(close)
         self.worker = None
         self.refresh()
 
@@ -161,6 +191,25 @@ class ModelDialog(QDialog):
             + ("" if st["llama_server"] else "\n\nllama-server (llama.cpp) is missing from this recap.")
         )  # fmt: skip
         self.buttons["Remove"].setEnabled(bool(st["file"]))
+        g = st["gpu"]
+        if not g["available"]:
+            self.gpu_text.setText("This computer runs the model on the processor (llama.cpp has no GPU build for it).")
+        else:
+            self.gpu_text.setText(
+                f"Faster on the graphics card: llama.cpp's GPU build ({g['kind']}, about {g['size_mb']} MB). "
+                + (f"Installed: {g['installed']}." if g["installed"] else "Not installed: from recap Setup's kit "
+                   f"({g['file']}), or download it once.")
+                + (" It did not start here last time, so recap uses the processor; choose a setting to try "
+                   "again." if g["failed"] else "")
+                + " If it does not start, recap uses the processor."
+            )  # fmt: skip
+        self.device.blockSignals(True)
+        self.device.setCurrentIndex(max(0, self.device.findData(g["setting"])))
+        self.device.blockSignals(False)
+        for k in ("GPU file", "GPU download"):
+            self.buttons[k].setEnabled(g["available"])
+        self.buttons["GPU remove"].setEnabled(bool(g["installed"]))
+        self.device.setEnabled(g["available"])
 
     def _run(self, fn) -> None:
         for b in self.buttons.values():
@@ -180,9 +229,11 @@ class ModelDialog(QDialog):
         elif isinstance(r, dict) and r.get("model") is None:
             self.progress.setText(f"llama-server runs ({r['version']}); the model is not installed yet.")
         elif isinstance(r, dict):
+            speed = f" It writes {r['writes_per_s']} tokens a second." if r.get("writes_per_s") else ""
             self.progress.setText(
-                f"It works on this computer: started in {r['start_s']} s and answered with one of recap's "
-                f"tools in {r['answer_s']} s."
+                f"It works on this computer, on {r.get('runs_on') or 'the processor'}: started in {r['start_s']} s "
+                f"and answered with one of recap's tools in {r['answer_s']} s.{speed}"
+                + (f" (Not on the graphics card: {r['why_not_gpu']}.)" if r.get("why_not_gpu") else "")
             )
         else:
             self.progress.setText("Installed.")
@@ -226,6 +277,42 @@ class ModelDialog(QDialog):
         ):
             local.stop_server()
             local.remove()
+            self.refresh()
+
+    def set_device(self) -> None:
+        from recap.ai import gpu, local
+
+        gpu.set_device(self.device.currentData())
+        local.stop_server()  # the next message starts the chosen build
+        self.refresh()
+
+    def gpu_from_file(self) -> None:
+        from qtpy.QtWidgets import QFileDialog
+
+        from recap.ai import gpu, local
+
+        b = gpu.build_for()
+        f, _ = QFileDialog.getOpenFileName(self, "llama.cpp's GPU build", "", f"GPU build ({b.file})")
+        if f:
+            self._start_progress()
+            local.stop_server()
+            self._run(lambda: gpu.install(Path(f), self._say))
+
+    def gpu_download(self) -> None:
+        from recap.ai import gpu, local
+
+        self._start_progress()
+        local.stop_server()
+        self._run(lambda: gpu.install(None, self._say))
+
+    def gpu_remove(self) -> None:
+        from recap.ai import gpu, local
+
+        if messages.question(self, "recap", "Delete llama.cpp's GPU build? The model then runs on the processor.") == (
+            QMessageBox.StandardButton.Yes
+        ):
+            local.stop_server()
+            gpu.remove()
             self.refresh()
 
 

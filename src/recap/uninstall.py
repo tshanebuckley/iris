@@ -43,6 +43,7 @@ class Plan:
     settings: Path | None = None  # recap's user settings folder, if it is to go
     model: Path | None = None  # the StarDist model copy, if it is to go
     ai_model: Path | None = None  # the assistant's built-in model file (with model)
+    ai_gpu: Path | None = None  # llama.cpp's GPU build for it (with model)
     module_cache: Path | None = None  # downloaded modules (with settings)
     secrets: bool = False  # saved AI keys, Microsoft sign-in, GitHub token (with settings)
 
@@ -64,6 +65,8 @@ class Plan:
             out.append(f"the pretrained StarDist model: {self.model}")
         if self.ai_model:
             out.append(f"the assistant's built-in AI model (about 3 GB): {self.ai_model}")
+        if self.ai_gpu:
+            out.append(f"llama.cpp's GPU build, for the built-in AI (about 30 MB): {self.ai_gpu}")
         return out
 
 
@@ -121,6 +124,9 @@ def plan(all_versions: bool = False, settings: bool = False, model: bool = False
 
         f = models_dir() / MODEL.file
         p.ai_model = f if f.is_file() else None
+        from recap.ai import gpu
+
+        p.ai_gpu = gpu.root() if gpu.root().is_dir() else None
     return p
 
 
@@ -144,6 +150,12 @@ def uninstall(p: Plan, wait_for_pid: int | None = None) -> list[str]:
         stop_server()
         p.ai_model.unlink(missing_ok=True)
         done.append(f"removed {p.ai_model}")
+    if p.ai_gpu:
+        from recap.ai.local import stop_server
+
+        stop_server()
+        shutil.rmtree(p.ai_gpu, ignore_errors=True)
+        done.append(f"removed {p.ai_gpu}")
     if p.secrets:  # (before the settings folder: the file fallback lives there)
         from recap.secrets import forget_all
 

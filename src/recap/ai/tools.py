@@ -532,7 +532,8 @@ def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
 # ---- recap's command line ----------------------------------------------------------------------------
 # Commands that only look (run without asking); every other one asks the person first.
 LOOK_ONLY = {("status",), ("validate",), ("modules", "list"), ("settings", "show"), ("batch", "list"),
-             ("models", "list"), ("fiji", "show"), ("ai", "drafts", "list"), ("ai", "model", "status")}  # fmt: skip
+             ("models", "list"), ("fiji", "show"), ("ai", "drafts", "list"), ("ai", "model", "status"),
+             ("ai", "gpu", "status")}  # fmt: skip
 # Commands the assistant cannot run: they open windows or servers, sign in, or remove recap itself.
 NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "count", "template"}
 NOT_FOR_THE_AI_AI = {"login", "logout", "setup", "chat", "policy"}  # (recap ai ...: the person's own settings)

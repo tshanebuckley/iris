@@ -2,7 +2,8 @@
 internet or any account, and nothing leaves the computer.
 
 The model is Qwen3.5-4B (Apache 2.0, by Qwen), as a 4-bit GGUF file of about 3 GB, run by
-llama.cpp's `llama-server` (installed with recap from conda-forge). recap starts the server the
+llama.cpp's `llama-server`: its CPU build, installed with recap from conda-forge, or its GPU build
+when installed (recap.ai.gpu: tried first, the CPU build the fallback). recap starts the server the
 first time the assistant is used, on 127.0.0.1 with a random port and a key known only to this
 recap, and stops it when recap closes. Pydantic AI talks to it like to any OpenAI-compatible
 server.
@@ -250,23 +251,50 @@ class LocalServer:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.log = None
+        self.choice = None  # the build that runs (recap.ai.gpu.Choice)
+        self.fallback: str | None = None  # why it is not the GPU build, if it is not
 
     @property
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.port}/v1"
 
     def start(self, timeout: float = 300) -> None:
-        import httpx
-
+        """Start llama-server: llama.cpp's GPU build if it should run here, else (or if it does not
+        start) the CPU build that comes with recap (recap.ai.gpu)."""
+        from recap.ai import gpu
         from recap.fiji import settings_path
 
         log_dir = settings_path().parent / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         self.log = open(log_dir / "llama-server.log", "w", encoding="utf-8", errors="replace")  # noqa: SIM115
+        tries, why = gpu.choices()
+        self.fallback = why or None
+        for i, choice in enumerate(tries):
+            self._note(f"recap: starting {choice.name} build on {choice.device}: {choice.command[-1]}")
+            try:
+                self._start(choice, timeout)
+            except RecapError as e:
+                if i == len(tries) - 1:
+                    raise
+                self._note(f"recap: the GPU build did not start ({e}); recap uses the CPU build")
+                gpu.remember_failure(str(e))
+                self.fallback = f"the GPU build did not start ({e})"
+                continue
+            self.choice = choice
+            return
+
+    def _note(self, line: str) -> None:
+        if self.log is not None:
+            self.log.write(line + "\n")
+            self.log.flush()
+
+    def _start(self, choice, timeout: float) -> None:
+        import httpx
+
         cmd = [
-            *server_command(),
+            *choice.command,
             "-m", str(self.model), "--host", "127.0.0.1", "--port", str(self.port),
-            "-a", MODEL.name, "-c", str(self.context), "-np", "1",
+            "-a", MODEL.name, "-c", str(self.context), "-np", "1", *choice.args,
             "--jinja", "--reasoning", "off",  # tools through the model's chat template; no slow "thinking"
             "--no-webui", "--offline", "--api-key", self.key,
         ]  # fmt: skip
@@ -276,26 +304,31 @@ class LocalServer:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             if self.proc.poll() is not None:
-                raise RecapError(f"the built-in model stopped while starting (see {self.log.name})")
+                raise RecapError(
+                    f"the built-in model stopped while starting (exit {self.proc.returncode}; see {self.log.name})"
+                )
             try:
                 if httpx.get(f"http://127.0.0.1:{self.port}/health", timeout=2).status_code == 200:
                     return
             except httpx.HTTPError:
                 pass
             time.sleep(0.5)
-        self.stop()
+        self._end()
         raise RecapError(f"the built-in model did not start within {timeout:.0f} s (see {self.log.name})")
 
-    def running(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
-
-    def stop(self) -> None:
+    def _end(self) -> None:
         if self.proc is not None and self.proc.poll() is None:
             self.proc.terminate()
             try:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def stop(self) -> None:
+        self._end()
         if self.log is not None:
             self.log.close()
             self.log = None
@@ -352,10 +385,18 @@ def status() -> dict:
         "folder": str(models_dir()),
         "llama_server": cmd,
         "running": _SERVER is not None and _SERVER.running(),
+        "runs_on": _SERVER.choice.device if _SERVER is not None and _SERVER.running() and _SERVER.choice else None,
+        "gpu": _gpu_status(),
         "size_gb": round(MODEL.size / 1e9, 1),
         "license": MODEL.license,
         "source": MODEL.source,
     }
+
+
+def _gpu_status() -> dict:
+    from recap.ai import gpu
+
+    return gpu.status()
 
 
 def server_version(timeout: float = 60) -> str:
@@ -409,6 +450,10 @@ def check(say: Callable[[str], None] = lambda msg: None, timeout: float = 600) -
     try:
         srv.start(timeout)
         out["start_s"] = round(time.monotonic() - t0, 1)
+        out["runs_on"] = srv.choice.device if srv.choice else None
+        out["build"] = srv.choice.name if srv.choice else None
+        out["why_not_gpu"] = srv.fallback
+        say(f"Running on {out['runs_on']}" + (f" ({srv.fallback})" if srv.fallback else "") + ".")
         say(f"Started in {out['start_s']} s. Asking it a question that needs one of recap's tools...")
         t1 = time.monotonic()
         try:
@@ -427,10 +472,16 @@ def check(say: Callable[[str], None] = lambda msg: None, timeout: float = 600) -
                 timeout=timeout,
             )
             r.raise_for_status()
-            msg = r.json()["choices"][0]["message"]
+            body = r.json()
+            msg = body["choices"][0]["message"]
         except (httpx.HTTPError, KeyError, ValueError) as e:
             raise RecapError(f"the model did not answer ({e}); see llama-server.log in recap's logs folder") from e
         out["answer_s"] = round(time.monotonic() - t1, 1)
+        timings = body.get("timings") or {}
+        out["reads_per_s"] = round(timings["prompt_per_second"]) if timings.get("prompt_per_second") else None
+        out["writes_per_s"] = round(timings["predicted_per_second"], 1) if timings.get("predicted_per_second") else None
+        if out["writes_per_s"]:
+            say(f"Speed: reads {out['reads_per_s']} and writes {out['writes_per_s']} tokens per second.")
         calls = [c["function"]["name"] for c in msg.get("tool_calls") or []]
         out["tool_call"] = calls[0] if calls else None
         if "workspace_overview" not in calls:

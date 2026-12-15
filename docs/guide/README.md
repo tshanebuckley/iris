@@ -2,7 +2,7 @@
 
 How to use recap from start to finish, for the lab and for the undergrads who test and develop
 it. Each page follows one stage of the workflow and is organised by the **user stories** of the
-test plan (US-01 to US-53): what you want to do, how to do it in the app and in a terminal, how
+test plan (US-01 to US-55): what you want to do, how to do it in the app and in a terminal, how
 to tell it worked, and what tends to go wrong.
 
 ```mermaid
@@ -36,7 +36,7 @@ go back to counting and correcting whenever the settings change.
 | 5. Tuning | [Let recap find better settings](05-tuning.md) | US-17 |
 | 6. Train and run all | [Model versions, the full run, the report](06-train-and-run-all.md) | US-18 to US-20 |
 | 7. Keep and share work | [Import, move, share settings and models, update, terminal and app together](07-keep-and-share.md) | US-21, US-22, US-32, US-23 to US-25, US-28 |
-| 9. Modules and the assistant | [Analyses, adding and sharing modules, writing your own, the AI assistant and its drafts, the built-in model](09-modules-and-assistant.md) | US-39 to US-47 |
+| 9. Modules and the assistant | [Analyses, adding and sharing modules, writing your own, the AI assistant and its drafts, the built-in model and the graphics card](09-modules-and-assistant.md) | US-39 to US-47, US-55 |
 | 10. Measuring, notebooks and AI apps | [Spots, colocalization, localization and ICP8 across the image (Measure tab); results and your own analyses as marimo notebooks; asking an AI for new pipelines and analyses; Claude Desktop, Claude Code or VS Code through MCP](10-measure-notebooks-and-ai-apps.md) | US-49 to US-53 |
 | Handoff and testing | [Using the test plan, recap's logs, reporting problems](08-testing-and-handoff.md) | US-38, US-26, US-27 |
 | How recap counts | [The pipeline step by step, and the recovery step in detail](../pipeline.md) | |

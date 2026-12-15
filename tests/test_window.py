@@ -653,6 +653,14 @@ def test_assistant_window_built_in_model_and_the_draft_question(win, monkeypatch
     QtWidgets.QApplication.processEvents()
     QtWidgets.QApplication.processEvents()
     assert "It works on this computer" in d.progress.text() and d.buttons["Check it works"].isEnabled()
+    assert "on the processor" in d.progress.text() and "tokens a second" in d.progress.text()
+    from recap.ai import gpu
+
+    assert "graphics card" in d.gpu_text.text() or "processor" in d.gpu_text.text()
+    if gpu.build_for():  # the graphics-card row: what runs the model, saved for next time
+        assert not d.buttons["GPU remove"].isEnabled() and d.device.currentData() == "auto"
+        d.device.setCurrentIndex(d.device.findData("cpu"))
+        assert gpu.device_setting() == "cpu"
     monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
     d.remove()
     assert local.find_model() is None and "Not installed" in d.text.text()

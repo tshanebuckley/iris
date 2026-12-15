@@ -62,6 +62,7 @@ class Handler(BaseHTTPRequestHandler):
                 "model": req["model"],
                 "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                "timings": {"prompt_per_second": 300.0, "predicted_per_second": 12.5},  # (as llama-server)
             },
         )
 

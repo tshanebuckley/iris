@@ -61,6 +61,7 @@ def server(tmp_path):
         "Qwen.gguf.part1of2": os.urandom(3000),
         "Qwen.gguf.part2of2": os.urandom(2000),
         "recap-setup-linux": b"#!/bin/sh\necho setup\n",
+        "llama-b1-bin-ubuntu-vulkan-x64.tar.gz": b"llama.cpp's GPU build",  # (none for Windows: skipped)
     }  # fmt: skip
     fiji = _zip(tmp_path / "f.zip", "Fiji", {"fiji-linux-x64": "#!/bin/sh\n"})
     extra = {"cpsam": os.urandom(4000), "fiji-latest-linux64-jdk.zip": fiji}
@@ -110,7 +111,7 @@ def rs(server, monkeypatch):
     return mod
 
 
-ALL = ["recap", "cellpose", "cellpose-weights", "ai-model", "fiji"]
+ALL = ["recap", "cellpose", "cellpose-weights", "ai-model", "ai-gpu", "fiji"]
 
 
 def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
@@ -125,7 +126,9 @@ def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
         "common/Qwen.gguf.part2of2",
         "linux-64/fiji-latest-linux64-jdk.zip",
         "linux-64/recap-setup-linux",
+        "linux-64/llama-b1-bin-ubuntu-vulkan-x64.tar.gz",
     } <= names
+    assert not any(n.startswith("win-64/llama-") for n in names)  # (a release without it: recap on the CPU)
     kit = rs.Kit(tmp_path / "recap-kit")
     part1 = next(p for p in parts if p.name == "Qwen.gguf.part1of2")
     partial = kit.path(part1).with_name(part1.name + ".partial")  # (an interrupted download)
@@ -160,8 +163,9 @@ def test_it_installs_from_the_kit_with_no_internet(rs, server, tmp_path, monkeyp
     calls = (installed / "calls.txt").read_text().splitlines()
     assert "Cellpose is installed" in said and f"recap installed in {installed}" in said
     assert calls[0] == f"ai model install {kit.folder / 'common' / 'Qwen.gguf.part1of2'}"
+    assert calls[1] == f"ai gpu install {kit.folder / 'linux-64' / 'llama-b1-bin-ubuntu-vulkan-x64.tar.gz'}"
     fiji = tmp_path / "home" / "Fiji" / "Fiji"
-    assert calls[1] == f"fiji set {fiji}" and (fiji / "fiji-linux-x64").is_file()
+    assert calls[2] == f"fiji set {fiji}" and (fiji / "fiji-linux-x64").is_file()
     assert (tmp_path / "home" / ".cellpose" / "models" / "cpsam").read_bytes() == server["extra"]["cpsam"]
     assert os.access(fiji / "fiji-linux-x64", os.X_OK)  # (zip modes kept)
     with pytest.raises(rs.SetupError, match="no recap for Mac"):

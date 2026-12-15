@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.7.1 — 2026-12-14
+The built-in AI on the graphics card.
+
+- **llama.cpp's GPU build, with the CPU build as the fallback (`recap.ai.gpu`).** recap installs
+  llama.cpp's own GPU build of `llama-server` (release b13265: Vulkan on Windows and Linux, for
+  NVIDIA, AMD and Intel graphics with their ordinary drivers; Metal on Apple-silicon Macs; about
+  30 MB, SHA-256 checked) into the user's data folder (`llama-gpu/` beside `ai-models/`), from a
+  download or its release file. The model then runs with all its layers on the graphics card
+  (`-ngl 99`). The setting `ai_device` (`auto`, the default: the graphics card when the GPU build
+  is installed and finds one; `gpu`; `cpu`; or `$RECAP_AI_DEVICE`) chooses. If the GPU build does
+  not start, recap starts the CPU build that comes with it instead, and remembers the failure so
+  later messages do not wait for it (choosing a setting again tries again).
+- **Commands:** `recap ai gpu status / install [FILE] / use auto|gpu|cpu / remove`. `recap ai
+  model check` (and Check it works) says what the model ran on and how many tokens a second it
+  read and wrote; `recap ai model status` shows the GPU build. The assistant may run `recap ai
+  gpu status` without asking.
+- **The app:** Assistant > Set up the model... has a *Runs on* choice and *GPU build from a
+  file...*, *Download it*, *Remove it*; Close moved to the bottom.
+- **Releases and recap Setup:** each release carries llama.cpp's GPU build for each system
+  (`pixi run bundle llama-gpu <platform>`; the bundle test installs it and checks it runs).
+  recap Setup 1.1.0 has the component *AI on the graphics card* (`ai-gpu`): in the kit, so it
+  also installs offline.
+- `recap uninstall` removes the GPU build together with the AI model, when the models are to go.
+- Docs: guide US-55; README, gui, architecture, glossary.
+
 ## 5.7.0 — 2026-12-13
 recap becomes easier to use with AI apps and adds measurements beyond counting: spots,
 colocalization and localization, looked at in marimo notebooks next to the napari app.

@@ -41,7 +41,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-SETUP_VERSION = "1.0.0"
+SETUP_VERSION = "1.1.0"
 REPO = "@REPO@"  # owner/repo of recap's releases (filled in when the app is built; or --repo)
 API = "https://api.github.com"
 SYSTEMS = {"win-64": "Windows", "osx-arm64": "Mac (Apple silicon)", "linux-64": "Linux"}
@@ -53,11 +53,17 @@ FIJI = {  # Fiji Latest, with its own Java (https://imagej.net/software/fiji/dow
 CELLPOSE_WEIGHTS = "https://huggingface.co/mouseland/cellpose-sam/resolve/main/cpsam"
 SETUP_ASSET = {"win-64": "recap-setup-windows.exe", "osx-arm64": "recap-setup-macos.zip",
                "linux-64": "recap-setup-linux"}  # fmt: skip
+GPU_ASSET = {
+    "win-64": "-bin-win-vulkan-x64.zip",
+    "osx-arm64": "-bin-macos-arm64.tar.gz",
+    "linux-64": "-bin-ubuntu-vulkan-x64.tar.gz",
+}  # fmt: skip  (llama-<build><this>: llama.cpp's)
 COMPONENTS = {  # name: (label, what it is)
     "recap": ("recap", "the app, Python, StarDist (with its model), napari: required"),
     "cellpose": ("Cellpose", "a second way to find nuclei (PyTorch, Cellpose-SAM; about 3 GB installed)"),
     "cellpose-weights": ("Cellpose-SAM weights", "so Cellpose works offline (1.2 GB)"),
     "ai-model": ("Built-in AI model", "the assistant's offline model (Qwen3.5-4B, 3 GB)"),
+    "ai-gpu": ("AI on the graphics card", "llama.cpp's GPU build: the built-in AI runs faster (about 30 MB)"),
     "fiji": ("Fiji", "for counting nuclei by hand (about 650 MB)"),
 }
 CHUNK = 1 << 20
@@ -165,6 +171,9 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
         asset("recap", system, f"recap-{v}-{system}.zip")
         if "cellpose" in components:
             asset("cellpose", system, f"recap-{v}-{system}-cellpose.zip")
+        gpu = [n for n in release.assets if n.startswith("llama-") and n.endswith(GPU_ASSET[system])]
+        if "ai-gpu" in components and gpu:  # (releases before 5.7.1 have none: recap runs on the CPU)
+            asset("ai-gpu", system, gpu[0])
         if "fiji" in components:
             parts.append(Part("fiji", system, Path(FIJI[system]).name, FIJI[system]))
         if SETUP_ASSET[system] in release.assets:  # (the app for that system, for a flash drive)
@@ -343,6 +352,10 @@ def install(kit: Kit, target: Path, components: list[str], system: str | None = 
         say("Installing the AI model (3 GB; its SHA-256 is checked)...")
         if run([str(rec), "ai", "model", "install", str(first)], say) != 0:
             say("The AI model was not installed (see above); recap works without it.")
+    if "ai-gpu" in components and kit.find("ai-gpu", system):
+        say("Installing llama.cpp's GPU build, so the built-in AI runs on the graphics card...")
+        if run([str(rec), "ai", "gpu", "install", str(kit.path(kit.find("ai-gpu", system)[0]))], say) != 0:
+            say("The GPU build was not installed (see above); the built-in AI runs on the processor.")
     if "cellpose-weights" in components and kit.find("cellpose-weights", system):
         dest = Path.home() / ".cellpose" / "models"
         dest.mkdir(parents=True, exist_ok=True)

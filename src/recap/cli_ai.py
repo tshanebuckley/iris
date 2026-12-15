@@ -304,6 +304,10 @@ def model_status() -> None:
     typer.echo(f"file: {st['file'] or 'not installed (recap ai model install [FILE])'}")
     typer.echo(f"folder: {st['folder']}")
     typer.echo(f"llama-server: {st['llama_server'] or 'not found'}")
+    g = st["gpu"]
+    if g["available"]:
+        where = g["installed"] or "not installed (recap ai gpu install)"
+        typer.echo(f"GPU build ({g['kind']}): {where}; setting: {g['setting']}")
 
 
 @model_app.command("check")
@@ -354,3 +358,91 @@ def model_remove() -> None:
 
     gone = local.remove()
     typer.echo("Removed: " + ", ".join(map(str, gone)) if gone else "The model was not installed.")
+
+
+gpu_app = typer.Typer(rich_markup_mode=None, no_args_is_help=True)
+ai_app.add_typer(
+    gpu_app, name="gpu", help="Run the built-in model on the graphics card (llama.cpp's GPU build), CPU as fallback."
+)
+
+
+@gpu_app.command("status")
+def gpu_status() -> None:
+    """Whether llama.cpp's GPU build is installed, which build recap runs, and on what (exit 1 if the
+    installed GPU build does not run here)."""
+    from recap.ai import gpu
+
+    st = gpu.status()
+    if not st["available"]:
+        typer.echo("llama.cpp has no GPU build for this computer: the built-in AI runs on the processor.")
+        return
+    typer.echo(f"GPU build: llama.cpp {st['build']} ({st['kind']}; {st['file']}, about {st['size_mb']} MB)")
+    typer.echo(f"installed: {st['installed'] or 'no (recap ai gpu install [FILE])'}")
+    typer.echo(f"setting: {st['setting']} (recap ai gpu use auto|gpu|cpu)")
+    if st["failed"]:
+        typer.echo(f"it did not start here last time: {st['failed']}")
+    if st["installed"]:
+        try:
+            devices = gpu.list_devices(Path(st["installed"]))
+        except RecapError as e:
+            _fail(f"{e} (recap uses the processor)")
+        else:
+            typer.echo("graphics: " + ("; ".join(devices) if devices else "none it can use (it would run on the CPU)"))
+
+
+@gpu_app.command("install")
+def gpu_install(
+    file: Annotated[
+        Path | None,
+        typer.Argument(help="The release file (e.g. from recap Setup's kit on a USB stick). Empty: download it."),
+    ] = None,
+) -> None:
+    """Install llama.cpp's GPU build (Vulkan on Windows and Linux, Metal on Apple-silicon Macs; about
+    30 MB), checked against its SHA-256. recap then runs the built-in model on the graphics card."""
+    from recap.ai import gpu, local
+
+    last = {"step": None, "pct": -10}
+
+    def progress(step: str, done: int, total: int) -> None:
+        pct = int(100 * done / max(total, 1))
+        if step != last["step"] or pct >= last["pct"] + 10:
+            typer.echo(f"  {step}: {pct}%")
+            last.update(step=step, pct=pct)
+
+    try:
+        exe = gpu.install(file, progress)
+    except RecapError as e:
+        _fail(str(e))
+    local.stop_server()  # the next message starts the new build
+    typer.echo(f"Installed: {exe}")
+    try:
+        devices = gpu.list_devices(exe)
+    except RecapError as e:
+        typer.echo(f"It does not run here ({e}): recap keeps using the processor.")
+        return
+    typer.echo("Graphics: " + ("; ".join(devices) if devices else "none it can use: recap keeps using the processor."))
+
+
+@gpu_app.command("use")
+def gpu_use(
+    device: Annotated[str, typer.Argument(help="auto (default), gpu or cpu")],
+) -> None:
+    """Choose what runs the built-in model: auto (the graphics card if the GPU build is installed
+    and sees one, else the processor), gpu, or cpu. Also forgets an earlier failure to start."""
+    from recap.ai import gpu, local
+
+    try:
+        gpu.set_device(device.lower())
+    except RecapError as e:
+        _fail(str(e))
+    local.stop_server()
+    typer.echo(f"The built-in AI: {device.lower()}.")
+
+
+@gpu_app.command("remove")
+def gpu_remove() -> None:
+    """Delete llama.cpp's GPU build; the built-in AI runs on the processor."""
+    from recap.ai import gpu, local
+
+    local.stop_server()
+    typer.echo("Removed." if gpu.remove() else "The GPU build was not installed.")

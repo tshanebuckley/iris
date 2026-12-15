@@ -69,6 +69,7 @@ button calls the same library function as the command beside it, on the same `re
 | Modules: Drafts (Review, Enable..., Discard; *Enable it automatically when its tests pass*) | `recap ai drafts list / review / enable / auto / discard` | `ai.drafts` |
 | Assistant: the AI, Settings..., Sign in... | `recap ai providers / setup / login / logout / status` | `ai.config`, `ai.auth`, `ai.providers` |
 | Assistant: Set up the model... (the built-in model: from a file or its first part, download, remove, Check it works) | `recap ai model status / install [FILE] / remove / check` | `ai.local` |
+| Assistant: Set up the model... > Runs on, GPU build from a file..., Download it, Remove it (the graphics card) | `recap ai gpu status / install [FILE] / use auto\|gpu\|cpu / remove` | `ai.gpu` |
 | Assistant: the question when it starts a module (enable automatically, or review first) | `recap ai chat` asks the same | `Session(decide_draft=...)`, `ai.drafts.set_choice` |
 | Assistant: What it may see... (asked on first use) | `recap ai policy [numbers / previews / anything]` | `ai.config.AISettings.policy` |
 | Assistant: Send, approvals, New chat | `recap ai chat [WS] [-m TEXT]` | `ai.agent.Session` |

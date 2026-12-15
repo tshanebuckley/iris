@@ -163,5 +163,6 @@ def test_relative_links_in_docs_resolve():
     guide = (root / "docs" / "guide" / "README.md").read_text(encoding="utf-8")
     stories = set(re.findall(r"## (US-\d+)", "".join(p.read_text(encoding="utf-8")
                                                      for p in (root / "docs" / "guide").glob("0*.md"))))  # fmt: skip
-    assert stories == {f"US-{i:02d}" for i in range(1, 49)}, sorted(stories)  # every story has a section
+    # every story has a section (pages 01-09; US-49 on are on page 10, except US-55 with the built-in model)
+    assert stories == {f"US-{i:02d}" for i in range(1, 49)} | {"US-55"}, sorted(stories)
     assert "US-48" in guide

@@ -310,9 +310,9 @@ assistant with the open model that runs on the computer itself.*
 
 The built-in model is Qwen3.5-4B (Apache 2.0, by Qwen), a 3 GB file run by llama.cpp, which
 is installed with recap. recap starts it the first time you send a message (up to a minute)
-and stops it when recap closes. It runs on the processor, so on an ordinary lab PC an answer
-can take from several seconds to a minute or two, longer when it uses several tools. It is less
-capable than Claude or Copilot: check its answers carefully.
+and stops it when recap closes. On the processor an answer can take from several seconds to a
+minute or two on an ordinary lab PC, longer when it uses several tools; on the graphics card
+(US-55) it is usually much faster. It is less capable than Claude or Copilot: check its answers carefully.
 
 **Getting the model file once**, whichever is easiest:
 
@@ -347,3 +347,41 @@ starting takes longest).
 
 **Watch out for:** the model needs about 4 GB of free memory while it runs. Its log is
 `logs/llama-server.log` in your recap settings folder.
+
+## US-55 Run the built-in model on the graphics card
+
+*As a lab member with a graphics card, I want the assistant's answers in seconds rather than
+minutes, without giving anything up when the graphics card cannot be used.*
+
+recap comes with llama.cpp's processor (CPU) build. llama.cpp also makes builds that use the
+graphics card: **Vulkan** on Windows and Linux (NVIDIA, AMD and Intel graphics, with the card's
+ordinary driver: nothing else to install) and **Metal** on Apple-silicon Macs. recap installs one
+of them, about 30 MB, next to the model (`llama-gpu` beside `ai-models`), checked against its
+SHA-256:
+
+- **recap Setup**: tick *AI on the graphics card* (it is in the kit, so it also installs offline).
+- **In the app**: **Assistant** > **Set up the model...** > *Download it*, or *GPU build from a
+  file...* with the file from a kit (`llama-<build>-bin-win-vulkan-x64.zip` on Windows).
+- **In a terminal**: `recap ai gpu install [FILE]`.
+
+**Runs on** (in the same window, or `recap ai gpu use`): *Automatic* (default: the graphics card
+when the GPU build is installed and finds one, else the processor), *The graphics card*, or *The
+processor only*. If the GPU build does not start (an old driver, say), recap uses the processor
+build for that message and remembers it, so later messages do not wait for it; choosing a
+setting again tries the graphics card again.
+
+```bash
+recap ai gpu install                 # or: recap ai gpu install E:\recap-kit\win-64\llama-...-bin-win-vulkan-x64.zip
+recap ai gpu status                  # installed? the setting; the graphics card it found
+recap ai model check                 # what the model ran on, and how many tokens a second it writes
+recap ai gpu use cpu                 # the processor only (auto: back to the default)
+recap ai gpu remove
+```
+
+**Done when:** **Check it works** (or `recap ai model check`) says it ran *on* your graphics
+card (for example *Vulkan0: NVIDIA GeForce ...*) and writes many more tokens a second than with
+*The processor only*.
+
+**Watch out for:** the model and its working memory need about 4 GB of the graphics card's
+memory; with less, choose *The processor only*. If the graphics card is not found, update its
+driver. `logs/llama-server.log` says which build started and why recap fell back.
