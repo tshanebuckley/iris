@@ -254,8 +254,10 @@ def _versions() -> dict:
         from importlib.metadata import version as _v
 
         version = _v("cellpose")
-    return {"python": sys.executable, "recap": __version__, "cellpose": version, "torch": torch.__version__,
-            "gpu": bool(torch.cuda.is_available()), "weights": str(weights) if weights.is_file() else None}  # fmt: skip
+    # (plain strings only: torch.__version__ is a torch class, which the app, without PyTorch, cannot unpickle)
+    return {"python": sys.executable, "recap": str(__version__), "cellpose": str(version),
+            "torch": str(torch.__version__), "gpu": bool(torch.cuda.is_available()),
+            "weights": str(weights) if weights.is_file() else None}  # fmt: skip
 
 
 def _cellpose(req: dict) -> Any:

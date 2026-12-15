@@ -226,8 +226,14 @@ def test_cellpose_runs_in_the_cellpose_environment(tmp_path, monkeypatch):
 
     pkg = tmp_path / "fake" / "cellpose"
     pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("")
+    (pkg / "__init__.py").write_text('__version__ = "4.0"\n')
     (pkg / "models.py").write_text(FAKE_CELLPOSE)
+    torch = tmp_path / "fake" / "torch"  # (only the helper sees it, as only the add-on has PyTorch)
+    torch.mkdir()
+    (torch / "__init__.py").write_text(
+        "class TorchVersion(str):\n    pass\n\n\n__version__ = TorchVersion('9.9.0')\n\n\n"
+        "class cuda:\n    @staticmethod\n    def is_available():\n        return False\n"
+    )
     img = np.zeros((40, 40))
     img[5:15, 5:15] = img[25:35, 20:30] = 1.0
     seg = SegmentationConfig(method="cellpose", diameter=10)
@@ -242,6 +248,10 @@ def test_cellpose_runs_in_the_cellpose_environment(tmp_path, monkeypatch):
         assert lab.max() == 2 and lab.dtype == np.int32
         assert sw.worker("cellpose").call("ping")["python"] == sys.executable
         assert sw.worker("cellpose").log_path.name == "recap_cellpose_worker.log"
+        # `recap cellpose`: the versions come back as plain text, which this process (no PyTorch)
+        # can read; PyTorch's own version string is a torch class (the 5.7.0 bundles failed on it)
+        v = sw.worker("cellpose").call("versions")
+        assert v["torch"] == "9.9.0" and type(v["torch"]) is str and v["cellpose"] == "4.0"
     finally:
         sw.use_worker(False)
     assert sw._CELLPOSE is None

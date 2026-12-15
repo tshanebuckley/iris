@@ -17,7 +17,6 @@ import os
 import shutil
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -58,15 +57,10 @@ def main() -> None:
         app = work / "out" / f"{name}.app"
         out = dist / NAMES["darwin"]
         out.unlink(missing_ok=True)
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-            for p in sorted(app.rglob("*")):
-                info = zipfile.ZipInfo.from_file(p, Path(app.name) / p.relative_to(app))
-                if p.is_symlink():
-                    info.external_attr = 0o120777 << 16
-                    z.writestr(info, os.readlink(p))
-                elif p.is_file():
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    z.writestr(info, p.read_bytes())
+        # ditto, as macOS itself zips an app: it keeps the bundle's symbolic links (PyInstaller's
+        # Contents/Frameworks points into Contents/Resources). Zipping file by file followed the
+        # links into folders, and the unzipped app could not find Python's own modules (_struct).
+        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(out)], check=True)
     else:
         built = work / "out" / (name + (".exe" if sys.platform == "win32" else ""))
         out = dist / NAMES.get(sys.platform, "recap-setup-linux")

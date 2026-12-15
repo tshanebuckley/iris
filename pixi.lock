@@ -146,7 +146,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libxslt-1.1.45-h8e12856_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libzopfli-1.0.3-h9c3ff4c_0.tar.bz2
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12767-cpu_mkl_hf7acbac_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12418-cpu_mkl_hf7acbac_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/llvm-openmp-23.1.7-h7148c6a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/llvmlite-0.50.0-py312h1946729_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/loro-1.18.0-py312h121d7ae_0.conda
@@ -756,7 +756,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libxslt-1.1.45-haaf9281_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libzlib-1.3.2-hd9a3630_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libzopfli-1.0.3-h9f76cd9_0.tar.bz2
-      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12767-cpu_accelerate_ha9f0346_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12418-cpu_accelerate_h4eac91a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llvm-openmp-23.1.7-ha11b98b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llvmlite-0.50.0-py312h7256de5_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/loro-1.18.0-py312h38e191d_0.conda
@@ -1324,7 +1324,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libxslt-1.1.45-h8e12856_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libzopfli-1.0.3-h9c3ff4c_0.tar.bz2
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12767-cpu_mkl_hf7acbac_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12418-cpu_mkl_hf7acbac_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/llvm-openmp-23.1.7-h7148c6a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/loro-1.18.0-py312h121d7ae_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/lz4-c-1.11.1-hee9eb32_0.conda
@@ -1800,7 +1800,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libxcb-1.17.0-hbffa61f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libzlib-1.3.2-hd9a3630_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libzopfli-1.0.3-h9f76cd9_0.tar.bz2
-      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12767-cpu_accelerate_ha9f0346_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12418-cpu_accelerate_h4eac91a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llvm-openmp-23.1.7-ha11b98b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/loro-1.18.0-py312h38e191d_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/lz4-c-1.11.1-ha89b795_0.conda
@@ -2305,7 +2305,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libxslt-1.1.45-h8e12856_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/libzopfli-1.0.3-h9c3ff4c_0.tar.bz2
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12767-cpu_mkl_hf7acbac_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12418-cpu_mkl_hf7acbac_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/llvm-openmp-23.1.7-h7148c6a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/llvmlite-0.50.0-py312hb491018_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/loro-1.18.0-py312h121d7ae_0.conda
@@ -2934,7 +2934,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libxslt-1.1.45-haaf9281_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libzlib-1.3.2-hd9a3630_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/libzopfli-1.0.3-h9f76cd9_0.tar.bz2
-      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12767-cpu_accelerate_ha9f0346_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12418-cpu_accelerate_h4eac91a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llvm-openmp-23.1.7-ha11b98b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llvmlite-0.50.0-py312h7256de5_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/loro-1.18.0-py312h38e191d_0.conda
@@ -6174,25 +6174,25 @@ packages:
     - libzopfli >=1.0.3,<1.1.0a0
   size: 168074
   timestamp: 1607309189989
-- conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12767-cpu_mkl_hf7acbac_0.conda
-  sha256: 032c52c4401df00a72765bfdcaca91fa4834ef3685dc5f5c8057e5ee0ad24bec
-  md5: 978d54cb14ba0f76b7eb59c6548874a9
+- conda: https://conda.anaconda.org/conda-forge/linux-64/llama.cpp-12418-cpu_mkl_hf7acbac_0.conda
+  sha256: c17765a75fae3a69084609d301178ad06899cc18d0afcadbd338dd9ef07cd7d7
+  md5: a387e4a022f3c32a8084458299febaa5
   depends:
   - __glibc >=2.17,<3.0.a0
   - libgcc >=15
   - libstdcxx >=15
-  - mkl >=2026.1.0,<2027.0a0
   - shaderc >=2026.4,<2026.5.0a0
+  - libvulkan-loader >=1.4.357.0,<2.0a0
   - libcurl >=8.23.0,<9.0a0
-  - libvulkan-loader >=1.4.363.0,<2.0a0
+  - mkl >=2026.1.0,<2027.0a0
   constrains:
   - whisper.cpp <0.0.0a0
   license: MIT
   license_family: MIT
   purls: []
   run_exports: {}
-  size: 19178208
-  timestamp: 1796638238133
+  size: 18784229
+  timestamp: 1794771067859
 - conda: https://conda.anaconda.org/conda-forge/linux-64/llvm-openmp-23.1.7-h7148c6a_0.conda
   sha256: eb16b57f96ad8c32cdc40bf0959d4d4ead452aacab83dde3c71068dee8ae8e5b
   md5: d4e8083ef7b6e5076f3dbead7ba9a790
@@ -14116,13 +14116,13 @@ packages:
     - libzopfli >=1.0.3,<1.1.0a0
   size: 147901
   timestamp: 1607309166373
-- conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12767-cpu_accelerate_ha9f0346_0.conda
-  sha256: 105e9156d0d063a635467184bee0ef566965728fbe5ffd0d367b932eb3384e07
-  md5: 6e313d5ee0ebbf2f94a62f7fd493120e
+- conda: https://conda.anaconda.org/conda-forge/osx-arm64/llama.cpp-12418-cpu_accelerate_h4eac91a_0.conda
+  sha256: 39e6ca6c697e361530923c83e1ac312510a8036fe5a07468fc8f3c50aebc3de4
+  md5: 99787c6a5b9284f82fa5b296144b8d48
   depends:
-  - libcxx >=22
+  - libcxx >=21
   - __osx >=11.0
-  - llvm-openmp >=22.1.8
+  - llvm-openmp >=21.1.8
   - libcurl >=8.23.0,<9.0a0
   constrains:
   - whisper.cpp <0.0.0a0
@@ -14130,8 +14130,8 @@ packages:
   license_family: MIT
   purls: []
   run_exports: {}
-  size: 9642345
-  timestamp: 1796638180252
+  size: 9772137
+  timestamp: 1794770976397
 - conda: https://conda.anaconda.org/conda-forge/osx-arm64/llvm-openmp-23.1.7-ha11b98b_0.conda
   sha256: dab8d391ac3e5f1fcc4ed03fa6a15a44063a578a0fc8f6c8b914a506e987239b
   md5: c10f87e2dd4da861fc624f401fa9180f

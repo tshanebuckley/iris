@@ -45,7 +45,7 @@ pydantic-ai-slim = ">=2.77,<3"   # assistant: the AI harness (Claude, OpenAI, Az
 anthropic = ">=1.15,<3"          # assistant: Claude (what pydantic-ai-slim[anthropic] needs)
 openai = ">=3.50,<4"             # assistant: OpenAI, Azure OpenAI / Foundry, Ollama (pydantic-ai-slim[openai])
 pydantic-ai-harness = ">=0.77,<0.78"   # assistant: skill files (pre-1.0: upgrade on purpose)
-"llama.cpp" = { version = ">=10000", build = "cpu*" }   # assistant: llama-server, runs the built-in model (src/recap/ai/local.py)
+"llama.cpp" = { version = ">=10000,<12767", build = "cpu*" }   # assistant: llama-server, runs the built-in model (src/recap/ai/local.py); <12767: see below
 mcp = ">=2.3,<3"                 # `recap mcp`: lets Claude Desktop, Claude Code or VS Code use recap (src/recap/mcp_server.py)
 marimo = ">=0.26,<0.27"          # `recap notebook`: analysis notebooks (src/recap/notebooks; pre-1.0: upgrade on purpose)
 anywidget = ">=0.9.9"            # notebook widgets: the image linked to results (src/recap/widgets.py)
@@ -61,11 +61,10 @@ recap = { path = ".", editable = true }
 # [activation.env]
 # RECAP_FIJI = "/opt/Fiji.app"
 
-# Windows: conda-forge's llama.cpp 12767 (cpu_mkl) links OpenSSL 4 without depending on it, so
-# llama-server.exe cannot start (exit 0xC0000135, a DLL not found). 12418 uses OpenSSL 3. Lift this
-# once a newer build runs (recap ai model check).
-[target.win-64.dependencies]
-"llama.cpp" = { version = ">=10000,<12767", build = "cpu*" }
+# llama.cpp <12767 (above), on every system: conda-forge's 12767 builds link OpenSSL 4 without depending
+# on it, so llama-server cannot start (Windows: exit 0xC0000135, a DLL not found; Linux: libssl.so.4
+# not found; the 5.7.0 bundles failed on both). 12418 uses OpenSSL 3. Lift this once a newer build
+# runs (recap ai model check, and the Offline bundles workflow).
 
 # ---------------------------------------------------------------- optional parts
 # conda-forge has current TensorFlow and StarDist for Linux and Apple silicon, but only very old

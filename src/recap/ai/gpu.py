@@ -305,7 +305,7 @@ def install(
         tmp = root() / (BUILD + ".unpacking")
         shutil.rmtree(tmp, ignore_errors=True)
         say("unpacking", 0, 1)
-        _unpack(archive, tmp)
+        _unpack(archive, tmp, zipped=b.file.endswith(".zip"))  # (a download is <file>.partial)
         dest = folder()
         shutil.rmtree(dest, ignore_errors=True)
         tmp.replace(dest)
@@ -323,10 +323,10 @@ def install(
     return exe
 
 
-def _unpack(archive: Path, dest: Path) -> None:
+def _unpack(archive: Path, dest: Path, zipped: bool) -> None:
     dest.mkdir(parents=True)
     base = dest.resolve()
-    if archive.name.endswith(".zip"):
+    if zipped:
         with zipfile.ZipFile(archive) as z:
             for info in z.infolist():
                 target = (dest / info.filename).resolve()

@@ -223,3 +223,16 @@ def test_the_pinned_gpu_builds_are_llama_cpps_release_files():
         assert gpu.url(b) == f"https://github.com/ggml-org/llama.cpp/releases/download/{gpu.BUILD}/{b.file}"
         assert gpu.build_for(system) is b
     assert gpu.build_for("win-64") is gpu.BUILDS["windows"] and gpu.build_for("osx-arm64").kind == "Metal"
+
+
+def test_a_downloaded_zip_is_unpacked_as_a_zip(tmp_path):
+    """(A download is saved as <file>.partial: what it is comes from the build's file name. The
+    Windows CI caught a zip being opened as a tar.)"""
+    part = tmp_path / "llama-b1-bin-win-vulkan-x64.zip.partial"
+    part.write_bytes(_release_file("x.zip"))
+    gpu._unpack(part, tmp_path / "out", zipped=True)
+    assert (tmp_path / "out" / "llama-server.exe").is_file()
+    part = tmp_path / "llama-b1-bin-ubuntu-vulkan-x64.tar.gz.partial"
+    part.write_bytes(_release_file("x.tar.gz"))
+    gpu._unpack(part, tmp_path / "out2", zipped=False)
+    assert (tmp_path / "out2" / f"llama-{gpu.BUILD}" / "llama-server").is_file()

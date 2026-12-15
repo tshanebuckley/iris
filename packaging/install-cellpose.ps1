@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = if ($args.Count -gt 0) { $args[0] } else { Join-Path $env:LOCALAPPDATA 'recap\@VERSION@' }
 $launcher = Join-Path $target 'recap.bat'
-if (-not (Test-Path $launcher)) { throw "recap @VERSION@ is not installed in $target: install recap first (Install recap.exe)" }
+if (-not (Test-Path $launcher)) { throw "recap @VERSION@ is not installed in ${target}: install recap first (Install recap.exe)" }
 Write-Host "Installing Cellpose into $target\cellpose (a few minutes)..."
 $dest = Join-Path $target 'cellpose'
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }

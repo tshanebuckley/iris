@@ -188,6 +188,7 @@ def test_the_kit_goes_to_a_flash_drive(rs, server, tmp_path):
 def test_the_command_line(rs, server, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     kit = tmp_path / "kit"
+    monkeypatch.setattr(rs, "this_system", lambda: "linux-64")  # (the stand-in release is for Linux)
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download", "--with", "recap,ai-model"]) == 0
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--list"]) == 0
     out = capsys.readouterr().out

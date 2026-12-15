@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.7.5 — 2026-12-15
+Fixes for the CI and the release builds (the 5.7.0 tag's builds failed; found in GitHub's logs).
+
+- **GPU build download on Windows:** a downloaded zip (saved as `<file>.partial`) was opened as a
+  tar file, so `recap ai gpu install` without a file failed on Windows. What the file is now comes
+  from the build's name. (Windows CI.)
+- **Cellpose check in the installed bundles (Linux, Windows):** the helper process sent PyTorch's
+  version as PyTorch's own string class, which recap's main environment (no PyTorch) cannot read,
+  so `recap cellpose` and the add-on's installer said Cellpose does not run. The helper now sends
+  plain text.
+- **Windows Cellpose add-on installer:** `install-cellpose.ps1` had `$target:` in a message, a
+  PowerShell syntax error (`${target}:`), so the add-on never installed.
+- **recap Setup for Mac:** the app is zipped with `ditto`, which keeps the bundle's symbolic links;
+  zipping file by file broke them and the unzipped app could not start (`No module named
+  '_struct'`).
+- **The built-in AI in the Linux and Mac bundles:** llama.cpp is pinned below 12767 on every system,
+  not only Windows: conda-forge's 12767 builds link OpenSSL 4, which the environment does not have
+  (Linux: `libssl.so.4` not found; the 5.7.0 bundles and the ai-model job failed on it). The lock
+  now has 12418 everywhere (OpenSSL 3), the only change in `pixi.lock`.
+- **Tests on Mac and Windows:** the Modules window keeps the workspace's order (the active method
+  first) instead of sorting by name, which put *quantify* first on Mac and Windows; the recap
+  Setup command-line test no longer assumes it runs on Linux.
+
 ## 5.7.4 — 2026-12-14
 Everything that makes a result is pinned, from the counting module to the analysis module.
 
