@@ -42,7 +42,7 @@ def test_new_workspaces_use_the_builtin_module_and_its_tests_pass(tmp_path):
     builtin = {"builtin": True}
     assert spec == {"pipeline": "hsv1-nuclei", "modules": {"hsv1-nuclei": builtin, "quantify": builtin}}
     assert lock["modules"]["quantify"]["source"] == "built in"  # (recap's standard analyses: every workspace)
-    assert lock["modules"]["hsv1-nuclei"]["version"] == "1.1.0" and lock["modules"]["hsv1-nuclei"]["hash"].startswith(
+    assert lock["modules"]["hsv1-nuclei"]["version"] == "1.2.0" and lock["modules"]["hsv1-nuclei"]["hash"].startswith(
         "sha256:"
     )
     mm = ModuleManager(ws.root)
@@ -179,7 +179,7 @@ def test_modules_commands(synth_dir):
     _new_ws(synth_dir)
     run_cli("run", synth_dir)
     res = run_cli("modules", "list", "-w", synth_dir)
-    assert res.exit_code == 0 and "hsv1-nuclei 1.1.0  [built in; locked; API 1]" in res.output
+    assert res.exit_code == 0 and "hsv1-nuclei 1.2.0  [built in; locked; API 1]" in res.output
     assert "* hsv1-nuclei" in res.output and "(settings, tuning, training)" in res.output  # the active method
     res = run_cli("modules", "run", "hsv1-nuclei", "infection_summary", img(synth_dir, "img1.tif"))
     assert res.exit_code == 0 and "nuclei=4, vrc_pos=1" in res.output

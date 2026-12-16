@@ -13,6 +13,7 @@ recap.notebook_data.
 
 from __future__ import annotations
 
+import atexit
 import datetime as dt
 import re
 import shutil
@@ -135,8 +136,7 @@ def serve(root: Path, name: str | None = None, edit: bool = False) -> str:
         argv = command(folder, root, edit=edit, port=port, browser=False)
         cut = argv.index("--")
         argv[cut:cut] = ["--token-password-file", "-"]
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.Popen(argv, cwd=str(root), stdin=subprocess.PIPE, creationflags=flags)
+        proc = _popen(argv, cwd=str(root), stdin=subprocess.PIPE)
         proc.stdin.write(token.encode())
         proc.stdin.close()
         _wait_until_up(port, proc)
@@ -167,23 +167,75 @@ def app_window_command(url: str) -> list[str] | None:
         cands += [Path(p) for p in (shutil.which(n) for n in ("microsoft-edge", "google-chrome", "chromium",
                                                                "chromium-browser")) if p]  # fmt: skip
     exe = next((p for p in cands if p.is_file()), None)
-    return [str(exe), f"--app={url}", "--new-window"] if exe else None
+    if exe is None:
+        return None
+    # A browser profile of recap's own: the window is then a process recap started (with the person's
+    # usual profile, the browser hands the address to the one already running and exits), so recap
+    # can close it when it closes (stop_all).
+    from recap.fiji import settings_path
+
+    profile = settings_path().parent / "notebook-browser"
+    return [str(exe), f"--app={url}", "--new-window", f"--user-data-dir={profile}", "--no-first-run",
+            "--no-default-browser-check"]  # fmt: skip
 
 
-def show(url: str) -> None:
-    """Open the address in an app window, else in the default browser."""
+_WINDOWS: list[subprocess.Popen] = []  # the notebook windows this recap opened
+
+
+def _popen(argv: list[str], **kw) -> subprocess.Popen:
+    """Start a process recap can stop together with everything it starts (kill_tree)."""
+    if sys.platform == "win32":
+        kw.setdefault("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        kw.setdefault("start_new_session", True)  # its own process group
+    return subprocess.Popen(argv, **kw)
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Stop a process and the processes it started (marimo's kernels, a browser's helpers): on
+    Windows, terminate() alone leaves those running."""
+    import os
+    import signal
+
+    if proc.poll() is not None:
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # fmt: skip
+        else:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except (OSError, ProcessLookupError):
+        pass
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+
+def show(url: str) -> bool:
+    """Open the address in an app window recap can close again (True), else in the default browser
+    (False: that tab stays open when recap closes, and says the notebook has stopped)."""
     import webbrowser
 
     argv = app_window_command(url)
     if argv:
-        subprocess.Popen(argv, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    else:
-        webbrowser.open(url)
+        _WINDOWS.append(_popen(argv))
+        return True
+    webbrowser.open(url)
+    return False
 
 
 def stop_all() -> None:
-    """Stop the notebook servers this recap started."""
+    """Close the notebook windows this recap opened and stop its notebook servers, with everything
+    they started."""
+    for win in _WINDOWS:
+        kill_tree(win)
+    _WINDOWS.clear()
     for proc, _ in list(_OPEN.values()):
-        if proc.poll() is None:
-            proc.terminate()
+        kill_tree(proc)
     _OPEN.clear()
+
+
+atexit.register(stop_all)  # (also when recap ends without its window's close: a crash, the terminal)

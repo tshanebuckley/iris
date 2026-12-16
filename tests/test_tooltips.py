@@ -1,0 +1,34 @@
+"""Every control says what it does: no button, field, menu entry or tab of the app's windows without
+a tooltip (tests/tooltips.py finds them)."""
+
+from test_window import _open, win  # noqa: F401  (the main window on a synthetic workspace)
+from tooltips import missing
+
+
+def test_every_control_of_the_main_window_has_a_tooltip(win):  # noqa: F811
+    w = win
+    _open(w, "img1.tif")
+    for i in range(w.tabs.count()):
+        w.tabs.setCurrentIndex(i)
+    assert missing(w) == [], "\n".join(missing(w))
+
+
+def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
+    from recap.gui import assistant, dialogs
+
+    w = win
+    sha = _open(w, "img1.tif")
+    from recap.gui import common
+
+    found = {}
+    for name, make in (
+        ("modules", w.show_modules),
+        ("tuning and training", w.show_jobs),
+        ("assistant", w.show_assistant),
+        ("model", lambda: assistant.ModelDialog(w)),
+        ("channels", lambda: dialogs.ChannelsDialog(common.STATE.workspace, [sha], w)),
+    ):
+        d = make()
+        if d is not None and missing(d):
+            found[name] = missing(d)
+    assert found == {}, "\n".join(f"{k}: {x}" for k, v in found.items() for x in v)

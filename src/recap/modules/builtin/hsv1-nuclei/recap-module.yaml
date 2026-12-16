@@ -1,13 +1,14 @@
 name: hsv1-nuclei
-version: 1.1.0
+version: 1.2.0
 title: HSV-1 nuclei counting (DAPI + ICP8)
 description: >-
   recap's own counting: recovers fragmented nuclei by combining DAPI with ICP8, segments them
   (StarDist, Cellpose or the classical method), filters debris and calls each nucleus VRC+ or
   VRC- from its ICP8 compartments. Installed with recap and used by every workspace by default.
 api: 1
-recap: ">=5.7.3"
+recap: ">=5.9.0"
 entry: module.py
+stains: [dapi, icp8]
 python: []
 skills: skills
 tests: tests

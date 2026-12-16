@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
 
-from recap.modules.api import ImageContext, Module
+from recap.modules.api import Col, ImageContext, Module
 
 MODULE = Module()
 
@@ -69,3 +69,36 @@ def vrc_fractions(ctx: ImageContext):
         {"median_vrc_area_fraction": round(float(f.median()), 4) if len(t) else None, "vrc_pos": int(t.infected.sum())},
         pd.DataFrame({"label": t.label, "vrc_area_fraction": f, "vrc_pos": t.infected}),
     )
+
+
+# ---- data dictionary: what every number and column means (saved with each result, shown in the app) ----
+_AREA = ("Mean area of the {} nuclei.", "px2")
+MODULE.describe(
+    "infection_summary",
+    numbers={
+        "vrc_pos": Col("VRC+ nuclei", "Nuclei called infected (VRC+).", "count"),
+        "vrc_neg": Col("VRC- nuclei", "Nuclei called not infected (VRC-).", "count"),
+        "pct_vrc_pos": Col("% VRC+", "VRC+ nuclei as a percentage of all nuclei.", "%"),
+        "mean_area_vrc_pos_px": Col("mean area, VRC+", _AREA[0].format("VRC+"), _AREA[1]),
+        "mean_area_vrc_neg_px": Col("mean area, VRC-", _AREA[0].format("VRC-"), _AREA[1]),
+    },
+)
+MODULE.describe(
+    "nucleus_sizes",
+    numbers={"area_p*_px": Col("area percentile", "That percentile of the nuclei's areas (p50: the median).", "px2")},
+)
+MODULE.describe(
+    "vrc_fractions",
+    columns={
+        "vrc_area_fraction": Col(
+            "ICP8+ fraction",
+            "Share of the nucleus's pixels whose normalised ICP8 is above the "
+            "VRC threshold (measurement.vrc_threshold).",
+            "0-1",
+        ),  # fmt: skip
+    },
+    numbers={
+        "median_vrc_area_fraction": Col("median ICP8+ fraction", "Median of the nuclei's ICP8+ fractions.", "0-1"),
+        "vrc_pos": Col("VRC+ nuclei", "Nuclei called infected (VRC+).", "count"),
+    },
+)

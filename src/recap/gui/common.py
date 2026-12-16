@@ -38,13 +38,13 @@ class SharedState:
     on_open: list[Callable] = field(default_factory=list)  # fn(sha) when an image is opened
     on_changed: list[Callable] = field(default_factory=list)  # fn() when the workspace's data changed
     asked_name: bool = False  # the counter's name was confirmed in this session
-    history: list[tuple[str, str]] = field(default_factory=list)  # (time, message) shown this session
+    history: list[tuple[str, str, str]] = field(default_factory=list)  # (time, message, kind) this session
 
-    def remember(self, text: str) -> None:
+    def remember(self, text: str, kind: str = "info") -> None:
         import datetime as dt
 
         if text and (not self.history or self.history[-1][1] != text):
-            self.history.append((dt.datetime.now().strftime("%H:%M:%S"), text))
+            self.history.append((dt.datetime.now().strftime("%H:%M:%S"), text, kind))
             del self.history[:-200]
 
     def changed(self) -> None:

@@ -41,12 +41,16 @@ def _(method, mo, nd, ws):
 
 
 @app.cell
-def _(batches, imgs, mo):
+def _(batches, imgs, mo, nd):
     shown = imgs[imgs.batch.isin(batches.value)]
     table = mo.ui.table(
         shown.drop(columns=["sha256"]), selection="multi", label="Images (select some to plot only them)"
     )
-    mo.vstack([mo.md(f"## Images ({len(shown)})"), table])
+    mo.vstack([
+        mo.md(f"## Images ({len(shown)})"), table,
+        mo.accordion({"What these columns mean": mo.ui.table(
+            nd.explain(nd.IMAGES_COLUMNS, list(shown.columns)), selection=None, pagination=False)}),
+    ])  # fmt: skip
     return shown, table
 
 
@@ -125,6 +129,9 @@ def _(ModuleManager, measure_icp8, mo, nd, pd, shown, ws):
         )
     mo.vstack([
         mo.ui.table(summary, selection=None, label="One row per image"),
+        mo.accordion({"What the ICP8 numbers mean": mo.ui.table(
+            nd.explain(nd.dictionary(ws, "quantify", "icp8_signal", None, icp8), list(_cols)),
+            selection=None, pagination=False)}),
         mo.download(summary.to_csv(index=False).encode(), filename="nuclei_vrc_icp8.csv", label="Download (CSV)"),
     ])  # fmt: skip
     return (summary,)
@@ -253,6 +260,9 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
     mo.vstack([
         mo.md(f"**By batch** ({len(npc_batch)})"), mo.ui.table(npc_batch, selection=None),
         mo.md(f"**By image** ({len(npc)})"), mo.ui.table(_per_image, selection=None),
+        mo.accordion({"What these columns mean": mo.ui.table(
+            nd.explain(nd.dictionary(ws, "npc-neurons", "npc_neurons", None, _per_image), list(_per_image.columns)),
+            selection=None, pagination=False)}),
         mo.hstack([
             mo.download(npc_batch.to_csv(index=False).encode(), filename="npc_neurons_by_batch.csv",
                         label="By batch (CSV)"),
@@ -351,9 +361,16 @@ def _(batches, mo, nd, which, ws):
     numbers, rows = nd.load_analysis(ws, _module, _analysis)
     numbers = numbers[numbers.batch.isin(batches.value)]
     rows = rows[rows.batch.isin(batches.value)] if len(rows) else rows
+    _dict = nd.dictionary(ws, _module, _analysis, rows if len(rows) else None, numbers)
     mo.vstack([
         mo.md(f"**Per image** ({len(numbers)})"), mo.ui.table(numbers, selection=None),
+        mo.accordion({"What these numbers mean": mo.ui.table(
+            nd.explain(_dict[_dict.table == "numbers"]), selection=None, pagination=False)}),
         mo.md(f"**Per object** ({len(rows)} rows)"), mo.ui.table(rows, selection=None, page_size=10),
+        mo.accordion({"What these columns mean": mo.ui.table(
+            nd.explain(_dict[_dict.table == "table"]), selection=None, pagination=False)}),
+        mo.download(_dict.to_csv(index=False).encode(), filename=f"{_module}_{_analysis}_dictionary.csv",
+                    label="Data dictionary (CSV)"),
     ])  # fmt: skip
     return numbers, rows
 

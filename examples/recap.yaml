@@ -6,6 +6,7 @@ input:
   dapi_channel: 2          # blue
   vrc_channel: 1           # green = ICP8
   neuron_channel: 0        # red = vimentin (glial/progenitor marker, NOT neuronal; stored as neuron_ring_mean)
+  stains: {vimentin: 0}    # the names of the other stains: what fits an image (methods, analyses) goes by them
   exclude_regions:         # [y0, y1, x0, x1] burned-in timestamp and scale bar of this microscope export
     - [0, 28, 0, 165]
     - [990, 1038, 1132, 1390]

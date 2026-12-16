@@ -3,6 +3,7 @@ input:
   dapi_channel: 0         # 0-based channel indices
   vrc_channel: 1          # ICP8 / ICP4 / click-labelled viral DNA
   neuron_channel: null    # e.g. 2 for MAP2 or bIII-tubulin; null to skip
+  stains: {}              # names of the other stains, {name: channel}, e.g. {vimentin: 0}: analyses are offered by them
   exclude_regions: []     # [y0, y1, x0, x1] boxes blanked before analysis (timestamps, scale bars)
 
 normalization:

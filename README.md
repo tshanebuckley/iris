@@ -602,6 +602,8 @@ recap modules add builtin:npc-neurons              # one that comes with recap (
 recap modules add github:OWNER/REPO --version ">=1.0,<2"   # or a git URL, a folder, a .recapmod file
 recap modules sync                                  # get exactly the locked versions (on another computer)
 recap modules results                               # saved analysis results: current, or out of date and why
+# every result comes with a data dictionary (<analysis>.dictionary.csv): what each column means, its unit;
+# every run folder has data_dictionary_<stamp>.csv for the counting tables
 recap modules run MODULE ANALYSIS --out-of-date     # only the missing and out-of-date results
 recap modules export NAME / import FILE.recapmod    # without internet
 recap modules use-pipeline NAME                     # the active counting method (the app: top bar > Method)

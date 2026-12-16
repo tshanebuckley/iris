@@ -16,7 +16,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from recap import quantify as q
-from recap.modules.api import ImageContext, Module
+from recap.modules.api import Col, ImageContext, Module
 
 MODULE = Module()
 
@@ -377,3 +377,272 @@ def icp8_around_infected(ctx: ImageContext):
         },
         t,
     )
+
+
+# ---- data dictionary: what every number and column means (saved with each result, shown in the app) ----
+_I = "intensity"
+_CH = Col("channels", "The two channels compared, A vs B.")
+_REGION = Col("region", "Where it was measured: nucleus, cell (nucleus grown by ring_px) or cytoplasm.")
+_BG = Col("background", "The channel's background level, which was subtracted.", _I)
+_THR = Col("threshold", "Signal level (background subtracted) above which a pixel counts as positive.", _I)
+_VRC_N = Col("VRC+ nuclei", "Nuclei called infected (VRC+) by the counting method or a person's mark.", "count")
+_OBJECTS = Col("objects", "Number of objects measured (nuclei, cells or cytoplasms, by region).", "count")
+_CELLS = Col("cells", "Number of cells measured (each nucleus with its ring).", "count")
+_MEAN = Col("signal mean", "Mean signal in the nucleus, background subtracted.", _I)
+_TOTAL = Col("signal total", "Sum of the signal over the nucleus, background subtracted.", _I)
+
+MODULE.describe(
+    "spots",
+    columns={
+        "n_spots": Col("spots", "Number of spots found in the object.", "count"),
+        "spot_intensity_mean": Col("mean spot intensity", "Mean of the channel at the object's spot centres.", _I),
+        "spot_intensity_total": Col("total spot intensity", "Sum of the channel at the object's spot centres.", _I),
+    },
+    numbers={
+        "objects": _OBJECTS,
+        "spots": Col("spots", "Spots found in all objects of the image.", "count"),
+        "mean_spots_per_object": Col("spots per object", "Mean number of spots per object.", "count"),
+        "pct_objects_with_spots": Col("% with spots", "Objects with at least one spot.", "%"),
+        "region": _REGION,
+    },
+)
+MODULE.describe(
+    "spot_positions",
+    columns={
+        "y": Col("y", "Row of the spot's centre in the image.", "px"),
+        "x": Col("x", "Column of the spot's centre in the image.", "px"),
+        "intensity": Col("spot intensity", "The channel's value at the spot's centre.", _I),
+        "response": Col(
+            "filter response",
+            "Strength of the spot in the Laplacian-of-Gaussian filter (higher: a clearer spot).",
+            "a.u.",
+        ),  # fmt: skip
+        "label": Col("nucleus label", "The nucleus (mask label) whose cell the spot is in."),
+        "edge_distance_px": Col(
+            "distance to the nuclear edge",
+            "Distance from the spot to the edge of its nucleus: negative inside the nucleus, positive outside.",
+            "px",
+        ),  # fmt: skip
+        "edge_distance_um": Col("distance to the nuclear edge", "The same in micrometres (with a pixel size).", "um"),
+        "nucleus": Col("in the nucleus", "True if the spot is inside the nucleus."),
+    },
+    numbers={
+        "spots": Col("spots", "Spots found in the image.", "count"),
+        "pct_in_nucleus": Col("% in the nucleus", "Spots inside a nucleus.", "%"),
+        "median_edge_distance_px": Col(
+            "median edge distance", "Median distance of the spots to their nuclear edge (negative: inside).", "px"
+        ),  # fmt: skip
+    },
+)
+MODULE.describe(
+    "colocalization",
+    columns={
+        "n_px": Col("pixels", "Number of pixels of the object that were compared.", "px2"),
+        "pearson": Col(
+            "Pearson r", "Pearson correlation of the two channels' pixel intensities in the object.", "-1 to 1"
+        ),  # fmt: skip
+        "spearman": Col("Spearman rho", "Rank correlation of the two channels' pixel intensities.", "-1 to 1"),
+        "manders_m1": Col(
+            "Manders M1", "Share of channel A's intensity in pixels where B is above its threshold.", "0-1"
+        ),  # fmt: skip
+        "manders_m2": Col(
+            "Manders M2", "Share of channel B's intensity in pixels where A is above its threshold.", "0-1"
+        ),  # fmt: skip
+        "overlap": Col("overlap coefficient", "Manders' overlap coefficient of the two channels.", "0-1"),
+        "li_icq": Col(
+            "Li's ICQ", "Li's intensity correlation quotient: 0.5 = vary together, -0.5 = opposed.", "-0.5 to 0.5"
+        ),  # fmt: skip
+        "ta": Col("threshold A", "Channel A's threshold used for the object (Costes, Otsu or none).", _I),
+        "tb": Col("threshold B", "Channel B's threshold used for the object.", _I),
+        "costes_p": Col(
+            "Costes p", "Share of randomizations with a Pearson r at least as high (small: not chance).", "0-1"
+        ),  # fmt: skip
+    },
+    numbers={
+        "objects": _OBJECTS,
+        "median_pearson": Col("median Pearson r", "Median of the objects' Pearson r.", "-1 to 1"),
+        "median_manders_m1": Col("median M1", "Median of the objects' Manders M1.", "0-1"),
+        "median_manders_m2": Col("median M2", "Median of the objects' Manders M2.", "0-1"),
+        "channels": _CH,
+        "region": _REGION,
+    },
+)
+MODULE.describe(
+    "object_colocalization",
+    columns={
+        "n_a": Col("objects of A", "Objects found in channel A in the cell.", "count"),
+        "n_b": Col("objects of B", "Objects found in channel B in the cell.", "count"),
+        "n_a_colocalized": Col(
+            "A on B", "Objects of A that overlap an object of B (or lie within max_distance_px).", "count"
+        ),  # fmt: skip
+        "fraction_colocalized": Col("fraction of A on B", "n_a_colocalized / n_a.", "0-1"),
+        "jaccard": Col("Jaccard", "Area of A and B together divided by the area of either.", "0-1"),
+        "dice": Col("Dice", "Twice the shared area divided by the two areas' sum.", "0-1"),
+        "expected_fraction": Col(
+            "expected by chance", "Fraction of A on B when B is placed at random in the cell.", "0-1"
+        ),  # fmt: skip
+        "p_value": Col("p", "Share of random placements with at least the observed fraction.", "0-1"),
+    },
+    numbers={
+        "cells": _CELLS,
+        "objects_a": Col("objects of A", "Objects of channel A in all cells.", "count"),
+        "objects_b": Col("objects of B", "Objects of channel B in all cells.", "count"),
+        "pct_a_colocalized": Col("% of A on B", "Objects of A that are colocalized with B.", "%"),
+        "median_jaccard": Col("median Jaccard", "Median of the cells' Jaccard index.", "0-1"),
+        "channels": _CH,
+    },
+)
+MODULE.describe(
+    "localization",
+    columns={
+        "nucleus_mean": Col("nucleus mean", "Mean signal in the nucleus, background subtracted.", _I),
+        "cytoplasm_mean": Col("cytoplasm mean", "Mean signal in the ring around the nucleus.", _I),
+        "nc_ratio": Col("N/C ratio", "nucleus_mean / cytoplasm_mean: above 1 = more nuclear.", "ratio"),
+        "nucleus_total": Col("nucleus total", "Sum of the signal over the nucleus.", _I),
+        "cytoplasm_total": Col("cytoplasm total", "Sum of the signal over the ring.", _I),
+        "fraction_nuclear": Col("fraction nuclear", "nucleus_total / (nucleus_total + cytoplasm_total).", "0-1"),
+        "nucleus_px": Col("nucleus area", "Pixels of the nucleus.", "px2"),
+        "cytoplasm_px": Col("cytoplasm area", "Pixels of the ring.", "px2"),
+    },
+    numbers={
+        "cells": _CELLS,
+        "median_nc_ratio": Col("median N/C ratio", "Median of the cells' N/C ratios.", "ratio"),
+        "median_fraction_nuclear": Col("median fraction nuclear", "Median of the cells' nuclear fractions.", "0-1"),
+        "background": _BG,
+    },
+)
+MODULE.describe(
+    "radial_profile",
+    columns={
+        "distance_px": Col(
+            "distance from the nuclear edge", "Distance bin: negative inside the nucleus, positive outside.", "px"
+        ),  # fmt: skip
+        "mean": Col("mean signal", "Mean signal of the cell's pixels at that distance.", _I),
+        "n_px": Col("pixels", "Number of pixels in the bin.", "px2"),
+    },
+    numbers={
+        "cells": _CELLS,
+        "peak_distance_px": Col(
+            "peak distance", "Distance from the nuclear edge where the mean signal is highest.", "px"
+        ),  # fmt: skip
+    },
+)
+MODULE.describe(
+    "icp8_signal",
+    columns={"mean": _MEAN, "integrated": _TOTAL},
+    numbers={
+        "total": Col("total signal", "Sum of the signal over the whole image, background subtracted.", _I),
+        "mean": Col("mean signal", "Mean signal over the whole image, background subtracted.", _I),
+        "threshold": _THR,
+        "positive_area_fraction": Col("positive area", "Share of the image's pixels above the threshold.", "0-1"),
+        "fraction_in_nuclei": Col("signal in nuclei", "Share of the total signal that is inside nuclei.", "0-1"),
+        "fraction_in_vrc_pos_nuclei": Col(
+            "signal in VRC+ nuclei", "Share of the total signal inside VRC+ nuclei.", "0-1"
+        ),  # fmt: skip
+        "fraction_positive_area_in_nuclei": Col(
+            "positive area in nuclei", "Share of the positive pixels that are inside nuclei.", "0-1"
+        ),  # fmt: skip
+        "mean_vrc_pos_nuclei": Col("mean, VRC+ nuclei", "Mean of the VRC+ nuclei's signal means.", _I),
+        "mean_vrc_neg_nuclei": Col("mean, VRC- nuclei", "Mean of the VRC- nuclei's signal means.", _I),
+        "vrc_pos_nuclei": _VRC_N,
+        "background": _BG,
+    },
+)
+_PATTERN = "vrc: one large compartment; puncta: scattered smaller ones; none: no signal above the threshold"
+MODULE.describe(
+    "vrc_per_nucleus",
+    columns={
+        "signal_mean": _MEAN,
+        "signal_integrated": _TOTAL,
+        "compartments": Col(
+            "compartments", "Number of separate signal-positive compartments in the nucleus.", "count"
+        ),  # fmt: skip
+        "compartment_area_px": Col(
+            "compartment area",
+            "Area of all compartments together: the VRC's area, or the summed area of the puncta.",
+            "px2",
+        ),  # fmt: skip
+        "largest_compartment_px": Col("largest compartment", "Area of the nucleus's largest compartment.", "px2"),
+        "largest_of_nucleus": Col(
+            "largest / nucleus", "Largest compartment's area divided by the nucleus's area.", "0-1"
+        ),  # fmt: skip
+        "largest_of_compartments": Col(
+            "largest / all compartments",
+            "Largest compartment's share of the compartment area: near 1 = one compartment.",
+            "0-1",
+        ),  # fmt: skip
+        "occupancy": Col("occupancy", "Compartment area divided by the nucleus's area.", "0-1"),
+        "pattern": Col("ICP8 pattern", _PATTERN + "."),
+        "*_um2": Col("area", "The same area in square micrometres (when the pixel size is known).", "um2"),
+    },
+    numbers={
+        "vrc_pos_nuclei": _VRC_N,
+        "vrc_nuclei": Col("nuclei with a VRC", "Nuclei whose pattern is vrc.", "count"),
+        "pct_vrc": Col("% with a VRC", "Nuclei whose pattern is vrc.", "%"),
+        "median_vrc_area_px": Col("median VRC area", "Median compartment area of the vrc nuclei.", "px2"),
+        "puncta_nuclei": Col("nuclei with puncta", "Nuclei whose pattern is puncta.", "count"),
+        "pct_puncta": Col("% with puncta", "Nuclei whose pattern is puncta.", "%"),
+        "median_puncta_area_px": Col("median puncta area", "Median summed puncta area of the puncta nuclei.", "px2"),
+        "none_nuclei": Col("nuclei without signal", "Nuclei whose pattern is none.", "count"),
+        "pct_none": Col("% without signal", "Nuclei whose pattern is none.", "%"),
+        "median_nucleus_area_px": Col("median nucleus area", "Median area of the nuclei.", "px2"),
+        "median_signal_mean": Col("median signal mean", "Median of the nuclei's signal means.", _I),
+        "median_compartments_when_puncta": Col(
+            "compartments per puncta nucleus", "Median number of compartments in the puncta nuclei.", "count"
+        ),  # fmt: skip
+        "threshold": _THR,
+        "background": _BG,
+        "pixel_size_um": Col("pixel size", "Micrometres per pixel used for the um2 columns; empty if unknown.", "um"),
+        "*_um2": Col("area", "The same area in square micrometres.", "um2"),
+    },
+)
+MODULE.describe(
+    "icp8_map",
+    columns={
+        "row": Col("tile row", "The tile's row in the map (0 at the top)."),
+        "col": Col("tile column", "The tile's column in the map (0 at the left)."),
+        "y0": Col("top", "Row of the tile's top edge in the image.", "px"),
+        "x0": Col("left", "Column of the tile's left edge in the image.", "px"),
+        "height": Col("height", "The tile's height.", "px"),
+        "width": Col("width", "The tile's width.", "px"),
+        "mean": Col("mean signal", "Mean signal in the tile, background subtracted.", _I),
+        "total": Col("total signal", "Sum of the signal in the tile.", _I),
+        "positive_fraction": Col("positive area", "Share of the tile's pixels above the threshold.", "0-1"),
+        "nuclei": Col("nuclei", "Nuclei whose centre is in the tile.", "count"),
+        "vrc_pos_nuclei": Col("VRC+ nuclei", "VRC+ nuclei whose centre is in the tile.", "count"),
+    },
+    numbers={
+        "tiles": Col("tiles", "Number of tiles in the map.", "count"),
+        "tile_px": Col("tile size", "Side of a tile.", "px"),
+        "mean_of_tiles": Col("mean of tiles", "Mean of the tiles' mean signals.", _I),
+        "cv_of_tiles": Col(
+            "variation between tiles",
+            "Standard deviation of the tiles' means divided by their mean: higher = more uneven.",
+            "ratio",
+        ),  # fmt: skip
+        "brightest_tile_mean": Col("brightest tile", "Mean signal of the brightest tile.", _I),
+        "corr_signal_vs_vrc_pos": Col(
+            "signal vs VRC+ nuclei",
+            "Correlation across tiles between mean signal and the number of VRC+ nuclei.",
+            "-1 to 1",
+        ),  # fmt: skip
+    },
+)
+MODULE.describe(
+    "icp8_around_infected",
+    columns={
+        "distance_px": Col("distance from the nearest VRC+ nucleus", "Distance bin; 0 = inside a VRC+ nucleus.", "px"),
+        "mean": Col("mean signal", "Mean signal of the image's pixels at that distance, background subtracted.", _I),
+        "n_px": Col("pixels", "Number of pixels in the bin.", "px2"),
+    },
+    numbers={
+        "vrc_pos_nuclei": _VRC_N,
+        "inside_mean": Col("mean inside", "Mean signal inside the VRC+ nuclei.", _I),
+        "far_mean": Col("mean far away", "Mean signal in the farthest quarter of the distance bins.", _I),
+        "half_falloff_px": Col(
+            "half fall-off distance",
+            "Distance at which the signal has fallen halfway from inside to far away; empty if it does not fall.",
+            "px",
+        ),  # fmt: skip
+    },
+)

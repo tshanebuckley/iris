@@ -303,6 +303,9 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
     if any("n_nuclei" in d for d in images_log):
         files["all_nuclei"] = str(out_dir / f"all_nuclei_{stamp}.csv")
         files["image_summary"] = str(out_dir / f"image_summary_{stamp}.csv")
+        from recap.dictionary import write_run
+
+        files["data_dictionary"] = str(write_run(out_dir, stamp))  # what every column of those tables means
 
     final_json = final.model_dump(mode="json")
     final_cfg_path = out_dir / f"final_config_{stamp}.yaml"

@@ -129,6 +129,9 @@ class CountTab(QWidget):
 
     def __init__(self, win: RecapWindow):
         super().__init__()
+        from recap.gui import notify
+
+        notify.set_main_window(self)  # (toasts with no window of their own show here)
         self.win = win
         self.edit = CountEdit()
         lay = QVBoxLayout(self)
@@ -693,11 +696,15 @@ class RecapWindow(QMainWindow):
         ai.clicked.connect(self.show_assistant)
         row.addWidget(ai)
         row.addSpacing(12)
-        row.addWidget(QLabel("Method:"))
+        label = QLabel("Counting method:")
+        label.setToolTip("How nuclei are found and called VRC+ or VRC-. Analyses of the counted nuclei are in the "
+                         "Measure tab.")  # fmt: skip
+        row.addWidget(label)
         self.method_box = QComboBox()
         self.method_box.setToolTip(
             "The counting method the window shows: its counts and states in the Images table, its outlines, "
-            "its settings, tuning and training. Every method keeps its own results; Run counts with this one."
+            "its settings, tuning and training. Every method keeps its own results; Run counts with this one. "
+            "A method the open image's stains do not fit is greyed out (point at it to see why)."
         )
         self.method_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.method_box.activated.connect(self._method_chosen)
@@ -718,6 +725,12 @@ class RecapWindow(QMainWindow):
         nxt.clicked.connect(lambda: self.step_image(1))
         for w in (prev, self.image_box, nxt):
             row.addWidget(w)
+        self.stains_label = QLabel("")
+        self.stains_label.setToolTip("The stains the open image's channels hold (Settings > Channels names them). "
+                                     "Counting methods and analyses are offered by them.")  # fmt: skip
+        self.stains_label.setStyleSheet("color: gray")
+        row.addWidget(self.stains_label)
+        C.STATE.on_open.append(lambda sha: self.fill_methods())
         return row
 
     def fill_methods(self) -> None:
@@ -731,9 +744,15 @@ class RecapWindow(QMainWindow):
             try:
                 mm = ModuleManager(ws.root)
                 active = mm.spec().pipeline
+                fits = mm.fits(ws, C.STATE.sha) if C.STATE.sha else {"stains": [], "methods": {}}
+                self.stains_label.setText("stains: " + ", ".join(fits["stains"]) if fits["stains"] else "")
                 for m in mm.methods():
                     self.method_box.addItem(m.id, m.id)
-                    self.method_box.setItemData(self.method_box.count() - 1, m.title, Qt.ItemDataRole.ToolTipRole)
+                    i, why = self.method_box.count() - 1, fits["methods"].get(m.id)
+                    tip = f"{m.title} (stains: {', '.join(m.stains) or 'any'})"
+                    tip += f". Not for this image: {why}" if why else ""
+                    self.method_box.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
+                    self.method_box.model().item(i).setEnabled(not why or m.id == active)
                 self.method_box.setCurrentIndex(max(self.method_box.findData(active), 0))
             except RecapError as e:
                 self.method_box.addItem("(modules: see Modules)", None)
@@ -1044,7 +1063,7 @@ class RecapWindow(QMainWindow):
     def show_history(self) -> None:
         from .dialogs import text_dialog
 
-        lines = [f"{when}  {text}" for when, text in C.STATE.history] or ["(no messages yet)"]
+        lines = [f"{when}  {kind:<8} {text}" for when, text, kind in C.STATE.history] or ["(no messages yet)"]
         text_dialog(self, "recap: messages", "\n".join(lines))
 
     def new_notebook(self) -> None:

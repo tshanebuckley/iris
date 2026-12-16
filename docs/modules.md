@@ -130,6 +130,35 @@ against the `params` model before the function runs. (`--param channel=2` arrive
 2: a text field such as a channel takes it as `"2"` only with `model_config =
 ConfigDict(coerce_numbers_to_str=True)`, as recap's own modules have.)
 
+#### What the columns mean (`columns=`, `numbers=`)
+
+```python
+from recap.modules.api import Col
+
+@MODULE.analysis(
+    description="...",
+    columns={"area_px": Col("area", "Area of the nucleus.", "px2"), "pct_*": ("share", "A share of the nuclei.", "%")},
+    numbers={"nuclei": "Number of nuclei in the image."},
+)
+```
+
+Every column of the table and every per-image number needs a line: a label for people, what it
+means, its unit. A name with `*` covers every column it matches; `MODULE.describe("analysis",
+columns=..., numbers=...)` adds them after the functions. recap describes the columns all tables
+share (`label`, `y`, `x`, `image`, `batch`, `state`, ...: `COMMON_COLUMNS`). The dictionary is
+saved with each result (`<analysis>.dictionary.csv`, and `dictionary` in its JSON), shown as
+tooltips on the table's headers in the app, and listed under the table in the notebooks. Your
+module's tests should check that nothing it returns is undescribed (`rec["dictionary"]`, as
+recap's `tests/test_dictionary.py` does for its own).
+
+#### Stains
+
+An image's stains are its channel settings: DAPI and ICP8 (`dapi_channel`, `vrc_channel`), and
+the named ones (`input.stains: {vimentin: 0}`). `ctx.channel("vimentin")` gives that channel;
+`needs=["channel:vimentin"]` (or `"channel:{option}"`) makes recap offer the analysis only for
+images that have the stain, and say what is missing otherwise. A counting module lists the
+stains its pipelines need in its manifest (`stains: [dapi, icp8]`).
+
 #### What an analysis needs first (`needs=`)
 
 ```python

@@ -141,6 +141,10 @@ def set_identity(app=None) -> None:
     from qtpy.QtWidgets import QApplication
 
     app = app or QApplication.instance()
+    if app is not None:
+        from recap.gui import tips
+
+        tips.install(app)  # tooltips on every control (gui/tips.py)
     if app is None:
         return
     if sys.platform == "win32":

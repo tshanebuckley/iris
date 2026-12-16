@@ -104,12 +104,7 @@ class ImageContext:
             return self.channels[int(role)]
         if self.cfg is None:
             raise RecapError(f"{self.name}: no settings, so no channel is known as {role}; use a channel number.")
-        idx = {
-            "dapi": self.cfg.input.dapi_channel,
-            "icp8": self.cfg.input.vrc_channel,
-            "vrc": self.cfg.input.vrc_channel,
-            "marker": self.cfg.input.neuron_channel,
-        }.get(role)
+        idx = self.cfg.input.stain_channels().get(str(role).strip().lower())  # (dapi, icp8, marker, named stains)
         if idx is None:
             raise RecapError(f"{self.name}: no {role} channel in its settings.")
         return self.channels[idx]
@@ -125,6 +120,70 @@ class ImageContext:
         return self.table
 
 
+@dataclass(frozen=True)
+class Col:
+    """One column of an analysis's table (or one of its per-image numbers), for its data dictionary:
+    a short label for people, what it means, and its unit ("px", "px2", "um", "%", "0-1", ...)."""
+
+    label: str
+    meaning: str
+    unit: str = ""
+
+
+def _as_cols(d: dict | None) -> dict[str, Col]:
+    out = {}
+    for name, v in (d or {}).items():
+        if isinstance(v, Col):
+            out[name] = v
+        elif isinstance(v, str):
+            out[name] = Col(name.replace("_", " "), v)
+        elif isinstance(v, tuple | list) and 2 <= len(v) <= 3:
+            out[name] = Col(*v)
+        else:
+            raise RecapError(f"columns: {name!r} must be a meaning, (label, meaning[, unit]) or Col(...)")
+    return out
+
+
+def _pattern(own: dict[str, Col], name: str) -> Col | None:
+    """A described name with * stands for every column it matches ("pct_*", "*_um2")."""
+    from fnmatch import fnmatchcase
+
+    return next((c for k, c in own.items() if "*" in k and fnmatchcase(name, k)), None)
+
+
+COMMON_COLUMNS: dict[str, Col] = {
+    "image": Col("image", "The image's file name."),
+    "batch": Col("batch", "The staining batch the image is in; (none) if it is in none."),
+    "source": Col(
+        "source",
+        "What the nuclei came from: corrected (a person's corrected mask) or the counting method "
+        "whose latest run was used.",
+    ),  # fmt: skip
+    "state": Col("state", "current, or out of date: what made the result (module, counts, mask) changed since."),
+    "why": Col("why out of date", "Why the result is out of date; empty when it is current."),
+    "params": Col("options", "The options the analysis ran with, as JSON."),
+    "label": Col(
+        "nucleus label",
+        "The nucleus's number in the image's mask (the value of its pixels). It changes if the image is counted again.",
+    ),  # fmt: skip
+    "cell_id": Col("cell ID", "1, 2, 3, ... for each nucleus of the image, in the order of the mask's labels."),
+    "y": Col("y", "Row of the nucleus's centre in the image (0 at the top).", "px"),
+    "x": Col("x", "Column of the nucleus's centre in the image (0 at the left).", "px"),
+    "area_px": Col("area", "Area of the nucleus.", "px2"),
+    "vrc_pos": Col(
+        "VRC+",
+        "True if the nucleus is infected (VRC+) by the counting method's call, or a person's mark "
+        "on a corrected mask; False if VRC-.",
+    ),  # fmt: skip
+    "group": Col(
+        "group", "The group the nucleus is in, as named by the analysis; the Measure tab draws one layer per group."
+    ),  # fmt: skip
+    "channel": Col("channel", "The channel (stain) that was measured."),
+    "nuclei": Col("nuclei", "Number of nuclei in the image.", "count"),
+    "rows": Col("rows", "Number of rows in the table.", "count"),
+}
+
+
 @dataclass
 class Function:
     """A pipeline or an analysis that a module offers."""
@@ -135,6 +194,23 @@ class Function:
     description: str = ""
     params: type[BaseModel] | None = None
     needs: tuple[str, ...] = ()  # what an image must have first (analyses; see Module.analysis)
+    columns: dict[str, Col] = field(default_factory=dict)  # the data dictionary of its table
+    numbers: dict[str, Col] = field(default_factory=dict)  # ... and of its per-image numbers
+
+    def dictionary(self, table_columns=(), number_names=()) -> list[dict[str, str]]:
+        """The data dictionary of what it returned: one entry per per-image number and per table column
+        ({"table": "numbers" or "table", "column", "label", "unit", "meaning"}), in their order. Columns
+        recap itself adds or every analysis shares are described by recap (COMMON_COLUMNS); a column
+        the module did not describe has an empty meaning."""
+        out = []
+        for kind, names, own in (("numbers", number_names, self.numbers), ("table", table_columns, self.columns)):
+            for name in names:
+                col = (
+                    own.get(name) or _pattern(own, name) or COMMON_COLUMNS.get(name) or Col(name.replace("_", " "), "")
+                )
+                out.append({"table": kind, "column": name, "label": col.label, "unit": col.unit,
+                            "meaning": col.meaning})  # fmt: skip
+        return out
 
     def options(self, values: dict | BaseModel | None = None) -> BaseModel | None:
         """The validated options (defaults for anything not given); None if it takes none."""
@@ -209,16 +285,17 @@ class Module:
         return fn
 
     def _add(self, kind: str, fn: Callable | None, name: str | None, description: str | None, params,
-             needs: tuple[str, ...] = ()):  # fmt: skip
+             needs: tuple[str, ...] = (), columns: dict | None = None, numbers: dict | None = None):  # fmt: skip
         for need in needs:
             check_need(need)
+        columns, numbers = _as_cols(columns), _as_cols(numbers)
 
         def register(f: Callable) -> Callable:
             n = name or f.__name__
             if n in self.functions:
                 raise RecapError(f"two functions named {n!r} in one module")
             doc = (description or (f.__doc__ or "").strip().split("\n\n")[0]).strip()
-            self.functions[n] = Function(n, kind, f, " ".join(doc.split()), params, tuple(needs))
+            self.functions[n] = Function(n, kind, f, " ".join(doc.split()), params, tuple(needs), columns, numbers)
             return f
 
         return register(fn) if fn is not None else register
@@ -235,6 +312,8 @@ class Module:
         description: str | None = None,
         params: type[BaseModel] | None = None,
         needs: tuple[str, ...] | list[str] = (),
+        columns: dict | None = None,
+        numbers: dict | None = None,
     ):
         """fn(ctx: ImageContext) -> dict of numbers, a DataFrame, or (dict, DataFrame). With params
         (a pydantic model), ctx.params holds the validated parameters.
@@ -245,8 +324,23 @@ class Module:
             "vrc"                 a mask with VRC+/VRC- calls (counted, or marked by a person)
             "channel:ROLE"        a channel role in the image's settings (dapi, icp8, marker)
             "channel:{OPTION}"    the channel an option names (e.g. "channel:{channel}"), if a role
-            "analysis:MODULE/NAME"  that analysis saved for the image first"""
-        return self._add("analysis", fn, name, description, params, tuple(needs))
+            "analysis:MODULE/NAME"  that analysis saved for the image first
+
+        columns, numbers: the data dictionary of the table's columns and of the per-image numbers:
+        {name: Col(label, meaning, unit)} (or a meaning, or (label, meaning[, unit])); a name with *
+        describes every column it matches ("pct_*"). MODULE.describe(...) adds them after the fact.
+        recap saves it next to each result
+        (<analysis>.dictionary.csv) and shows it wherever the table is shown, so describe every
+        column you return."""
+        return self._add("analysis", fn, name, description, params, tuple(needs), columns, numbers)
+
+    def describe(self, analysis: str, columns: dict | None = None, numbers: dict | None = None) -> None:
+        """Add to an analysis's data dictionary (see analysis(columns=, numbers=))."""
+        fn = self.functions.get(analysis)
+        if fn is None:
+            raise RecapError(f"describe: no function named {analysis!r} in this module")
+        fn.columns.update(_as_cols(columns))
+        fn.numbers.update(_as_cols(numbers))
 
     @property
     def pipelines(self) -> dict[str, Function]:
@@ -258,7 +352,7 @@ class Module:
 
 
 _NEED = re.compile(
-    r"^(nuclei|vrc|channel:(dapi|icp8|vrc|marker|\{[a-z_][a-z0-9_]*\})|analysis:[a-z0-9-]+/[a-z_][a-z0-9_]*)$"
+    r"^(nuclei|vrc|channel:([a-z][a-z0-9_-]*|\{[a-z_][a-z0-9_]*\})|analysis:[a-z0-9-]+/[a-z_][a-z0-9_]*)$"
 )
 
 

@@ -19,7 +19,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from recap import quantify as q
-from recap.modules.api import ImageContext, Module
+from recap.modules.api import Col, ImageContext, Module
 
 MODULE = Module()
 
@@ -31,7 +31,9 @@ class Options(BaseModel):
 
 
 class CellTypeOptions(Options):
-    channel: str = Field("marker", description="The marker around NPC nuclei: a role (marker) or a channel number")
+    channel: str = Field(
+        "vimentin", description="The stain around NPC nuclei: a stain name (vimentin), marker, or a channel number"
+    )
     ring_px: int = Field(5, ge=1, le=100, description="Width of the ring around each nucleus that is looked at (px)")
     threshold: str = Field("triangle", description="Marker-positive pixels: triangle, otsu, or above this number")
     min_surround: float = Field(
@@ -86,3 +88,58 @@ def icp8_by_cell_type(ctx: ImageContext):
         numbers[f"{key}_n"] = len(g)
         numbers[f"{key}_mean"] = round(float(g["mean"].mean()), 4) if len(g) else None
     return numbers, per
+
+
+# ---- data dictionary: what every number and column means (saved with each result, shown in the app) ----
+_GROUPS = {
+    "npc": Col("NPCs", "Nuclei the marker surrounds (NPCs).", "count"),
+    "neuron": Col("neurons", "Nuclei the marker does not surround (counted as neurons).", "count"),
+    "npc_vrc_pos": Col("NPC VRC+", "NPCs that are VRC+.", "count"),
+    "npc_vrc_neg": Col("NPC VRC-", "NPCs that are VRC-.", "count"),
+    "neuron_vrc_pos": Col("neuron VRC+", "Neurons that are VRC+.", "count"),
+    "neuron_vrc_neg": Col("neuron VRC-", "Neurons that are VRC-.", "count"),
+}
+_TYPE = Col("cell type", "NPC if the marker surrounds the nucleus (surround >= min_surround), else neuron.")
+MODULE.describe(
+    "npc_neurons",
+    columns={
+        "ring_px": Col("ring size", "Number of pixels in the ring around the nucleus that was looked at.", "px2"),
+        "ring_mean": Col("ring marker mean", "Mean marker signal (smoothed) in the ring.", "intensity"),
+        "ring_positive": Col("ring marker-positive", "Share of the ring's pixels above the marker threshold.", "0-1"),
+        "surround": Col(
+            "surround",
+            "Share of 16 directions around the nucleus in which the marker covers most of "
+            "the ring: 1 = all the way round, 0 = none.",
+            "0-1",
+        ),  # fmt: skip
+        "cell_type": _TYPE,
+    },
+    numbers={
+        **_GROUPS,
+        "pct_npc": Col("% NPCs", "NPCs as a percentage of all nuclei.", "%"),
+        "pct_vrc_pos_of_npc": Col("% VRC+ of NPCs", "VRC+ NPCs as a percentage of NPCs with a VRC call.", "%"),
+        "pct_vrc_pos_of_neuron": Col(
+            "% VRC+ of neurons", "VRC+ neurons as a percentage of neurons with a VRC call.", "%"
+        ),  # fmt: skip
+        "pct_npc_of_vrc_pos": Col("% NPCs among VRC+", "NPCs as a percentage of all VRC+ nuclei.", "%"),
+        "no_vrc_call": Col(
+            "no VRC call", "Nuclei with neither a VRC+ nor a VRC- call (left out of the VRC counts).", "count"
+        ),  # fmt: skip
+        "threshold": Col(
+            "marker threshold", "Marker level above which a pixel counts as marker-positive.", "intensity"
+        ),  # fmt: skip
+    },
+)
+MODULE.describe(
+    "icp8_by_cell_type",
+    columns={
+        "mean": Col("signal mean", "Mean signal in the nucleus, background subtracted.", "intensity"),
+        "integrated": Col("signal total", "Sum of the signal over the nucleus, background subtracted.", "intensity"),
+        "cell_type": _TYPE,
+    },
+    numbers={
+        "background": Col("background", "The signal channel's background level, which was subtracted.", "intensity"),
+        "*_n": Col("nuclei in the group", "Number of nuclei in that group (e.g. npc_vrc_pos_n).", "count"),
+        "*_mean": Col("group mean", "Mean of the nuclei's signal means in that group.", "intensity"),
+    },
+)

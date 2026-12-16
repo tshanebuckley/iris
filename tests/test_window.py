@@ -315,7 +315,7 @@ def test_right_click_menu_channels_and_delete(win, monkeypatch):
     assert "Say why" in d.note.text() and not d.said
     d.reason.setText("exported swapped")
     d._accept()
-    assert d.said == ["img1.tif: DAPI 1, ICP8 0, marker none"]
+    assert d.said == ["img1.tif: DAPI 1, ICP8 0, marker none; stains: dapi, icp8"]
     assert ws.resolve(sha).cfg.input.dapi_channel == 1
     monkeypatch.setattr(dialogs.ChannelsDialog, "exec", lambda self: True)  # (the panel's path: reopens the image)
     monkeypatch.setattr(dialogs.ChannelsDialog, "said", ["x"], raising=False)
@@ -793,7 +793,7 @@ def test_tools_menu_opens_the_workspace_notebooks(win, monkeypatch):
     assert "Could not open the analysis notebook: no marimo" in win.images.msg.text()
     labels["All the workspace's notebooks"].trigger()
     assert "Could not open the workspace's notebooks" in win.images.msg.text()
-    assert any("no marimo" in text for _, text in common.STATE.history)  # (History keeps every message)
+    assert any("no marimo" in text for _, text, _kind in common.STATE.history)  # (History keeps every message)
 
 
 def test_measure_tab(win, monkeypatch):
@@ -921,6 +921,6 @@ def test_measure_tab_says_what_an_image_needs_first(win, monkeypatch):
     keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
     m.analysis.setCurrentIndex(keys.index(("npc-neurons", "npc_neurons")))
     m.build_form()
-    assert "no marker channel" in m.need_text.text() and m.need_btn.text() == "Open Settings"
+    assert "it has no vimentin stain" in m.need_text.text() and m.need_btn.text() == "Open Settings"
     m.fix_need()
     assert w.tabs.currentIndex() == TABS.index("settings")

@@ -748,6 +748,7 @@ class Workspace:
         ignored = self.ignored_shas()
         current = self.current_hashes([im.sha256 for im in images if im.sha256 not in ignored], method)
         counting_now = self._counting_module_pin(method)
+        stains = self.stains([im.sha256 for im in images if im.sha256 not in ignored])
         rows = []
         for im in images:
             res, run = latest.get(im.sha256, (None, None))
@@ -783,6 +784,7 @@ class Workspace:
                     "edited_masks": masks.get(im.sha256, 0),
                     "batch": batches.get(im.sha256),
                     "own_settings": im.path in own,
+                    "stains": stains.get(im.sha256),  # e.g. "dapi, icp8, vimentin" (its settings' channels)
                     "state": state,  # up to date | out of date (settings changed since) | not run | unknown | ignored
                     "why": why,  # why it is out of date: its settings, or the counting module, changed
                 }
@@ -1251,9 +1253,12 @@ class Workspace:
         return held, sorted(set(below) & set(keys))
 
     def set_channels(
-        self, shas: list[str], level: str, dapi: int, vrc: int, marker: int | None = None, reason: str | None = None
-    ) -> list[str]:
-        """Which channel holds DAPI, ICP8 and the marker (None: no marker), for the images (level
+        self, shas: list[str], level: str, dapi: int, vrc: int, marker: int | None = None, reason: str | None = None,
+        stains: dict[str, int] | None = None,
+    ) -> list[str]:  # fmt: skip
+        """stains ({name: channel}, e.g. {"vimentin": 0}; None: left as they are): the names of the other
+        stains, by which counting methods and analyses know whether they fit an image.
+        Which channel holds DAPI, ICP8 and the marker (None: no marker), for the images (level
         "image"), their batches ("batch") or the whole workspace ("workspace"). Only what differs
         from the level above is stored. Returns one line per level written, naming any image
         whose own settings still choose other channels."""
@@ -1261,7 +1266,7 @@ class Workspace:
 
         if dapi == vrc or marker in (dapi, vrc):
             raise RecapError("DAPI, ICP8 and the marker must be in different channels.")
-        keys = list(CHANNEL_KEYS)
+        keys = list(CHANNEL_KEYS) + (["input.stains"] if stains is not None else [])
         if level == "image":
             targets = {sha: sha for sha in shas}
         elif level == "batch":
@@ -1274,11 +1279,14 @@ class Workspace:
         said = []
         for name, sha in targets.items():
             cfg = self.resolve(sha).cfg
-            cfg = cfg.model_copy(update={"input": cfg.input.model_copy(
-                update={"dapi_channel": dapi, "vrc_channel": vrc, "neuron_channel": marker})})  # fmt: skip
+            new = {"dapi_channel": dapi, "vrc_channel": vrc, "neuron_channel": marker}
+            if stains is not None:
+                new["stains"] = type(cfg.input).model_validate({"stains": stains}).stains  # (names checked)
+            cfg = cfg.model_copy(update={"input": cfg.input.model_copy(update=new)})
             self.save_effective(level, sha, cfg, keys, reason)
             label = self.image(sha)["image"]["name"] if level == "image" else f"{level} {name}"
-            said.append(f"{label}: DAPI {dapi}, ICP8 {vrc}, marker {'none' if marker is None else marker}")
+            said.append(f"{label}: DAPI {dapi}, ICP8 {vrc}, marker {'none' if marker is None else marker}"
+                        + (f"; stains: {', '.join(cfg.input.stain_list())}" if stains is not None else ""))  # fmt: skip
         # images this applies to whose batch or own settings still choose other channels
         rows = {r["sha256"]: r for r in self.status() if r["state"] != "ignored"}
         if level == "image":
@@ -1310,6 +1318,20 @@ class Workspace:
         r = resolve(base, levels)
         r.batch, r.reason = batch, self.level_reason(sha)
         return r
+
+    def stains(self, shas: list[str]) -> dict[str, str | None]:
+        """Each image's stains, from its settings ("dapi, icp8, vimentin"); None without valid settings."""
+        try:
+            base = self.settings()
+        except RecapError:
+            return {}
+        out: dict[str, str | None] = {}
+        for sha in shas:
+            try:
+                out[sha] = ", ".join(self.resolve(sha, base).cfg.input.stain_list())
+            except (RecapError, ValueError):
+                out[sha] = None
+        return out
 
     def current_hashes(self, shas: list[str], method: str | None = None) -> dict[str, str | None]:
         """Each image's settings fingerprint now for a counting method (default: the active one);

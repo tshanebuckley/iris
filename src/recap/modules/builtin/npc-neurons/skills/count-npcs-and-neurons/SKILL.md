@@ -14,13 +14,13 @@ counted as a neuron. VRC+ / VRC- comes from the counting method (with a person's
   table with each nucleus's `surround` (0-1), `cell_type`, `vrc_pos` and `group`.
 - `icp8_by_cell_type`: ICP8 (background subtracted) in each nucleus, with its group; mean per group.
 
-Parameters: `channel` (marker), `ring_px` (5), `threshold` (triangle | otsu | a number),
+Parameters: `channel` (vimentin: a stain name, `marker`, or a channel number), `ring_px` (5), `threshold` (triangle | otsu | a number),
 `min_surround` (0.5: half way round), `sigma` (1). If the counts look wrong, look at the overlay
 in the Measure tab (each group is a layer) before changing `min_surround` or `threshold`, and say
 which you changed.
 
 Run: `recap_command(["modules", "run", "npc-neurons", "npc_neurons"])` for every image (saved),
-or the Measure tab for one. The workspace needs a marker channel (`input.neuron_channel`) and a
+or the Measure tab for one. The image needs a channel named vimentin (`input.stains: {vimentin: N}`; Settings > Channels) and a
 counting run first; if the module is not in the workspace yet, `recap modules add
 builtin:npc-neurons` adds it (ask first). In a notebook: `recap.notebook_data.load_analysis(ws,
 "npc-neurons", "npc_neurons")`. Report counts as numbers; percentages of small groups (under about

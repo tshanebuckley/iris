@@ -10,6 +10,7 @@ recap-module.yaml (in each module):
     recap: ">=5.6"                  the recap versions it works with
     entry: module.py                the file that defines MODULE
     requires: {other-module: ">=1.0"}   modules it needs
+    stains: [dapi, icp8]            stains an image must have for its counting methods
     python: [scikit-image]          Python packages it imports (checked, not installed: recap
                                     runs offline, so they must be in recap's environment)
     skills: skills                  folder of SKILL.md folders for the assistant
@@ -93,6 +94,9 @@ class Manifest(BaseModel):
     recap: str = ">=5.6"
     entry: str = "module.py"
     requires: dict[str, str] = Field(default_factory=dict)
+    # the stains an image must have for the module's counting methods (its pipelines), e.g. [dapi, icp8];
+    # analyses say theirs with needs=["channel:NAME"] (recap.modules.api)
+    stains: list[str] = Field(default_factory=list)
     python: list[str] = Field(default_factory=list)
     skills: str | None = "skills"
     tests: str | None = "tests"

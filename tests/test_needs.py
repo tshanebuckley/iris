@@ -22,7 +22,8 @@ def _shas(ws):
 def test_need_declarations_are_checked():
     for ok in ("nuclei", "vrc", "channel:marker", "channel:{channel_a}", "analysis:quantify/spots"):
         assert check_need(ok) == ok
-    for bad in ("counts", "channel:red", "analysis:quantify", "channel:{Bad}"):
+    assert check_need("channel:vimentin")  # (any stain name)
+    for bad in ("counts", "channel:Two Words", "analysis:quantify", "channel:{Bad}"):
         with pytest.raises(RecapError, match="needs:"):
             check_need(bad)
     m = Module()
@@ -44,7 +45,7 @@ def test_an_image_must_be_counted_and_have_the_channels_first(synth_dir):
 
     assert run_cli("run", synth_dir).exit_code == 0
     checks = mm.readiness(ws, "npc-neurons", "npc_neurons", _shas(ws))  # counted; no marker channel set
-    assert all(c.fix == "settings" and "no marker channel" in c.message() for c in checks)
+    assert all(c.fix == "settings" and "it has no vimentin stain" in c.message() for c in checks)
     assert all(c.ready for c in mm.readiness(ws, "npc-neurons", "npc_neurons", _shas(ws), {"channel": "1"}))
     assert all(c.ready and not c.warnings for c in mm.readiness(ws, "quantify", "icp8_signal", _shas(ws)))
     assert nd.not_ready(ws, "quantify", "icp8_signal") == ""

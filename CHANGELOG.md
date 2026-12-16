@@ -1,5 +1,41 @@
 # Changelog
 
+## 5.9.0 — 2026-12-16
+Usability, step 1 of 2: what every column means, stains per image, toasts, tooltips everywhere. (Step
+2: the main window rebuilt around image panes and per-stain context windows.)
+
+- **Data dictionary for every table.** An analysis describes its table's columns and its per-image
+  numbers (`@MODULE.analysis(columns=, numbers=)` or `MODULE.describe(...)`, with `Col(label,
+  meaning, unit)`; `*` patterns; recap describes the columns every table shares). Each saved
+  result has it in its JSON (`dictionary`) and as `<analysis>.dictionary.csv` next to the table.
+  Every counting run writes `data_dictionary_<stamp>.csv` for its per-nucleus and per-image
+  tables (`recap.dictionary`). The app shows the meanings as tooltips on table headers and
+  number rows (Measure tab); the Results notebook lists them under each table ("What these
+  columns mean") with a CSV download. All of recap's own analyses are described (hsv1-nuclei
+  1.2.0, quantify 1.4.0, npc-neurons 1.2.0); a test fails if one returns an undescribed column.
+- **Stains per image.** `input.stains: {name: channel}` (workspace, batch or image level) names
+  the stains of the other channels (e.g. `{vimentin: 0}`); Set channels has a name field under
+  each channel. Each image's stains are in the Images data (`stains`) and beside the image
+  selector. `ctx.channel("vimentin")` and `needs=["channel:vimentin"]` work with any stain name.
+  A module's manifest says which stains its counting methods need (`stains: [dapi, icp8]`).
+  `ModuleManager.fits(ws, image)`: which counting methods and analyses fit an image's stains,
+  and why not. The **Counting method** selector (renamed from Method) greys out methods the open
+  image does not fit; the Measure tab greys analyses whose stains the image lacks, with the
+  reason. npc-neurons now asks for the stain **vimentin** (was: the unnamed marker channel);
+  naming a stain changes no count.
+- **Notifications.** Toasts in the corner of the window for what needs no answer (info, success,
+  warning; errors stay until clicked), stacked, kept in the History with time and kind
+  (`recap.gui.notify`); dialogs only for decisions and for errors that stop what was asked.
+- **Tooltips on every control.** Buttons, fields, comboboxes, tabs and menu entries (menus now
+  show them); `recap.gui.tips` fills in any that has none, and a test fails when a control of the
+  app's windows has no tooltip.
+- **Notebooks close with recap.** The notebook window is now a browser process of recap's own
+  (its own profile), closed when recap closes, and the notebook server is stopped with the
+  processes it started (on Windows the kernel could survive). Where no Edge or Chrome is found,
+  the notebook opens in the default browser as a tab, which recap cannot close.
+- Fix: the Measure tab kept the chosen analysis when the list was refilled (it could jump to the
+  first one).
+
 ## 5.8.0 — 2026-12-15
 Nikon ND2 images, the ICP8 compartments of each nucleus, and fixes to the file dialogs and the
 release builds.

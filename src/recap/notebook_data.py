@@ -55,8 +55,8 @@ def images(ws, method: str | None = None) -> pd.DataFrame:
     df["batch"] = df["batch"].fillna("(none)")
     n = pd.to_numeric(df.get("n_nuclei"), errors="coerce")
     df["pct_vrc_pos"] = (100 * pd.to_numeric(df.get("n_infected"), errors="coerce") / n.where(n > 0)).round(2)
-    keep = ["name", "batch", "state", "n_nuclei", "n_infected", "pct_vrc_pos", "manual_counts", "manual_nuclei",
-            "counted_by", "qc_flags", "sha256"]  # fmt: skip
+    keep = ["name", "batch", "stains", "state", "n_nuclei", "n_infected", "pct_vrc_pos", "manual_counts",
+            "manual_nuclei", "counted_by", "qc_flags", "sha256"]  # fmt: skip
     return df[[c for c in keep if c in df.columns]]
 
 
@@ -101,6 +101,56 @@ def load_analysis(ws, module: str, analysis: str, source: str | None = None) -> 
     numbers = pd.DataFrame(nums)
     table = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
     return numbers, table
+
+
+def dictionary(ws, module: str, analysis: str, table=None, numbers=None) -> pd.DataFrame:
+    """The data dictionary of an analysis: one row per per-image number and per table column (table
+    "numbers" or "table", column, label, unit, meaning). table, numbers: the tables as loaded
+    (load_analysis), to describe exactly their columns (recap's own, such as image and batch, too)."""
+    from recap.modules.manager import ModuleManager
+
+    mods = ModuleManager(ws.root).load_all()
+    fn = mods[module].module.analyses[analysis] if module in mods else None
+    if fn is None:
+        raise RecapError(f"no analysis {module}/{analysis} in this workspace")
+    cols = list(table.columns) if table is not None else list(fn.columns)
+    nums = list(numbers.columns) if numbers is not None else list(fn.numbers)
+    return pd.DataFrame(fn.dictionary(cols, nums), columns=["table", "column", "label", "unit", "meaning"])
+
+
+IMAGES_COLUMNS = {
+    "name": "The image's file name.",
+    "batch": "Its staining batch; (none) if it is in none.",
+    "stains": "The stains its channels are known to hold (from its channel settings).",
+    "state": "up to date, out of date (settings or counting module changed since it was counted), not run, or ignored.",
+    "n_nuclei": "Nuclei counted by the counting method.",
+    "n_infected": "Nuclei called infected (VRC+).",
+    "pct_vrc_pos": "VRC+ nuclei as a percentage of all nuclei.",
+    "manual_counts": "How many manual counts the image has.",
+    "manual_nuclei": "Nuclei in its latest manual count.",
+    "counted_by": "Who counted it by hand.",
+    "qc_flags": "Quality warnings from the counting run.",
+}
+
+
+def explain(columns: dict[str, str] | pd.DataFrame, present=None) -> pd.DataFrame:
+    """A small "what the columns mean" table for a notebook: from {column: meaning}, or a
+    dictionary() table; present: only these columns, in this order."""
+    if isinstance(columns, pd.DataFrame):
+        df = columns[["column", "label", "unit", "meaning"]]
+    else:
+        df = pd.DataFrame([{"column": k, "meaning": v} for k, v in columns.items()])
+    if present is not None:
+        order = {c: i for i, c in enumerate(present)}
+        df = df[df.column.isin(order)].sort_values("column", key=lambda s: s.map(order))
+    return df.reset_index(drop=True)
+
+
+def counting_dictionary() -> pd.DataFrame:
+    """The data dictionary of the counting tables (per nucleus, per image): recap.dictionary."""
+    from recap import dictionary as D
+
+    return pd.DataFrame(D.rows("nuclei", D.NUCLEI) + D.rows("image_summary", D.SUMMARY))
 
 
 def analyses(ws) -> list[dict]:

@@ -43,7 +43,7 @@ from recap.errors import ConfigError
 
 LEVELS = ("workspace", "batch", "image")
 SECTIONS = ("normalization", "segmentation", "fragments", "measurement", "filters")
-INPUT_KEYS = ("exclude_regions", "dapi_channel", "vrc_channel", "neuron_channel")
+INPUT_KEYS = ("exclude_regions", "dapi_channel", "vrc_channel", "neuron_channel", "stains")
 CHANNEL_KEYS = ("input.dapi_channel", "input.vrc_channel", "input.neuron_channel")
 FIXED = ("segmentation.method", "segmentation.stardist_model", "segmentation.cellpose_model")
 

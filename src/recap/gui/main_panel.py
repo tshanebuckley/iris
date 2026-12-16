@@ -463,10 +463,14 @@ class RecapPanel(QWidget):
         shas = self.selected_shas()
         return shas[0] if shas else C.STATE.sha
 
-    def say(self, text: str) -> None:
-        """The app's one message line (above every tab); earlier messages: the History button."""
+    def say(self, text: str, kind: str | None = None) -> None:
+        """Tell the person something that needs no answer: a toast in the window's corner (kind: info,
+        success, warning, error; guessed from the text if not given) and the message line above
+        every tab; earlier ones: the History button. What needs an answer is a dialog (gui.messages)."""
+        from recap.gui import notify
+
         self.msg.setText(text)
-        C.STATE.remember(text)
+        notify.toast(text, kind, self)
 
     def rescan(self) -> None:
         if C.STATE.workspace is not None:

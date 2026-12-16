@@ -38,7 +38,7 @@ class Ctx:
         self.vrc_marks = {}
 
     def channel(self, role):
-        return self.channels[int({"dapi": 0, "icp8": 1, "marker": 2}.get(role, role))]
+        return self.channels[int({"dapi": 0, "icp8": 1, "marker": 2, "vimentin": 2}.get(role, role))]
 
     def require_labels(self):
         return self.labels

@@ -130,8 +130,11 @@ class ModulesWindow(QDialog):
             raise RecapError("Open a workspace first.")
         return ModuleManager(self.ws.root)
 
-    def say(self, text: str) -> None:
+    def say(self, text: str, kind: str | None = None) -> None:
+        from recap.gui import notify
+
         self.msg.setText(text)
+        notify.toast(text, kind, self)
 
     def selected(self) -> str | None:
         r = self.table.currentRow()

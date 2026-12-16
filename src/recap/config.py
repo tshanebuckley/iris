@@ -38,11 +38,48 @@ class InputConfig(StrictModel):
     dapi_channel: int = Field(0, ge=0)
     vrc_channel: int = Field(1, ge=0)
     neuron_channel: int | None = Field(None, ge=0)
+    stains: dict[str, int] = Field(
+        default_factory=dict,
+        description="Names of the stains in the image's channels, {name: channel}, e.g. {vimentin: 0, map2: 3}: "
+        "which counting methods and analyses fit an image depends on its stains. DAPI and ICP8 are named by "
+        "dapi_channel and vrc_channel.",
+    )
     use_workspace_settings: bool | None = Field(None, exclude=True)  # removed in 5.0; see deprecation_notes
     exclude_regions: list[tuple[int, int, int, int]] = Field(
         default_factory=list,
         description="[y0, y1, x0, x1] boxes set to 0 in all channels (burned-in timestamps, scale bars).",
     )
+
+    @field_validator("stains")
+    @classmethod
+    def _stain_names(cls, v: dict[str, int]) -> dict[str, int]:
+        out = {}
+        for name, ch in v.items():
+            n = str(name).strip().lower()
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", n) or n in ("dapi", "icp8", "vrc", "marker", "nuclei"):
+                raise ValueError(
+                    f"stain name {name!r}: lower-case letters, digits, - and _ (not dapi, icp8, vrc or marker, "
+                    "which the channel settings name)"
+                )
+            if ch < 0:
+                raise ValueError(f"stain {name}: channel {ch} must be 0 or more")
+            out[n] = int(ch)
+        return out
+
+    def stain_channels(self) -> dict[str, int]:
+        """Every stain this image is known to have, {name: channel}: dapi, icp8 (also as vrc), marker (if
+        a marker channel is set) and the named stains."""
+        out = {"dapi": self.dapi_channel, "icp8": self.vrc_channel, "vrc": self.vrc_channel}
+        if self.neuron_channel is not None:
+            out["marker"] = self.neuron_channel
+        return out | self.stains
+
+    def stain_list(self) -> list[str]:
+        """The image's stains for people: dapi, icp8, then the named ones (or "marker" if it has no name)."""
+        named = [n for n, c in sorted(self.stains.items(), key=lambda kv: kv[1])]
+        marker_named = self.neuron_channel is not None and self.neuron_channel in self.stains.values()
+        extra = [] if self.neuron_channel is None or marker_named else ["marker"]
+        return ["dapi", "icp8", *named, *extra]
 
     @model_validator(mode="after")
     def _distinct_channels(self) -> InputConfig:
@@ -303,6 +340,7 @@ input:
   dapi_channel: 0         # 0-based channel indices
   vrc_channel: 1          # ICP8 / ICP4 / click-labelled viral DNA
   neuron_channel: null    # e.g. 2 for MAP2 or bIII-tubulin; null to skip
+  stains: {}              # names of the other stains, {name: channel}, e.g. {vimentin: 0}: analyses are offered by them
   exclude_regions: []     # [y0, y1, x0, x1] boxes blanked before analysis (timestamps, scale bars)
 
 normalization:

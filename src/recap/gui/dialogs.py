@@ -407,6 +407,18 @@ class ChannelsDialog(QDialog):
             grid.addWidget(QLabel(self.names[i]), 1, i, alignment=Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(self.thumbs)
         cfg = ws.resolve(shas[0]).cfg.input
+        # the name of each channel's stain: what fits an image (counting methods, analyses) goes by them
+        named = {ch: name for name, ch in cfg.stains.items()}
+        self.stain_edits = []
+        for i in range(len(img)):
+            e = QLineEdit(named.get(i, ""))
+            e.setPlaceholderText("stain name, e.g. vimentin")
+            e.setToolTip("The name of this channel's stain (lower case, e.g. vimentin, map2). Analyses that need a "
+                         "stain are offered only for images that have it. Leave empty for DAPI and ICP8, which are "
+                         "chosen below.")  # fmt: skip
+            e.textChanged.connect(self._check)
+            grid.addWidget(e, 2, i)
+            self.stain_edits.append(e)
         form = QFormLayout()
         self.boxes = {}
         for key, label, now, none in (("dapi", "DAPI (all nuclei)", cfg.dapi_channel, False),
@@ -448,6 +460,12 @@ class ChannelsDialog(QDialog):
     def values(self) -> tuple[int, int, int | None]:
         return tuple(self.boxes[k].currentData() for k in ("dapi", "vrc", "marker"))
 
+    def stains(self) -> dict[str, int]:
+        """The named stains, {name: channel} (the DAPI and ICP8 channels are named by their boxes)."""
+        d, v, _ = self.values()
+        return {e.text().strip().lower(): i for i, e in enumerate(self.stain_edits)
+                if e.text().strip() and i not in (d, v)}  # fmt: skip
+
     def level(self) -> str:
         return next(k for k, b in self.level_buttons.items() if b.isChecked())
 
@@ -465,7 +483,7 @@ class ChannelsDialog(QDialog):
             return
         try:
             self.said = self.ws.set_channels(
-                self.shas, level, *self.values(), reason=self.reason.text().strip() or None
+                self.shas, level, *self.values(), reason=self.reason.text().strip() or None, stains=self.stains()
             )
         except (RecapError, ValueError) as e:
             self.note.setText(str(e))

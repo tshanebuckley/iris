@@ -1,0 +1,149 @@
+"""The data dictionary of recap's own tables: what every column of a counting run means.
+
+    NUCLEI    the per-nucleus table (<image>_nuclei.csv, all_nuclei_<stamp>.csv)
+    SUMMARY   the per-image table (image_summary_<stamp>.csv)
+
+Every run writes them as data_dictionary_<stamp>.csv in its run folder (write), the app shows them
+as tooltips on table headers, and the notebooks list them under each table. Analyses describe their
+own tables (recap.modules.api: Col, columns=, numbers=); tests/test_dictionary.py fails when a
+table has a column that is not described here.
+"""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+from recap.modules.api import Col
+
+_I = "intensity"
+NUCLEI: dict[str, Col] = {
+    "image": Col("image", "The image's file name."),
+    "label": Col("nucleus label", "The nucleus's number in the image's mask (the value of its pixels)."),
+    "y": Col("y", "Row of the nucleus's centre in the image (0 at the top).", "px"),
+    "x": Col("x", "Column of the nucleus's centre in the image (0 at the left).", "px"),
+    "area": Col("area", "Area of the nucleus.", "px2"),
+    "solidity": Col("solidity", "Area divided by the area of its convex hull: 1 = no dents.", "0-1"),
+    "dapi_integrated": Col("DAPI total", "Sum of the DAPI channel over the nucleus (raw values).", _I),
+    "dapi_mean": Col("DAPI mean", "Mean of the DAPI channel over the nucleus (raw values).", _I),
+    "vrc_integrated": Col("ICP8 total", "Sum of the ICP8 channel over the nucleus (raw values).", _I),
+    "vrc_area_fraction": Col(
+        "ICP8+ fraction",
+        "Share of the nucleus's pixels whose normalised ICP8 is above measurement.vrc_threshold.",
+        "0-1",
+    ),  # fmt: skip
+    "n_chromatin_fragments": Col(
+        "chromatin fragments",
+        "Separate bright DAPI pieces inside the nucleus (infected nuclei often show several, pushed to the edge).",
+        "count",
+    ),  # fmt: skip
+    "infected": Col(
+        "VRC+", "True if the nucleus is called infected: its ICP8+ fraction is at least measurement.infected_fraction."
+    ),  # fmt: skip
+    "neuron_ring_mean": Col(
+        "marker ring mean",
+        "Mean of the marker channel in a ring measurement.neuron_ring_px "
+        "wide around the nucleus (only with a marker channel).",
+        _I,
+    ),  # fmt: skip
+    "circularity": Col("circularity", "4 pi area / perimeter squared: 1 = a circle.", "0-1"),
+    "focus_edge": Col("edge sharpness", "Mean intensity gradient along the nucleus's edge (blurred: low).", "a.u."),
+    "focus_detail": Col("detail", "Fine texture inside the nucleus (blurred: low).", "a.u."),
+    "focus_score": Col(
+        "focus score",
+        "Average of edge sharpness and detail, each divided by the image's median nucleus: 1 = typical for the image.",
+        "ratio",
+    ),  # fmt: skip
+    "touches_border": Col("touches the border", "True if the nucleus touches the image edge or an excluded region."),
+    "clip_missing": Col(
+        "cut off",
+        "Estimated share of the nucleus that is cut off by the border (mean of the two estimates below).",
+        "0-1",
+    ),  # fmt: skip
+    "clip_missing_ellipse": Col(
+        "cut off (ellipse)", "The estimate from an ellipse fitted to the uncut outline.", "0-1"
+    ),  # fmt: skip
+    "clip_missing_chord": Col(
+        "cut off (chord)", "The estimate from the length of the cut edge, as a cut disc.", "0-1"
+    ),  # fmt: skip
+    "clip_fit_error": Col(
+        "ellipse fit error", "How badly the ellipse fits the uncut outline (higher: less reliable).", "a.u."
+    ),  # fmt: skip
+    "clip_pred_area": Col(
+        "predicted whole area", "The nucleus's area if it were not cut off (ellipse estimate).", "px2"
+    ),  # fmt: skip
+    "clip_chord_px": Col("cut length", "Length of the nucleus's edge along the border.", "px"),
+    "excluded": Col("why excluded", "Why the nucleus was left out of the counts (excluded table only)."),
+}
+_RANGE = ("when each filter cutoff and the infection cutoff are moved a little (the qc settings): how sure the "
+          "count is.")  # fmt: skip
+SUMMARY: dict[str, Col] = {
+    "image": Col("image", "The image's file name."),
+    "counting_method": Col("counting method", "The counting method (module) that counted the image."),
+    "manual_counts": Col("manual counts", "How many manual counts the image has.", "count"),
+    "n_nuclei": Col("nuclei", "Nuclei counted in the image.", "count"),
+    "n_infected": Col("VRC+ nuclei", "Nuclei called infected (VRC+).", "count"),
+    "n_uninfected": Col("VRC- nuclei", "Nuclei called not infected (VRC-).", "count"),
+    "pct_infected": Col("% VRC+", "VRC+ nuclei as a percentage of all nuclei.", "%"),
+    "n_nuclei_low": Col("nuclei, low", "The lowest nuclei count " + _RANGE, "count"),
+    "n_nuclei_high": Col("nuclei, high", "The highest nuclei count " + _RANGE, "count"),
+    "n_infected_low": Col("VRC+, low", "The lowest VRC+ count " + _RANGE, "count"),
+    "n_infected_high": Col("VRC+, high", "The highest VRC+ count " + _RANGE, "count"),
+    "qc_flags": Col("quality flags", "Warnings about the image (e.g. few_nuclei, saturated, blurry_vs_batch)."),
+    "n_small_bodies": Col("small bodies", "Objects below the small-body cutoff, not counted as nuclei.", "count"),
+    "n_fragment_merges": Col("fragments merged", "Chromatin fragments that were merged into one nucleus.", "count"),
+    "n_filtered": Col("filtered out", "Nuclei left out by the filters below, in total.", "count"),
+    "n_excluded_border": Col("left out: border", "Nuclei cut off by the image edge or an excluded region.", "count"),
+    "n_excluded_too_small": Col("left out: too small", "Nuclei smaller than the size cutoff (filters).", "count"),
+    "n_excluded_too_large": Col(
+        "left out: too large", "Nuclei larger than filters.max_area (likely merged nuclei).", "count"
+    ),
+    "n_excluded_irregular": Col("left out: irregular", "Nuclei under filters.min_circularity.", "count"),
+    "n_excluded_out_of_focus": Col("left out: out of focus", "Nuclei under filters.min_focus.", "count"),
+    "saturated_dapi_fraction": Col("DAPI saturated", "Share of DAPI pixels at the maximum value.", "0-1"),
+    "saturated_vrc_fraction": Col("ICP8 saturated", "Share of ICP8 pixels at the maximum value.", "0-1"),
+    "vrc_background": Col(
+        "ICP8 background", "The ICP8 channel's level outside nuclei, normalised (high: background staining).", "0-1"
+    ),  # fmt: skip
+    "median_edge_sharpness": Col(
+        "median edge sharpness", "Median of the nuclei's edge sharpness: low = a blurry image.", "a.u."
+    ),  # fmt: skip
+    "settings": Col("settings used", "Which settings applied: the workspace's, a batch's or the image's own."),
+    "overridden": Col("settings changed", "The settings that differ from the workspace's for this image."),
+    "settings_reason": Col("why its own settings", "The reason given for the image's own settings."),
+}
+
+
+def rows(table: str, cols: dict[str, Col], present=None) -> list[dict[str, str]]:
+    names = list(present) if present is not None else list(cols)
+    out = []
+    for n in names:
+        c = cols.get(n) or Col(n.replace("_", " "), "")
+        out.append({"table": table, "column": n, "label": c.label, "unit": c.unit, "meaning": c.meaning})
+    return out
+
+
+def write(path: Path, entries: list[dict[str, str]]) -> Path:
+    """A data dictionary as CSV: table, column, label, unit, meaning."""
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, ["table", "column", "label", "unit", "meaning"])
+        w.writeheader()
+        w.writerows(entries)
+    return Path(path)
+
+
+def write_run(out_dir: Path, stamp: str) -> Path:
+    """data_dictionary_<stamp>.csv for a run folder: its per-nucleus and per-image tables."""
+    return write(
+        Path(out_dir) / f"data_dictionary_{stamp}.csv", rows("nuclei", NUCLEI) + rows("image_summary", SUMMARY)
+    )
+
+
+def tips(entries: list[dict[str, str]], table: str | None = None) -> dict[str, str]:
+    """{column: "label [unit]: meaning"} for tooltips."""
+    out = {}
+    for e in entries:
+        if table is None or e["table"] == table:
+            unit = f" [{e['unit']}]" if e.get("unit") else ""
+            out[e["column"]] = f"{e['label']}{unit}: {e['meaning']}" if e.get("meaning") else e["label"]
+    return out

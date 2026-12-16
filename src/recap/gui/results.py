@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from qtpy.QtCore import Qt
+from qtpy.QtGui import QBrush
 from qtpy.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -53,10 +54,31 @@ def _cell(v):
     return v
 
 
-def fill_frame(t: QTableWidget, df: pd.DataFrame, max_rows: int = 5000) -> None:
+def fill_frame(t: QTableWidget, df: pd.DataFrame, max_rows: int = 5000, tips: dict[str, str] | None = None) -> None:
+    """Show a table. tips: {column: what it means} (its data dictionary), shown when the pointer is on a
+    column's header; with first-column values as keys (a numbers table), on each row."""
     t.setColumnCount(len(df.columns))
     t.setHorizontalHeaderLabels([str(c) for c in df.columns])
-    C.fill(t, [[_cell(v) for v in row] for row in df.head(max_rows).itertuples(index=False)])
+    t.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)  # the table's own order, until clicked
+    C.fill(t, [[_cell(v) for v in row] for row in df.head(max_rows).itertuples(index=False)],
+           sortable=list(df.columns)[:1] != ["number"])  # fmt: skip
+    for j, c in enumerate(df.columns):  # numbers sort as numbers (1, 2, 10), not as text (1, 10, 2)
+        if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c]):
+            t.setSortingEnabled(False)
+            for i, v in enumerate(df[c].head(max_rows)):
+                if pd.notna(v):
+                    t.item(i, j).setData(Qt.ItemDataRole.DisplayRole, round(float(v), 4) if float(v) % 1 else int(v))
+            t.setSortingEnabled(list(df.columns)[:1] != ["number"])
+    tips = tips or {}
+    for j, c in enumerate(df.columns):
+        item = t.horizontalHeaderItem(j)
+        if item is not None:
+            item.setToolTip(tips.get(str(c), ""))
+    if list(df.columns)[:1] == ["number"]:  # (the per-image numbers: one per row)
+        for i in range(t.rowCount()):
+            tip = tips.get(t.item(i, 0).text(), "")
+            for j in range(t.columnCount()):
+                t.item(i, j).setToolTip(tip)
 
 
 def save_csv(parent, df: pd.DataFrame, name: str) -> Path | None:
@@ -168,11 +190,26 @@ class MeasureTab(QWidget):
             except RecapError as e:
                 self.status.setText(str(e))
         found.sort(key=lambda a: (a["module"] != "quantify", a["module"], a["analysis"]))
+        fits = {}
+        if ws is not None and C.STATE.sha:  # which analyses fit the open image's stains
+            from recap.modules.manager import ModuleManager
+
+            try:
+                fits = ModuleManager(ws.root).fits(ws, C.STATE.sha)["analyses"]
+            except (RecapError, ValueError):
+                fits = {}
         for a in found:
-            self.analysis.addItem(f"{a['analysis'].replace('_', ' ')}  ({a['module']})", (a["module"], a["analysis"]))
-            self.analysis.setItemData(self.analysis.count() - 1, a.get("description", ""), Qt.ItemDataRole.ToolTipRole)
+            key = (a["module"], a["analysis"])
+            why = fits.get(key)
+            self.analysis.addItem(f"{a['analysis'].replace('_', ' ')}  ({a['module']})", key)
+            i = self.analysis.count() - 1
+            tip = a.get("description", "") + (f"\nNot for this image with its usual options: {why}" if why else "")
+            self.analysis.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
+            if why:  # (still selectable: another channel can be chosen in its options)
+                self.analysis.setItemData(i, QBrush(Qt.GlobalColor.gray), Qt.ItemDataRole.ForegroundRole)
         self._found = {(a["module"], a["analysis"]): a for a in found}
-        self.analysis.setCurrentIndex(max(self.analysis.findData(keep), 0))
+        keys = [self.analysis.itemData(i) for i in range(self.analysis.count())]
+        self.analysis.setCurrentIndex(keys.index(keep) if keep in keys else 0)  # (findData misses tuples)
         self.build_form()
 
     def build_form(self) -> None:
@@ -316,8 +353,9 @@ class MeasureTab(QWidget):
     def fix_need(self) -> None:
         fix, win = self._fix or "", self.win
         if fix == "count" and win is not None and hasattr(win, "images"):
-            win.images.run_images("current")  # (Measure comes back on when the run has finished)
             self.need_text.setText("Counting this image... Measure comes back on when it has finished.")
+            self.need_btn.setVisible(False)
+            win.images.run_images("current")  # (when the run has finished, check_needs clears this)
         elif fix in ("settings", "correct") and win is not None and hasattr(win, "tabs"):
             from recap.gui.window import TABS
 
@@ -337,7 +375,7 @@ class MeasureTab(QWidget):
         fill_frame(self.numbers, pd.DataFrame(columns=["number", "value"]))
         fill_frame(self.table, pd.DataFrame(columns=["label"]))
         self.status.setText("Press Measure this image.")
-        self.check_needs()
+        self.fill_analyses()  # (what fits this image's stains; ends with check_needs)
 
     def _context(self):
         from recap.modules.manager import image_context
@@ -374,9 +412,14 @@ class MeasureTab(QWidget):
         self._busy(False)
         self.result, lay = res
         nums = pd.DataFrame([(k, v) for k, v in (self.result.numbers or {}).items()], columns=["number", "value"])
-        fill_frame(self.numbers, nums)
+        from recap.dictionary import tips
+
+        key = self.analysis.currentData()
+        fn = getattr(self, "_found", {}).get(key, {}).get("fn")
         tab = self.result.table if self.result.table is not None else pd.DataFrame(columns=["label"])
-        fill_frame(self.table, tab)
+        entries = fn.dictionary(list(tab.columns), list(self.result.numbers or {})) if fn is not None else []
+        fill_frame(self.numbers, nums, tips=tips(entries, "numbers"))
+        fill_frame(self.table, tab, tips=tips(entries, "table"))
         self.draw_overlay(lay)
         self.status.setText(f"{len(tab)} row(s). Not saved: Save for this image keeps it.")
 
@@ -421,6 +464,9 @@ class MeasureTab(QWidget):
             if skipped:
                 text += f" {len(skipped)} skipped, e.g. {skipped[0]['image']}: {skipped[0]['skipped']}."
             self.status.setText(text)
+            from recap.gui import notify
+
+            notify.toast(text, "warning" if skipped else "success", self)
             C.STATE.changed()
 
         self._worker = C.run_in_background(work, done, self._failed)

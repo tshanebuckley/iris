@@ -14,6 +14,7 @@ used, and every run records the lock it used (processed/runs/<date>/recap-module
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import os
@@ -70,6 +71,11 @@ class Method:
         if self.module is None:
             return "HSV-1 nuclei counting (DAPI + ICP8), recap's own"
         return self.module.manifest.title or self.id
+
+    @property
+    def stains(self) -> list[str]:
+        """The stains an image must have to be counted with it."""
+        return ["dapi", "icp8"] if self.module is None else list(self.module.manifest.stains)
 
     @property
     def options_model(self):
@@ -636,7 +642,14 @@ class ModuleManager:
                 "numbers": numbers,
                 "pins": pins,  # exactly what made it (recap.modules.pins): see saved_state
             }
+            record["dictionary"] = fn.dictionary(
+                list(res.table.columns) if res.table is not None else [], list(numbers)
+            )  # what every number and column means (also <analysis>.dictionary.csv, to go with the CSV)
             (folder / f"{analysis}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+            with open(folder / f"{analysis}.dictionary.csv", "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, ["table", "column", "label", "unit", "meaning"])
+                w.writeheader()
+                w.writerows(record["dictionary"])
             if res.table is not None:
                 res.table.to_csv(folder / f"{analysis}.csv", index=False)
                 record["table"] = str(ws.rel(folder / f"{analysis}.csv"))
@@ -718,6 +731,45 @@ class ModuleManager:
                 out.append({"module": m, "analysis": a, "image": row["name"], "sha256": row["sha256"],
                             "source": used, "state": "out of date" if why else "current", "why": "; ".join(why),
                             "json": js})  # fmt: skip
+        return out
+
+    def fits(self, ws, sha: str) -> dict[str, Any]:
+        """What fits one image, by its stains: {"stains": [names], "methods": {method id: None or why
+        not}, "analyses": {(module, analysis): None or why not}}. A counting method fits when the image
+        has its module's stains; an analysis when it has the channels it needs (with its default
+        options: another channel can still be chosen)."""
+        try:
+            inp = ws.resolve(sha).cfg.input
+        except (RecapError, ValueError):
+            inp = None
+        n = (ws.image(sha)["image"].get("channels") or 0) if inp is not None else 0
+        have = {s for s, ch in inp.stain_channels().items() if not n or ch < n} if inp is not None else set()
+        shown = [s for s in inp.stain_list() if s in have] if inp is not None else []
+
+        def lacking(wanted: list[str]) -> str | None:
+            missing = [s for s in wanted if s not in have]
+            if inp is None:
+                return "the image has no valid settings"
+            if not missing:
+                return None
+            return (f"needs {', '.join(missing)}; this image has {', '.join(shown) or 'no known stains'} "
+                    "(name a channel's stain in Settings > Channels)")  # fmt: skip
+
+        out: dict[str, Any] = {"stains": shown, "methods": {}, "analyses": {}}
+        for m in self.methods():
+            out["methods"][m.id] = lacking(m.stains)
+        for name, lm in self.load_all().items():
+            for aname, fn in lm.module.analyses.items():
+                p = fn.options(None)
+                wanted = []
+                for need in fn.needs:
+                    if need.startswith("channel:"):
+                        what = need.split(":", 1)[1]
+                        if what.startswith("{"):
+                            what = str(getattr(p, what.strip("{}"), "") or "")
+                        if what and not what.isdigit():
+                            wanted.append(what.lower())
+                out["analyses"][(name, aname)] = lacking(wanted)
         return out
 
     def _analysis(self, mods: dict, module: str, analysis: str):
@@ -1025,11 +1077,13 @@ def _check_channel(ws, sha: str, what: str, params, r: Readiness) -> None:
         r.missing.append(f"no valid settings, so no {what} channel")
         r.fix = r.fix or "settings"
         return
-    index = {"dapi": cfg.input.dapi_channel, "icp8": cfg.input.vrc_channel, "vrc": cfg.input.vrc_channel,
-             "marker": cfg.input.neuron_channel}.get(what)  # fmt: skip
-    if index is None:
-        label = {"marker": "Marker"}.get(what, what.upper())
-        r.missing.append(f"no {what} channel in its settings: set it in Settings > Channels ({label})")
+    what = what.strip().lower()
+    if cfg.input.stain_channels().get(what) is None:
+        if what == "marker":
+            r.missing.append("no marker channel in its settings: set it in Settings > Channels (Marker)")
+        else:
+            r.missing.append(f"it has no {what} stain (its stains: {', '.join(cfg.input.stain_list())}): if a channel "
+                             f"is {what}, name it in Settings > Channels")  # fmt: skip
         r.fix = r.fix or "settings"
 
 
