@@ -65,11 +65,12 @@ be added later (US-46).
 Double-click the icon (or `recap gui` in a terminal). It opens the last workspace you used; the
 very first time, the example workspace if this copy of recap has one (installs from the
 repository do), otherwise it asks you to open a folder. Double-clicking again brings the open
-window to the front instead of starting a second copy. The window has the image on the left
-and seven tabs on the right: Images, Raw image, Masks, Count, Fix outlines, Settings, Measure (see the
+window to the front instead of starting a second copy. recap opens on **Home** (the workspace
+and its images by staining, US-59); **Open images** there shows the image window: the image on
+the left and the steps of the work on the right: 1 Images, 2 Channels, 3 Count, 4 Settings, 5 Run, 6 Adjust masks, 7 Statistics (US-63; see the
 [guide's overview](README.md#the-recap-window-at-a-glance)).
 
-**Done when:** one window, on your last workspace. If an old icon is left over after moving
+**Done when:** Home, on your last workspace. If an old icon is left over after moving
 recap, run `recap desktop-icon` once: it removes recap's old icons and makes one new one.
 
 ## US-04 Tell recap where Fiji is

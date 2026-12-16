@@ -73,7 +73,7 @@ def threshold(
 
 
 def classify(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig) -> tuple[np.ndarray, np.ndarray]:
-    """(VRC+ nuclei, VRC- nuclei) of a mask, with the image's settings (the pipeline's infection call)."""
+    """(ICP8+ nuclei, ICP8- nuclei) of a mask, with the image's settings (the pipeline's infection call)."""
     from recap.measure import measure_nuclei
     from recap.pipeline import check_channels
     from recap.segment import combine
@@ -82,6 +82,6 @@ def classify(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig) -> tuple[
     dapi, vrc = img[cfg.input.dapi_channel], img[cfg.input.vrc_channel]
     _, vrc_n, _ = combine(dapi, vrc, cfg.normalization)
     df = measure_nuclei(labels, dapi, vrc, vrc_n, cfg.measurement)
-    pos_ids = df.loc[df.infected, "label"].to_numpy() if len(df) else np.array([], int)
+    pos_ids = df.loc[df.icp8_pos, "label"].to_numpy() if len(df) else np.array([], int)
     pos = np.isin(labels, pos_ids)
     return np.where(pos, labels, 0), np.where((labels > 0) & ~pos, labels, 0)

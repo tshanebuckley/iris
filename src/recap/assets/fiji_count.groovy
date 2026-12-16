@@ -46,7 +46,7 @@ def writePoints = { File f, List pts ->
 def totals = { List pts, boolean infected ->
     int n = pts.size()
     int pos = pts.count { it[2] == 1 }
-    infected ? "Nuclei counted: ${n}   (VRC-: ${n - pos},  VRC+: ${pos})" : "Nuclei counted: ${n}"
+    infected ? "Nuclei counted: ${n}   (ICP8-: ${n - pos},  ICP8+: ${pos})" : "Nuclei counted: ${n}"
 }
 
 def countOne = { File req ->
@@ -80,7 +80,7 @@ def countOne = { File req ->
 
     String how = "Click every nucleus with the Multi-point tool.\n"
     if (infected)
-        how += "Counter 0 = VRC- (uninfected), counter 1 = VRC+ (infected).\n" +
+        how += "Counter 0 = ICP8- (uninfected), counter 1 = ICP8+ (infected).\n" +
                "Switch counters by double-clicking the Multi-point tool icon.\n"
     how += "Zoom with + and -; remove a point with Alt+click."
 

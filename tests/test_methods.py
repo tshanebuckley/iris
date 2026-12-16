@@ -1,5 +1,5 @@
 """Counting methods (5.6): several per image, each with its own results; their settings, preview,
-tuning and training; parallel runs; corrected masks with VRC marks and tables that match them."""
+tuning and training; parallel runs; corrected masks with ICP8 marks and tables that match them."""
 
 import json
 import re
@@ -143,8 +143,8 @@ def test_parallel_runs_give_the_same_results(synth_dir, tmp_path_factory):
     assert run_cli("run", synth_dir, "--method", "otsu-plus:otsu").exit_code == 0
     res = run_cli("run", other, "--method", "otsu-plus:otsu", "--jobs", "2")
     assert res.exit_code == 0, res.output
-    a = {r["name"]: (r["n_nuclei"], r["n_infected"]) for r in ws_a.status("otsu-plus:otsu")}
-    b = {r["name"]: (r["n_nuclei"], r["n_infected"]) for r in ws_b.status("otsu-plus:otsu")}
+    a = {r["name"]: (r["n_nuclei"], r["n_icp8_pos"]) for r in ws_a.status("otsu-plus:otsu")}
+    b = {r["name"]: (r["n_nuclei"], r["n_icp8_pos"]) for r in ws_b.status("otsu-plus:otsu")}
     assert a == b and len(a) == 6
     run = sorted((other / "processed" / "runs").iterdir())[-1]
     log = (run / next(p.name for p in run.iterdir() if p.name.startswith("run_log"))).read_text(encoding="utf-8")
@@ -161,14 +161,14 @@ def test_tuning_and_training_a_modules_method(synth_dir):
     ws, mm = _ws_with_method(synth_dir)
     for name in ("img1.tif", "img2.tif"):
         p = img(synth_dir, name)
-        ws.add_count(ManualCount(image=str(p), image_name=name, sha256=ws.sha_of(p), nuclei=4, infected=1,
+        ws.add_count(ManualCount(image=str(p), image_name=name, sha256=ws.sha_of(p), nuclei=4, icp8_pos=1,
                                  counted_at="2026-11-30T10:00:00", counted_by="ana"))  # fmt: skip
     res = tune(ws, trials=4, seed=1, method="otsu-plus:otsu")
     assert set(res.best_params) == {"modules.otsu-plus.min_area", "modules.otsu-plus.scale"}
     assert len(ws.tuning(method="otsu-plus:otsu")) == 4 and ws.tuning(method="hsv1-nuclei") == []
     apply_tuned(ws, res.best_params, "workspace")
     assert ws.settings().modules["otsu-plus"]["min_area"] == res.best_params["modules.otsu-plus.min_area"]
-    # training: corrected masks with their VRC calls, a version, scored, chosen
+    # training: corrected masks with their ICP8 calls, a version, scored, chosen
     run_cli("run", synth_dir)
     r = ws.status()[0]
     lab = tifffile.imread(ws.latest_masks(r["sha256"])[1])
@@ -215,8 +215,8 @@ def test_a_corrected_mask_has_vrc_marks_and_a_table_that_matches_it(synth_dir):
     labels = tifffile.imread(ws.latest_masks(r["sha256"])[1])
     before = image_context(ws, r["sha256"])
     assert before.source.startswith("hsv1-nuclei run") and set(before.table.label) == set(np.unique(labels)) - {0}
-    calls = dict(zip(before.table.label, before.table.infected, strict=True))
-    flip = next(int(k) for k, v in calls.items() if not v)  # a VRC- nucleus the person says is VRC+
+    calls = dict(zip(before.table.label, before.table.icp8_pos, strict=True))
+    flip = next(int(k) for k, v in calls.items() if not v)  # an ICP8- nucleus the person says is ICP8+
     labels2 = labels.copy()
     labels2[labels2 == max(calls)] = 0  # and one nucleus deleted
     path = ws.save_mask(r["sha256"], labels2, edited_by="ana", vrc={flip: True, 999: False})
@@ -226,7 +226,7 @@ def test_a_corrected_mask_has_vrc_marks_and_a_table_that_matches_it(synth_dir):
     assert ctx.source == "corrected mask 1 (ana)" and ctx.vrc_marks == {flip: True}
     assert set(ctx.table.label) == set(np.unique(ctx.labels)) - {0}  # one row per nucleus of this mask
     row = ctx.table.set_index("label").loc[flip]
-    assert row.infected and not row.vrc_call and row.vrc_marked
+    assert row.icp8_pos and not row.icp8_call and row.icp8_marked
     c = counts(ctx.table)
     assert c["nuclei"] == len(calls) - 1 and c["marked"] == 1
     assert image_context(ws, r["sha256"], source="run").source.startswith("hsv1-nuclei run")
@@ -241,7 +241,7 @@ def test_manual_count_numbers_in_the_tables(synth_dir):
     ws = Workspace(synth_dir)
     p = img(synth_dir, "img1.tif")
     for by in ("ana", "ben"):
-        ws.add_count(ManualCount(image=str(p), image_name="img1.tif", sha256=ws.sha_of(p), nuclei=4, infected=1,
+        ws.add_count(ManualCount(image=str(p), image_name="img1.tif", sha256=ws.sha_of(p), nuclei=4, icp8_pos=1,
                                  counted_at="2026-11-30T10:00:00", counted_by=by))  # fmt: skip
     run_cli("run", synth_dir)
     rows = {r["name"]: r for r in ws.status()}
@@ -261,7 +261,7 @@ def test_manual_count_numbers_in_the_tables(synth_dir):
 def test_the_report_keeps_methods_apart(synth_dir):
     ws, mm = _ws_with_method(synth_dir)
     p = img(synth_dir, "img1.tif")
-    ws.add_count(ManualCount(image=str(p), image_name="img1.tif", sha256=ws.sha_of(p), nuclei=4, infected=1,
+    ws.add_count(ManualCount(image=str(p), image_name="img1.tif", sha256=ws.sha_of(p), nuclei=4, icp8_pos=1,
                              counted_at="2026-11-30T10:00:00", counted_by="ana"))  # fmt: skip
     assert run_cli("run", synth_dir).exit_code == 0
     assert run_cli("run", synth_dir, "--method", "otsu-plus:otsu").exit_code == 0

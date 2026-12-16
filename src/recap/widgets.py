@@ -123,7 +123,7 @@ def image_view(ctx, values: pd.Series | dict | None = None, points: pd.DataFrame
                colours: dict | None = None, caption: str | None = None) -> ImageView:  # fmt: skip
     """The image (a context from recap.notebook_data.image_context) with its nuclei outlined:
     coloured by `values` (label -> number, e.g. each nucleus's ICP8 mean) if given, or by
-    `colours` (label -> (r, g, b), e.g. by cell type), else VRC+ magenta / VRC- cyan; `points` (a
+    `colours` (label -> (r, g, b), e.g. by cell type), else ICP8+ magenta / ICP8- cyan; `points` (a
     table with x, y, optional colour) drawn on top; `caption` replaces the default one."""
     from skimage.segmentation import find_boundaries
 
@@ -149,7 +149,7 @@ def image_view(ctx, values: pd.Series | dict | None = None, points: pd.DataFrame
         series = pd.Series(dtype=float)
         vrc = q.vrc_status(labels, ctx.table, ctx.vrc_marks) if vrc_colours else {}
         colours = {k: ((255, 0, 255) if v else (0, 255, 255)) for k, v in vrc.items()}
-        caption = caption or "VRC+ magenta, VRC- cyan; click a nucleus"
+        caption = caption or "ICP8+ magenta, ICP8- cyan; click a nucleus"
     lut = np.zeros((int(labels.max()) + 1, 4), np.uint8)
     lut[1:] = (255, 255, 255, 255)
     for k, c in colours.items():

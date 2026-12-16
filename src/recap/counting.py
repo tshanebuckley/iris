@@ -23,7 +23,7 @@ from recap.segment import combine
 from recap.spotcheck import rgb_for_counting
 
 COUNTER_HELP = (
-    "Fiji: click each nucleus with the Multi-point tool. Counter 0 = VRC- (uninfected), counter 1 = VRC+ "
+    "Fiji: click each nucleus with the Multi-point tool. Counter 0 = ICP8- (uninfected), counter 1 = ICP8+ "
     "(infected): double-click the Multi-point tool and change 'Counter' to switch. Press 'Done counting' "
     "in the small recap window when finished."
 )
@@ -49,12 +49,12 @@ def fiji_session(ws) -> FijiSession:
 
 
 def save_count(ws, sha: str, points, by: str | None, tool: str, infected: bool = True) -> ManualCount:
-    """Store a count made of points [(x, y, counter)] (counter 1 = VRC+) for an image."""
+    """Store a count made of points [(x, y, counter)] (counter 1 = ICP8+) for an image."""
     info = ws.image(sha)["image"]
     pts = [(float(x), float(y), int(c)) for x, y, c in points]
     mc = ManualCount(
         image=str(ws.abs(info["path"])), image_name=info["name"], sha256=sha, nuclei=len(pts),
-        infected=sum(1 for *_, c in pts if c == 1) if infected else None, points=pts, source="new",
+        icp8_pos=sum(1 for *_, c in pts if c == 1) if infected else None, points=pts, source="new",
         counted_at=dt.datetime.now().isoformat(timespec="seconds"), counted_by=by or default_counter_name(),
         tool=tool,
     )  # fmt: skip

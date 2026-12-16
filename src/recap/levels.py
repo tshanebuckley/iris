@@ -35,6 +35,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -49,6 +50,11 @@ FIXED = ("segmentation.method", "segmentation.stardist_model", "segmentation.cel
 
 
 MODULES = "modules"  # modules.<module>.<option>: settings of counting methods from modules
+METADATA = "metadata"  # metadata.<field>: facts about the images (strain, MOI, age); never part of a fingerprint
+
+
+def is_metadata(key: str) -> bool:
+    return key.startswith(METADATA + ".")
 
 
 def allowed(key: str) -> bool:
@@ -57,6 +63,8 @@ def allowed(key: str) -> bool:
     section, name = key.split(".", 1)
     if section == MODULES:  # any option of any module (the module checks it); not its model version
         return "." in name and not name.endswith(".model")
+    if section == METADATA:  # any field name
+        return bool(re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name))
     return section in SECTIONS or (section == "input" and name in INPUT_KEYS)
 
 
@@ -84,7 +92,7 @@ def check_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError(
             f"These settings cannot be set per workspace, batch or image: {', '.join(bad)}. Allowed: "
             f"{', '.join(SECTIONS)} sections, input.exclude_regions and the channels "
-            f"(input.dapi_channel, input.vrc_channel, input.neuron_channel); not the model."
+            f"(input.dapi_channel, input.vrc_channel, input.neuron_channel) and metadata.<field>; not the model."
         )
     # The channels must differ in the combined settings (Workspace checks those); here the other
     # channels get stand-ins, so setting one channel is not compared with the defaults.
@@ -120,7 +128,7 @@ def flatten(entry: dict[str, Any] | None) -> dict[str, Any]:
 def nest(values: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Flat values as recap.yaml sections, in the order of the settings file."""
     out: dict[str, dict[str, Any]] = {}
-    order = ("input", *SECTIONS, MODULES)
+    order = ("input", *SECTIONS, MODULES, METADATA)
     for k in sorted(values, key=lambda k: (order.index(k.split(".")[0]) if k.split(".")[0] in order else 99, k)):
         set_path(out, k, values[k])
     return out
@@ -171,6 +179,13 @@ def diff(base: PipelineConfig, changed: PipelineConfig, keys: list[str]) -> dict
     return {k: get_path(b, k) for k in keys if get_path(a, k) != get_path(b, k)}
 
 
+NEW_DEFAULTS = {  # settings added after results existed, with the value that changes nothing for those results
+    "measurement.vrc_min_area": 6,
+    "measurement.vrc_min_fraction": 0.15,
+    "measurement.vrc_dominance": 0.5,
+}
+
+
 def settings_hash(cfg: PipelineConfig, pipeline: str = "") -> str:
     """Fingerprint of everything that changes an image's counts with one method: channels,
     blanked regions, model, every section a level may change and, for a module's method
@@ -179,7 +194,11 @@ def settings_hash(cfg: PipelineConfig, pipeline: str = "") -> str:
     results up to date. A result whose fingerprint differs from the image's current one is out of date."""
     d = cfg.model_dump(mode="json")
     d["segmentation"] = cfg.segmentation.resolved().model_dump(mode="json")  # derived values filled in, as run
-    keep = {k: d[k] for k in SECTIONS}
+    keep = {k: dict(d[k]) for k in SECTIONS}
+    for key, default in NEW_DEFAULTS.items():  # (settings newer than existing results: no change while at default)
+        section, name = key.split(".", 1)
+        if keep[section].get(name) == default:
+            del keep[section][name]
     keep["input"] = {k: d["input"][k] for k in ("dapi_channel", "vrc_channel", "neuron_channel", "exclude_regions")}
     if pipeline:
         keep["pipeline_module"] = pipeline

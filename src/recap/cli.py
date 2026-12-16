@@ -22,7 +22,7 @@ app = typer.Typer(
     rich_markup_mode=None,
     no_args_is_help=True,
     help="recap (Reconstruction of Cellular Architecture and Phenotypes): count nuclei and score "
-    "HSV-1 infection (VRC+) in fluorescence images.\n\n"
+    "HSV-1 infection (ICP8+) in fluorescence images.\n\n"
     "A workspace is a folder of images with one settings file (recap.yaml: every setting, also those of "
     "batches and single images), one database (recap-data/recap.db: runs, counts, masks, models) and "
     "optionally .recapignore (images to leave out). Start with `recap init FOLDER` (or `recap gui` and "
@@ -448,7 +448,7 @@ def run(
     \b
     Steps: optional manual spot check (validation.enabled: counts already in the workspace are
     reused, more images are counted in Fiji up to sample_size), then every image: segment,
-    measure, filter, call VRC+. Each image's tables, label images and QC overlay go to its folder,
+    measure, filter, call ICP8+. Each image's tables, label images and QC overlay go to its folder,
     processed/batches/<batch>/<image>/ (or processed/unbatched/<image>/); the run's summary with QC
     flags and count ranges, run log and final config go to processed/runs/<date>/. The results are
     recorded in the workspace. See docs/output_columns.md for every column. Images in the
@@ -555,7 +555,7 @@ def status(
     typer.echo(f"\n{'image':36} {'batch':14} {'program':>12} {'state':11} {'manual':>16} {'counts':>6} "
                f"{'edited':>6} own  qc")  # fmt: skip
     for r in rows:
-        prog = f"{r['n_nuclei']} / {r['n_infected']}+" if r["n_nuclei"] is not None else "-"
+        prog = f"{r['n_nuclei']} / {r['n_icp8_pos']}+" if r["n_nuclei"] is not None else "-"
         man = f"{r['manual_nuclei']} ({r['counted_by']})" if r["manual_counts"] else "-"
         typer.echo(
             f"{r['name'][:36]:36} {(r['batch'] or '-')[:14]:14} {prog:>12} {r['state']:11} {man[:16]:>16} "
@@ -573,13 +573,13 @@ def count(
     original: Annotated[
         bool, typer.Option("--original", help="Show the image file as it is, not recap's adjusted view.")
     ] = False,
-    no_infection: Annotated[bool, typer.Option("--no-infection", help="Count nuclei only, no VRC+ marking.")] = False,
+    no_infection: Annotated[bool, typer.Option("--no-infection", help="Count nuclei only, no ICP8+ marking.")] = False,
 ) -> None:
     """Count nuclei by hand in Fiji; the counts go into the images' workspace.
 
     recap opens each image in Fiji with the Multi-point tool, in recap's adjusted view (DAPI blue,
-    ICP8 green, with the image's own settings) unless --original. Counter 0 = VRC-, counter 1 =
-    VRC+: double-click the Multi-point tool to switch. Click "Done counting": Fiji shows the totals
+    ICP8 green, with the image's own settings) unless --original. Counter 0 = ICP8-, counter 1 =
+    ICP8+: double-click the Multi-point tool to switch. Click "Done counting": Fiji shows the totals
     and asks whether to import them. If Fiji is closed first, recap asks here whether to keep the
     points. The app's "Count in Fiji" does exactly the same.
 
@@ -613,7 +613,7 @@ def count(
                 continue
             mc = out.count
             added += 1
-            inf = f", {mc.infected} VRC+" if mc.infected is not None else ""
+            inf = f", {mc.icp8_pos} ICP8+" if mc.icp8_pos is not None else ""
             typer.echo(f"{img.name}: {mc.nuclei} nuclei{inf}  -> {ws.db_path}")
     except RecapError as e:
         _fail(f"ERROR: {e}")
@@ -650,28 +650,33 @@ def import_counts_cmd(
     ] = None,
     uninfected_types: Annotated[
         str | None,
-        typer.Option(help="Marker types counted as VRC-, comma-separated (default: Cell Counter 1, CSV counter 0)."),
+        typer.Option(help="Marker types counted as ICP8-, comma-separated (default: Cell Counter 1, CSV counter 0)."),
     ] = None,
     infected_types: Annotated[
-        str | None, typer.Option(help="Marker types counted as VRC+ (default: Cell Counter 2, CSV counter 1).")
+        str | None, typer.Option(help="Marker types counted as ICP8+ (default: Cell Counter 2, CSV counter 1).")
     ] = None,
     no_infection: Annotated[bool, typer.Option("--no-infection", help="Infection was not marked.")] = False,
     nuclei: Annotated[int | None, typer.Option(min=0, help="Typed total instead of a file.")] = None,
-    vrc_pos: Annotated[int | None, typer.Option(min=0, help="Typed VRC+ total (with --nuclei).")] = None,
+    icp8_pos: Annotated[
+        int | None,
+        typer.Option(
+            "--icp8-pos", "--vrc-pos", min=0, help="Typed ICP8+ total (with --nuclei; --vrc-pos: its name before 5.10)."
+        ),
+    ] = None,
 ) -> None:
     """Import counts made in plain Fiji into the image's workspace (the app: More > Import counts).
 
     \b
     Inputs: Cell Counter "Save Markers" XML (pixel coordinates), or the Results table of
     Analyze > Measure on a Multi-point selection saved as CSV (X, Y, Counter), or typed totals
-    (--nuclei, --vrc-pos). Counts with points let `recap report` find missed, merged and extra
+    (--nuclei, --icp8-pos). Counts with points let `recap report` find missed, merged and extra
     nuclei, not just compare totals. Images outside a workspace: use --out to write a CSV.
 
     \b
     Examples:
       recap import-counts img01.tif img01_markers.xml --by ana
       recap import-counts img01.tif img01_points.csv --pixel-size 0.203 --by ana
-      recap import-counts img01.tif --nuclei 472 --vrc-pos 240 --by ben
+      recap import-counts img01.tif --nuclei 472 --icp8-pos 240 --by ben
     """
     from recap.importers import add_to_counts_file, import_counts
     from recap.workspace import workspace_root
@@ -680,7 +685,7 @@ def import_counts_cmd(
         _fail("--format must be auto, cellcounter or csv")
     options = dict(
         fmt=fmt, pixel_size=pixel_size, uninfected_types=_types(uninfected_types),
-        infected_types=_types(infected_types), no_infection=no_infection, nuclei=nuclei, vrc_pos=vrc_pos,
+        infected_types=_types(infected_types), no_infection=no_infection, nuclei=nuclei, icp8_pos=icp8_pos,
     )  # fmt: skip
     try:
         if out is None and workspace_root(image) is not None:
@@ -692,14 +697,14 @@ def import_counts_cmd(
             _fail(f"{image} is in no workspace: give --out manual_counts.csv, or make its folder one (recap init).")
         else:
             res = import_counts(image, counts, fmt, pixel_size, options["uninfected_types"],
-                                options["infected_types"], no_infection, nuclei, vrc_pos, by)  # fmt: skip
+                                options["infected_types"], no_infection, nuclei, icp8_pos, by)  # fmt: skip
             mc, notes = res.count, res.notes
             replaced, verb = add_to_counts_file(out, mc), "Replaced"
     except RecapError as e:
         _fail(f"ERROR: {e}")
     for n in notes:
         typer.echo(f"note: {n}")
-    inf = "VRC+ not recorded" if mc.infected is None else f"{mc.infected} VRC+, {mc.nuclei - mc.infected} VRC-"
+    inf = "ICP8+ not recorded" if mc.icp8_pos is None else f"{mc.icp8_pos} ICP8+, {mc.nuclei - mc.icp8_pos} ICP8-"
     typer.echo(
         f"{verb if replaced else 'Added'}: {mc.image_name}: {mc.nuclei} nuclei ({inf})"
         f"{', ' + str(len(mc.points)) + ' points' if mc.points else ''}"
@@ -745,7 +750,7 @@ def report(
     comparison run against every manual count in it (the app: More > Report).
     For run folders: recap report processed/runs/DATE processed/comparisons/NAME -m recap-data/recap.db
     Writes program_counts.csv, vs_manual.csv (per image, method and counter), method_agreement.csv,
-    inter_rater.csv, summary.csv (bias, limits of agreement, VRC+ agreement, missed/merged/extra),
+    inter_rater.csv, summary.csv (bias, limits of agreement, ICP8+ agreement, missed/merged/extra),
     plots, and report.md. Manual counts match images by file content, not name.
     """
     from recap.report import build_report
@@ -785,11 +790,11 @@ def compare(
 ) -> None:
     """Compare two runs on the same images.
 
-    Reports counts, matched nuclei and VRC+ agreement.
+    Reports counts, matched nuclei and ICP8+ agreement.
 
     Typical use: StarDist vs Cellpose, i.e. a run of the workspace (processed/runs/DATE) and a
     comparison run (processed/comparisons/NAME); each image's files are found through the run log.
-    Per image: counts and VRC+ calls of both runs, nuclei found by both (matched by overlap),
+    Per image: counts and ICP8+ calls of both runs, nuclei found by both (matched by overlap),
     nuclei found by only one, infection agreement on matched nuclei, and an overlay PNG
     (run A magenta, run B green). For many images and manual counts, use `recap report`.
     """
@@ -849,7 +854,7 @@ def gui(
     """Open the recap desktop app.
 
     The image with one side panel: Images (workspace, images, runs, batches, adding images),
-    Count (click = VRC-, Shift+click = VRC+, right-click = remove), Fix outlines (draw, delete,
+    Count (click = ICP8-, Shift+click = ICP8+, right-click = remove), Fix outlines (draw, delete,
     split, merge) and Settings (step by step with a live preview). --napari opens the full napari
     with recap's panels instead. Only one copy of the app runs at a time: starting it again
     brings the open window to the front.
@@ -973,6 +978,119 @@ WorkspaceOpt = Annotated[
     Path | None,
     typer.Option("--workspace", "-w", exists=True, help="Workspace folder (default: the current folder's)."),
 ]
+
+
+metadata_app = typer.Typer(rich_markup_mode=None)
+app.add_typer(
+    metadata_app,
+    name="metadata",
+    help="Facts about the images (viral strain, MOI, organoid age...): any fields, per workspace, batch or image.",
+)
+
+
+@metadata_app.command("set")
+def metadata_set(
+    pairs: Annotated[list[str], typer.Argument(help="field=value, e.g. viral_strain=KOS moi=1 (field= removes it)")],
+    batch: Annotated[str | None, typer.Option(help="For this staining batch.")] = None,
+    image: Annotated[list[Path] | None, typer.Option(dir_okay=False, help="For this image (may be repeated).")] = None,
+    workspace: WorkspaceOpt = None,
+) -> None:
+    """Record facts about the images: for the whole workspace, a batch (--batch) or images (--image).
+
+    Any field names. A batch's and an image's fields add to, or replace, the workspace's. They are
+    shown in the images table, notebooks and saved analyses, and never make a result out of date.
+
+    \b
+    Examples:
+      recap metadata set viral_strain=KOS organoid_age_days=79
+      recap metadata set --batch "stain 2026-11-03" moi=1
+      recap metadata set --image img07.tif treatment="acyclovir 50 uM"
+      recap metadata set --image img07.tif treatment=
+    """
+    ws = _ws((image[0] if image else None) or workspace or Path("."))
+    if batch and image:
+        _fail("Give --batch or --image, not both.")
+    values = {k: (None if v is None else v) for k, v in _parse_pairs(pairs).items()}
+    try:
+        if image:
+            said = ws.set_metadata(_shas(ws, image), "image", values)
+        elif batch:
+            ws.scan()
+            shas = [s for s, b in ws.image_batches().items() if b == batch]
+            if not shas:
+                _fail(f"No batch {batch!r} with images (recap batch list).")
+            said = ws.set_metadata(shas[:1], "batch", values)
+        else:
+            said = ws.set_metadata([], "workspace", values)
+    except (RecapError, ConfigError, ValueError) as e:
+        _fail(f"ERROR: {e}")
+    for line in said:
+        typer.echo(line)
+
+
+@metadata_app.command("export")
+def metadata_export(
+    file: Annotated[Path, typer.Argument(dir_okay=False, help="The YAML file to write.")],
+    every_image: Annotated[bool, typer.Option("--template", help="List every image, to fill in.")] = False,
+    workspace: WorkspaceOpt = None,
+) -> None:
+    """Write the workspace's metadata as a YAML file (workspace, batches, images): to fill in or share."""
+    from recap import metadata_io
+
+    ws = _ws(workspace or Path("."))
+    ws.scan()
+    doc = metadata_io.template(ws) if every_image else metadata_io.export(ws)
+    file.write_text(metadata_io.dump(doc), encoding="utf-8")
+    typer.echo(f"Wrote {file} ({len(doc.get('images', {}))} image(s), {len(doc.get('batches', {}))} batch(es)).")
+
+
+@metadata_app.command("import")
+def metadata_import(
+    file: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="A YAML file as `recap metadata export` writes.")
+    ],
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Say what it would set, and set nothing.")] = False,
+    workspace: WorkspaceOpt = None,
+) -> None:
+    """Set metadata from a YAML file: for the workspace, batches by name and images by file name or pattern.
+
+    \b
+    recap_metadata: 1
+    workspace: {viral_strain: KOS}
+    batches: {"stain 2026-11-03": {moi: 1}}
+    images:
+      day79_01.tif: {treatment: mock}
+      "day79_1*.tif": {treatment: "acyclovir 50 uM"}
+
+    A null value removes the field at that level. No result goes out of date.
+    """
+    from recap import metadata_io
+
+    ws = _ws(workspace or Path("."))
+    ws.scan()
+    try:
+        p = metadata_io.import_file(ws, file, dry_run)
+    except (RecapError, ConfigError, ValueError) as e:
+        _fail(f"ERROR: {e}")
+    typer.echo(("Would set: " if dry_run else "Set: ") + p.summary())
+    for s in p.steps:
+        typer.echo(
+            f"  {s.label}: " + ", ".join(f"{k} = {v}" if v is not None else f"{k} removed" for k, v in s.values.items())
+        )
+
+
+@metadata_app.command("show")
+def metadata_show(target: WsArg = Path(".")) -> None:
+    """Every image's metadata, one line per image."""
+    ws = _ws(target)
+    ws.scan()
+    rows = [r for r in ws.status() if r["state"] != "ignored"]
+    if not ws.metadata_fields():
+        typer.echo("No metadata yet (recap metadata set viral_strain=KOS moi=1).")
+        return
+    for r in rows:
+        meta = ", ".join(f"{k}={v}" for k, v in (r.get("metadata") or {}).items()) or "-"
+        typer.echo(f"{r['name'][:44]:44} {(r['batch'] or '-')[:14]:14} {meta}")
 
 
 def _sha(ws, image: Path) -> str:
@@ -1227,11 +1345,11 @@ def tune(
 ) -> None:
     """Find better settings for recap's first masks by comparing its counts with your manual counts.
 
-    Tries combinations of the settings of the unsupervised steps (VRC weight; StarDist's or the
+    Tries combinations of the settings of the unsupervised steps (ICP8 weight; StarDist's or the
     classical method's thresholds; fragment merging; focus, roundness and border filters; and, if
-    your counts recorded VRC+, the infection call) on the workspace's images that were counted
+    your counts recorded ICP8+, the infection call) on the workspace's images that were counted
     by hand. Each is scored by how far recap's counts are from yours: nuclei (as a % of your
-    count) plus % VRC+ (in percentage points). All trials are kept in the workspace. --apply-to
+    count) plus % ICP8+ (in percentage points). All trials are kept in the workspace. --apply-to
     writes the best values into recap.yaml or a batch (the app: Tuning > Apply). Corrected masks
     are for `recap train`, the next step. A module's counting method (--method) tries the option
     values its module lists instead.
@@ -1243,8 +1361,8 @@ def tune(
     try:
         res = run_tune(ws, trials, seed,
                        progress=lambda i, n, r: typer.echo(f"  {i}/{n}: nuclei off by {r['count_error']:.1%}"
-                                                           + (f", % VRC+ by {r['vrc_error']:.1f} pts"
-                                                              if r.get("vrc_error") is not None else "")),
+                                                           + (f", % ICP8+ by {r['icp8_error']:.1f} pts"
+                                                              if r.get("icp8_error") is not None else "")),
                        method=method)  # fmt: skip
     except RecapError as e:
         _fail(f"ERROR: {e}")
@@ -1293,7 +1411,7 @@ def train(
     Training runs on the CPU: expect minutes to an hour depending on images and epochs.
 
     A module's counting method that can learn (recap modules list: "training") trains with its
-    own code on the same corrected masks, with each nucleus's VRC+ / VRC- (your marks, else
+    own code on the same corrected masks, with each nucleus's ICP8+ / ICP8- (your marks, else
     recap's call); --start, --epochs and --steps are for StarDist and Cellpose only.
     """
     from recap.train import train as run_train

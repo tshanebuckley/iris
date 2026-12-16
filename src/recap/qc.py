@@ -9,7 +9,7 @@ Flags (column qc_flags, semicolon-separated; empty = no warning):
   vrc_range_not_fixed              normalization.vrc_range is null (per-image scaling)
   blurry_vs_batch                  median edge sharpness < qc.blurry_vs_batch x the batch median (>= 3 images)
 
-Count ranges (n_nuclei_low/high, n_infected_low/high): each active cutoff (min_focus,
+Count ranges (n_nuclei_low/high, n_icp8_pos_low/high): each active cutoff (min_focus,
 min_circularity, border_max_missing, infected_fraction) is moved down and up by the qc deltas,
 one at a time, and the lowest and highest resulting counts are reported. Segmentation is not
 repeated: the per-nucleus features of kept and excluded nuclei are re-filtered.
@@ -45,10 +45,10 @@ def all_nuclei(table: pd.DataFrame, excluded: pd.DataFrame | None) -> pd.DataFra
 def count_range(full: pd.DataFrame, cfg: PipelineConfig) -> dict[str, int]:
     """How much the counts move when the filters and the infection call move a little (recap's
     own pipeline). A table without those features (another module's pipeline): the counts as they are."""
-    needed = {"vrc_area_fraction", "focus_score", "circularity"}
+    needed = {"icp8_area_fraction", "focus_score", "circularity"}
     if len(full) and not needed <= set(full.columns):
-        n, inf = len(full), int(full["infected"].sum()) if "infected" in full else 0
-        return dict(n_nuclei_low=n, n_nuclei_high=n, n_infected_low=inf, n_infected_high=inf)
+        n, inf = len(full), int(full["icp8_pos"].sum()) if "icp8_pos" in full else 0
+        return dict(n_nuclei_low=n, n_nuclei_high=n, n_icp8_pos_low=inf, n_icp8_pos_high=inf)
     f, m, q = cfg.filters, cfg.measurement, cfg.qc
     variants = [(f, m.infected_fraction)]
     if f.min_focus is not None:
@@ -81,8 +81,8 @@ def count_range(full: pd.DataFrame, cfg: PipelineConfig) -> dict[str, int]:
         keep = exclusion_reasons(full, fv) == "" if len(full) else pd.Series(dtype=bool)
         kept = full[keep.values] if len(full) else full
         n.append(len(kept))
-        inf.append(int((kept.vrc_area_fraction >= frac).sum()) if len(kept) else 0)
-    return dict(n_nuclei_low=min(n), n_nuclei_high=max(n), n_infected_low=min(inf), n_infected_high=max(inf))
+        inf.append(int((kept.icp8_area_fraction >= frac).sum()) if len(kept) else 0)
+    return dict(n_nuclei_low=min(n), n_nuclei_high=max(n), n_icp8_pos_low=min(inf), n_icp8_pos_high=max(inf))
 
 
 def image_qc(cfg: PipelineConfig, res, img: np.ndarray) -> dict:

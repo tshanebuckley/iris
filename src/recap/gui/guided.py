@@ -82,8 +82,8 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("filters.border_max_missing", "Border: max missing", "float", 0.0, 0.9, 0.05, nullable=True),
     ]),
     ("5. Infection call", [
-        Param("measurement.vrc_threshold", "VRC+ pixel threshold", "float", 0.0, 1.0, 0.025),
-        Param("measurement.infected_fraction", "VRC+ area fraction", "float", 0.0, 1.0, 0.01),
+        Param("measurement.vrc_threshold", "ICP8+ pixel threshold", "float", 0.0, 1.0, 0.025),
+        Param("measurement.infected_fraction", "ICP8+ area fraction", "float", 0.0, 1.0, 0.01),
     ]),
 ]  # fmt: skip
 HELP = {  # tooltips: what each setting does, in plain words
@@ -120,11 +120,11 @@ HELP = {  # tooltips: what each setting does, in plain words
         "Keep border nuclei missing at most this share (0.15 = 15%); off = drop all border nuclei."
     ),
     "measurement.vrc_threshold": ("ICP8 brightness (0 to 1) that counts as viral replication in a pixel."),
-    "measurement.infected_fraction": ("Share of a nucleus that must be above the pixel threshold to call it VRC+."),
+    "measurement.infected_fraction": ("Share of a nucleus that must be above the pixel threshold to call it ICP8+."),
 }
 GUIDED_KEYS = [p.key for _, ps in STEPS for p in ps]
-PREVIEW_LAYERS = ("preview: VRC+", "preview: VRC-", "preview: excluded")
-PREVIEW_COLOURS = ("magenta", "cyan", "gray")  # one colour per layer, so VRC+ and VRC- read apart
+PREVIEW_LAYERS = ("preview: ICP8+", "preview: ICP8-", "preview: excluded")
+PREVIEW_COLOURS = ("magenta", "cyan", "gray")  # one colour per layer, so ICP8+ and ICP8- read apart
 
 
 SHORT_SOURCE = {"workspace": "workspace", "batch": "batch", "image": "image"}
@@ -426,7 +426,7 @@ class GuidedPage(QWidget):
         self.schedule()
 
     def refresh(self) -> None:
-        if self.session is None:
+        if self.session is None or self.resolved is None:  # (another image opened since: loaded when shown)
             return
         if self.busy:
             self.dirty = True  # run again when the current update finishes
@@ -460,8 +460,8 @@ class GuidedPage(QWidget):
         c = pv.counts
         excl = ", ".join(f"{k} {v}" for k, v in c["excluded"].items()) or "none"
         self.readout.setText(
-            f"<b>{c['nuclei']} nuclei</b>, {c['vrc_pos']} VRC+ ({c['pct_vrc_pos']}%) "
-            f"<span style='color:magenta'>VRC+</span> / <span style='color:#00bcd4'>VRC-</span>; "
+            f"<b>{c['nuclei']} nuclei</b>, {c['icp8_pos']} ICP8+ ({c['pct_icp8_pos']}%) "
+            f"<span style='color:magenta'>ICP8+</span> / <span style='color:#00bcd4'>ICP8-</span>; "
             f"excluded: {excl}; fragments merged: {c['fragment_merges']}"
         )
         if self.dirty:
@@ -534,4 +534,4 @@ def _newly_stale(ws, before: set[str]) -> str:
     if not new:
         return ""
     return (f" {len(new)} image(s) are now out of date (their counts were made with the old settings): "
-            "Run out-of-date (Images tab) to count them again.")  # fmt: skip
+            "Count them again one by one (step 5 Run).")  # fmt: skip

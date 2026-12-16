@@ -8,9 +8,9 @@ corrected masks, it teaches the model itself.
 
 The score compares recap's counts with the manual ones, image by image:
     count_error   mean of |recap's nuclei - manual nuclei| / manual nuclei
-    vrc_error     mean of |recap's % VRC+ - manual % VRC+| in percentage points, over the counts
-                  that recorded VRC+ (absent if none did)
-    error         count_error + vrc_error / 100: lower is better; this is what is minimised
+    icp8_error     mean of |recap's % ICP8+ - manual % ICP8+| in percentage points, over the counts
+                  that recorded ICP8+ (absent if none did)
+    error         count_error + icp8_error / 100: lower is better; this is what is minimised
 An image counted by several people is compared with their average (the latest count of each).
 
 Tuning searches the shared settings (recap.yaml) as a workspace-wide starting point; each image's
@@ -59,7 +59,7 @@ COMMON_SPACE: dict[str, list[Any]] = {
     "filters.min_circularity": [None, 0.55, 0.6, 0.65, 0.7],
     "filters.border_max_missing": [None, 0.1, 0.15, 0.25],
 }
-INFECTION_SPACE: dict[str, list[Any]] = {  # only when some manual counts recorded VRC+
+INFECTION_SPACE: dict[str, list[Any]] = {  # only when some manual counts recorded ICP8+
     "measurement.vrc_threshold": [0.2, 0.25, 0.3, 0.35, 0.4],
     "measurement.infected_fraction": [0.02, 0.05, 0.1, 0.15],
 }
@@ -72,7 +72,7 @@ METHOD_SPACE: dict[str, dict[str, list[Any]]] = {
     },
     "cellpose": {},
 }
-SCORES = ("error", "count_error", "vrc_error", "count_bias", "n_images")
+SCORES = ("error", "count_error", "icp8_error", "count_bias", "n_images")
 
 
 def default_space(method: str, with_infection: bool = True) -> dict[str, list[Any]]:
@@ -86,7 +86,7 @@ class CountReference:
     path: Path
     sha256: str
     nuclei: float
-    pct_vrc_pos: float | None  # None: no count recorded VRC+
+    pct_icp8_pos: float | None  # None: no count recorded ICP8+
     n_counts: int
 
 
@@ -125,7 +125,7 @@ def references(ws: Workspace) -> list[CountReference]:
         counts = [c for c in latest.values() if c.nuclei > 0]
         if not counts:
             continue
-        pcts = [100 * c.infected / c.nuclei for c in counts if c.infected is not None]
+        pcts = [100 * c.icp8_pos / c.nuclei for c in counts if c.icp8_pos is not None]
         refs.append(CountReference(ws.abs(r["path"]), r["sha256"], sum(c.nuclei for c in counts) / len(counts),
                                    sum(pcts) / len(pcts) if pcts else None, len(counts)))  # fmt: skip
     if not refs:
@@ -144,7 +144,7 @@ def score_counts(cfg: PipelineConfig, refs: list[CountReference], ws: Workspace 
     model-stage settings (stage_key)."""
     from recap.io import load_channels
 
-    count_err, bias, vrc_err = [], [], []
+    count_err, bias, icp8_err = [], [], []
     for ref in refs:
         c = ws.resolve(ref.sha256, cfg).cfg if ws is not None else cfg
         img = load_channels(ref.path, c.input.exclude_regions)
@@ -162,18 +162,18 @@ def score_counts(cfg: PipelineConfig, refs: list[CountReference], ws: Workspace 
                     cache[key] = s1
             res = finish_stage(c, s1, dapi, vrc, neuron)
         n = len(res.table)
-        n_inf = int(res.table.infected.sum()) if n else 0
+        n_inf = int(res.table.icp8_pos.sum()) if n else 0
         count_err.append(abs(n - ref.nuclei) / ref.nuclei)
         bias.append((n - ref.nuclei) / ref.nuclei)
-        if ref.pct_vrc_pos is not None:
-            vrc_err.append(abs((100 * n_inf / n if n else 0.0) - ref.pct_vrc_pos))
+        if ref.pct_icp8_pos is not None:
+            icp8_err.append(abs((100 * n_inf / n if n else 0.0) - ref.pct_icp8_pos))
     out = {
         "count_error": sum(count_err) / len(count_err),
         "count_bias": sum(bias) / len(bias),
-        "vrc_error": sum(vrc_err) / len(vrc_err) if vrc_err else None,
+        "icp8_error": sum(icp8_err) / len(icp8_err) if icp8_err else None,
         "n_images": len(refs),
     }
-    out["error"] = out["count_error"] + (out["vrc_error"] or 0.0) / 100
+    out["error"] = out["count_error"] + (out["icp8_error"] or 0.0) / 100
     return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in out.items()}
 
 
@@ -200,7 +200,7 @@ def tune(
     mm = ModuleManager(ws.root)
     m = mm.method(method)
     refs = references(ws)
-    with_infection = any(r.pct_vrc_pos is not None for r in refs)
+    with_infection = any(r.pct_icp8_pos is not None for r in refs)
     base = cfg.model_dump(mode="json")
     if m.builtin:
         space = space or default_space(cfg.segmentation.method, with_infection)
@@ -258,8 +258,8 @@ def _tune(ws, trials, seed, space, progress, cancel, raw, cfg, config_path, refs
         rows.append({**params, **scores, "trial": i})
         if progress:
             progress(i + 1, len(combos), {**params, **scores})
-        log.info("trial %d/%d: error %.3f (count %.1f%%, VRC+ %s) %s", i + 1, len(combos), scores["error"],
-                 100 * scores["count_error"], _pp(scores["vrc_error"]), params)  # fmt: skip
+        log.info("trial %d/%d: error %.3f (count %.1f%%, ICP8+ %s) %s", i + 1, len(combos), scores["error"],
+                 100 * scores["count_error"], _pp(scores["icp8_error"]), params)  # fmt: skip
     df = pd.DataFrame(rows).sort_values(["error", "count_error"]).reset_index(drop=True)
     best = df.iloc[0]
     best_params = {k: _plain(best[k]) for k in space}
@@ -299,12 +299,12 @@ def apply_tuned(ws: Workspace, params: dict[str, Any], level: str = "workspace",
 
 
 def describe(scores: dict[str, Any]) -> str:
-    """One line for people: 'nuclei off by 4.2% (recap counts 3.1% more), % VRC+ off by 2.5 points'."""
+    """One line for people: 'nuclei off by 4.2% (recap counts 3.1% more), % ICP8+ off by 2.5 points'."""
     bias = scores.get("count_bias") or 0.0
     s = f"nuclei off by {100 * scores['count_error']:.1f}% (recap counts {abs(100 * bias):.1f}% "
     s += ("more" if bias > 0 else "fewer") + " on average)"
-    if scores.get("vrc_error") is not None:
-        s += f", % VRC+ off by {scores['vrc_error']:.1f} points"
+    if scores.get("icp8_error") is not None:
+        s += f", % ICP8+ off by {scores['icp8_error']:.1f} points"
     return s
 
 

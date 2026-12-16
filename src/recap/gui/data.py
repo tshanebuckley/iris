@@ -32,8 +32,9 @@ class ImageView:
     sha256: str | None = None
     edited: bool = False  # labels are a hand-edited mask (else the program's)
     points: list[tuple[float, float, int]] = field(default_factory=list)  # latest manual count (x, y, counter)
-    vrc_pos: list[int] | None = None  # the mask's VRC+ / VRC- nuclei (None: not known, e.g. invalid settings)
-    vrc_neg: list[int] | None = None
+    icp8_pos: list[int] | None = None  # the mask's ICP8+ / ICP8- nuclei (None: not known, e.g. invalid settings)
+    icp8_neg: list[int] | None = None
+    vrc: np.ndarray | None = None  # the VRC mask that goes with labels (each VRC under its nucleus's label)
 
 
 def project_root() -> Path:
@@ -96,10 +97,14 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
     )
     if view.labels is not None and cfg is not None:
         classify_view(view, img, cfg)
+        from recap.corrected import vrc_mask
+
+        try:  # (of the mask shown: the latest correction, a draft too, else the method's run)
+            view.vrc = vrc_mask(ws, sha, img, cfg, drafts=True)
+        except (RecapError, ValueError, OSError, IndexError):
+            view.vrc = None
     if view.labels is None:
-        view.messages.append(
-            f"no outlines for {path.name} yet: run it to make them (Images tab: Run > Run selected images)"
-        )
+        view.messages.append(f"no outlines for {path.name} yet: run it to make them (step 5 Run)")
     return view
 
 
@@ -109,12 +114,12 @@ def _channels_fit(cfg: PipelineConfig, n: int) -> bool:
 
 
 def classify_view(view: ImageView, img: np.ndarray, cfg: PipelineConfig) -> None:
-    """The infection call for the view's mask (edited or recap's), so outlines can show VRC+ / VRC-."""
+    """The infection call for the view's mask (edited or recap's), so outlines can show ICP8+ / ICP8-."""
     from recap.explore import classify
 
     try:
         pos, neg = classify(view.labels, img, cfg)
     except (ValueError, RecapError):
         return
-    view.vrc_pos = [int(i) for i in np.unique(pos[pos > 0])]
-    view.vrc_neg = [int(i) for i in np.unique(neg[neg > 0])]
+    view.icp8_pos = [int(i) for i in np.unique(pos[pos > 0])]
+    view.icp8_neg = [int(i) for i in np.unique(neg[neg > 0])]

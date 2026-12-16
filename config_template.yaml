@@ -31,6 +31,9 @@ segmentation:
 measurement:
   vrc_threshold: 0.3
   infected_fraction: 0.05
+  vrc_min_area: 6         # px; ICP8+ pieces smaller than this are ignored when looking for a VRC
+  vrc_min_fraction: 0.15  # a VRC: the largest ICP8+ piece covers at least this much of the nucleus ...
+  vrc_dominance: 0.5      # ... and is at least this much of all its ICP8+ pieces (else: puncta, no VRC)
   neuron_ring_px: 6
   min_fragment_area: 10
 
@@ -88,3 +91,8 @@ output:
 #     otsu-count: {min_area: 60}
 # A staining batch or an image can change them too, like the sections above.
 modules: {}
+
+# Facts about the images that recap does not compute with (any field names), e.g.
+#   metadata: {viral_strain: KOS, moi: 1, organoid_age_days: 79}
+# A staining batch or an image can add its own or replace these. Shown with every image and saved analysis.
+metadata: {}

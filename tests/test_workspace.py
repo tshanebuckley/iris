@@ -19,7 +19,7 @@ def _run(write_config):
 
 def test_scan_status_and_image_details(write_config, synth_dir):
     _run(write_config)
-    run_cli("import-counts", img(synth_dir, "img1.tif"), "--nuclei", "5", "--vrc-pos", "1", "--by", "ana",
+    run_cli("import-counts", img(synth_dir, "img1.tif"), "--nuclei", "5", "--icp8-pos", "1", "--by", "ana",
             "-o", synth_dir / "manual_counts.csv")  # fmt: skip
     ws = Workspace(synth_dir)
     found = ws.scan()
@@ -42,7 +42,7 @@ def test_counts_masks_and_moving_the_folder(write_config, synth_dir, tmp_path):
     ws = Workspace(synth_dir)
     ws.scan()
     sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
-    mc = ManualCount(image="x", image_name="img1.tif", sha256=sha, nuclei=3, infected=1,
+    mc = ManualCount(image="x", image_name="img1.tif", sha256=sha, nuclei=3, icp8_pos=1,
                      points=[(1.0, 2.0, 0), (3.0, 4.0, 1), (5.0, 6.0, 0)], counted_at="2026-11-23T10:00:00",
                      counted_by="ben", tool="napari")  # fmt: skip
     assert ws.add_count(mc) == 1 and ws.add_count(mc) == 0  # the same count is stored once
@@ -84,7 +84,7 @@ def test_report_reads_counts_from_workspace(write_config, synth_dir):
     ws = Workspace(synth_dir)
     ws.scan()
     sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
-    ws.add_count(ManualCount(image="x", image_name="img1.tif", sha256=sha, nuclei=4, infected=1,
+    ws.add_count(ManualCount(image="x", image_name="img1.tif", sha256=sha, nuclei=4, icp8_pos=1,
                              counted_at="2026-11-23T10:00:00", counted_by="ana"))  # fmt: skip
     res = run_cli("report", runs(synth_dir)[-1], "-m", ws.db_path, "-o", synth_dir / "rep")
     assert res.exit_code == 0, res.output
@@ -118,6 +118,17 @@ def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -
     con.execute("ALTER TABLE runs DROP COLUMN module")  # (5.6)
     con.execute("ALTER TABLE runs DROP COLUMN pins")  # (5.7.4)
     con.execute("ALTER TABLE masks DROP COLUMN vrc")
+    con.execute("ALTER TABLE masks DROP COLUMN approved_by")  # (5.10)
+    con.execute("ALTER TABLE masks DROP COLUMN approved_at")
+    con.execute("ALTER TABLE masks DROP COLUMN vrc_path")
+    con.execute("DROP TABLE reviews")
+    for was, now_ in (
+        ("n_infected", "n_icp8_pos"),
+        ("n_infected_low", "n_icp8_pos_low"),
+        ("n_infected_high", "n_icp8_pos_high"),
+    ):
+        con.execute(f"ALTER TABLE results RENAME COLUMN {now_} TO {was}")
+    con.execute("ALTER TABLE counts RENAME COLUMN icp8_pos TO infected")
     for level, target, overrides, reason in rows:
         con.execute("INSERT INTO level_settings (level, target, overrides, reason, updated_by, updated_at) "
                     "VALUES (?, ?, ?, ?, 'ana', '2026-11-20T10:00:00')",
@@ -314,7 +325,7 @@ def _make_50_workspace(synth_dir):
         tifffile.imwrite(outs["labels"], lab)
         outs["table"].write_text("label\n1\n", encoding="utf-8")
         outs["qc"].write_bytes(b"png")
-        entries.append({"image": str(d / f"{name}.tif"), "n_nuclei": 1, "n_infected": 0,
+        entries.append({"image": str(d / f"{name}.tif"), "n_nuclei": 1, "n_icp8_pos": 0,
                         "outputs": {k: str(v) for k, v in outs.items()}})  # fmt: skip
     for kind in ("image_summary", "all_nuclei"):
         (res / f"{kind}_{stamp}.csv").write_text("image\nx\n", encoding="utf-8")
@@ -331,7 +342,14 @@ def _make_50_workspace(synth_dir):
     from sqlmodel import Session
 
     with Session(engine) as s:
-        s.add(MaskRow(sha256=sha1, path=f"recap-data/masks/img1__{sha1[:8]}_edited_1.tif", n_nuclei=1))
+        s.add(
+            MaskRow(
+                sha256=sha1,
+                path=f"recap-data/masks/img1__{sha1[:8]}_edited_1.tif",
+                n_nuclei=1,
+                approved_at="2026-01-01",
+            )
+        )
         s.commit()
     engine.dispose()
 

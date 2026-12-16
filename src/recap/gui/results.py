@@ -1,4 +1,4 @@
-"""The Measure tab (an analysis on the open image, next to an overlay on the image), and opening
+"""The analysis's window (an analysis on the open image, next to an overlay on the image), and opening
 the workspace's marimo notebooks from the app.
 
 The app does image work: segmenting, counting, correcting, and previewing an analysis on one
@@ -36,7 +36,7 @@ from recap.errors import RecapError
 from recap.gui import common as C
 from recap.gui import messages
 
-MEASURE_PREFIX = "measure: "  # the Measure tab's layers on the image (shown only in that tab)
+MEASURE_PREFIX = "measure: "  # the analysis windows' layers on the image (shown while one is open)
 
 
 # ---- small pieces ---------------------------------------------------------------------------------
@@ -106,9 +106,11 @@ def _channel_options(ctx) -> list[str]:
 
 
 class MeasureTab(QWidget):
-    def __init__(self, win=None):
+    def __init__(self, win=None, only: tuple[str, str] | None = None):
+        """only: (module, analysis) to offer just that analysis (an analysis window)."""
         super().__init__()
         self.win = win
+        self.only = only
         self.fields: dict[str, QWidget] = {}
         self.result = None
         self.ctx = None
@@ -118,8 +120,15 @@ class MeasureTab(QWidget):
         row.addWidget(QLabel("Analysis:"))
         self.analysis = QComboBox()
         self.analysis.activated.connect(lambda *_: self.build_form())
+        self.analysis.setToolTip(
+            "The analysis to run on the open image; greyed: the image lacks a stain it needs with its usual options"
+        )
         row.addWidget(self.analysis, 1)
-        lay.addLayout(row)
+        self.chooser = QWidget()
+        row.setContentsMargins(0, 0, 0, 0)
+        self.chooser.setLayout(row)
+        self.chooser.setVisible(only is None)
+        lay.addWidget(self.chooser)
         self.about = QLabel("")
         self.about.setWordWrap(True)
         self.about.setStyleSheet("color: gray")
@@ -134,6 +143,7 @@ class MeasureTab(QWidget):
         need_row.addWidget(self.need_text, 1)
         self.need_btn = QPushButton("")
         self.need_btn.clicked.connect(self.fix_need)
+        self.need_btn.setToolTip("Do what the analysis needs first (run the image, open its settings, ...)")
         need_row.addWidget(self.need_btn)
         self.need_box.setVisible(False)
         self._fix: str | None = None
@@ -174,9 +184,8 @@ class MeasureTab(QWidget):
         nb.clicked.connect(lambda: open_notebook(self, "measure"))
         row.addWidget(nb)
         lay.addLayout(row)
-        C.STATE.on_workspace.append(lambda ws: self.fill_analyses())
-        C.STATE.on_open.append(lambda sha: self.image_changed())
-        C.STATE.on_changed.append(self.check_needs)  # (e.g. a run finished: the notice goes)
+        C.STATE.listen(self, on_workspace=lambda ws: self.fill_analyses(), on_open=lambda sha: self.image_changed(),
+                       on_changed=self.check_needs)  # (e.g. a run finished: the notice goes)  # fmt: skip
 
     # the analyses and their options
     def fill_analyses(self) -> None:
@@ -190,6 +199,8 @@ class MeasureTab(QWidget):
             except RecapError as e:
                 self.status.setText(str(e))
         found.sort(key=lambda a: (a["module"] != "quantify", a["module"], a["analysis"]))
+        if self.only is not None:
+            found = [a for a in found if (a["module"], a["analysis"]) == self.only]
         fits = {}
         if ws is not None and C.STATE.sha:  # which analyses fit the open image's stains
             from recap.modules.manager import ModuleManager
@@ -341,7 +352,7 @@ class MeasureTab(QWidget):
 
         mm = ModuleManager(ws.root)
         base = ws.image_folder(sha) / "modules" / key[0]
-        for used in ("corrected", method_folder_name(mm.spec().pipeline)):
+        for used in ("corrected", method_folder_name(mm.shown())):
             js = base / used / f"{key[1]}.json"
             if js.is_file():
                 try:
@@ -360,9 +371,14 @@ class MeasureTab(QWidget):
             from recap.gui.window import TABS
 
             win.tabs.setCurrentIndex(TABS.index("settings" if fix == "settings" else "masks"))
+        elif fix.startswith("analysis:") and self.only is not None and hasattr(win, "show_analysis"):
+            module, analysis = fix.split(":", 1)[1].split("/")
+            other = win.show_analysis(module, analysis)  # (that analysis, in its own window)
+            other.page.status.setText(f"Save for this image; {self.only[1].replace('_', ' ')} can then run.")
         elif fix.startswith("analysis:"):
             module, analysis = fix.split(":", 1)[1].split("/")
-            i = self.analysis.findData((module, analysis))
+            keys = [self.analysis.itemData(k) for k in range(self.analysis.count())]
+            i = keys.index((module, analysis)) if (module, analysis) in keys else -1
             if i >= 0:
                 self.analysis.setCurrentIndex(i)
                 self.build_form()
@@ -509,6 +525,45 @@ class MeasureTab(QWidget):
         """What was measured, for messages and tests."""
         key = self.analysis.currentData()
         return json.dumps({"analysis": key, "params": self.params()})
+
+
+class AnalysisWindow(QWidget):
+    """One analysis in a window of its own: its options, what it needs, its result for the open image
+    (it follows the active view), saving it for this image or every image."""
+
+    def __init__(self, win, module: str, analysis: str):
+        super().__init__(win, Qt.WindowType.Window)
+        self.win, self.key = win, (module, analysis)
+        self.setWindowTitle(f"recap analysis: {analysis.replace('_', ' ')} ({module})")
+        self.resize(620, 720)
+        lay = QVBoxLayout(self)
+        self.head = QLabel()
+        self.head.setWordWrap(True)
+        lay.addWidget(self.head)
+        self.page = MeasureTab(win, only=self.key)
+        lay.addWidget(self.page, 1)
+        C.STATE.listen(self, on_open=lambda sha: self.show_head())
+        self.page.fill_analyses()
+        self.page.image_changed()
+        self.show_head()
+
+    def closeEvent(self, event):  # noqa: N802 (Qt name)
+        """Its overlay goes from the image with it, and it stops listening (the next Analyses > this
+        analysis makes a new window)."""
+        self.page.clear_overlay()
+        C.forget_window(self)
+        if self.win.analysis_windows.get(self.key) is self:
+            del self.win.analysis_windows[self.key]
+        super().closeEvent(event)
+        if hasattr(self.win, "_apply_tab"):
+            self.win._apply_tab()
+
+    def show_head(self) -> None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        name = ws.image(sha)["image"]["name"] if ws is not None and sha else None
+        module, analysis = self.key
+        where = f" on <b>{name}</b>, the image in the active view" if name else ": open an image"
+        self.head.setText(f"<b>{analysis.replace('_', ' ')}</b> ({module}){where}")
 
 
 def _say_of(widget):

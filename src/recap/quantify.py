@@ -479,11 +479,11 @@ def spot_positions(spots: pd.DataFrame, nuclei: np.ndarray, pixel_size: float | 
 
 # ---- a signal across the whole image (the PI's question: ICP8 across the image) ----------------------
 def vrc_status(labels: np.ndarray, table: pd.DataFrame | None = None, marks: dict | None = None) -> dict[int, bool]:
-    """Each nucleus: VRC+ (True) or VRC- (False), from the per-nucleus table's `infected` column,
+    """Each nucleus: ICP8+ (True) or ICP8- (False), from the per-nucleus table's `icp8_pos` column,
     with a person's marks on a corrected mask taking precedence. Nuclei with neither are left out."""
     out: dict[int, bool] = {}
-    if table is not None and {"label", "infected"} <= set(table.columns):
-        for lab, inf in zip(table["label"], table["infected"], strict=True):
+    if table is not None and {"label", "icp8_pos"} <= set(table.columns):
+        for lab, inf in zip(table["label"], table["icp8_pos"], strict=True):
             if pd.notna(inf):
                 out[int(lab)] = bool(inf) if not isinstance(inf, str) else inf.strip().lower() == "true"
     for lab, v in (marks or {}).items():
@@ -509,24 +509,24 @@ def signal_threshold(signal: np.ndarray, how: str | float = "otsu") -> float:
 
 
 def signal_per_nucleus(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], bg: float = 0.0) -> pd.DataFrame:
-    """Each nucleus: area, mean and integrated signal (background subtracted), and VRC+ or VRC-."""
+    """Each nucleus: area, mean and integrated signal (background subtracted), and ICP8+ or ICP8-."""
     sig = np.asarray(signal, dtype=float) - bg
     lab = np.asarray(labels)
     ids = np.unique(lab[lab > 0])
     if not len(ids):
-        return pd.DataFrame(columns=["label", "area_px", "mean", "integrated", "vrc_pos"])
+        return pd.DataFrame(columns=["label", "area_px", "mean", "integrated", "icp8_pos"])
     area = ndi.sum_labels(np.ones_like(sig), lab, ids)
     total = ndi.sum_labels(sig, lab, ids)
     return pd.DataFrame({
         "label": ids.astype(int), "area_px": area.astype(int), "mean": total / np.maximum(area, 1),
-        "integrated": total, "vrc_pos": [vrc.get(int(i)) for i in ids],
+        "integrated": total, "icp8_pos": [vrc.get(int(i)) for i in ids],
     })  # fmt: skip
 
 
 def signal_summary(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], bg: float = 0.0,
                    threshold: str | float = "otsu") -> dict:  # fmt: skip
     """The whole image: total and mean signal, the positive area, and where the signal is (inside
-    nuclei, inside VRC+ nuclei)."""
+    nuclei, inside ICP8+ nuclei)."""
     sig = np.clip(np.asarray(signal, dtype=float) - bg, 0, None)
     lab = np.asarray(labels)
     total = float(sig.sum())
@@ -538,7 +538,7 @@ def signal_summary(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool],
     per = signal_per_nucleus(signal, labels, vrc, bg)
 
     def mean_of(flag):
-        v = per.loc[per.vrc_pos == flag, "mean"]
+        v = per.loc[per.icp8_pos == flag, "mean"]
         return float(v.mean()) if len(v) else None
 
     return {
@@ -547,18 +547,18 @@ def signal_summary(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool],
         "threshold": thr,
         "positive_area_fraction": float(pos.mean()),
         "fraction_in_nuclei": float(sig[in_nuclei].sum() / total) if total else None,
-        "fraction_in_vrc_pos_nuclei": float(sig[in_pos].sum() / total) if total else None,
+        "fraction_in_icp8_pos_nuclei": float(sig[in_pos].sum() / total) if total else None,
         "fraction_positive_area_in_nuclei": float((pos & in_nuclei).sum() / pos.sum()) if pos.any() else None,
-        "mean_vrc_pos_nuclei": mean_of(True),
-        "mean_vrc_neg_nuclei": mean_of(False),
+        "mean_icp8_pos_nuclei": mean_of(True),
+        "mean_icp8_neg_nuclei": mean_of(False),
         "nuclei": len(per),
-        "vrc_pos_nuclei": int(sum(v for v in vrc.values())),
+        "icp8_pos_nuclei": int(sum(v for v in vrc.values())),
     }
 
 
 def signal_map(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], bg: float = 0.0,
                tile_px: int = 64, threshold: str | float = "otsu") -> pd.DataFrame:  # fmt: skip
-    """The image cut into tiles: each tile's mean signal, positive area, and the nuclei (and VRC+
+    """The image cut into tiles: each tile's mean signal, positive area, and the nuclei (and ICP8+
     nuclei) whose centre lies in it: a map of the signal across the image."""
     sig = np.clip(np.asarray(signal, dtype=float) - bg, 0, None)
     thr = signal_threshold(sig, threshold)
@@ -574,14 +574,14 @@ def signal_map(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], bg:
             n_pos = sum(bool(vrc.get(int(k))) for k in inside.label)
             rows.append({"row": r, "col": c, "y0": y0, "x0": x0, "height": t.shape[0], "width": t.shape[1],
                          "mean": float(t.mean()), "total": float(t.sum()), "positive_fraction": float((t > thr).mean()),
-                         "nuclei": len(inside), "vrc_pos_nuclei": n_pos})  # fmt: skip
+                         "nuclei": len(inside), "icp8_pos_nuclei": n_pos})  # fmt: skip
     return pd.DataFrame(rows)
 
 
 def signal_around(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], bg: float = 0.0,
                   bin_px: float = 5.0, max_px: float = 100.0) -> pd.DataFrame:  # fmt: skip
-    """How the signal falls off with the distance from the nearest VRC+ nucleus, over the whole
-    image: distance_px 0 is inside the VRC+ nuclei; then each ring outside them up to that many
+    """How the signal falls off with the distance from the nearest ICP8+ nucleus, over the whole
+    image: distance_px 0 is inside the ICP8+ nuclei; then each ring outside them up to that many
     pixels away (bin_px wide); mean, n_px."""
     sig = np.asarray(signal, dtype=float) - bg
     lab = np.asarray(labels)
@@ -601,7 +601,7 @@ def signal_around(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], 
 
 
 def falloff_px(profile: pd.DataFrame) -> float | None:
-    """The distance at which the signal has fallen halfway from inside the VRC+ nuclei to its
+    """The distance at which the signal has fallen halfway from inside the ICP8+ nuclei to its
     level far from them (the last quarter of the profile); None if it does not fall."""
     if len(profile) < 4:
         return None
@@ -666,23 +666,23 @@ def cell_types(
     negative: str = "neuron",
 ) -> pd.DataFrame:
     """Each nucleus of a surround() table named `positive` (marker around at least min_surround of
-    it) or `negative`, with its VRC status (vrc_pos: True, False, or None if it has none) and a
-    `group` such as "NPC VRC+" (for overlays and counts)."""
+    it) or `negative`, with its ICP8 status (icp8_pos: True, False, or None if it has none) and a
+    `group` such as "NPC ICP8+" (for overlays and counts)."""
     t = table.copy()
     t["cell_type"] = np.where(t["surround"] >= min_surround, positive, negative)
-    t["vrc_pos"] = pd.Series([vrc.get(int(lb)) for lb in t["label"]], index=t.index, dtype=object)
-    t["group"] = [f"{c} {'VRC+' if v else 'VRC-'}" if v is not None else f"{c} (no VRC call)"
-                  for c, v in zip(t["cell_type"], t["vrc_pos"], strict=True)]  # fmt: skip
+    t["icp8_pos"] = pd.Series([vrc.get(int(lb)) for lb in t["label"]], index=t.index, dtype=object)
+    t["group"] = [f"{c} {'ICP8+' if v else 'ICP8-'}" if v is not None else f"{c} (no ICP8 call)"
+                  for c, v in zip(t["cell_type"], t["icp8_pos"], strict=True)]  # fmt: skip
     return t
 
 
 def cell_type_counts(t: pd.DataFrame, positive: str = "NPC", negative: str = "neuron") -> dict:
-    """VRC+ and VRC- counts of each cell type in a cell_types() table, and their percentages."""
+    """ICP8+ and ICP8- counts of each cell type in a cell_types() table, and their percentages."""
 
     def n(kind: str, v: bool | None = None) -> int:
         sel = t["cell_type"] == kind
         if v is not None:
-            sel &= t["vrc_pos"].map(lambda x: x is not None and not pd.isna(x) and bool(x) == v)
+            sel &= t["icp8_pos"].map(lambda x: x is not None and not pd.isna(x) and bool(x) == v)
         return int(sel.sum())
 
     def pct(a: int, b: int) -> float | None:
@@ -691,14 +691,14 @@ def cell_type_counts(t: pd.DataFrame, positive: str = "NPC", negative: str = "ne
     p, q_ = positive.lower(), negative.lower()
     out = {"nuclei": len(t), p: n(positive), q_: n(negative)}
     for kind, key in ((positive, p), (negative, q_)):
-        out[f"{key}_vrc_pos"], out[f"{key}_vrc_neg"] = n(kind, True), n(kind, False)
-    vrc_pos = out[f"{p}_vrc_pos"] + out[f"{q_}_vrc_pos"]
+        out[f"{key}_icp8_pos"], out[f"{key}_icp8_neg"] = n(kind, True), n(kind, False)
+    icp8_pos = out[f"{p}_icp8_pos"] + out[f"{q_}_icp8_pos"]
     out.update({
         f"pct_{p}": pct(out[p], len(t)),
-        f"pct_vrc_pos_of_{p}": pct(out[f"{p}_vrc_pos"], out[f"{p}_vrc_pos"] + out[f"{p}_vrc_neg"]),
-        f"pct_vrc_pos_of_{q_}": pct(out[f"{q_}_vrc_pos"], out[f"{q_}_vrc_pos"] + out[f"{q_}_vrc_neg"]),
-        f"pct_{p}_of_vrc_pos": pct(out[f"{p}_vrc_pos"], vrc_pos),
-        "no_vrc_call": int(t["vrc_pos"].isna().sum()) if len(t) else 0,
+        f"pct_icp8_pos_of_{p}": pct(out[f"{p}_icp8_pos"], out[f"{p}_icp8_pos"] + out[f"{p}_icp8_neg"]),
+        f"pct_icp8_pos_of_{q_}": pct(out[f"{q_}_icp8_pos"], out[f"{q_}_icp8_pos"] + out[f"{q_}_icp8_neg"]),
+        f"pct_{p}_of_icp8_pos": pct(out[f"{p}_icp8_pos"], icp8_pos),
+        "no_icp8_call": int(t["icp8_pos"].isna().sum()) if len(t) else 0,
     })  # fmt: skip
     return out
 
@@ -765,11 +765,11 @@ def vrc_compartments(
             "largest_of_compartments": round(largest / covered, 4) if covered else None,
             "occupancy": round(covered / max(area, 1), 4),
             "pattern": pattern,
-            "vrc_pos": (vrc or {}).get(int(i)),
+            "icp8_pos": (vrc or {}).get(int(i)),
         })  # fmt: skip
     cols = ["cell_id", "label", "y", "x", "area_px", "signal_mean", "signal_integrated", "compartments",
             "compartment_area_px", "largest_compartment_px", "largest_of_nucleus", "largest_of_compartments",
-            "occupancy", "pattern", "vrc_pos"]  # fmt: skip
+            "occupancy", "pattern", "icp8_pos"]  # fmt: skip
     t = pd.DataFrame(rows, columns=[c for c in cols if c != "cell_id"])
     t.insert(0, "cell_id", np.arange(1, len(t) + 1))
     if pixel_size:
@@ -795,8 +795,8 @@ def compartment_summary(t: pd.DataFrame, threshold: float | None = None) -> dict
         s = t.loc[sel, col].dropna() if len(t) else pd.Series(dtype=float)
         return round(float(s.median()), 4) if len(s) else None
 
-    pos = t["vrc_pos"].map(lambda v: v is True) if len(t) else pd.Series(dtype=bool)
-    out: dict = {"nuclei": len(t), "vrc_pos_nuclei": int(pos.sum()) if len(t) else 0}
+    pos = t["icp8_pos"].map(lambda v: v is True) if len(t) else pd.Series(dtype=bool)
+    out: dict = {"nuclei": len(t), "icp8_pos_nuclei": int(pos.sum()) if len(t) else 0}
     for p in PATTERNS:
         sel = t["pattern"] == p if len(t) else pd.Series(dtype=bool)
         out[f"{p}_nuclei"] = int(sel.sum()) if len(t) else 0

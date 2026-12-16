@@ -27,6 +27,12 @@ def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
         ("assistant", w.show_assistant),
         ("model", lambda: assistant.ModelDialog(w)),
         ("channels", lambda: dialogs.ChannelsDialog(common.STATE.workspace, [sha], w)),
+        ("metadata", lambda: dialogs.MetadataDialog(common.STATE.workspace, [sha], w)),
+        ("metadata table", lambda: dialogs.MetadataGrid(common.STATE.workspace, None, w)),
+        ("home", w.show_home),
+        ("method", w.show_method),
+        ("analysis", lambda: w.show_analysis("quantify", "icp8_signal")),
+        ("compare", lambda: w.show_compare([sha, _open(w, "img2.tif")])),
     ):
         d = make()
         if d is not None and missing(d):

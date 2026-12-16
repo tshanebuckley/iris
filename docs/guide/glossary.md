@@ -23,14 +23,14 @@
 | **deleted images** | Images taken out of the workspace with Delete: their files, outputs and records are moved to `recap-data/deleted/<date_time>/`, so they can be recovered by hand. |
 | **fragments** | Pieces of one nucleus that the model split; recap can rejoin them. |
 | **filters** | Rules that drop outlines that are not whole, in-focus nuclei (focus, roundness, area, border). |
-| **VRC+ / VRC−** | Nuclei with / without detectable viral replication compartments (ICP8). VRC+ nuclei are infected; a VRC− nucleus may still be infected at an earlier stage. |
+| **ICP8+ / ICP8−** | Nuclei with / without detectable viral replication compartments (ICP8). ICP8+ nuclei are infected; an ICP8− nucleus may still be infected at an earlier stage. |
 | **manual count** | Nuclei counted by a person, in Fiji or in the app, stored with their name. |
 | **corrected mask** | recap's outlines for an image after a person fixed them; what training learns from and model versions are compared on. |
 | **tuning** | Trying settings for the steps that need no training (recovery, segmentation thresholds, filters, infection call) and keeping those whose counts come closest to the manual counts. |
 | **F1** | The score of model versions (training, `recap models compare`), 0 to 1: high when recap finds the real nuclei of the corrected masks and adds few extra ones. |
 | **telemetry** | recap's log messages and timings sent to an OpenTelemetry server the lab names (`OTEL_EXPORTER_OTLP_ENDPOINT`); off unless set. |
 | **model version** | A StarDist (or Cellpose) model trained on the workspace's corrected masks: `v1`, `v2`, ... |
-| **Raw image / Masks tabs** | Looking at an image in the app: every channel of the file (with thresholding), or the saved mask over the stains with VRC+ and VRC− apart. |
+| **Raw image / Masks tabs** | Looking at an image in the app: every channel of the file (with thresholding), or the saved mask over the stains with ICP8+ and ICP8− apart. |
 | **Count / Fix outlines / Settings tabs** | The ways to work on an image in the app: count by hand, correct recap's outlines, or adjust settings with a live preview (Guided mode for recap's own method; a module's method shows its own settings). With `recap gui --napari` the first two are *Manual mode* and the third is *Guided mode*. |
 | **adjusted view** | The image as recap sees it (DAPI blue, ICP8 green, normalised), used for counting in Fiji. |
 | **QC flags** | Warnings per image (saturation, blur, few nuclei...) in the last column of the table and the image summary. |
@@ -38,14 +38,14 @@
 | **analysis** | Something a module computes from an image's results (numbers, a table), saved in the image's `modules/` folder. Never changes recap's counts. |
 | **counting method** | A way of counting an image: recap's own (`hsv1-nuclei`) or a module's pipeline (`module` or `module:pipeline`). An image can be counted by several; each keeps its own results ([US-47](09-modules-and-assistant.md#us-47-count-with-several-methods-and-compare-them)). |
 | **active method** | The counting method the app shows and `recap run` uses unless told otherwise (top bar > Method; `pipeline:` in recap-modules.yaml). |
-| **VRC mark** | A person's VRC+ or VRC- for one nucleus of a corrected mask; it wins over recap's call ([US-48](03-first-pass.md#us-48-mark-nuclei-vrc-or-vrc--in-a-corrected-mask)). |
+| **ICP8 mark** | A person's ICP8+ or ICP8- for one nucleus of a corrected mask; it wins over recap's call ([US-48](03-first-pass.md#us-48-mark-nuclei-icp8-or-icp8--in-a-corrected-mask)). |
 | **recap-modules.yaml, recap-modules.lock** | The modules a workspace uses (and version ranges) / the exact versions, commits and content hashes recap locked, so a run can be repeated with the same code. A copy of the lock goes into each run folder. |
 | **.recapmod file** | A module packed as one file (with its hash), to share without GitHub or internet. |
 | **release** | A version of a module (`1.2.0`): tests pass, then a commit and a git tag `v1.2.0`. |
 | **assistant** | An AI you chat with in recap: the built-in model by default, or Claude, Microsoft 365 Copilot, Azure OpenAI, OpenAI, Gemini, Ollama. It works through recap's functions and asks before changing anything. |
-| **VRC (viral replication compartment)** | The place in an infected nucleus where HSV-1 replicates its DNA, seen as ICP8 staining: early on as scattered **puncta**, later as one large compartment. recap calls a nucleus VRC+ when enough of it is ICP8-positive, and `quantify / vrc_per_nucleus` says which of the two patterns each nucleus shows ([US-58](10-measure-notebooks-and-ai-apps.md#us-58-see-what-the-icp8-looks-like-in-each-infected-nucleus)). |
+| **VRC (viral replication compartment)** | The place in an infected nucleus where HSV-1 replicates its DNA, seen as ICP8 staining: early on as scattered **puncta**, later as one large compartment. recap calls a nucleus ICP8+ when enough of it is ICP8-positive, and `quantify / vrc_per_nucleus` says which of the two patterns each nucleus shows ([US-58](10-measure-notebooks-and-ai-apps.md#us-58-see-what-the-icp8-looks-like-in-each-infected-nucleus)). |
 | **ND2** | The file Nikon's NIS-Elements writes. recap reads .nd2 files like TIFFs ([US-57](10-measure-notebooks-and-ai-apps.md#us-57-count-nuclei-in-nikon-nd2-files)). |
-| **NPC** | Neural progenitor cell: in recap (module npc-neurons), a nucleus that the marker channel (Vimentin) surrounds. Every other nucleus is counted as a **neuron** ([US-56](10-measure-notebooks-and-ai-apps.md#us-56-count-vrc-and-vrc--npcs-and-neurons)). |
+| **NPC** | Neural progenitor cell: in recap (module npc-neurons), a nucleus that the marker channel (Vimentin) surrounds. Every other nucleus is counted as a **neuron** ([US-56](10-measure-notebooks-and-ai-apps.md#us-56-count-icp8-and-icp8--npcs-and-neurons)). |
 | **built-in model** | The open AI model (Qwen3.5-4B, Apache 2.0) that runs on your computer, so the assistant works offline and nothing leaves the computer. A 3 GB file, installed once ([US-46](09-modules-and-assistant.md#us-46-use-the-assistant-without-internet-the-built-in-model)). It runs on the graphics card when llama.cpp's GPU build is installed ([US-55](09-modules-and-assistant.md#us-55-run-the-built-in-model-on-the-graphics-card)), else on the processor. |
 | **colocalization** | Whether two channels' signals occur in the same place: *pixel-based* (do intensities go together: Pearson, Manders) or *object-based* (do A's spots or objects sit on B's). [US-49](10-measure-notebooks-and-ai-apps.md#us-49-count-spots-and-measure-colocalization-or-localization). |
 | **N/C ratio** | A signal's mean in the nucleus over its mean in a ring of cytoplasm around it, after background ([US-49](10-measure-notebooks-and-ai-apps.md#us-49-count-spots-and-measure-colocalization-or-localization)). |

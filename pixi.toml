@@ -58,6 +58,19 @@ recap = { path = ".", editable = true }
 # dask metapackage (distributed, bokeh and more, about 100 MB in every bundle), the wheel only
 # dask's core.
 nd2 = ">=0.10"
+# The phone link (recap.phone_link): a phone app sends an image's metadata over Bluetooth after
+# scanning a QR code recap shows. bleak is the desktop's Bluetooth, segno draws the QR code.
+bleak = ">=3,<4"               # the desktop's Bluetooth (major versions change its API: upgrade on purpose)
+segno = ">=1.6"
+
+# lablink is the link itself (https://github.com/tshanebuckley/lablink): its wheels are on its
+# GitHub releases, one per system. To upgrade, change the version in all three addresses.
+[target.win-64.pypi-dependencies]
+lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-win_amd64.whl" }
+[target.osx-arm64.pypi-dependencies]
+lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-macosx_11_0_arm64.whl" }
+[target.linux-64.pypi-dependencies]
+lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" }
 
 # Fiji (opened for counting): set it per user with `pixi run recap fiji set /path/to/Fiji.app`
 # and validate with `pixi run recap fiji check`. To pin one location for everyone using this

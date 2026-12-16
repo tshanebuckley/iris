@@ -12,7 +12,7 @@ def test_classical_run(write_config, synth_dir):
     cfg = write_config(BASE)
     assert run_cli("run", cfg).exit_code == 0
     s = summary(synth_dir).iloc[0]
-    assert (s.n_nuclei, s.n_infected) == (4, 1)
+    assert (s.n_nuclei, s.n_icp8_pos) == (4, 1)
     (run,) = runs(synth_dir)  # processed/runs/<date>/: the run's own files
     for pattern in ("run_log_*.yaml", "final_config_*.yaml", "image_summary_*.csv", "run_*.log"):
         assert list(run.glob(pattern)), pattern

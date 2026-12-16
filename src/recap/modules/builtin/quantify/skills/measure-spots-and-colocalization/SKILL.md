@@ -20,17 +20,17 @@ channel holds which stain (the workspace overview, or ask) before choosing.
 | Do objects of A sit on or next to objects of B? | `object_colocalization` | channel_a, channel_b, objects (spots or otsu), max_distance_px, randomizations |
 | Is a signal nuclear or cytoplasmic? | `localization` | channel, ring_px |
 | How does a signal change from the nucleus outwards? | `radial_profile` | channel, ring_px, bin_px |
-| How much ICP8 per nucleus (VRC+ vs VRC-) and in the whole image; how much is inside nuclei? | `icp8_signal` | channel (default icp8), threshold (otsu or a number) |
+| How much ICP8 per nucleus (ICP8+ vs ICP8-) and in the whole image; how much is inside nuclei? | `icp8_signal` | channel (default icp8), threshold (otsu or a number) |
 | Where is the ICP8 in the image (a map)? | `icp8_map` | tile_px |
-| How far does ICP8 reach from the infected (VRC+) nuclei? | `icp8_around_infected` | bin_px, max_px |
+| How far does ICP8 reach from the infected (ICP8+) nuclei? | `icp8_around_infected` | bin_px, max_px |
 | What does the ICP8 look like in each nucleus: one replication compartment (VRC) or scattered puncta? How big is it? | `vrc_per_nucleus` | channel, threshold (recap, otsu, triangle, a number), min_area_px, vrc_fraction, dominance, pixel_size |
 
 `vrc_per_nucleus` gives one row per nucleus, with `cell_id` (1, 2, 3 ... per image) to refer to a
 cell by: its area, its ICP8 (mean and integrated, background subtracted), the compartments the
 ICP8 forms inside it (`compartments`, `compartment_area_px`, `largest_compartment_px`,
-`occupancy`), `pattern` (vrc / puncta / none) and recap's own `vrc_pos`. Its default threshold,
+`occupancy`), `pattern` (vrc / puncta / none) and recap's own `icp8_pos`. Its default threshold,
 `recap`, uses the workspace's own ICP8-positive level (`normalization.vrc_range` and
-`measurement.vrc_threshold`), so the patterns agree with the VRC+ counts; with `pixel_size` (or
+`measurement.vrc_threshold`), so the patterns agree with the ICP8+ counts; with `pixel_size` (or
 an image that records one) the areas are also in square micrometres. Report counts of each
 pattern, and say which threshold was used when it is not `recap`.
 
@@ -40,17 +40,17 @@ minus nucleus.
 
 ## The lab's standard question
 
-Count the nuclei, count the infected (VRC+) ones, and measure the ICP8 signal across the image:
+Count the nuclei, count the infected (ICP8+) ones, and measure the ICP8 signal across the image:
 run the images (recap's counting), then `icp8_signal` on every image (its numbers: total, mean,
-positive_area_fraction, fraction_in_nuclei, fraction_in_vrc_pos_nuclei, mean_vrc_pos_nuclei,
-mean_vrc_neg_nuclei); `icp8_map` and `icp8_around_infected` when the person asks where the signal
+positive_area_fraction, fraction_in_nuclei, fraction_in_icp8_pos_nuclei, mean_icp8_pos_nuclei,
+mean_icp8_neg_nuclei); `icp8_map` and `icp8_around_infected` when the person asks where the signal
 is. The Results notebook shows them by batch.
 
 ## Good practice (say these when they matter)
 
 - **ICP8 across the image**: compare images only at the same exposure and settings; the
   positive area depends on the threshold (Otsu per image unless a number is given: give one number
-  for a whole experiment); VRC+ / VRC- come from recap's call or a person's marks on a corrected
+  for a whole experiment); ICP8+ / ICP8- come from recap's call or a person's marks on a corrected
   mask.
 
 - **Pixel colocalization**: report Pearson (correlation) and Manders M1/M2 (co-occurrence)

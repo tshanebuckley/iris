@@ -1,6 +1,6 @@
 # The example workspace's settings (recap.yaml): every image in this folder.
 # Put Experiment_Hippoc_org_day_79_Acute_VimentinR_ICP8_G.tif here (8-bit RGB export,
-# 1392 x 1040 px, 0.203 um/px). Result: 472 nuclei, 248 VRC+ (manual count 472).
+# 1392 x 1040 px, 0.203 um/px). Result: 472 nuclei, 248 ICP8+ (manual count 472).
 # Batch and single-image settings, once saved, are added at the end (batches:, images:).
 input:
   dapi_channel: 2          # blue
@@ -28,3 +28,5 @@ filters:
   border_max_missing: 0.15 # ... but keep border nuclei estimated <= 15% clipped
 output:
   directory: results
+metadata:                  # facts about the images (any fields); a batch or image can add its own
+  organoid_age_days: 79

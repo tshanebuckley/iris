@@ -3,8 +3,8 @@ and one side panel with six tabs.
 
     Images        the workspace, its images, running recap, batches, adding images (main_panel.py)
     Raw image     every channel, its colour and brightness; thresholding and watershed (channelview.py)
-    Masks         the mask over the channels: VRC+ / VRC- on or off, outlines or the nuclei only
-    Count         click = VRC-, Shift+click = VRC+, right-click = remove; totals, undo, save
+    Masks         the mask over the channels: ICP8+ / ICP8- on or off, outlines or the nuclei only
+    Count         click = ICP8-, Shift+click = ICP8+, right-click = remove; totals, undo, save
     Fix outlines  draw a missed nucleus, delete, split with a line, merge two; undo, save
     Settings      Guided mode: the image's settings with a live preview (guided.py)
 
@@ -25,7 +25,6 @@ from qtpy.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
-    QDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -64,24 +63,40 @@ from recap.gui.results import MEASURE_PREFIX
 
 TITLE = "recap"
 EXTRAS = {  # layers without a layer list: a checkbox each, shown only in these tabs
-    "excluded nuclei": ("images", "outlines"),
+    "nuclei": ("images", "outlines", "run", "statistics"),  # the nucleus mask's outlines
+    "VRC": ("images", "outlines", "run", "statistics"),  # the VRC mask (filled)
+    "excluded nuclei": ("images", "outlines", "run", "statistics"),
     "recovered (DAPI + ICP8)": ("settings",),
     "preview: excluded": ("settings",),
 }
-TABS = ("images", "raw", "masks", "count", "outlines", "settings", "measure")
-TAB_LABELS = ("Images", "Raw image", "Masks", "Count", "Fix outlines", "Settings", "Measure")
+# the pages, in the order of the work on one image (recap.workflow); "masks" is a view, not a step
+TABS = ("images", "raw", "count", "settings", "run", "outlines", "masks", "statistics")
+TAB_LABELS = ("1 Images", "2 Channels", "3 Count", "4 Settings", "5 Run", "6 Adjust masks", "View masks",
+              "7 Statistics")  # fmt: skip
+STEP_TAB = {
+    "images": "images",
+    "channels": "raw",
+    "count": "count",
+    "settings": "settings",
+    "run": "run",
+    "masks": "outlines",
+    "statistics": "statistics",
+}  # (workflow step -> its page)
 COUNT_LAYER = "count"
 DRAW_LAYER = "drawing"
-MARK_LAYER = "VRC marks"  # (Fix outlines: a person's VRC+ / VRC- marks)
-COLOURS = {0: "deepskyblue", 1: "orange"}  # VRC-, VRC+
+VRC_LAYER = "VRC"  # the VRC mask: each nucleus's VRC, filled
+SHOWN_BY_DEFAULT = ("nuclei", "VRC")  # (the other extras start hidden)
+MARK_LAYER = "ICP8 marks"  # (Fix outlines: a person's ICP8+ / ICP8- marks)
+COLOURS = {0: "deepskyblue", 1: "orange"}  # ICP8-, ICP8+
 HELP = {
     "images": "Double-click an image to open it.   Zoom: scroll · Pan: drag",
     "raw": "Every channel of the file · Zoom: scroll · Pan: drag",
     "masks": "The saved mask over the channels · Zoom: scroll · Pan: drag",
-    "count": "Click = VRC- · Shift+click = VRC+ · Right-click = remove · Ctrl+Z = undo · Zoom: scroll · Pan: drag",
+    "count": "Click = ICP8- · Shift+click = ICP8+ · Right-click = remove · Ctrl+Z = undo · Zoom: scroll · Pan: drag",
     "outlines": "Choose a tool on the right · Ctrl+Z = undo · Zoom: scroll · Pan: drag (except while drawing)",
-    "settings": "Change a setting and the outlines update · VRC+ magenta, VRC- cyan · Zoom: scroll · Pan: drag",
-    "measure": "Choose an analysis and its options, then Measure this image · Zoom: scroll · Pan: drag",
+    "settings": "Change a setting and the outlines update · ICP8+ magenta, ICP8- cyan · Zoom: scroll · Pan: drag",
+    "run": "Count the open image, then look at its masks · Zoom: scroll · Pan: drag",
+    "statistics": "The image's numbers from each source it has · Zoom: scroll · Pan: drag",
 }
 
 
@@ -136,8 +151,8 @@ class CountTab(QWidget):
         self.edit = CountEdit()
         lay = QVBoxLayout(self)
         how = QLabel(
-            "<b>Click</b> a nucleus: VRC- (<span style='color:deepskyblue'>blue</span>)<br>"
-            "<b>Shift+click</b>: VRC+ (<span style='color:orange'>orange</span>)<br>"
+            "<b>Click</b> a nucleus: ICP8- (<span style='color:deepskyblue'>blue</span>)<br>"
+            "<b>Shift+click</b>: ICP8+ (<span style='color:orange'>orange</span>)<br>"
             "<b>Right-click</b> a point: remove it<br>"
             "recap's outlines are hidden while you count."
         )
@@ -159,7 +174,7 @@ class CountTab(QWidget):
         self.resume.hide()
         lay.addWidget(self.resume)
         fiji = QPushButton("Count this image in Fiji instead")
-        fiji.setToolTip("Opens the image in Fiji with the Multi-point tool (counter 0 = VRC-, 1 = VRC+); "
+        fiji.setToolTip("Opens the image in Fiji with the Multi-point tool (counter 0 = ICP8-, 1 = ICP8+); "
                         "the count is imported when you press Done counting there")  # fmt: skip
         fiji.clicked.connect(lambda: self.win.images.count_in_fiji(C.STATE.sha))
         lay.addWidget(fiji)
@@ -235,13 +250,13 @@ class CountTab(QWidget):
         mc = save_count(C.STATE.workspace, C.STATE.sha, self.edit.for_saving(), name, "recap")
         self.saved_points = list(self.edit.points)
         C.STATE.changed()
-        self.win.say(f"Count saved: {mc.nuclei} nuclei, {mc.infected} VRC+, by {mc.counted_by}.")
+        self.win.say(f"Count saved: {mc.nuclei} nuclei, {mc.icp8_pos} ICP8+, by {mc.counted_by}.")
         return True
 
     def show_totals(self) -> None:
         neg, pos = self.edit.totals
-        self.totals.setText(f"<span style='color:deepskyblue'>VRC- {neg}</span> &nbsp; "
-                            f"<span style='color:orange'>VRC+ {pos}</span> &nbsp; total {neg + pos}")  # fmt: skip
+        self.totals.setText(f"<span style='color:deepskyblue'>ICP8- {neg}</span> &nbsp; "
+                            f"<span style='color:orange'>ICP8+ {pos}</span> &nbsp; total {neg + pos}")  # fmt: skip
 
     def redraw(self) -> None:
         pts = self.edit.points
@@ -268,10 +283,16 @@ class OutlinesTab(QWidget):
         "split": ("Split", "Drag a line across two nuclei that were joined."),
         "merge": ("Merge", "Click one piece, then the other piece of the same nucleus."),
         "vrc": (
-            "VRC+ / VRC-",
-            "Click a nucleus to mark it VRC+, Shift+click to mark it VRC-, right-click to clear your mark "
-            "(then recap's call counts). Marked nuclei show a dot: orange VRC+, blue VRC-.",
+            "ICP8+ / ICP8-",
+            "Click a nucleus to mark it ICP8+, Shift+click to mark it ICP8-, right-click to clear your mark "
+            "(then recap's call counts). Marked nuclei show a dot: orange ICP8+, blue ICP8-.",
         ),
+        "draw_vrc": (
+            "Draw VRC",
+            "Drag around the replication compartment inside a nucleus: what lies inside that nucleus becomes its "
+            "VRC, replacing the one it had (one VRC per nucleus). The nucleus is then VRC+.",
+        ),
+        "delete_vrc": ("Delete VRC", "Click a nucleus to take its VRC away: the nucleus is then VRC-."),
     }
 
     def __init__(self, win: RecapWindow):
@@ -303,12 +324,35 @@ class OutlinesTab(QWidget):
         row = QHBoxLayout()
         undo = QPushButton("Undo")
         undo.clicked.connect(self.undo)
-        save = QPushButton("Save corrected mask")
-        save.setToolTip("Corrected masks are the reference for tuning and training")
-        save.clicked.connect(self.save)
+        undo.setToolTip("Take back the last change (Ctrl+Z)")
+        save = QPushButton("Save draft")
+        save.setToolTip("Keep the corrected mask without using it yet: statistics, analyses and training go on "
+                        "using the last approved masks until you approve it")  # fmt: skip
+        save.clicked.connect(lambda: self.save(approve=False))
+        approve = QPushButton("Save and approve")
+        approve.setToolTip("Save the corrected mask and approve it: statistics and analyses use it from now on, and "
+                           "it becomes a reference for tuning and training")  # fmt: skip
+        approve.clicked.connect(lambda: self.save(approve=True))
         row.addWidget(undo)
         row.addWidget(save)
+        row.addWidget(approve)
         lay.addLayout(row)
+        row = QHBoxLayout()
+        self.review = QLabel()
+        self.review.setWordWrap(True)
+        row.addWidget(self.review, 1)
+        self.approve_btn = QPushButton("Approve as they are")
+        self.approve_btn.setToolTip("The masks are right without (further) changes: approve the saved draft, or the "
+                                    "automatic masks if nothing was corrected")  # fmt: skip
+        self.approve_btn.clicked.connect(self.approve)
+        row.addWidget(self.approve_btn)
+        self.withdraw_btn = QPushButton("Withdraw approval")
+        self.withdraw_btn.setToolTip("Take the approval back: an approved correction becomes a draft again (the "
+                                     "automatic masks are used); approved automatic masks: not reviewed")  # fmt: skip
+        self.withdraw_btn.clicked.connect(self.withdraw)
+        row.addWidget(self.withdraw_btn)
+        lay.addLayout(row)
+        C.STATE.on_changed.append(self.show_review)
         tip = QLabel("Correct the whole image, not only the obvious mistakes: anything left wrong teaches "
                      "tuning and training the wrong thing.")  # fmt: skip
         tip.setWordWrap(True)
@@ -324,21 +368,27 @@ class OutlinesTab(QWidget):
     def mask_layer(self):
         return next((ly for ly in self.viewer.layers if _is_mask(ly.name)), None)
 
+    def vrc_layer(self):
+        return next((ly for ly in self.viewer.layers if ly.name == VRC_LAYER), None)
+
     def image_opened(self, sha: str) -> None:
         layer = self.mask_layer()
         self.saved_labels = np.array(layer.data, copy=True) if layer is not None else None
         try:
-            info = C.STATE.workspace.corrected_mask(sha) if C.STATE.workspace is not None and sha else None
+            info = C.STATE.workspace.corrected_mask(sha, drafts=True) if C.STATE.workspace and sha else None
         except RecapError:  # (an image that was just deleted)
             info = None
         self.saved_marks = dict(info["vrc"]) if info and layer is not None and _is_edited(layer.name) else {}
-        self.edit = OutlineEdit(layer.data, self.saved_marks) if layer is not None else None
+        vrc = self.vrc_layer()
+        self.saved_vrc = np.array(vrc.data, copy=True) if vrc is not None and layer is not None else None
+        self.edit = OutlineEdit(layer.data, self.saved_marks, self.saved_vrc) if layer is not None else None
         self._first = None
         self.show_state()
         self.show_marks()
+        self.show_review()
 
     def show_marks(self) -> None:
-        """A dot on each nucleus the person marked: orange VRC+, blue VRC-."""
+        """A dot on each nucleus the person marked: orange ICP8+, blue ICP8-."""
         from scipy import ndimage as ndi
 
         marks = self.edit.current_marks() if self.edit is not None else {}
@@ -368,6 +418,8 @@ class OutlinesTab(QWidget):
             self.saved_labels is None
             or not np.array_equal(self.edit.labels, self.saved_labels)
             or self.edit.current_marks() != getattr(self, "saved_marks", {})
+            or (getattr(self, "saved_vrc", None) is not None and not np.array_equal(self.edit.vrc, self.saved_vrc))
+            or (getattr(self, "saved_vrc", None) is None and bool(self.edit.vrc.any()))
         )
 
     def set_tool(self, tool: str) -> None:
@@ -378,22 +430,32 @@ class OutlinesTab(QWidget):
 
     def drags(self) -> bool:
         """The tool uses dragging (so dragging must not pan the image)."""
-        return self.tool in ("draw", "split")
+        return self.tool in ("draw", "split", "draw_vrc")
 
     def show_state(self) -> None:
         if self.edit is None:
-            self.state.setText("No outlines for this image yet: run it first (Images > Run selected).")
+            self.state.setText("No outlines for this image yet: run it first (step 5 Run).")
         else:
             m = self.edit.current_marks()
-            marked = f"  ·  marked VRC+ {sum(m.values())}, VRC- {len(m) - sum(m.values())}" if m else ""
+            marked = f"  ·  marked ICP8+ {sum(m.values())}, ICP8- {len(m) - sum(m.values())}" if m else ""
             self.state.setText(
-                f"{self.edit.n_nuclei} nuclei{marked}" + ("  ·  <b>unsaved changes</b>" if self.edit.changed else "")
+                f"{self.edit.n_nuclei} nuclei, {self.edit.n_vrc()} with a VRC{marked}"
+                + ("  ·  <b>unsaved changes</b>" if self.edit.changed else "")
             )
 
     def _update(self) -> None:
         layer = self.mask_layer()
         if layer is not None and self.edit is not None:
+            self.edit.tidy_vrc()  # (a VRC goes with its nucleus)
             layer.data = self.edit.labels
+            vrc = self.vrc_layer()
+            if vrc is not None:
+                vrc.data = self.edit.vrc
+            elif self.edit.vrc.any():  # (the first VRC of an image that had none)
+                from recap.gui.channelview import one_colour
+
+                one_colour(self.viewer.add_labels(self.edit.vrc, name=VRC_LAYER, opacity=0.45), "orange")
+                self.win._apply_tab()
         self.show_state()
         self.show_marks()
 
@@ -406,8 +468,8 @@ class OutlinesTab(QWidget):
             layer.mode = "pan_zoom"
 
     def finish(self, start, path, moved: bool, modifiers: tuple = (), button: int = 1) -> None:
-        """A click (moved=False) or a drag along path, with the current tool (VRC marks: Shift for
-        VRC-, the right button to clear)."""
+        """A click (moved=False) or a drag along path, with the current tool (ICP8 marks: Shift for
+        ICP8-, the right button to clear)."""
         self.show_path([])
         if self.edit is None:
             return self.win.say("No outlines to edit: run this image first.")
@@ -421,12 +483,22 @@ class OutlinesTab(QWidget):
         elif self.tool == "delete" and not moved:
             if not self.edit.delete_at(y, x):
                 self.win.say("Click inside an outline to delete it.")
+        elif self.tool == "draw_vrc" and moved:
+            lab = self.edit.draw_vrc(np.asarray(path))
+            self.win.say("VRC drawn: that nucleus is VRC+." if lab else "Nothing drawn: drag inside a nucleus.")
+        elif self.tool == "delete_vrc" and not moved:
+            if not self.edit.delete_vrc(y, x):
+                self.win.say("Click a nucleus that has a VRC.")
+            else:
+                self.win.say("VRC removed: that nucleus is VRC-.")
         elif self.tool == "vrc" and not moved:
             vrc = None if button == 2 else ("Shift" not in modifiers)
             lab = self.edit.mark(y, x, vrc)
             if lab is None:
                 return self.win.say("Click inside an outline.")
-            self.win.say({True: "Marked VRC+.", False: "Marked VRC-.", None: "Mark cleared: recap's call counts."}[vrc])
+            self.win.say(
+                {True: "Marked ICP8+.", False: "Marked ICP8-.", None: "Mark cleared: recap's call counts."}[vrc]
+            )
         elif self.tool == "merge" and not moved:
             lab = self.edit.label_at(y, x)
             if not lab:
@@ -447,21 +519,54 @@ class OutlinesTab(QWidget):
         """Back to the mask as it was saved (or as recap made it)."""
         if self.saved_labels is None:
             return
-        self.edit = OutlineEdit(self.saved_labels, getattr(self, "saved_marks", {}))
+        self.edit = OutlineEdit(self.saved_labels, getattr(self, "saved_marks", {}), getattr(self, "saved_vrc", None))
         self._first = None
         self._update()
         self.show_path([])
 
-    def save(self) -> bool:
-        """Save the corrected mask; False if nothing was saved."""
+    def show_review(self) -> None:
+        """Where the image's masks stand: approved, a draft waiting, or not reviewed."""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            self.review.setText("")
+            for b in (self.approve_btn, self.withdraw_btn):
+                b.setEnabled(False)
+            return
+        try:
+            r = ws.review(sha)
+        except RecapError:
+            return
+        ok = r["state"] == "approved" and not r["draft"]
+        self.review.setText(f"<span style='color:{'#7bc67b' if ok else '#e8a33d'}'>Masks {r['text']}</span>")
+        self.approve_btn.setEnabled(r["state"] != "not run" and not ok)
+        self.withdraw_btn.setEnabled(r["state"] == "approved")
+
+    def approve(self) -> None:
+        from recap.gui.steps import approve_masks
+
+        approve_masks(self.win, self)
+
+    def withdraw(self) -> None:
+        try:
+            said = C.STATE.workspace.withdraw_approval(C.STATE.sha)
+        except RecapError as e:
+            return self.win.say(str(e))
+        C.STATE.changed()
+        self.win.say(said + ".")
+
+    def save(self, approve: bool = True) -> bool:
+        """Save the corrected mask (approve=False: as a draft, not used yet); False if nothing was saved."""
         if C.STATE.sha is None or self.edit is None:
             return False
         name = C.counter_name(self)
         if name is None:
             return False
         marks = self.edit.current_marks()
-        path = C.STATE.workspace.save_mask(C.STATE.sha, self.edit.labels, edited_by=name, vrc=marks)
+        self.edit.tidy_vrc()
+        path = C.STATE.workspace.save_mask(C.STATE.sha, self.edit.labels, edited_by=name, vrc=marks, approve=approve,
+                                           vrc_labels=self.edit.vrc)  # fmt: skip
         self.saved_labels = self.edit.labels.copy()
+        self.saved_vrc = self.edit.vrc.copy()
         self.saved_marks = marks
         self.edit.changed = False
         layer = self.mask_layer()
@@ -469,8 +574,12 @@ class OutlinesTab(QWidget):
             layer.name = "nuclei (edited)"
         C.STATE.changed()
         self.show_state()
-        extra = f", with {len(marks)} VRC mark(s)" if marks else ""
-        self.win.say(f"Saved {path.name}{extra}: a reference for training the model.")
+        extra = f", with {len(marks)} ICP8 mark(s)" if marks else ""
+        if approve:
+            self.win.say(f"Saved and approved {path.name}{extra}: statistics and analyses use it, and it is a "
+                         "reference for training the model.")  # fmt: skip
+        else:
+            self.win.say(f"Saved {path.name}{extra} as a draft: not used until it is approved.")
         return True
 
 
@@ -501,6 +610,10 @@ class ViewBox(QGroupBox):
     def locked(self) -> bool:
         return self.lock.isChecked()
 
+    def on(self, name: str) -> bool:
+        """Whether an extra layer (the nucleus mask, the VRC mask, excluded nuclei...) is switched on."""
+        return self.extra_on.get(name, name in SHOWN_BY_DEFAULT)
+
     def image_opened(self) -> None:
         for b in self.boxes:
             b.deleteLater()
@@ -520,8 +633,10 @@ class ViewBox(QGroupBox):
             self.base[layer.name] = tuple(layer.contrast_limits)
         for name in EXTRAS:
             box = QCheckBox(name.replace("preview: ", "preview "))
-            box.setChecked(self.extra_on.get(name, False))
-            box.setToolTip(f"Shown in the {' and '.join(EXTRAS[name])} tab(s)")
+            box.setChecked(self.on(name))
+            box.setToolTip({"nuclei": "The nucleus mask: outlines, ICP8+ magenta and ICP8- cyan",
+                            "VRC": "The VRC mask: each nucleus's replication compartment, filled orange"}
+                           .get(name, f"Shown in the {' and '.join(EXTRAS[name])} tab(s)"))  # fmt: skip
             box.toggled.connect(lambda on, n=name: (self.extra_on.__setitem__(n, on), self.win._apply_tab()))
             self.lay.addWidget(box)
             self.boxes.append(box)
@@ -566,6 +681,7 @@ class RecapWindow(QMainWindow):
         from napari.components import ViewerModel
 
         self.setWindowTitle(TITLE)
+        self.home = None  # the main menu (recap.gui.home), when the app runs with one
         self.viewer = viewer if viewer is not None else ViewerModel(title=TITLE)
         self.asker = C.Asker(self)
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -580,6 +696,12 @@ class RecapWindow(QMainWindow):
         top.layout().setContentsMargins(0, 0, 0, 0)
         self.top_bar = sideways(top)
         l_lay.addWidget(self.top_bar)
+        from recap.gui.lightview import ImageTray
+
+        self.tray = ImageTray()  # the open images; the active view shows the marked one
+        self.tray.activated.connect(self._goto)
+        self.tray.compare.connect(self.show_compare)
+        l_lay.addWidget(self.tray)
         image_area = QWidget()
         i_lay = QVBoxLayout(image_area)
         i_lay.setContentsMargins(0, 0, 0, 0)
@@ -605,6 +727,7 @@ class RecapWindow(QMainWindow):
         self.guided = GuidedPage(self.viewer)
         self.images = RecapPanel(self.viewer, modes=False, guided=self.guided)
         self.images.confirm_leave = self.confirm_leave
+        self.images.tray = self.tray
         self.guided.channels_changed.connect(self._channels_changed)
         from recap.gui.method_settings import SettingsTab
 
@@ -618,6 +741,11 @@ class RecapWindow(QMainWindow):
         self.history_btn.setToolTip("Every message of this session, with its time")
         self.history_btn.setAutoRaise(True)
         self.history_btn.clicked.connect(self.show_history)
+        self.next_btn = QPushButton("")
+        self.next_btn.setToolTip("Go to the next step still to do for the open image")
+        self.next_btn.clicked.connect(self.go_next)
+        self.next_btn.setVisible(False)
+        msg_row.addWidget(self.next_btn, 0, Qt.AlignmentFlag.AlignTop)
         msg_row.addWidget(self.history_btn, 0, Qt.AlignmentFlag.AlignTop)
         r_lay.addLayout(msg_row)
         self.tabs = QTabWidget()
@@ -626,10 +754,38 @@ class RecapWindow(QMainWindow):
         self.raw = ChannelPage(self.viewer, "raw", on_new_window=lambda: self.page_window("raw"))
         self.masks = ChannelPage(self.viewer, "masks", on_new_window=lambda: self.page_window("masks"))
         self.page_windows: list = []
-        from recap.gui.results import MeasureTab
+        self.method_windows: dict = {}  # method id -> MethodWindow
+        self.analysis_windows: dict = {}  # (module, analysis) -> AnalysisWindow
+        self.compare_windows: list = []
+        from recap.gui.steps import RunPage, StatisticsPage
 
-        self.measure = MeasureTab(self)
-        pages = (self.images, self.raw, self.masks, self.count, self.outlines, self.settings, self.measure)
+        self.run_page = RunPage(self)
+        self.statistics = StatisticsPage(self)
+        self.channels_page = QWidget()  # step 2: the image's channels as they are, and naming them
+        c_lay = QVBoxLayout(self.channels_page)
+        c_lay.setContentsMargins(0, 0, 0, 0)
+        c_row = QHBoxLayout()
+        for label, fn, tip in (
+            ("Set channels...", lambda: self._for_open(self.images.set_channels),
+             "Say which channel holds DAPI, ICP8 and the other stains of the open image (or its batch, or all)"),
+            ("Set metadata...", lambda: self._for_open(self.images.set_metadata),
+             "Record what is known about the open image: viral strain, MOI, organoid age, any field"),
+        ):  # fmt: skip
+            b = QPushButton(label)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            c_row.addWidget(b)
+        self.channels_ok_btn = QPushButton("Channels are right")
+        self.channels_ok_btn.setToolTip("Say that each stain of the open image is in the channel its settings name: "
+                                        "Count, Settings and Run open then")  # fmt: skip
+        self.channels_ok_btn.clicked.connect(self.confirm_channels)
+        c_row.addWidget(self.channels_ok_btn)
+        self.channels_state = QLabel("")
+        c_row.addWidget(self.channels_state, 1)
+        c_lay.addLayout(c_row)
+        c_lay.addWidget(self.raw, 1)
+        pages = (self.images, self.channels_page, self.count, self.settings, self.run_page, self.outlines,
+                 self.masks, self.statistics)  # fmt: skip
         for w, label in zip(pages, TAB_LABELS, strict=True):
             self.tabs.addTab(scrolling(w), label)
         self._tab = 0
@@ -651,12 +807,18 @@ class RecapWindow(QMainWindow):
         for k in range(len(TABS)):
             QShortcut(QKeySequence(f"Ctrl+{k + 1}"), self, activated=lambda k=k: self.tabs.setCurrentIndex(k))
         QShortcut(QKeySequence.StandardKey.Undo, self, activated=self.undo)
+        for keys, d in ((("PgUp", "Alt+Left"), -1), (("PgDown", "Alt+Right"), 1)):
+            for key in keys:  # the previous / next image of the list (the Images table's order)
+                QShortcut(QKeySequence(key), self, activated=lambda d=d: self.step_image(d))
 
         C.STATE.on_open.append(self.image_opened)
         C.STATE.on_changed.append(self.fill_images)
+        C.STATE.on_workspace.append(self._workspace_changed)
         C.STATE.on_workspace.append(lambda ws: self.fill_images())
         C.STATE.on_workspace.append(lambda ws: self.fill_methods())
         C.STATE.on_changed.append(self.fill_methods)  # (modules added, removed, chosen)
+        C.STATE.on_changed.append(self.update_steps)
+        C.STATE.on_workspace.append(lambda ws: self.update_steps())
         self.viewer.mouse_drag_callbacks.append(self._mouse)
         self.viewer.layers.events.inserted.connect(self._layer_added)
         self._tab_changed(0)
@@ -664,6 +826,11 @@ class RecapWindow(QMainWindow):
     # ---- top bar: add images, move between images ---------------------------------------------------
     def _top_bar(self) -> QHBoxLayout:
         row = QHBoxLayout()
+        home = QPushButton("Home")
+        home.setToolTip("recap's main menu: the workspace, its images by what they are stained with, the assistant")
+        home.clicked.connect(self.show_home)
+        row.addWidget(home)
+        self.home_btn = home
         add = QPushButton("Add images")  # (a push button sizes itself for the menu arrow)
         add.setToolTip("Copy image files or a folder of images into the workspace, into a batch")
         menu = QMenu(add)
@@ -672,10 +839,9 @@ class RecapWindow(QMainWindow):
         add.setMenu(menu)
         row.addWidget(add)
         tools = QPushButton("Tools")
-        tools.setToolTip("Workspace-wide tools: tuning and training, modules, marimo notebooks")
+        tools.setToolTip("Workspace-wide tools: modules and marimo notebooks (tuning and training: Methods)")
         tmenu = QMenu(tools)
         tmenu.addSection("Whole workspace")
-        tmenu.addAction("Tuning and training...", self.show_jobs)
         tmenu.addAction("Modules...", self.show_modules)
         tmenu.addSection("Notebooks (marimo, in a window of their own)")
         tmenu.addAction("Results notebook", lambda: self.images.open_notebook("analysis"))
@@ -696,38 +862,57 @@ class RecapWindow(QMainWindow):
         ai.clicked.connect(self.show_assistant)
         row.addWidget(ai)
         row.addSpacing(12)
-        label = QLabel("Counting method:")
-        label.setToolTip("How nuclei are found and called VRC+ or VRC-. Analyses of the counted nuclei are in the "
-                         "Measure tab.")  # fmt: skip
+        self.methods_btn = QPushButton("Methods")
+        self.methods_btn.setToolTip(
+            "The counting methods that fit the open image's stains. Choose one to open it in a window of its "
+            "own: what it is, its settings, its tuning and its training."
+        )
+        self.methods_menu = QMenu(self.methods_btn)
+        self.methods_menu.setToolTipsVisible(True)
+        self.methods_menu.aboutToShow.connect(self.fill_methods_menu)
+        self.methods_btn.setMenu(self.methods_menu)
+        row.addWidget(self.methods_btn)
+        self.analyses_btn = QPushButton("Analyses")
+        self.analyses_btn.setToolTip(
+            "The analyses that fit the open image's stains (measurements of the counted nuclei). Choose one "
+            "to open it in a window of its own."
+        )
+        self.analyses_menu = QMenu(self.analyses_btn)
+        self.analyses_menu.setToolTipsVisible(True)
+        self.analyses_menu.aboutToShow.connect(self.fill_analyses_menu)
+        self.analyses_btn.setMenu(self.analyses_menu)
+        row.addWidget(self.analyses_btn)
+        label = QLabel("Showing:")
+        label.setToolTip("The counting method whose counts, outlines and settings this window shows. "
+                         "Methods opens any method in a window of its own.")  # fmt: skip
         row.addWidget(label)
         self.method_box = QComboBox()
         self.method_box.setToolTip(
             "The counting method the window shows: its counts and states in the Images table, its outlines, "
-            "its settings, tuning and training. Every method keeps its own results; Run counts with this one. "
+            "its settings. Every method keeps its own results; Run, in this window, counts with this one. "
+            "Choosing another changes the view only: nothing is saved, and the workspace's default (what "
+            "`recap run` uses; set in a method's window or in Modules) stays. "
             "A method the open image's stains do not fit is greyed out (point at it to see why)."
         )
         self.method_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.method_box.activated.connect(self._method_chosen)
         row.addWidget(self.method_box)
         row.addStretch()
-        prev = QPushButton("◀")
-        prev.setFixedWidth(32)
-        prev.setToolTip("Previous image")
-        prev.clicked.connect(lambda: self.step_image(-1))
-        self.image_box = QComboBox()
-        self.image_box.setMinimumWidth(160)
-        self.image_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.image_box.setMinimumContentsLength(14)  # (long image names are cut, not widening the window)
-        self.image_box.activated.connect(lambda i: self._goto(self.image_box.itemData(i)))
-        nxt = QPushButton("▶")
-        nxt.setFixedWidth(32)
-        nxt.setToolTip("Next image")
-        nxt.clicked.connect(lambda: self.step_image(1))
-        for w in (prev, self.image_box, nxt):
-            row.addWidget(w)
+        self.tray_btn = QPushButton("Open images")
+        self.tray_btn.setCheckable(True)
+        self.tray_btn.setToolTip("Show the open images (thumbnails) above the image even with only one open: to "
+                                 "add more or compare. They show by themselves from two images on.")  # fmt: skip
+        self.tray_btn.toggled.connect(self._pin_tray)
+        row.addWidget(self.tray_btn)
+        self.image_label = QLabel("")  # the open image: chosen in the open images (thumbnails) or the Images tab
+        self.image_label.setToolTip("The image in the active view. Choose another in the open images below or in "
+                                    "the Images tab; Page Up / Page Down (or Alt+Left / Alt+Right) step through "
+                                    "the list.")  # fmt: skip
+        row.addWidget(self.image_label)
         self.stains_label = QLabel("")
-        self.stains_label.setToolTip("The stains the open image's channels hold (Settings > Channels names them). "
-                                     "Counting methods and analyses are offered by them.")  # fmt: skip
+        self.stains_label.setToolTip("The stains the open image's channels hold (Settings > Channels names them): "
+                                     "counting methods and analyses are offered by them. Then its metadata "
+                                     "(Images tab: right-click > Set metadata...).")  # fmt: skip
         self.stains_label.setStyleSheet("color: gray")
         row.addWidget(self.stains_label)
         C.STATE.on_open.append(lambda sha: self.fill_methods())
@@ -743,9 +928,12 @@ class RecapWindow(QMainWindow):
         if ws is not None:
             try:
                 mm = ModuleManager(ws.root)
-                active = mm.spec().pipeline
+                active = mm.shown()
                 fits = mm.fits(ws, C.STATE.sha) if C.STATE.sha else {"stains": [], "methods": {}}
-                self.stains_label.setText("stains: " + ", ".join(fits["stains"]) if fits["stains"] else "")
+                meta = ws.metadata([C.STATE.sha]).get(C.STATE.sha, {}) if C.STATE.sha else {}
+                about = ["stains: " + ", ".join(fits["stains"])] if fits["stains"] else []
+                about += [f"{k.replace('_', ' ')}: {v}" for k, v in meta.items()]
+                self.stains_label.setText("  ·  ".join(about))
                 for m in mm.methods():
                     self.method_box.addItem(m.id, m.id)
                     i, why = self.method_box.count() - 1, fits["methods"].get(m.id)
@@ -760,18 +948,26 @@ class RecapWindow(QMainWindow):
         self.method_box.blockSignals(False)
 
     def _method_chosen(self, index: int) -> None:
+        self.use_method(self.method_box.itemData(index))
+
+    def use_method(self, method: str | None) -> bool:
+        """Make a counting method the one this window shows. False if it stayed as it was."""
         from recap.modules.manager import ModuleManager
 
-        ws, method = C.STATE.workspace, self.method_box.itemData(index)
-        if ws is None or method is None or method == ws.active_method():
-            return
+        ws = C.STATE.workspace
+        if ws is None or method is None:
+            return False
+        if method == ws.active_method():
+            return True
         if not self.confirm_leave():  # (unsaved counts, outlines or settings of the other method)
-            return self.fill_methods()
+            self.fill_methods()
+            return False
         try:
-            ModuleManager(ws.root).use_pipeline(method)
+            ModuleManager(ws.root).show(method)  # (the view only: the workspace's default stays)
         except RecapError as e:
             self.images.say(str(e))
-            return self.fill_methods()
+            self.fill_methods()
+            return False
         self.images.say(f"Showing {method}: its counts, states, outlines and settings.")
         C.STATE.changed()
         if C.STATE.sha:
@@ -779,37 +975,245 @@ class RecapWindow(QMainWindow):
             if self.current_tab() == "settings":
                 self.settings.load(C.STATE.sha, force=True)
                 self.settings.schedule()
+        return True
+
+    def show_home(self):
+        """The main menu (made on first use when the window runs without one, as in napari)."""
+        if self.home is None:
+            from .home import HomeWindow
+
+            self.home = HomeWindow(self)
+            self.home.setStyleSheet(self.styleSheet())
+            self.home.setWindowIcon(self.windowIcon())
+        messages.show(self.home)
+        return self.home
+
+    def _workspace_changed(self, ws) -> None:
+        """Another workspace: its methods' and analyses' windows go, and every image is listed again."""
+        for w in [*self.method_windows.values(), *self.analysis_windows.values(), *self.compare_windows]:
+            w.close()
+        self.method_windows, self.analysis_windows, self.compare_windows = {}, {}, []
+        self.setWindowTitle(TITLE + (f": {ws.root.name}" if ws is not None else ""))
+
+    # ---- the steps of working on the open image (recap.workflow) -----------------------------------
+    def _for_open(self, action) -> None:
+        """Run an Images-table action (Set channels, Set metadata) on the open image."""
+        if C.STATE.sha is None:
+            return self.say("Open an image first.")
+        t = self.images.table
+        t.clearSelection()
+        for i in range(t.rowCount()):
+            if t.item(i, 0).data(Qt.ItemDataRole.UserRole) == C.STATE.sha:
+                t.selectRow(i)
+        if not self.images.selected_shas():
+            return self.say("The open image is not in the Images table (its filter hides it): show it there first.")
+        action()
+
+    def open_row(self) -> dict | None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return None
+        return next((r for r in ws.status() if r["sha256"] == sha), None)
+
+    def update_steps(self) -> None:
+        """Each page's tab says its step's number and where the open image stands in it (✓ done, ● to
+        do, ○ optional, · waits for an earlier step); Next names the first step still to do."""
+        from recap import workflow
+
+        row = self.open_row()
+        found = workflow.steps(row)
+        self.steps = {s.key: s for s in found}
+        for s in found:
+            i = TABS.index(STEP_TAB[s.key])
+            self.tabs.setTabText(i, s.label.replace("Masks", "Adjust masks"))
+            locked = s.state == "waiting" and s.key != "images"
+            self.tabs.setTabToolTip(i, ("Locked: " if locked else "") + s.hint)
+            self.tabs.setTabEnabled(i, not locked)  # (a step that needs an earlier one cannot be opened yet)
+        view = TABS.index("masks")
+        self.tabs.setTabEnabled(view, self.steps["masks"].state != "waiting")
+        self.tabs.setTabToolTip(view, "The saved masks over the stains, ICP8+ and ICP8- apart (looking only)"
+                                if self.tabs.isTabEnabled(view) else "Locked: " + self.steps["masks"].hint)  # fmt: skip
+        ok = row is not None and bool(row.get("channels_ok"))
+        self.channels_ok_btn.setEnabled(row is not None and not ok)
+        self.channels_state.setText("" if row is None else "<span style='color:#7bc67b'>confirmed</span>" if ok
+                                    else "<span style='color:#e8a33d'>not confirmed yet</span>")  # fmt: skip
+        nxt = workflow.next_step(found) if row is not None else None
+        self.next_step = nxt
+        self.next_btn.setVisible(nxt is not None)
+        if nxt is not None:
+            self.next_btn.setText(f"Next: {nxt.number} {workflow.LABELS[nxt.key]}")
+            self.next_btn.setToolTip(nxt.hint)
+        self.run_page.refresh(row)
+        if self.current_tab() == "statistics":
+            self.statistics.refresh()
+
+    def confirm_channels(self) -> None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return self.say("Open an image first.")
+        name = C.counter_name(self)
+        if name is None:
+            return
+        ws.confirm_channels([sha], by=name)
+        C.STATE.changed()
+        self.say("Channels confirmed: Count (optional), Settings and Run are open.")
+
+    def locked(self, tab: str) -> str | None:
+        """Why a page cannot be opened yet for the open image (None: it can)."""
+        i = TABS.index(tab)
+        return None if self.tabs.isTabEnabled(i) else self.tabs.tabToolTip(i)
+
+    def go_next(self) -> None:
+        if getattr(self, "next_step", None) is not None:
+            self.show_tab(STEP_TAB[self.next_step.key])
+
+    def _pin_tray(self, on: bool) -> None:
+        self.tray.pinned = on
+        self.tray._buttons()
+
+    def show_tab(self, name: str) -> None:
+        self.tabs.setCurrentIndex(TABS.index(name))
+
+    # ---- methods and analyses, each in a window of its own ------------------------------------------
+    def _fits(self) -> dict:
+        from recap.modules.manager import ModuleManager
+
+        ws = C.STATE.workspace
+        if ws is None:
+            raise RecapError("Open a workspace first.")
+        mm = ModuleManager(ws.root)
+        fits = mm.fits(ws, C.STATE.sha) if C.STATE.sha else {"stains": [], "methods": {}, "analyses": {}}
+        return {"mm": mm, **fits}
+
+    def fill_methods_menu(self) -> None:
+        """Every counting method; those the open image's stains do not fit are greyed, with the reason."""
+        menu = self.methods_menu
+        menu.clear()
+        try:
+            f = self._fits()
+            methods, active = f["mm"].methods(), f["mm"].shown()
+        except RecapError as e:
+            menu.addAction(str(e)).setEnabled(False)
+            return
+        name = self.image_name()
+        menu.addSection(f"For {name}" if C.STATE.sha else "Counting methods")
+        for m in methods:
+            why = f["methods"].get(m.id)
+            a = menu.addAction(m.id + ("   (shown)" if m.id == active else ""), lambda k=m.id: self.show_method(k))
+            a.setToolTip(f"{m.title} (stains: {', '.join(m.stains) or 'any'}). Opens in a window of its own: "
+                         "settings, tuning, training." + (f"\nNot for this image: {why}" if why else ""))  # fmt: skip
+            a.setEnabled(not why)
+            a.setData(m.id)
+        menu.addSeparator()
+        a = menu.addAction("Add or remove methods (Modules)...", self.show_modules)
+        a.setToolTip("Counting methods come from modules: add, update or remove them")
+
+    def fill_analyses_menu(self) -> None:
+        """Every analysis; those the open image's stains do not fit are greyed, with the reason."""
+        from recap import notebook_data as nd
+
+        menu = self.analyses_menu
+        menu.clear()
+        try:
+            f = self._fits()
+            found = nd.analyses(C.STATE.workspace)
+        except RecapError as e:
+            menu.addAction(str(e)).setEnabled(False)
+            return
+        found.sort(key=lambda a: (a["module"] != "quantify", a["module"], a["analysis"]))
+        module = None
+        for a in found:
+            if a["module"] != module:
+                module = a["module"]
+                menu.addSection(module)
+            key = (a["module"], a["analysis"])
+            why = f["analyses"].get(key)
+            act = menu.addAction(a["analysis"].replace("_", " "), lambda k=key: self.show_analysis(*k))
+            act.setToolTip((a.get("description") or "") + " Opens in a window of its own."
+                           + (f"\nNot for this image with its usual options: {why}" if why else ""))  # fmt: skip
+            act.setData(key)
+            if why:  # (still opens: another channel can be chosen in its options)
+                f_ = act.font()
+                f_.setItalic(True)
+                act.setFont(f_)
+        if not found:
+            menu.addAction("No analyses: add a module (Tools > Modules)").setEnabled(False)
+
+    def show_method(self, method: str | None = None, tab: str | None = None):
+        """A counting method's window (default: the method this window shows): About, Settings, Tuning, Training."""
+        from .method_window import MethodWindow
+
+        ws = C.STATE.workspace
+        if ws is None:
+            return self.images.say("Open a workspace first.")
+        method = method or ws.active_method()
+        w = self.method_windows.get(method)
+        if w is None:
+            w = self.method_windows[method] = MethodWindow(self, method)
+        if tab is not None:
+            w.tabs.setCurrentIndex(MethodWindow.TABS.index(tab))
+        messages.show(w)
+        return w
+
+    def show_analysis(self, module: str, analysis: str):
+        """An analysis in a window of its own; it measures the image in the active view."""
+        from .results import AnalysisWindow
+
+        key = (module, analysis)
+        w = self.analysis_windows.get(key)
+        if w is None:
+            w = self.analysis_windows[key] = AnalysisWindow(self, module, analysis)
+        messages.show(w)
+        self._apply_tab()  # (its overlay shows whichever tab is open)
+        return w
+
+    def analysis_open(self) -> bool:
+        return any(w.isVisible() for w in self.analysis_windows.values())
+
+    def show_compare(self, shas: list[str] | None = None):
+        """The open images (or the given ones) side by side, in a window of their own."""
+        from .lightview import CompareWindow
+
+        shas = list(shas or self.tray.shas())
+        if len(shas) < 2:
+            return self.images.say("Open at least two images to compare them (the Add button of the open images).")
+        w = CompareWindow(self, shas[:9])
+        if len(shas) > 9:
+            self.images.say("Comparing the first 9 images (select fewer in the open images to choose).")
+        self.compare_windows = [c for c in self.compare_windows if c.isVisible()] + [w]
+        messages.show(w)
+        return w
+
+    def set_context(self, key: str | None) -> None:
+        """List only the images of one stain combination (None: every image)."""
+        C.STATE.context = key
+        ws = C.STATE.workspace
+        self.setWindowTitle(TITLE + (f": {ws.root.name}" if ws is not None else "") + (f" [{key}]" if key else ""))
+        self.fill_images()
+        self.images.refresh()
+        self.tray.refresh()
 
     def closeEvent(self, event):  # noqa: N802 (Qt name)
         """Closing asks about unsaved counts, outlines and settings, and closes Fiji if recap started it."""
         if not self.confirm_leave():
             event.ignore()
             return
-        for w in self.page_windows:
+        for w in [*self.page_windows, *self.method_windows.values(), *self.analysis_windows.values(),
+                  *self.compare_windows]:  # fmt: skip
             w.close()
         if self.images._fiji is not None:
             self.images._fiji.close()
-        from recap import notebook
+        if self.home is None:  # (with the main menu open, recap goes on: the notebooks stay)
+            from recap import notebook
 
-        notebook.stop_all()  # (the notebook servers this window started)
+            notebook.stop_all()  # (the notebook servers this window started)
+        else:
+            messages.show(self.home)
         super().closeEvent(event)
 
-    def show_jobs(self) -> QDialog:
-        """Tuning and Training in their own window: they work on the whole workspace, not this image."""
-        if getattr(self, "_jobs", None) is None:
-            from .jobs import TrainingPanel, TuningPanel
-
-            d = QDialog(self)
-            d.setWindowTitle("recap: tuning and training")
-            tabs = QTabWidget()
-            tabs.addTab(TuningPanel(self.viewer), "Tuning")
-            tabs.addTab(TrainingPanel(self.viewer), "Training")
-            QVBoxLayout(d).addWidget(tabs)
-            d.resize(640, 700)
-            self._jobs = d
-        self._jobs.show()
-        self._jobs.raise_()
-        return self._jobs
+    def show_jobs(self):
+        """Tuning and training of the method this window shows: in that method's own window."""
+        return self.show_method(tab="Tuning")
 
     def show_modules(self):
         """The Modules window (recap.gui.modules_window)."""
@@ -832,27 +1236,45 @@ class RecapWindow(QMainWindow):
         messages.bring_blocking_dialog_forward()  # (a question still waiting would grey it out)
         return self._assistant
 
-    def fill_images(self, *_) -> None:
+    def image_rows(self) -> list[dict]:
+        """The images this window lists (their status rows): not the ignored ones, and with a context
+        only that stain combination's; the open image is always among them."""
         ws = C.STATE.workspace
-        self.image_box.blockSignals(True)
-        self.image_box.clear()
+        out = []
         for r in ws.status() if ws else []:
-            if r["state"] == "ignored" and r["sha256"] != C.STATE.sha:
+            if r["sha256"] == C.STATE.sha:
+                out.append(r)
+            elif r["state"] == "ignored":
                 continue  # (ignored images: Images tab, filter "ignored images")
-            self.image_box.addItem(f"{r['name']}  [{r['state']}]", r["sha256"])
-            self.image_box.setItemData(
-                self.image_box.count() - 1, f"{r['path']}  [{r['state']}]", Qt.ItemDataRole.ToolTipRole
-            )  # (the full name; the box may cut it)
-        if C.STATE.sha:
-            self.image_box.setCurrentIndex(self.image_box.findData(C.STATE.sha))
-        self.image_box.setToolTip(self.image_box.currentData(Qt.ItemDataRole.ToolTipRole) or "")
-        self.image_box.blockSignals(False)
+            elif C.STATE.context and (r.get("stains") or "unknown stains") != C.STATE.context:
+                continue  # (another stain combination: Home lists them)
+            else:
+                out.append(r)
+        return out
+
+    def image_name(self) -> str:
+        return next((r["name"] for r in self.image_rows() if r["sha256"] == C.STATE.sha), "")
+
+    def fill_images(self, *_) -> None:
+        """The open image's name and state, and where it is in the list."""
+        rows = self.image_rows()
+        i = next((k for k, r in enumerate(rows) if r["sha256"] == C.STATE.sha), None)
+        if i is None:
+            self.image_label.setText(f"{len(rows)} image(s)" if rows else "")
+            return
+        r = rows[i]
+        name = r["name"] if len(r["name"]) <= 34 else r["name"][:16] + "…" + r["name"][-16:]
+        self.image_label.setText(f"<b>{name}</b>  [{r['state']}]  {i + 1} of {len(rows)}")
+        self.image_label.setToolTip(
+            f"{r['path']}  [{r['state']}]\nThe image in the active view. Choose another in the open images below "
+            "or in the Images tab; Page Up / Page Down (or Alt+Left / Alt+Right) step through the list."
+        )
 
     def step_image(self, d: int) -> None:
-        n = self.image_box.count()
-        if n:
-            i = (max(self.image_box.currentIndex(), 0) + d) % n
-            self._goto(self.image_box.itemData(i))
+        rows = self.image_rows()
+        if rows:
+            i = next((k for k, r in enumerate(rows) if r["sha256"] == C.STATE.sha), 0 if d > 0 else 1)
+            self._goto(rows[(i + d) % len(rows)]["sha256"])
 
     def _goto(self, sha: str | None) -> None:
         if sha and sha != C.STATE.sha:
@@ -876,6 +1298,16 @@ class RecapWindow(QMainWindow):
         self.raw.image_opened(sha)
         self.masks.image_opened(sha)
         self.fill_images()
+        if C.STATE.workspace is not None:
+            C.remember_image(C.STATE.workspace.root, sha)  # (recap opens on it next time)
+        if self.current_tab() == "settings":  # (its settings and preview, not the last image's)
+            self.settings.load(sha)
+            self.settings.schedule()
+        self.update_steps()
+        if self.locked(self.current_tab()):  # (this image is not that far yet: to its next step)
+            self.say(f"{self.tabs.tabToolTip(self.tabs.currentIndex())}")
+            nxt = getattr(self, "next_step", None)
+            self.show_tab(STEP_TAB[nxt.key] if nxt is not None else "images")
         self._apply_tab()
         QTimer.singleShot(0, self.keep_on_screen)  # (after the new layers and labels have their sizes)
 
@@ -964,8 +1396,8 @@ class RecapWindow(QMainWindow):
             self.tabs.blockSignals(False)
             return
         self._tab = index
-        if TABS[index] == "measure" and self.measure.analysis.count() == 0:
-            self.measure.fill_analyses()
+        if TABS[index] == "statistics":
+            self.statistics.refresh()
         if TABS[index] == "settings" and C.STATE.sha:
             self.settings.load(C.STATE.sha)
             self.settings.schedule()
@@ -996,15 +1428,15 @@ class RecapWindow(QMainWindow):
             if layer in self.channel_layers():
                 layer.visible = tab not in PAGES and self.view.checked(name)
             elif _is_mask(name):
-                layer.visible = tab in ("images", "outlines")
+                layer.visible = tab in EXTRAS["nuclei"] and self.view.on("nuclei")
             elif name == COUNT_LAYER:
                 layer.visible = tab == "count"
             elif name in (PREVIEW_LAYERS[0], PREVIEW_LAYERS[1]):
                 layer.visible = tab == "settings"
             elif name in EXTRAS:
-                layer.visible = tab in EXTRAS[name] and self.view.extra_on.get(name, False)
+                layer.visible = tab in EXTRAS[name] and self.view.on(name)
             elif name.startswith(MEASURE_PREFIX):
-                layer.visible = tab == "measure"
+                layer.visible = self.analysis_open()
             elif name.startswith("last count") or name == DRAW_LAYER:
                 layer.visible = name == DRAW_LAYER
         self.help.setText(HELP[tab])
@@ -1014,35 +1446,35 @@ class RecapWindow(QMainWindow):
     def legend_for(self, tab: str) -> str:
         """What the colours on the image mean, in this tab."""
         mask = next((ly for ly in self.viewer.layers if _is_mask(ly.name)), None)
-        if tab in ("images", "outlines") and mask is not None:
+        if tab in ("images", "outlines", "run", "statistics") and mask is not None:
             if not mask.metadata.get("classified"):
-                items = ["outlines: one colour per nucleus (VRC+ / VRC- unknown: check this image's settings)"]
+                items = ["outlines: one colour per nucleus (ICP8+ / ICP8- unknown: check this image's settings)"]
             else:
-                items = [swatch(VRC_POS, "VRC+ nucleus"), swatch(VRC_NEG, "VRC- nucleus"),
+                items = [swatch(VRC_POS, "ICP8+ nucleus"), swatch(VRC_NEG, "ICP8- nucleus"),
                          swatch(NEW, "drawn or split since saved (called at the next run)")]  # fmt: skip
             if self.view.extra_on.get("excluded nuclei"):
                 items.append(swatch(EXCLUDED, "excluded by the filters (filled)"))
         elif tab == "count":
-            items = [swatch(COLOURS[0], "VRC- (click)", "point"), swatch(COLOURS[1], "VRC+ (Shift+click)", "point")]
+            items = [swatch(COLOURS[0], "ICP8- (click)", "point"), swatch(COLOURS[1], "ICP8+ (Shift+click)", "point")]
         elif tab == "settings":
-            items = [swatch(VRC_POS, "VRC+ (preview)"), swatch(VRC_NEG, "VRC- (preview)")]
+            items = [swatch(VRC_POS, "ICP8+ (preview)"), swatch(VRC_NEG, "ICP8- (preview)")]
             if self.view.extra_on.get("preview: excluded"):
                 items.append(swatch(EXCLUDED, "excluded by the filters"))
         elif tab == "raw":
             items = [swatch(OBJECTS, "objects found by the threshold")]
         elif tab == "masks":
-            items = [swatch(VRC_POS, "VRC+ nucleus"), swatch(VRC_NEG, "VRC- nucleus")]
-        elif tab == "measure":
-            have = {ly.name[len(MEASURE_PREFIX) :] for ly in self.viewer.layers if ly.name.startswith(MEASURE_PREFIX)}
-            keys = (
-                ("cell", "yellow", "cell (nucleus + ring)", "line"),
-                ("objects A", "magenta", "objects A", "line"),
-                ("objects B", "cyan", "objects B", "line"),
-                ("spots", "red", "spots", "point"),
-            )
-            items = [swatch(c, text, kind) for name, c, text, kind in keys if name in have]
+            items = [swatch(VRC_POS, "ICP8+ nucleus"), swatch(VRC_NEG, "ICP8- nucleus")]
         else:
             items = []
+        if self.analysis_open():  # an analysis window's overlay, in whichever tab
+            have = {ly.name[len(MEASURE_PREFIX) :] for ly in self.viewer.layers if ly.name.startswith(MEASURE_PREFIX)}
+            keys = (
+                ("cell", "yellow", "analysis: cell (nucleus + ring)", "line"),
+                ("objects A", "magenta", "analysis: objects A", "line"),
+                ("objects B", "cyan", "analysis: objects B", "line"),
+                ("spots", "red", "analysis: spots", "point"),
+            )
+            items += [swatch(c, text, kind) for name, c, text, kind in keys if name in have]
         return "Legend:  " + "   ".join(items) if items else ""
 
     def drawing_tool_changed(self) -> None:
@@ -1127,7 +1559,7 @@ def open_window(folder: Path | None):
     win.setStyleSheet(get_stylesheet("dark"))
     win.setWindowIcon(app.windowIcon())
     fit_to_screen(win)
-    win.show()
+    win.show_home()  # the main menu first; the image window opens from it (Open images)
     return app, win
 
 
@@ -1158,16 +1590,24 @@ def fit_to_screen(win, width: int = 1500, height: int = 950) -> None:
 
 
 def start(win: RecapWindow, folder: Path | None) -> None:
-    """Open the workspace (asking how to make one if needed) and its first image."""
+    """Open the workspace (asking how to make one if needed). With the main menu, the images open from
+    there (by what they are stained with); without one, the first image opens at once."""
     if folder is not None:
         win.images.open_folder(folder)
     ws = C.STATE.workspace
-    if ws is not None and ws.has_settings:
-        rows = ws.status()
-        if rows:
-            try:
-                win.images.open_image(rows[0]["sha256"])
-            except RecapError as e:
-                win.say(str(e))
-    else:
-        win.say("Open a folder of images: Images tab > Open... (or New... to make one a workspace).")
+    if ws is None or not ws.has_settings:
+        win.say("Open a folder of images: Open... (or New... to make one a workspace).")
+        return
+    if win.home is not None:
+        win.home.refresh()
+        if len(win.home.keys) == 1:  # one staining: nothing to choose, so straight to the images
+            win.home.open_context(win.home.keys[0])
+            if win.isVisible():
+                win.home.hide()  # (Home: one click away in the top bar; closing the image window shows it)
+        return
+    rows = ws.status()
+    if rows:
+        try:
+            win.images.open_image(rows[0]["sha256"])
+        except RecapError as e:
+            win.say(str(e))

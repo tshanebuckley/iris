@@ -1,17 +1,17 @@
 ---
 name: count-npcs-and-neurons
-description: Count VRC+ and VRC- NPCs (nuclei surrounded by Vimentin, the marker channel) and neurons (the other nuclei), per image, batch or workspace; compare ICP8 between them.
+description: Count ICP8+ and ICP8- NPCs (nuclei surrounded by Vimentin, the marker channel) and neurons (the other nuclei), per image, batch or workspace; compare ICP8 between them.
 ---
 
-# NPCs and neurons by VRC status (module npc-neurons)
+# NPCs and neurons by ICP8 status (module npc-neurons)
 
 The lab's organoids: an NPC (neural progenitor cell) is a nucleus that Vimentin (the
 workspace's **marker** channel; red in the example image) surrounds; every other nucleus is
-counted as a neuron. VRC+ / VRC- comes from the counting method (with a person's marks first).
+counted as a neuron. ICP8+ / ICP8- comes from the counting method (with a person's marks first).
 
-- `npc_neurons`: per image, `npc`, `neuron`, `npc_vrc_pos`, `npc_vrc_neg`, `neuron_vrc_pos`,
-  `neuron_vrc_neg`, `pct_vrc_pos_of_npc`, `pct_vrc_pos_of_neuron`, `pct_npc_of_vrc_pos`, and a
-  table with each nucleus's `surround` (0-1), `cell_type`, `vrc_pos` and `group`.
+- `npc_neurons`: per image, `npc`, `neuron`, `npc_icp8_pos`, `npc_icp8_neg`, `neuron_icp8_pos`,
+  `neuron_icp8_neg`, `pct_icp8_pos_of_npc`, `pct_icp8_pos_of_neuron`, `pct_npc_of_icp8_pos`, and a
+  table with each nucleus's `surround` (0-1), `cell_type`, `icp8_pos` and `group`.
 - `icp8_by_cell_type`: ICP8 (background subtracted) in each nucleus, with its group; mean per group.
 
 Parameters: `channel` (vimentin: a stain name, `marker`, or a channel number), `ring_px` (5), `threshold` (triangle | otsu | a number),

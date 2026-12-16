@@ -27,8 +27,8 @@ BUTTONS = {
     "quick look at any stain)",  # fmt: skip
     "Only the nuclei and what is inside them": "Black out everything outside the counted nuclei",
     "Outlines over the whole image": "Show the whole image with the nuclei outlined",
-    "VRC+ nuclei": "Show or hide the nuclei called infected (VRC+)",
-    "VRC- nuclei": "Show or hide the nuclei called not infected (VRC-)",
+    "ICP8+ nuclei": "Show or hide the nuclei called infected (ICP8+)",
+    "ICP8- nuclei": "Show or hide the nuclei called not infected (ICP8-)",
     "DAPI (ch": "Show or hide the DAPI channel",
     "ICP8 (ch": "Show or hide the ICP8 channel",
     "marker (ch": "Show or hide the marker channel",
@@ -121,9 +121,9 @@ FIELDS = {  # text fields: by the start of their placeholder
 TABS = {
     "Images": "The workspace's images, their counts and states; run, batch, add and ignore images here",
     "Raw image": "The open image's channels as acquired: colours, brightness, and a quick object finder for any stain",
-    "Masks": "The nuclei recap found in the open image: outlines or content only, VRC+ and VRC-, excluded nuclei",
+    "Masks": "The nuclei recap found in the open image: outlines or content only, ICP8+ and ICP8-, excluded nuclei",
     "Count": "Count the open image's nuclei by hand, here or in Fiji; manual counts check recap's counts",
-    "Fix outlines": "Correct the open image's outlines and VRC calls; corrected masks are the reference for tuning "
+    "Fix outlines": "Correct the open image's outlines and ICP8 calls; corrected masks are the reference for tuning "
     "and training",  # fmt: skip
     "Settings": "The counting method's settings for the open image, step by step, with a live preview",
     "Measure": "Run an analysis on the open image (spots, colocalization, ICP8 per nucleus, NPCs, ...) and see it "
@@ -136,6 +136,9 @@ MENUS = {
     "Run selected images": "Count the selected images with the active counting method",
     "Run out-of-date images": "Count the images not run yet or whose settings or counting module changed since",
     "Run all images": "Count every image; with the spot check on, it first asks you to count a few by hand",
+    "Add to the open images": "Add the selected images to the open images above the image, to compare or switch to",
+    "Metadata table": "Every image's metadata as a table: type or paste from a spreadsheet, import or export YAML",
+    "Set metadata": "Record what is known about the selected images (viral strain, MOI, organoid age... any fields)",
     "Rescan folder": "Look for new or changed images and runs in the workspace's folder",
     "Edit settings file": "Open recap.yaml, the workspace's settings, in your text editor",
     "Ignore selected images": "Leave the selected images out of runs, counts, tuning and training (.recapignore)",

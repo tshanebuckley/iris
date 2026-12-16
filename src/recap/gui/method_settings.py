@@ -232,11 +232,11 @@ class MethodSettingsPage(QWidget):
                 colour = PREVIEW_COLOURS[PREVIEW_LAYERS.index(name)]
                 layer.colormap = DirectLabelColormap(color_dict={None: colour, 0: "transparent"})
         n = len(res.table)
-        npos = int(res.table["infected"].astype(bool).sum()) if n else 0
+        npos = int(res.table["icp8_pos"].astype(bool).sum()) if n else 0
         note = "  ·  <b>unsaved changes</b>" if self.unsaved() else ""
         self.readout.setText(
-            f"<b>{n} nuclei</b>, {npos} VRC+ <span style='color:magenta'>VRC+</span> / "
-            f"<span style='color:#00bcd4'>VRC-</span>{note}"
+            f"<b>{n} nuclei</b>, {npos} ICP8+ <span style='color:magenta'>ICP8+</span> / "
+            f"<span style='color:#00bcd4'>ICP8-</span>{note}"
         )
         if self.dirty:
             self.dirty = False

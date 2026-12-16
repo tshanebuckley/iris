@@ -2,9 +2,9 @@
 
 recap's image processing comes in **modules**. The one every install has, **hsv1-nuclei**
 (DAPI + ICP8 nuclei counting), is everything the earlier pages describe. Other modules add
-analyses (for example the area of each VRC+ nucleus) or other **counting methods**. An image
+analyses (for example the area of each ICP8+ nucleus) or other **counting methods**. An image
 can be counted by several methods; each keeps its own counts, and the window shows one at a
-time (top bar > **Method**, US-47). Each workspace lists the modules it uses in
+time (top bar > **Showing:**, US-47). Each workspace lists the modules it uses in
 `recap-modules.yaml` and pins their exact versions in `recap-modules.lock`, so a run can always
 be repeated with the same code.
 
@@ -33,7 +33,7 @@ Developers: the reference for writing modules is [`docs/modules.md`](../modules.
 
 ## US-39 Run a module's analysis
 
-*As a lab member, I get a number recap does not give by default (say, the fraction of VRC+
+*As a lab member, I get a number recap does not give by default (say, the fraction of ICP8+
 nuclei per image, or the size of each nucleus) without writing code.*
 
 **In the app:** **Tools > Modules** > *Run an analysis*: choose the module, the analysis and
@@ -41,7 +41,7 @@ nuclei per image, or the size of each nucleus) without writing code.*
 **Run**. Options are JSON, for example `{"min_area": 50}` for *nucleus_sizes*; leave the box
 empty for the defaults.
 
-**Which outlines it uses:** the image's corrected mask if it has one (with your VRC marks,
+**Which outlines it uses:** the image's corrected mask if it has one (with your ICP8 marks,
 US-48), else the latest run of the active counting method. The mask and its table always come
 from the same place; the results say which (*corrected mask 1 (ana)*, *hsv1-nuclei run ...*).
 
@@ -127,7 +127,7 @@ repository unless you choose otherwise).
 **In a terminal:**
 
 ```bash
-recap modules new vrc-area --title "Area of VRC+ nuclei"
+recap modules new vrc-area --title "Area of ICP8+ nuclei"
 recap modules test vrc-area
 recap modules history vrc-area --diff          # what changed since the last version
 recap modules release vrc-area 1.0.0           # tests, then a commit and the tag v1.0.0
@@ -155,7 +155,7 @@ Every pipeline of the workspace's modules is a counting method (`recap modules l
 them; recap's own is *hsv1-nuclei*). Each method keeps its own counts, states, outlines and run
 folders; switching between them changes nothing on disk.
 
-**In the app:** top bar > **Method**: choose one. The Images table, its states (*not run* until
+**In the app:** top bar > **Showing:**: choose one (or **Methods** > the method > **Show in the image window**). This changes what you look at, not the workspace: `recap run` keeps counting with the default method until you press **Use by default** in a method's window (or in Modules). The Images table, its states (*not run* until
 you run that method), the outlines, the Masks tab and Summary now show that method. **Run all images**
 counts with it. The **Settings** tab shows its own settings with a live preview (for recap's own
 method: the guided steps), saved to the workspace, a batch or an image as usual; **Tuning and
@@ -254,7 +254,7 @@ and waits: **Yes** or **No**.
 
 **In a terminal:** `recap ai chat /path/to/workspace` (or `-m "question"` for one question).
 
-Good questions: *Which images have the most VRC+ nuclei?*, *Why does day79_03 count fewer
+Good questions: *Which images have the most ICP8+ nuclei?*, *Why does day79_03 count fewer
 nuclei than my manual count?*, *Try a smaller minimum area on batch B and run it.*
 
 **Done when:** the answer uses the workspace's own numbers, and nothing changed without your
@@ -269,7 +269,7 @@ computer. What you type and what recap's functions return is sent to the provide
 *As a lab member, I ask for an analysis recap does not have; the assistant writes it as a
 module, and I decide upfront whether it is enabled automatically or I review it first.*
 
-Ask, for example, *I need the mean ICP8 intensity of each VRC+ nucleus.* The assistant reads
+Ask, for example, *I need the mean ICP8 intensity of each ICP8+ nucleus.* The assistant reads
 its instructions for writing modules and starts a **draft** in `modules/drafts/<name>/`. At that
 moment recap asks you:
 

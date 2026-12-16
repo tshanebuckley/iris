@@ -1,5 +1,169 @@
 # Changelog
 
+## 5.10.0 — 2026-12-16
+Usability, step 2 of 2: a main menu, images opened by what they are stained with, every method and
+analysis in a window of its own, open images side by side, and metadata per image.
+
+- **Main menu (Home).** recap starts with a small window: the workspace (recent, Open..., New...),
+  its images grouped by what they are stained with, and Assistant, Modules and Results. A row is
+  a **context**: one stain combination ("dapi, icp8, vimentin") with how many images it has, how
+  many are up to date, which counting methods and how many analyses fit it, and its metadata.
+  **Open images** shows the image window with that context's images only (its title names the
+  context); the row *(every image)* lists them all. The image window's **Home** button brings
+  the menu back; closing the image window returns to it, closing Home closes recap.
+  `Workspace.contexts()` gives the same grouping.
+- **A method is a window of its own.** **Methods** (top bar, beside the image chooser) lists the
+  counting methods; those the open image's stains do not fit are greyed, with the reason. Choosing
+  one opens its window: **About** (what it is, its module and version, the stains it needs, how
+  many images it has counted), **Settings** (its values for the open image and where each comes
+  from; *Edit with a live preview* opens the Settings tab for it), **Tuning** and **Training** of
+  that method only. Each method keeps its own window, so two methods' training can be looked at
+  side by side. Tools > Tuning and training is gone (one way in: Methods).
+- **Showing changes the view only.** **Showing:** (the former Counting method box) chooses whose
+  counts and outlines the image window shows, for this session: nothing is written
+  (`ModuleManager.show` / `shown`; `Workspace.active_method` follows it in the app's process).
+  The workspace's default method (`pipeline:` in recap-modules.yaml: what `recap run` counts
+  with and what the window shows when the workspace opens) changes only with **Use by default**,
+  in a method's window or in Modules (was: Use for counting), or `recap modules use-pipeline`.
+  Before, looking at another method silently changed what `recap run` used.
+- **An analysis is a window of its own.** **Analyses** lists every analysis by module (in italics
+  where the open image lacks a stain it needs, with the reason); choosing one opens it in its own
+  window, where it measures the image in the active view, follows it when another image is
+  shown, and keeps its overlay (and its legend) on the image whichever tab is open, until its
+  window is closed. Several can be open at once. The **Measure tab is gone**: Analyses is the one
+  way to an analysis in the app (the Measure notebook stays).
+- **Open images, and comparing them.** Above the image: the images opened in this session as
+  thumbnails (their stains as colours). The one in the active view is marked; double-click another
+  to put it there. **Add** adds images without leaving the active one (also: right-click in the
+  Images table > Add to the open images), **Close** takes them out. **Compare** shows the selected
+  (or all) open images side by side in a window of their own: stains on or off, the counted
+  nuclei's outlines in the active view's colours (VRC+ magenta, VRC- cyan), each image's stains,
+  metadata and counts, a scale bar in each picture (micrometres where the file gives its pixel
+  size), **Same brightness** (on: one brightness range per stain for all the images, so their
+  brightness can be compared; off: each stretched on its own), zoom and pan linked across the
+  pictures so that one micrometre is as long in each (Link views), and *Show in the active
+  view* under each.
+  The active view stays the one place where an image is counted, corrected and previewed
+  (napari draws one image at a time); the side-by-side pictures are recap's own, for looking.
+- **Metadata per image.** Any fields (`viral_strain`, `moi`, `organoid_age_days`,
+  `hours_post_infection`, `treatment` are suggested; any other name works), set for the
+  workspace, a staining batch or an image; each level adds to or replaces the one above
+  (`metadata:` in recap.yaml). In the app: Images > right-click > **Set metadata...** (shows each
+  value and where it comes from; only changed rows are saved, an emptied value removes the
+  field). Commands: `recap metadata set field=value [--batch B | --image I]`, `recap metadata
+  show`, and `recap settings set metadata.field=value`. Metadata is beside the image chooser, in
+  the Images table, on Home, in the open images' and Compare's captions, in the notebooks
+  (`nd.images` has a column per field; `nd.metadata(ws)`; `nd.load_analysis` adds the fields to
+  the per-image numbers), in each saved analysis (`metadata` in its JSON) and for the assistant
+  (`list_images`). It is never part of a result's fingerprint: changing it leaves every result
+  up to date, and an image with only metadata of its own needs no reason and is not marked as
+  having its own settings.
+- **ICP8+ / ICP8- is the per-nucleus call.** What recap called VRC+ / VRC- (a nucleus whose ICP8
+  covers enough of it) is now named for what it is: **ICP8+ / ICP8-**, everywhere: the app, the
+  commands, the docs, and the outputs. Columns: `infected` -> `icp8_pos`; `n_infected`,
+  `n_uninfected`, `pct_infected` -> `n_icp8_pos`, `n_icp8_neg`, `pct_icp8_pos` (and `_low` /
+  `_high`); `vrc_area_fraction`, `vrc_integrated` -> `icp8_area_fraction`, `icp8_integrated`;
+  `vrc_call`, `vrc_marked` -> `icp8_call`, `icp8_marked`; analyses' `vrc_pos` / `vrc_neg` (also
+  inside names: `npc_vrc_pos` -> `npc_icp8_pos`) -> `icp8_pos` / `icp8_neg`; the report's
+  `manual_infected` ... -> `manual_icp8_pos` ...; tuning's `vrc_error` -> `icp8_error`; the
+  hsv1-nuclei analysis `vrc_fractions` -> `icp8_fractions`. `recap import-counts --icp8-pos`
+  (`--vrc-pos` still works). **VRC** now only means a replication compartment (as *vrc per
+  nucleus* finds it). Settings keep their names (`input.vrc_channel`, `normalization.vrc_range`,
+  `measurement.vrc_threshold`, `measurement.infected_fraction`, `validation.count_infected`).
+  **Nothing needs recounting:** run logs, tables, summaries, manual-count files and saved
+  analysis numbers from before 5.10 are read under the new names (`recap.compat`), and the
+  database renames its columns (revision 0007). Module API 2: a table's call is `icp8_pos`; a
+  module written for API 1 still runs (its analyses get `infected` beside it, its pipeline may
+  return `infected`). hsv1-nuclei 1.3.0, quantify 1.5.0, npc-neurons 1.3.0. Notebooks of your
+  own that read the old column names need those names changed.
+- **VRC+ / VRC- and the VRC mask.** A nucleus is **VRC+** when it holds a VRC (a replication
+  compartment): its largest connected piece of ICP8+ pixels covers at least
+  `measurement.vrc_min_fraction` (0.15) of it and is at least `measurement.vrc_dominance` (0.5)
+  of all its pieces of `measurement.vrc_min_area` (6 px) or more; at most one VRC per nucleus,
+  and scattered puncta are ICP8+ without a VRC. Every run now writes the **VRC mask**
+  (`<image>_vrc.tif`: each VRC under its nucleus's label) beside the nucleus mask, the columns
+  `has_vrc` and `vrc_area` per nucleus, and `n_vrc` / `pct_vrc` per image. The two masks are
+  layers of their own: **Show** has *nuclei* and *VRC* boxes, so each can be seen alone or both
+  together. **6 Adjust masks** has **Draw VRC** (drag inside a nucleus: that becomes its VRC,
+  replacing the one it had) and **Delete VRC**; the VRC mask is saved with the corrected mask
+  (`<image>_corrected_<n>_vrc.tif`, `Workspace.save_mask(vrc_labels=)`), and from then on **the
+  drawing decides**: a nucleus is VRC+ exactly when the approved VRC mask has one for it.
+  Statistics adds VRC+ nuclei, % VRC+, % VRC+ of ICP8+ and the median VRC area per source.
+  Images counted before 5.10 (and those counted by a module's method) get their VRCs found when
+  first needed, and stay up to date: the three new settings are left out of a result's
+  fingerprint while at their defaults (`levels.NEW_DEFAULTS`). `recap.measure.find_vrcs`,
+  `vrc_piece`, `vrc_columns`; `recap.corrected.vrc_mask`. The *vrc per nucleus* analysis is
+  unchanged and still reports its own pattern (vrc / puncta / none), with slightly different
+  rules: on the example image it finds 169 nuclei with a VRC, the new call 177.
+- **The pages follow the work on one image.** The tabs are now numbered steps in the order of the
+  work: **1 Images, 2 Channels** (the raw channels, with Set channels... and Set metadata... for
+  the open image), **3 Count** (optional), **4 Settings, 5 Run** (new page: count this image,
+  what came out), **6 Adjust masks** (was Fix outlines), *View masks*, **7 Statistics** (new).
+  Each tab shows where the open image stands (✓ done, ● to do, ○ optional, · waits for an
+  earlier step; the tooltip says why), and **Next: ...** above the tabs goes to the first step
+  still to do (`recap.workflow.steps`). **A step that needs an earlier one is locked** (its tab
+  is greyed and says why): Count, Settings and Run until the image's channels are confirmed
+  (**Channels are right** in step 2, or OK in Set channels...; it holds until the channels are
+  set differently; images counted before 5.10 count as confirmed), Adjust masks, View masks and
+  Statistics until the image has been counted. Opening an image that is not as far as the page
+  shown goes to its next step.
+- **One image at a time in the app.** Counting is step 5 of an image, checked by a person: the
+  Images tab's Run button (out-of-date / selected / all images), Run in its right-click menu and
+  the method window's Count out-of-date images are gone from recap's window. Nothing was removed
+  underneath: `recap run` (a workspace, `--out-of-date`, `-i IMG`) and recap's panels docked in
+  napari still run many images. `Workspace.confirm_channels`, `channels_confirmed`; status rows have `channels_ok`.
+- **Masks are approved.** A corrected mask can be saved as a **draft** (kept, shown in the
+  editor, not used) or **saved and approved**; **Approve as they are** approves a draft, or the
+  automatic masks when nothing needed correcting; **Withdraw approval** takes it back.
+  Statistics, analyses and training use the latest *approved* corrected mask first, else the
+  counting method's automatic masks, marked *not reviewed* until a person approves them (a new
+  run needs approving again). `Workspace.review`, `approve`, `withdraw_approval`,
+  `save_mask(approve=)`, `corrected_mask(drafts=)`; status rows have `review` and
+  `review_draft`. Database revision 0007 (`masks.approved_by/at`, table `reviews`); masks saved
+  before 5.10 count as approved, as they were used before.
+- **Statistics per image (step 7).** One table, a column per source: the automatic masks, the
+  approved corrected mask, a draft if one waits, and each manual count; rows: nuclei, VRC+,
+  VRC-, % VRC+, nucleus area (median, IQR), ICP8+ fraction. The source in use is marked, the
+  differences are written out (*-2 nuclei (-0.4%), % VRC+ 52.5 -> 53.0*), and it exports as CSV
+  (`recap.stats.image_statistics`, `stats.table`).
+- **Metadata for many images.** Images > More > **Metadata table...**: images as rows, fields
+  as columns; type, paste a block from a spreadsheet (Ctrl+V), add columns; values from the
+  workspace or a batch are in grey italics, and a cell set back to them gives up the image's
+  own. **Import YAML... / Export YAML...** there, and `recap metadata export FILE [--template]`
+  / `recap metadata import FILE [--dry-run]`: one document with `workspace`, `batches` (by
+  name) and `images` (by file name or `*` pattern); an import says what it will set and which
+  names match nothing before it does (`recap.metadata_io`: `export`, `template`, `load`,
+  `plan`, `apply`). This document is also what a phone will send (planned: a short-lived
+  Bluetooth link opened from a QR code).
+- **Metadata from a phone.** Images > right-click > **Metadata from a phone...** shows a QR code;
+  a phone app (LabelForge) that scans it connects over Bluetooth and sends what it read off a
+  slide's label. recap shows the fields, their values, what the image has now and what each field
+  means, and saves them as the selected images' own metadata only on **Apply** (the phone is told
+  either way). No network and no pairing: the link is the new shared package
+  [lablink](https://github.com/tshanebuckley/lablink) (encrypted with a one-time key in the code,
+  valid five minutes), 0.1.1 or later, installed from its GitHub release, with `bleak` (Bluetooth) and `segno` (the
+  QR picture). `recap.phone_link` (`Link`, `read`, `apply`), `recap.gui.phone`. Checked against a
+  phone in memory; **not yet tried over real Bluetooth with a real phone.**
+- **Metadata in the Images table.** A sortable column per field (instead of one combined
+  column), a filter by value (*moi = 1*) beside the state filter, and **grouping** by batch,
+  state or any field: each group has a heading with its images, nuclei and % VRC+ of the method
+  shown; click a heading to fold it.
+- **Quicker, quieter windows.** Thumbnails and Compare's pictures are made in the background
+  (large files no longer stall the window). A closed method, analysis or Compare window stops
+  listening for changes (it used to go on refreshing unseen). The open images show from two
+  images on (the top bar's **Open images** shows them earlier). With one staining in the
+  workspace, recap skips Home and opens the image you last had open there (remembered per
+  workspace, per user); Home stays one click away.
+- **One way to each thing.** The workspace is chosen on Home only (the Images tab no longer has
+  Workspace / Open... / New...; recap's panels docked in napari keep them). The image dropdown
+  and its arrows are gone: the top bar names the open image (state, place in the list), images
+  are chosen in the open images or the Images table, and Page Up / Page Down (Alt+Left /
+  Alt+Right) step through the list. Six tabs (Ctrl+1 to Ctrl+6).
+- Tuning and Training panels take the method they are for (`TuningPanel(viewer, method)`), no
+  longer the method shown at the moment.
+- Fix: opening another image while the Settings tab was shown left the last image's settings and
+  preview in the tab (and could fail in the background); the tab now loads the new image.
+
 ## 5.9.0 — 2026-12-16
 Usability, step 1 of 2: what every column means, stains per image, toasts, tooltips everywhere. (Step
 2: the main window rebuilt around image panes and per-stain context windows.)

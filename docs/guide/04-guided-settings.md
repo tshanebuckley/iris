@@ -10,7 +10,7 @@ you change them, so you can see what each setting does before saving it for a ba
 *As a lab member, I adjust an image's settings step by step and watch the outlines and counts change.*
 
 Open an image and choose the **Settings** tab. recap's outlines from the last run are hidden; the
-preview shows VRC+ nuclei in magenta and VRC− in cyan, with the counts below.
+preview shows ICP8+ nuclei in magenta and ICP8− in cyan, with the counts below.
 
 | Step | Settings | What they do |
 |---|---|---|
@@ -19,14 +19,14 @@ preview shows VRC+ nuclei in magenta and VRC− in cyan, with the counts below.
 | 2. Segmentation | Model (stardist, cellpose, classical), StarDist threshold, StarDist overlap, nucleus diameter | Which model finds the nuclei (Cellpose: often better on irregular or touching nuclei; slower on a CPU; needs `pixi install -e cellpose`); how sure StarDist must be, how much nuclei may overlap. |
 | 3. Fragments | Merge fragments | Rejoin nuclei the model split into pieces. |
 | 4. Filters | Min focus, min roundness, min / max area, border | Which outlines count as real, whole, in-focus nuclei. |
-| 5. Infection call | VRC+ pixel threshold, VRC+ area fraction | When a nucleus counts as VRC+. |
+| 5. Infection call | ICP8+ pixel threshold, ICP8+ area fraction | When a nucleus counts as ICP8+. |
 
 ![The Settings tab with its live preview](../images/settings_tab.png)
 
 1. **The steps** (0 to 5), each setting with the tag of the level it comes from (*workspace*,
    *batch* or *image*, US-16) and its value; an optional setting has an *on* box.
-2. **The preview's counts**: nuclei, VRC+, what the filters excluded and why. On the image, VRC+
-   outlines are magenta and VRC− cyan; tick *preview excluded* in the Show bar for the excluded
+2. **The preview's counts**: nuclei, ICP8+, what the filters excluded and why. On the image, ICP8+
+   outlines are magenta and ICP8− cyan; tick *preview excluded* in the Show bar for the excluded
    ones, or *recovered (DAPI + ICP8)* for the image the model sees.
 3. **Unsaved changes**: here one (*Min focus*, whose name is orange and whose tag reads
    *changed*; hover the tag for where the saved value comes from).

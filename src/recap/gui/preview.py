@@ -30,7 +30,7 @@ def stage_key(cfg: PipelineConfig) -> str:
 @dataclass
 class Preview:
     result: Result
-    recovered: np.ndarray  # the combined DAPI/VRC image the model sees
+    recovered: np.ndarray  # the combined DAPI/ICP8 image the model sees
     resegmented: bool  # the slow stage ran for this update
     counts: dict
 
@@ -81,11 +81,11 @@ class PreviewSession:
             self.n_segmentations += 1
         res = finish_stage(cfg, self._s1, self.dapi, self.vrc, self.neuron)
         n = len(res.table)
-        n_inf = int(res.table.infected.sum()) if n else 0
+        n_inf = int(res.table.icp8_pos.sum()) if n else 0
         counts = {
             "nuclei": n,
-            "vrc_pos": n_inf,
-            "pct_vrc_pos": round(100 * n_inf / n, 1) if n else 0.0,
+            "icp8_pos": n_inf,
+            "pct_icp8_pos": round(100 * n_inf / n, 1) if n else 0.0,
             "excluded": {k: v for k, v in res.n_excluded.items() if v},
             "fragment_merges": len(res.merges),
         }
@@ -93,9 +93,9 @@ class PreviewSession:
 
 
 def split_labels(res: Result) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(VRC+ nuclei, VRC- nuclei, excluded nuclei) as label images, for coloured preview layers."""
+    """(ICP8+ nuclei, ICP8- nuclei, excluded nuclei) as label images, for coloured preview layers."""
     lab = res.labels
-    inf_ids = res.table.loc[res.table.infected, "label"].to_numpy() if len(res.table) else np.array([], int)
+    inf_ids = res.table.loc[res.table.icp8_pos, "label"].to_numpy() if len(res.table) else np.array([], int)
     pos = np.where(np.isin(lab, inf_ids), lab, 0)
     neg = np.where((lab > 0) & ~np.isin(lab, inf_ids), lab, 0)
     exc = res.excluded_labels if res.excluded_labels is not None else np.zeros_like(lab)

@@ -5,12 +5,12 @@ images) and optionally manual_counts CSVs (from the spot check or `recap import-
 Images are matched to manual counts by file content (SHA-256), so renamed or moved copies match.
 
 Outputs (in the report folder):
-  program_counts.csv    every image x method: counts, VRC+, count range, QC flags
+  program_counts.csv    every image x method: counts, ICP8+, count range, QC flags
   vs_manual.csv         every image x method x counter: program vs manual, and with clicked points:
-                        matched / missed / merged / extra nuclei and the per-nucleus VRC+ table
+                        matched / missed / merged / extra nuclei and the per-nucleus ICP8+ table
   method_agreement.csv  every image x pair of methods: nuclei matched by overlap, found by one only
   inter_rater.csv       images counted by more than one person
-  summary.csv           per method vs manual: totals, bias and limits of agreement, VRC+ agreement
+  summary.csv           per method vs manual: totals, bias and limits of agreement, ICP8+ agreement
   *.png, report.md      plots and a readable summary
 """
 
@@ -27,6 +27,7 @@ import pandas as pd
 import tifffile
 
 from recap.compare import latest, match, run_images, run_outputs
+from recap.compat import read_table
 from recap.counts import ManualCount, compare_counts, read_manual_counts
 from recap.errors import RecapError
 from recap.io import file_sha256
@@ -49,7 +50,7 @@ class RunData:
 
     def nuclei(self, sha: str) -> pd.DataFrame | None:
         p = self.files.get(sha, {}).get("table") or self.folder / f"{self.stems[sha]}_nuclei.csv"
-        return pd.read_csv(p) if p.exists() else None
+        return read_table(p) if p.exists() else None
 
     def labels(self, sha: str) -> np.ndarray | None:
         p = self.files.get(sha, {}).get("labels") or self.folder / f"{self.stems[sha]}_labels.tif"
@@ -66,7 +67,7 @@ class ReportResult:
 def run_method(folder: Path) -> str:
     """The counting method of a run folder (from its image summary; before 5.6: recap's own)."""
     try:
-        summary = pd.read_csv(latest(folder, "image_summary_*.csv"), nrows=1)
+        summary = read_table(latest(folder, "image_summary_*.csv"), nrows=1)
     except (RecapError, OSError, ValueError):
         return "hsv1-nuclei"
     if "counting_method" in summary and len(summary) and isinstance(summary.counting_method.iloc[0], str):
@@ -99,7 +100,7 @@ def load_run(folder: Path | list[Path], name: str) -> RunData:
     folders = [folder] if isinstance(folder, Path) else sorted(folder)
     summaries, images, stems, files = [], {}, {}, {}
     for f in folders:  # oldest first: later runs replace earlier results of the same image
-        summary = pd.read_csv(latest(f, "image_summary_*.csv"))
+        summary = read_table(latest(f, "image_summary_*.csv"))
         outs = run_outputs(f)
         here = {}
         for p in run_images(f):
@@ -121,12 +122,12 @@ def load_run(folder: Path | list[Path], name: str) -> RunData:
 def _program_counts(runs: list[RunData]) -> pd.DataFrame:
     cols = [
         "n_nuclei",
-        "n_infected",
-        "pct_infected",
+        "n_icp8_pos",
+        "pct_icp8_pos",
         "n_nuclei_low",
         "n_nuclei_high",
-        "n_infected_low",
-        "n_infected_high",
+        "n_icp8_pos_low",
+        "n_icp8_pos_high",
         "qc_flags",
     ]
     rows = []
@@ -173,7 +174,7 @@ def _method_agreement(runs: list[RunData], iou: float) -> pd.DataFrame:
             if la is None or lb is None or ta is None or tb is None:
                 continue
             pairs = match(la, lb, iou)
-            ia, ib = ta.set_index("label").infected, tb.set_index("label").infected
+            ia, ib = ta.set_index("label").icp8_pos, tb.set_index("label").icp8_pos
             agree = [bool(ia[p]) == bool(ib[q]) for p, q, _ in pairs]
             rows.append(
                 {
@@ -208,8 +209,8 @@ def _inter_rater(manual: list[ManualCount]) -> pd.DataFrame:
                     "nuclei_b": b.nuclei,
                     "difference": b.nuclei - a.nuclei,
                     "pct_difference": round(100 * (b.nuclei - a.nuclei) / a.nuclei, 2) if a.nuclei else np.nan,
-                    "vrc_pos_a": a.infected,
-                    "vrc_pos_b": b.infected,
+                    "icp8_pos_a": a.icp8_pos,
+                    "icp8_pos_b": b.icp8_pos,
                 }
             )
     return pd.DataFrame(rows)
@@ -221,7 +222,7 @@ def _summary(vm: pd.DataFrame) -> pd.DataFrame:
         d = (g.program_nuclei - g.manual_nuclei).astype(float)
         sd = float(d.std(ddof=1)) if len(d) > 1 else np.nan
         man, prog = int(g.manual_nuclei.sum()), int(g.program_nuclei.sum())
-        inf = g[g.manual_infected.notna()]
+        inf = g[g.manual_icp8_pos.notna()]
         row = {
             "method": method,
             "n_comparisons": len(g),
@@ -237,13 +238,13 @@ def _summary(vm: pd.DataFrame) -> pd.DataFrame:
             "max_abs_pct_difference": round(float(g.pct_difference.abs().max()), 2),
         }
         if len(inf):
-            mi, mn = float(inf.manual_infected.sum()), float(inf.manual_nuclei.sum())
-            pi, pn = float(inf.program_infected.sum()), float(inf.program_nuclei.sum())
+            mi, mn = float(inf.manual_icp8_pos.sum()), float(inf.manual_nuclei.sum())
+            pi, pn = float(inf.program_icp8_pos.sum()), float(inf.program_nuclei.sum())
             row.update(
-                manual_pct_vrc_pos=round(100 * mi / mn, 2) if mn else np.nan,
-                program_pct_vrc_pos=round(100 * pi / pn, 2) if pn else np.nan,
+                manual_pct_icp8_pos=round(100 * mi / mn, 2) if mn else np.nan,
+                program_pct_icp8_pos=round(100 * pi / pn, 2) if pn else np.nan,
             )
-            row["pct_vrc_pos_difference"] = round(row["program_pct_vrc_pos"] - row["manual_pct_vrc_pos"], 2)
+            row["pct_icp8_pos_difference"] = round(row["program_pct_icp8_pos"] - row["manual_pct_icp8_pos"], 2)
         if "matched" in g and g.matched.notna().any():
             pts = g[g.matched.notna()]
             row.update(
@@ -253,19 +254,19 @@ def _summary(vm: pd.DataFrame) -> pd.DataFrame:
                 merged=int(pts.merged.sum()),
                 extra=int(pts.extra.sum()),
             )
-            if "both_infected" in pts and pts.both_infected.notna().any():
+            if "both_icp8_pos" in pts and pts.both_icp8_pos.notna().any():
                 cells = [
                     int(pts[c].fillna(0).sum())
                     for c in (
-                        "both_infected",
-                        "both_uninfected",
+                        "both_icp8_pos",
+                        "both_icp8_neg",
                         "manual_inf_program_uninf",
                         "manual_uninf_program_inf",
                     )
                 ]
                 row.update(
-                    both_vrc_pos=cells[0],
-                    both_vrc_neg=cells[1],
+                    both_icp8_pos=cells[0],
+                    both_icp8_neg=cells[1],
                     manual_pos_program_neg=cells[2],
                     manual_neg_program_pos=cells[3],
                     infection_agreement=round((cells[0] + cells[1]) / sum(cells), 3) if sum(cells) else np.nan,
@@ -296,14 +297,14 @@ def _plots(vm: pd.DataFrame, methods: list[str], out: Path) -> dict[str, Path]:
     files = {}
     color = {m: SERIES[i % len(SERIES)] for i, m in enumerate(methods)}
 
-    # program vs manual: nuclei and VRC+
+    # program vs manual: nuclei and ICP8+
     fig = Figure(figsize=(10, 4.4), facecolor=SURFACE)
     axes = fig.subplots(1, 2)
     for ax, (mcol, pcol, title) in zip(
         axes,
         [
             ("manual_nuclei", "program_nuclei", "Nuclei per image"),
-            ("manual_infected", "program_infected", "VRC+ nuclei per image"),
+            ("manual_icp8_pos", "program_icp8_pos", "ICP8+ nuclei per image"),
         ],
     ):
         _style(ax)
@@ -434,8 +435,8 @@ def build_report(
                     "loa_low",
                     "loa_high",
                     "mean_abs_pct_difference",
-                    "manual_pct_vrc_pos",
-                    "program_pct_vrc_pos",
+                    "manual_pct_icp8_pos",
+                    "program_pct_icp8_pos",
                     "infection_agreement",
                     "missed",
                     "merged",
@@ -478,7 +479,16 @@ def build_report(
             "",
             _md_table(
                 ir,
-                ["image", "counter_a", "counter_b", "nuclei_a", "nuclei_b", "pct_difference", "vrc_pos_a", "vrc_pos_b"],
+                [
+                    "image",
+                    "counter_a",
+                    "counter_b",
+                    "nuclei_a",
+                    "nuclei_b",
+                    "pct_difference",
+                    "icp8_pos_a",
+                    "icp8_pos_b",
+                ],
             ),
             "",
         ]

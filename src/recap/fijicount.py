@@ -42,13 +42,13 @@ class FijiCount:
         return len(self.points)
 
     @property
-    def infected(self) -> int:
+    def icp8_pos(self) -> int:
         return sum(1 for *_, c in self.points if c == 1)
 
     def summary(self, count_infected: bool = True) -> str:
         if not count_infected:
             return f"{self.nuclei} nuclei"
-        return f"{self.nuclei} nuclei (VRC-: {self.nuclei - self.infected}, VRC+: {self.infected})"
+        return f"{self.nuclei} nuclei (ICP8-: {self.nuclei - self.icp8_pos}, ICP8+: {self.icp8_pos})"
 
 
 def read_points(path: Path) -> list[tuple[float, float, int]]:
@@ -151,7 +151,7 @@ class FijiCounter:
 
     def __call__(self, image_path: Path, rgb: np.ndarray, k: int, n: int):
         view = self.session.dir / f"{Path(image_path).stem}_for_counting.tif"
-        tifffile.imwrite(view, rgb, photometric="rgb")  # the normalised DAPI/VRC view, same pixel grid
+        tifffile.imwrite(view, rgb, photometric="rgb")  # the normalised DAPI/ICP8 view, same pixel grid
         res = self.session.count(view, Path(image_path).name, f"image {k} of {n}", self.count_infected)
         return answer(res, self.count_infected, self.ask_import)
 
@@ -163,7 +163,7 @@ def answer(res: FijiCount, count_infected: bool, ask_import: Callable[[str], boo
             if ask_import else True  # fmt: skip
         res = FijiCount("import" if keep else "skip", res.points)
     if res.status == "import":
-        return ("done", res.points, res.nuclei, res.infected if count_infected else None)
+        return ("done", res.points, res.nuclei, res.icp8_pos if count_infected else None)
     if res.status in ("cancel", "closed"):
         return ("cancel",)
     return ("skip",)

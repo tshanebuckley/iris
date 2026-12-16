@@ -20,10 +20,10 @@ options (`params=` a Pydantic model: `describe_analyses`, the Measure notebook a
 their forms from its fields, so give every field a `description`).
 
 recap's third built-in module, `npc-neurons` (`src/recap/modules/builtin/npc-neurons/`: NPCs,
-the nuclei a marker such as Vimentin surrounds, and neurons, the others, by VRC status), is
+the nuclei a marker such as Vimentin surrounds, and neurons, the others, by ICP8 status), is
 **optional**: a workspace adds it with `recap modules add builtin:npc-neurons` (Modules window:
 Add > Comes with recap). It is a short example of an analysis that combines a marker channel
-with the counting method's VRC calls (`recap.quantify.surround`, `cell_types`,
+with the counting method's ICP8 calls (`recap.quantify.surround`, `cell_types`,
 `cell_type_counts`).
 
 For using modules (adding, pinning, sharing, the Modules window) see the user guide,
@@ -47,8 +47,8 @@ vrc-area/
 ```yaml
 name: vrc-area                 # lower case, digits and single dashes; the folder's name
 version: 1.0.0                 # MAJOR.MINOR.PATCH (set by `recap modules release`)
-title: Area of VRC+ nuclei
-description: Mean and total area of the VRC+ nuclei of each image.
+title: Area of ICP8+ nuclei
+description: Mean and total area of the ICP8+ nuclei of each image.
 api: 1                         # the module API it is written for (see Module API versions)
 recap: ">=5.6"                 # recap versions it works with
 entry: module.py
@@ -86,13 +86,13 @@ gets an `ImageContext`:
 | `ctx.options` | a pipeline's own settings for this image, validated (`Module(options=...)`, below) |
 | `ctx.model_path` | the trained version in use of a pipeline that trains (`@MODULE.train`), or None |
 | `ctx.source` | where an analysis's labels and table come from: `corrected mask 2 (ana)` or `<method> run <stamp>` |
-| `ctx.vrc_marks` | a person's VRC marks on the corrected mask, `{label: True for VRC+, False for VRC-}` |
+| `ctx.vrc_marks` | a person's ICP8 marks on the corrected mask, `{label: True for ICP8+, False for ICP8-}` |
 
 `require_*` raise a clear error ("run it first") when the image has no results.
 
 **A mask and its table always belong together.** An analysis gets the image's corrected mask
 if it has one, with a table recap measures from that mask (recap's measurements, plus
-`vrc_call`: recap's call, `vrc_marked`: the person's mark or empty, and `infected`: the mark
+`icp8_call`: recap's call, `icp8_marked`: the person's mark or empty, and `icp8_pos`: the mark
 where there is one, else the call); otherwise the latest run of the counting method (the active
 one, or `--method`), whose mask and table were written together. Never a mask from one place
 with a table from another. `--source corrected|run` (or `source=` in Python) chooses.
@@ -112,11 +112,11 @@ class Options(BaseModel):
     min_area: float = Field(0, ge=0, description="Leave out nuclei smaller than this (px)")
 
 
-@MODULE.analysis(description="Mean and total area of the VRC+ nuclei", params=Options)
+@MODULE.analysis(description="Mean and total area of the ICP8+ nuclei", params=Options)
 def vrc_area(ctx: ImageContext):
     t = ctx.require_table()
-    pos = t[t.infected & (t.area >= ctx.params.min_area)]
-    numbers = {"vrc_pos": len(pos), "mean_area_px": float(pos.area.mean()) if len(pos) else None}
+    pos = t[t.icp8_pos & (t.area >= ctx.params.min_area)]
+    numbers = {"icp8_pos": len(pos), "mean_area_px": float(pos.area.mean()) if len(pos) else None}
     return numbers, pd.DataFrame({"label": pos.label, "area_px": pos.area})
 ```
 
@@ -167,8 +167,8 @@ stains its pipelines need in its manifest (`stains: [dapi, icp8]`).
 
 | Need | Means | When an image lacks it, recap says (and the app offers) |
 |---|---|---|
-| `nuclei` | a mask: a counting run of the image, or a corrected mask | *not counted yet: run the VRC counting first* (Run the counting on this image) |
-| `vrc` | the nuclei with their VRC+/VRC- calls (counted, or marked by a person) | the same |
+| `nuclei` | a mask: a counting run of the image, or a corrected mask | *not counted yet: run the counting first* (Run the counting on this image) |
+| `vrc` | the nuclei with their ICP8+/ICP8- calls (counted, or marked by a person) | the same |
 | `channel:ROLE` | `dapi`, `icp8` or `marker` set in the image's settings | *no marker channel in its settings: set it in Settings > Channels* (Open Settings) |
 | `channel:{OPTION}` | the channel an option names, if it is a role (a number is checked when the image loads) | the same |
 | `analysis:MODULE/NAME` | that analysis saved for the image | *MODULE / NAME has not been run on it: run that first* |
@@ -176,14 +176,14 @@ stains its pipelines need in its manifest (`stains: [dapi, icp8]`).
 Before running, recap checks every image (`ModuleManager.readiness`). Images that are not ready
 are skipped with the reason (`{"image", "skipped", "fix"}` in `run_analysis`'s list; `recap
 modules run` prints them), and the rest run; if none is ready, it stops with the reason. Counts that
-are out of date (settings changed since the run) are a warning, not a stop. The Measure tab shows
+are out of date (settings changed since the run) are a warning, not a stop. The analysis's window shows
 the reason above the options with a button that does the fix, and keeps *Measure* off until the
 image is ready; the Results notebook says how many images are not ready; the assistant and AI apps
 see `needs` in `describe_analyses` and the skipped images in `run_analysis`. Declare what your
 analysis really uses: an undeclared need only shows up as an error when it runs.
 
 A table with `label` and `group` columns (one row per nucleus) gets an overlay in the app's
-Measure tab: one layer of nuclei per group (e.g. npc-neurons' *NPC VRC+*, *neuron VRC-*).
+analysis window: one layer of nuclei per group (e.g. npc-neurons' *NPC ICP8+*, *neuron ICP8-*).
 
 ### A pipeline: a counting method
 
@@ -212,7 +212,7 @@ def count(ctx):
 ```
 
 A pipeline returns a `recap.pipeline.Result` (`make_result` builds one; the table needs
-`label`, `area` and `infected`), and recap saves, counts, checks and shows it like its own
+`label`, `area` and `icp8_pos`), and recap saves, counts, checks and shows it like its own
 results. **Every pipeline is a counting method**, named after its module (`otsu-count`), or
 `module:pipeline` when a module has several (each is its own method). An image can be counted
 by any number of methods and each keeps its own results: its outputs in the image's
@@ -224,7 +224,7 @@ uses unless `--method NAME` (repeatable, or `all`) says otherwise. Switching cha
 disk: switching back shows the earlier results again. `recap run --jobs N` counts N images at
 once in worker processes, so a pipeline must not rely on anything but its arguments (module
 code is imported again in each worker). Some QC checks need columns only recap's pipeline makes
-(`vrc_area_fraction`, `focus_score`, `circularity`); without them those checks are skipped.
+(`icp8_area_fraction`, `focus_score`, `circularity`); without them those checks are skipped.
 
 **Settings** (`Module(options=...)`): kept in `recap.yaml` under `modules: {<module>: {...}}`
 for the workspace, a batch or an image, like recap's own settings (`recap settings set
@@ -237,7 +237,7 @@ every change; give one when the pipeline is too slow for that (default: the pipe
 
 **Tuning** (`Module(tuning={"option": [values, ...]})`): `recap tune --method NAME` (or Tuning in
 the app with the method active) tries combinations of these values on the images with manual
-counts and scores them as for recap's own (nuclei off by %, % VRC+ off by points).
+counts and scores them as for recap's own (nuclei off by %, % ICP8+ off by points).
 
 **Training** (`@MODULE.train`):
 
@@ -245,7 +245,7 @@ counts and scores them as for recap's own (nuclei off by %, % VRC+ off by points
 @MODULE.train
 def learn(examples, out, options, progress):
     # examples: TrainingExample(name, channels, labels, vrc, cfg) per corrected image;
-    # vrc: {label: True for VRC+} from the person's marks, else recap's call
+    # vrc: {label: True for ICP8+} from the person's marks, else recap's call
     ...  # fit something, write it into the folder `out`
     return {"loss": 0.12}  # numbers to keep with the version
 ```
@@ -264,9 +264,9 @@ format: YAML frontmatter, then instructions in Markdown.
 ```markdown
 ---
 name: vrc-area
-description: "Area of VRC+ nuclei: use when someone asks how big infected nuclei are."
+description: "Area of ICP8+ nuclei: use when someone asks how big infected nuclei are."
 ---
-# Area of VRC+ nuclei
+# Area of ICP8+ nuclei
 Run `vrc_area` with run_analysis; `min_area` leaves out debris. Report the mean in px...
 ```
 
@@ -287,9 +287,9 @@ from recap.modules.testing import load_module_under_test, synthetic_context
 
 def test_vrc_area():
     module = load_module_under_test()  # this module, loaded the way recap loads it
-    ctx = synthetic_context()  # 4 nuclei, 1 VRC+, with recap's results
+    ctx = synthetic_context()  # 4 nuclei, 1 ICP8+, with recap's results
     numbers, table = module.analyses["vrc_area"].run(ctx)  # options: .run(ctx, min_area=50)
-    assert numbers["vrc_pos"] == 1 and len(table) == 1
+    assert numbers["icp8_pos"] == 1 and len(table) == 1
 ```
 
 `.run(ctx, **options)` calls the function the way recap does (options validated, defaults
@@ -306,7 +306,7 @@ each needs (`recap.modules.pins`):
 |---|---|
 | Every module of the workspace | `recap-modules.lock`: version, content hash, commit; and for each module, `pins`: the exact version and hash of every module it `requires`, all the way down. If the lock no longer has what a module was locked with, recap stops and says to lock again |
 | A counting run | its run folder's copy of the lock, and the run log's `run.pins` (also the database's `runs.pins`): recap's version, the counting module, every module pinned |
-| A saved analysis | its JSON's `pins`: recap's version, its module and the modules that module needs, the counting it used (the run: method, stamp, settings fingerprint, and the counting module's pin from that run; or the corrected mask: its number, when it was saved, the person's VRC marks), and, for `analysis:` needs, the record of each analysis it used (its SHA-256) |
+| A saved analysis | its JSON's `pins`: recap's version, its module and the modules that module needs, the counting it used (the run: method, stamp, settings fingerprint, and the counting module's pin from that run; or the corrected mask: its number, when it was saved, the person's ICP8 marks), and, for `analysis:` needs, the record of each analysis it used (its SHA-256) |
 
 A saved analysis is **out of date** when any of these changed since: its module or a module that
 module needs (a new MAJOR version, or other files under the same version), the image counted
@@ -318,7 +318,7 @@ other files) since it was counted (runs from before 5.7.4 recorded no pins and a
 --out-of-date` count those images again. `recap modules results [MODULE [ANALYSIS]]` lists every saved result with its
 state and why; `recap modules run MODULE ANALYSIS --out-of-date` runs only the missing and
 out-of-date ones. The Results notebook shows the state next to each result (its buttons redo the
-out-of-date ones), the Measure tab says when the open image's saved result is out of date, and an
+out-of-date ones), the analysis's window says when the open image's saved result is out of date, and an
 analysis that uses another warns when that one is. Results saved before recap 5.7.4 have no pins:
 they show as out of date until run again.
 
@@ -409,5 +409,5 @@ while `API_VERSION` is still 1.
 | `src/recap/modules/vcs.py`, `github.py` | git (dulwich) and GitHub |
 | `src/recap/modules/testing.py` | Made-up images and contexts for tests |
 | `src/recap/quantify.py`, `src/recap/modules/builtin/quantify/` | Measurement functions (spots, colocalization, localization) and the standard module that offers them |
-| `src/recap/modules/builtin/npc-neurons/` | The optional built-in module: NPCs (marker around the nucleus) and neurons by VRC status |
+| `src/recap/modules/builtin/npc-neurons/` | The optional built-in module: NPCs (marker around the nucleus) and neurons by ICP8 status |
 | `src/recap/cli_modules.py`, `src/recap/gui/modules_window.py` | `recap modules ...` and the Modules window |

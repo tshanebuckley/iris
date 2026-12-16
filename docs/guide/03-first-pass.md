@@ -21,7 +21,7 @@ keeps the run before in its folder's `previous/` and zips earlier ones into `pre
 Columns are explained in [`docs/output_columns.md`](../output_columns.md).
 
 **Done when:** counts appear and the state is *up to date*. The example image gives
-**472 nuclei, 248 VRC+**; on Windows or Mac, write down any difference.
+**472 nuclei, 248 ICP8+**; on Windows or Mac, write down any difference.
 
 **Spot check:** with `validation.enabled: true` in recap.yaml, **Run all images** (and `recap run`
 without `-i`) first asks you to count a random sample by hand in Fiji, reusing counts already
@@ -41,7 +41,7 @@ is blue, ICP8 green, the third channel (the marker) red, each scaled to its own 
 **Show** bar under the image turns each stain on or off and sets the brightness; the channel
 number is in each name, so a wrong channel in the settings shows at once (fix it with
 right-click > **Set channels...**, US-33). The Images tab shows recap's outlines, coloured by
-recap's call: **magenta = VRC+**, **cyan = VRC−** (with the image's settings, for the corrected
+recap's call: **magenta = ICP8+**, **cyan = ICP8−** (with the image's settings, for the corrected
 mask too); tick *excluded nuclei* to see what the filters removed (grey, filled). The **legend**
 under the Show bar says what each colour means in the current tab.
 
@@ -100,9 +100,9 @@ outlines objects and gives their number.
 (StarDist) separates touching nuclei far better than a watershed. The Show bar's stain boxes and
 brightness are hidden in this tab and the Masks tab, since each channel has its own controls here.
 
-## US-36 See the mask over the stains, VRC+ and VRC− apart
+## US-36 See the mask over the stains, ICP8+ and ICP8− apart
 
-*As a lab member, I look at the image's mask over the stains, with VRC+ and VRC− nuclei shown
+*As a lab member, I look at the image's mask over the stains, with ICP8+ and ICP8− nuclei shown
 separately, either as outlines or with only the nuclei visible.*
 
 Open an image and choose the **Masks** tab.
@@ -110,8 +110,8 @@ Open an image and choose the **Masks** tab.
 ![The Masks tab: only the nuclei and what is inside them](../images/masks_tab.png)
 
 1. **Which mask**: the latest corrected mask and who made it (and how many nuclei were marked
-   VRC+ or VRC− by hand, US-48), or else the latest run of the method chosen in the top bar.
-2. **VRC+ nuclei (magenta)** and **VRC- nuclei (cyan)**: each on or off; the count is below. The
+   ICP8+ or ICP8− by hand, US-48), or else the latest run of the method chosen in the top bar.
+2. **ICP8+ nuclei (magenta)** and **ICP8- nuclei (cyan)**: each on or off; the count is below. The
    call is the one that belongs to the mask: the run's own, or on a corrected mask your marks and
    recap's call (with the image's settings) for the nuclei you did not mark.
 3. **Outlines over the whole image**, or **Only the nuclei and what is inside them** (everything
@@ -140,7 +140,7 @@ The first time, recap asks your name (tick *Remember on this computer*; change i
 Images > More > **Your name for counts...**). Fiji opens the image in recap's adjusted view (DAPI
 blue, ICP8 green, the same contrast recap uses) with the Multi-point tool:
 
-- click every nucleus; **counter 0 = VRC−**, **counter 1 = VRC+**;
+- click every nucleus; **counter 0 = ICP8−**, **counter 1 = ICP8+**;
 - to switch counters, double-click the Multi-point tool and change *Counter*;
 - press **Done counting** in the small recap window: Fiji shows the totals and asks whether to
   import them.
@@ -164,8 +164,8 @@ your eye.
 
 | To | Do |
 |---|---|
-| mark a VRC− nucleus | click it (blue point) |
-| mark a VRC+ nucleus | Shift+click it (orange point) |
+| mark a ICP8− nucleus | click it (blue point) |
+| mark a ICP8+ nucleus | Shift+click it (orange point) |
 | remove a point | right-click it |
 | undo the last change | **Undo** or Ctrl+Z |
 | start again | **Clear** (asks first; **Undo** brings the points back) |
@@ -173,7 +173,7 @@ your eye.
 
 ![The Count tab while counting](../images/count_tab.png)
 
-1. **Totals**, updated as you click: VRC− (blue points), VRC+ (orange points), total.
+1. **Totals**, updated as you click: ICP8− (blue points), ICP8+ (orange points), total.
 2. **Undo**, **Clear**, **Save count** (under the name shown just above, *Counting as ...*).
 3. **Count this image in Fiji instead** (US-09).
 
@@ -199,20 +199,20 @@ Open an image and choose the **Fix outlines** tab. Pick a tool, then:
 | an extra object (debris, a fragment that is not a nucleus) | **Delete** | click it |
 | two nuclei joined into one | **Split** | drag a line across the join, from outside to outside |
 | one nucleus in two pieces | **Merge** | click one piece, then the other |
-| recap's VRC+ / VRC- call is wrong for a nucleus | **VRC+ / VRC-** | click: VRC+, Shift+click: VRC-, right-click: back to recap's call (US-48) |
+| recap's ICP8+ / ICP8- call is wrong for a nucleus | **ICP8+ / ICP8-** | click: ICP8+, Shift+click: ICP8-, right-click: back to recap's call (US-48) |
 
 ![The Fix outlines tab](../images/outlines_tab.png)
 
-1. **The tools**: Draw new, Delete, Split, Merge, VRC+ / VRC-; the chosen one is highlighted.
+1. **The tools**: Draw new, Delete, Split, Merge, ICP8+ / ICP8-; the chosen one is highlighted.
 2. **What the chosen tool does**, and below it the number of nuclei in the mask (and how many you
-   marked VRC+ and VRC-).
+   marked ICP8+ and ICP8-).
 3. **Undo**, **Save corrected mask**.
 
 **Undo** (or Ctrl+Z) goes back one edit at a time. While Draw new or Split is chosen, dragging
 draws instead of panning; choose Delete or Merge to pan again. To keep the image from moving at
 all while you draw (a scroll of the mouse wheel zooms), click the **lock** in the Show bar
 (US-08). New outlines and split pieces are yellow until the image is run again; magenta and cyan
-are recap's VRC+ and VRC− call. **Save corrected mask** keeps it
+are recap's ICP8+ and ICP8− call. **Save corrected mask** keeps it
 (as `<image>_corrected_<N>.tif` in the image's folder under `processed/`; earlier versions are
 kept too). Corrected masks are what training learns from (stage 6; tuning uses manual counts),
 so a few careful ones are worth more than many rough ones. Leaving a tab, opening another image or workspace, or closing the window with unsaved corrections
@@ -227,18 +227,18 @@ teaches training the wrong thing. Aim for at least 5 corrected images before tra
 different batches. A nucleus whose outline is the wrong shape:
 Delete it, then Draw new.
 
-## US-48 Mark nuclei VRC+ or VRC- in a corrected mask
+## US-48 Mark nuclei ICP8+ or ICP8- in a corrected mask
 
-*As a lab member, I say which nuclei of a corrected mask are VRC+ and which are VRC-, where
+*As a lab member, I say which nuclei of a corrected mask are ICP8+ and which are ICP8-, where
 recap's call is wrong, and everything that uses the mask follows my marks.*
 
-In **Fix outlines**, choose **VRC+ / VRC-**. Click a nucleus to mark it VRC+, Shift+click to
-mark it VRC-, right-click to clear your mark. Marked nuclei get a dot (orange VRC+, blue VRC-);
+In **Fix outlines**, choose **ICP8+ / ICP8-**. Click a nucleus to mark it ICP8+, Shift+click to
+mark it ICP8-, right-click to clear your mark. Marked nuclei get a dot (orange ICP8+, blue ICP8-);
 nuclei you did not mark keep recap's call from the ICP8 stain. **Undo** takes back a mark like
 any edit; **Save corrected mask** saves the marks with the outlines.
 
-**Done when:** the **Masks** tab says the mask has nuclei *marked VRC+/VRC- by hand* and its
-VRC+ / VRC- counts include your marks; analyses (US-39) and training (US-18) use them too.
+**Done when:** the **Masks** tab says the mask has nuclei *marked ICP8+/ICP8- by hand* and its
+ICP8+ / ICP8- counts include your marks; analyses (US-39) and training (US-18) use them too.
 
 **Watch out for:** marks belong to a nucleus of that mask: deleting or splitting the nucleus
 drops its mark. Corrected masks and their marks are shared by every counting method (US-47).
@@ -248,6 +248,6 @@ drops its mark. Corrected masks and their marks are shared by every counting met
 *As a lab member, I see one image's history: recap's counts, manual counts, masks.*
 
 Select an image in the Images tab, **Summary**: file details, recap's result for every run, every manual count,
-corrected masks, and plots (nucleus areas, VRC+ fractions, recap vs manual counts).
+corrected masks, and plots (nucleus areas, ICP8+ fractions, recap vs manual counts).
 
 **Done when:** the summary matches what you did to that image.

@@ -1,12 +1,12 @@
 # 10. Measuring, notebooks and AI apps
 
-Beyond counting nuclei and infected (VRC+) nuclei, recap measures the ICP8 signal across each
+Beyond counting nuclei and infected (ICP8+) nuclei, recap measures the ICP8 signal across each
 image, and what is *in* and *around* each nucleus: spots (puncta), whether two channels
 colocalize, whether a signal is nuclear or cytoplasmic. These are the analyses of **quantify**, a
 module that is part of recap and in every workspace (US-49). Results, and your own analyses, are
 **marimo notebooks** opened from the app (US-50). An AI app such as Claude Desktop, Claude Code
 or VS Code can do the same work through recap's own functions (US-51), and an AI can write new
-pipelines and analyses for you (US-53). NPCs and neurons, VRC+ and VRC-, are counted by the
+pipelines and analyses for you (US-53). NPCs and neurons, ICP8+ and ICP8-, are counted by the
 optional module **npc-neurons** (US-56).
 
 All of them use the outlines recap already has: the image's corrected mask if it has one, else the
@@ -28,7 +28,7 @@ nuclear/cytoplasmic distribution of a protein, in the nuclei recap found, withou
 | How many of A's objects sit on B's | `object_colocalization` | `objects` (spots or otsu), `max_distance_px`, `randomizations` |
 | Nuclear or cytoplasmic | `localization` | `channel`, `ring_px` (cytoplasm ring), `cell_channel` |
 | How a signal falls off from the nuclear edge | `radial_profile` | as `localization`, plus `bin_px` |
-| How much ICP8 each nucleus (VRC+ vs VRC-) and the whole image has; how much is inside nuclei | `icp8_signal` | `channel` (icp8), `threshold` (otsu or a number) |
+| How much ICP8 each nucleus (ICP8+ vs ICP8-) and the whole image has; how much is inside nuclei | `icp8_signal` | `channel` (icp8), `threshold` (otsu or a number) |
 | Where the ICP8 is in the image (a map) | `icp8_map` | `tile_px` |
 | How far ICP8 reaches from the infected nuclei | `icp8_around_infected` | `bin_px`, `max_px` |
 | What the ICP8 looks like in each nucleus: one compartment (VRC) or puncta, and how big | `vrc_per_nucleus` | `threshold` (recap, otsu, triangle, a number), `min_area_px`, `vrc_fraction`, `dominance`, `pixel_size` (US-58) |
@@ -36,7 +36,7 @@ nuclear/cytoplasmic distribution of a protein, in the nuclei recap found, withou
 `region` is `nucleus`, `cell` (the nucleus grown by `ring_px` pixels, kept inside
 `cell_channel`'s foreground if you name one) or `cytoplasm` (the cell without the nucleus).
 
-**In the app:** open the image, then the **Measure** tab: choose the analysis (quantify's come
+**In the app:** open the image, then the **Analyses** list (top bar): choose the analysis (quantify's come
 first); its options appear as controls (channels as names: dapi, icp8, marker, or numbers).
 **Measure this image** shows the numbers, the per-nucleus or per-cell table and an overlay on
 the image (cells yellow, objects magenta and cyan, spots red), without saving. **Save for this
@@ -66,7 +66,7 @@ For objects, `fraction_colocalized` is compared with `expected_fraction` from ra
 **Watch out for:**
 - `spots` is for punctate signal. On large, flat compartments (such as VRCs) it finds "spots"
   along their edges: measure those with `object_colocalization` (`objects=otsu`),
-  `localization`, or recap's own VRC call.
+  `localization`, or recap's own ICP8 call.
 - Bleed-through between channels makes colocalization look stronger: check single-stained
   controls, and compare with the randomized p-value rather than a fixed Pearson cut-off.
 - Background is subtracted from outside the cells (`background=outside`); on images where the
@@ -81,19 +81,19 @@ where the ICP8 is, and add analyses of my own, all from recap.*
 **In the app:** top bar > **Results**. The workspace's notebooks open in a window of their own
 (Edge or Chrome as an app window; otherwise your browser), starting with **analysis**:
 
-- **Images**: counts and % VRC+ by batch, recap against your manual counts.
-- **Nuclei, infected nuclei and ICP8 across the images**: one row per image (nuclei, VRC+,
-  % VRC+, ICP8 total and mean, ICP8+ area, the share of ICP8 in nuclei and in VRC+ nuclei, mean
-  ICP8 of VRC+ and VRC- nuclei), plotted by batch; **Measure ICP8 on the images that have no ICP8
+- **Images**: counts and % ICP8+ by batch, recap against your manual counts.
+- **Nuclei, infected nuclei and ICP8 across the images**: one row per image (nuclei, ICP8+,
+  % ICP8+, ICP8 total and mean, ICP8+ area, the share of ICP8 in nuclei and in ICP8+ nuclei, mean
+  ICP8 of ICP8+ and ICP8- nuclei), plotted by batch; **Measure ICP8 on the images that have no ICP8
   numbers yet** fills it in. Download it as CSV.
 - **Where the ICP8 is, one image**: its nuclei coloured by ICP8 (click one: its numbers appear
   below), the ICP8 map, and how ICP8 falls off around infected nuclei.
-- **Analyses**: every saved analysis (Measure tab, Modules, `recap modules run`), per image and
+- **Analyses**: every saved analysis (analysis window, Modules, `recap modules run`), per image and
   per nucleus / cell, plotted by batch, with CSV downloads.
 
 **Your own analyses:** **Tools > Edit or write a notebook...** (a new name starts from a
 template with every piece: reading results, an image with clickable nuclei), or ask the
-Assistant: *"Make a notebook that compares the ICP8 of VRC+ nuclei between batches"* (US-53).
+Assistant: *"Make a notebook that compares the ICP8 of ICP8+ nuclei between batches"* (US-53).
 The notebook list (**Tools > All the workspace's notebooks**) shows them all. One notebook server
 runs per workspace, on this computer only, while recap is open.
 
@@ -134,7 +134,7 @@ recap mcp WORKSPACE --config            # prints what to paste for Claude Deskto
 
 Add `--read-only` so the AI app can read and measure but not change settings or run images.
 
-**Using it:** ask, for example, *"Which batch has the highest % VRC+?"* or *"Measure ICP8 and
+**Using it:** ask, for example, *"Which batch has the highest % ICP8+?"* or *"Measure ICP8 and
 marker colocalization in every image with results and tell me which images differ."* The AI app
 lists recap's tools; `describe_analyses` tells it every analysis and option, and recap's skill
 files (`recap://skills/...`) how to choose between them.
@@ -165,8 +165,8 @@ my results, and the AI writes it into recap, checked before I use it.*
   and saves it only if it works, keeping the version it replaces in `notebooks/.kept/`.
 
 **In the app:** **Assistant**, e.g. *"Count nuclei with a watershed on DAPI instead of StarDist,
-as a new counting method"* (a module) or *"Make a notebook with the ICP8 of VRC+ nuclei by
-batch, and a scatter of % VRC+ against ICP8 total"* (a notebook). Writing a notebook asks you
+as a new counting method"* (a module) or *"Make a notebook with the ICP8 of ICP8+ nuclei by
+batch, and a scatter of % ICP8+ against ICP8 total"* (a notebook). Writing a notebook asks you
 first (its code runs once to check it). The notebook then opens from **Results**.
 
 **From an AI app:** Claude Code, Claude Desktop or VS Code connected with `recap mcp` (US-51) have
@@ -181,9 +181,9 @@ tests pass, and once enabled its method or analysis runs like recap's own.
 new pipeline or a long notebook, use Claude (in the Assistant or through `recap mcp`). Check a new
 counting method against your manual counts (`recap report`) before using its numbers.
 
-## US-56 Count VRC+ and VRC- NPCs and neurons
+## US-56 Count ICP8+ and ICP8- NPCs and neurons
 
-*As a lab member, I want to know how many of the infected (VRC+) and uninfected nuclei are NPCs,
+*As a lab member, I want to know how many of the infected (ICP8+) and uninfected nuclei are NPCs,
 the cells whose nucleus Vimentin surrounds, and how many are neurons (all the others), image by
 image and batch by batch.*
 
@@ -193,12 +193,12 @@ once.
 
 **In the app:** **Tools > Modules > Add > Comes with recap > npc-neurons**. Then:
 
-- **Measure tab** (one image): *npc-neurons / npc_neurons* > **Measure**: the numbers, a row per
-  nucleus (`surround` 0-1, `cell_type`, `vrc_pos`, `group`), and a layer per group on the image
-  (*NPC VRC+*, *NPC VRC-*, *neuron VRC+*, *neuron VRC-*). **Save for this image** keeps it.
-- **Results** (every image): the section *NPCs and neurons, VRC+ and VRC-*: **Count NPCs and
+- **Analyses** > *npc neurons* (one image) > **Measure this image**: the numbers, a row per
+  nucleus (`surround` 0-1, `cell_type`, `icp8_pos`, `group`), and a layer per group on the image
+  (*NPC ICP8+*, *NPC ICP8-*, *neuron ICP8+*, *neuron ICP8-*). **Save for this image** keeps it.
+- **Results** (every image): the section *NPCs and neurons, ICP8+ and ICP8-*: **Count NPCs and
   neurons...** for the images that have no counts yet, then the counts by batch and by image (CSV
-  downloads), a stacked bar of the four groups and *% VRC+ of NPCs* against *% VRC+ of neurons*
+  downloads), a stacked bar of the four groups and *% ICP8+ of NPCs* against *% ICP8+ of neurons*
   by batch, and one image with each nucleus coloured by its group (the slider tries another
   `min_surround`, not saved).
 
@@ -211,8 +211,8 @@ recap modules run npc-neurons npc_neurons --param min_surround=0.6 # stricter: t
 recap modules run npc-neurons icp8_by_cell_type                    # ICP8 in each nucleus, by group
 ```
 
-**Done when:** the four counts add up to the image's nuclei and the VRC+ ones to its VRC+ count
-(the example: 30 NPCs, 20 VRC+ and 10 VRC-; 442 neurons, 228 VRC+ and 214 VRC-); in the Measure
+**Done when:** the four counts add up to the image's nuclei and the ICP8+ ones to its ICP8+ count
+(the example: 30 NPCs, 20 ICP8+ and 10 ICP8-; 442 neurons, 228 ICP8+ and 214 ICP8-); in the Measure
 tab, the *NPC* layers sit on nuclei inside a red cell body, not on nuclei with a red speck beside
 them.
 
@@ -222,8 +222,8 @@ correct it, or a module changes, its saved NPC counts are marked *out of date* (
 Results notebook and in `recap modules results`; **Count NPCs and neurons...** and `recap modules run
 npc-neurons npc_neurons --out-of-date` redo just those.
 
-**If an image is not ready:** npc-neurons needs the image counted (its nuclei and VRC calls) and a
-marker channel. The Measure tab says so in a yellow bar (*not counted yet: run the VRC counting
+**If an image is not ready:** npc-neurons needs the image counted (its nuclei and ICP8 calls) and a
+marker channel. The analysis's window says so in a yellow bar (*not counted yet: run the counting
 first*, *no marker channel in its settings*) with a button that does it (**Run the counting on this
 image**, **Open Settings**), and Measure stays off until then; the Results notebook lists the
 images that are not ready; `recap modules run` skips them and says why. Every analysis works this
@@ -241,7 +241,7 @@ dozen NPCs) are uncertain.
 I export today.*
 
 recap reads Nikon ND2 files wherever it reads TIFFs: **Add images**, a folder rescan, `recap add`,
-running, correcting, the Measure tab and every analysis. A Z stack is projected (the brightest
+running, correcting, the analysis's window and every analysis. A Z stack is projected (the brightest
 pixel of each column), as a Fiji hyperstack is. A file that holds several **time points or stage
 positions** is refused with a message saying so: export them as separate images first
 (NIS-Elements: File > Export; Fiji: Image > Stacks > Tools > Make Substack).
@@ -266,7 +266,7 @@ typing it in.
 *As the PI, I want per-cell numbers: how big each nucleus is, how much ICP8 it holds, and whether
 that ICP8 has formed one replication compartment (VRC) or is still scattered as puncta.*
 
-**In the app:** open the image > **Measure** tab > *vrc per nucleus (quantify)* > **Measure this
+**In the app:** open the image > **Analyses** list (top bar) > *vrc per nucleus (quantify)* > **Measure this
 image**. The numbers say how many nuclei are *vrc*, *puncta* or *none*; the table has one row per
 nucleus; the image gets a layer per group (VRC, puncta, no ICP8) and one for the ICP8
 compartments themselves. **Save for this image**, or **Run on every image**, keeps it.
@@ -291,17 +291,17 @@ recap modules run quantify vrc_per_nucleus --param threshold=otsu     # another 
 | `largest_compartment_px` (`_um2`), `largest_of_nucleus`, `largest_of_compartments` | the biggest piece, and its share of the nucleus and of all the pieces |
 | `occupancy` | how much of the nucleus the ICP8 covers |
 | `pattern` | `vrc` (one dominant compartment), `puncta` (scattered), `none` (no real ICP8) |
-| `vrc_pos` | recap's own VRC+ / VRC- call for that nucleus |
+| `icp8_pos` | recap's own ICP8+ / ICP8- call for that nucleus |
 
-**How the pattern is decided:** the ICP8 above the workspace's own VRC+ level (the `recap`
-threshold: `normalization.vrc_range` with `measurement.vrc_threshold`, the same pixels the VRC+
+**How the pattern is decided:** the ICP8 above the workspace's own ICP8+ level (the `recap`
+threshold: `normalization.vrc_range` with `measurement.vrc_threshold`, the same pixels the ICP8+
 count is made of) is split into pieces of at least `min_area_px` pixels. A nucleus is *none* when
 they cover less than `min_signal_fraction` of it; *vrc* when the largest piece covers at least
 `vrc_fraction` of the nucleus and is at least `dominance` of all the pieces; *puncta* otherwise.
 
-**Done when:** the three counts add up to the image's nuclei, every *none* nucleus is VRC- and
-every *vrc* nucleus is VRC+, and the layers sit where the ICP8 is. On the day-79 example (472
-nuclei, 248 VRC+): 169 *vrc*, 91 *puncta* (79 of them VRC+), 212 *none*.
+**Done when:** the three counts add up to the image's nuclei, every *none* nucleus is ICP8- and
+every *vrc* nucleus is ICP8+, and the layers sit where the ICP8 is. On the day-79 example (472
+nuclei, 248 ICP8+): 169 *vrc*, 91 *puncta* (79 of them ICP8+), 212 *none*.
 
 **Watch out for:** `vrc_fraction` and `dominance` are where the line between one compartment and
 puncta sits; look at the overlay before changing them, and say in your results which you used. A

@@ -84,11 +84,11 @@ class ResultRow(SQLModel, table=True):
     sha256: str = Field(primary_key=True)
     image: str | None = None
     n_nuclei: int | None = None
-    n_infected: int | None = None
+    n_icp8_pos: int | None = None
     n_nuclei_low: int | None = None
     n_nuclei_high: int | None = None
-    n_infected_low: int | None = None
-    n_infected_high: int | None = None
+    n_icp8_pos_low: int | None = None
+    n_icp8_pos_high: int | None = None
     qc_flags: str | None = None
     labels_path: str | None = None
     excluded_path: str | None = None
@@ -108,7 +108,7 @@ class CountRow(SQLModel, table=True):
     source: str | None = None
     counted_at: str | None = None
     nuclei: int | None = None
-    infected: int | None = None
+    icp8_pos: int | None = None
     origin: str | None = None
     points: list | None = Field(default=None, sa_column=Column(JSON))  # [[x, y, counter], ...]
 
@@ -125,7 +125,21 @@ class MaskRow(SQLModel, table=True):
     note: str | None = None
     vrc: dict | None = Field(
         default=None, sa_column=Column(JSON)
-    )  # a person's marks {label: VRC+?}; others: recap's call
+    )  # a person's marks {label: ICP8+?}; others: recap's call
+    vrc_path: str | None = None  # the VRC mask saved with it (a person's VRCs decide outright); None: recap's
+    approved_by: str | None = None  # None: a draft (kept, shown in the editor, not used by analyses)
+    approved_at: str | None = None
+
+
+class ReviewRow(SQLModel, table=True):
+    """A person's approval of a counting method's automatic masks for an image, as one run made them."""
+
+    __tablename__ = "reviews"
+    sha256: str = Field(primary_key=True)
+    method: str = Field(primary_key=True)
+    run_id: str | None = None
+    approved_by: str | None = None
+    approved_at: str | None = None
 
 
 class ModelRow(SQLModel, table=True):

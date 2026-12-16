@@ -5,7 +5,7 @@ brightness range, whatever the settings call them.
                 split touching objects by watershed: recap's classical method on any channel
                 (explore.py; `recap threshold` in a terminal). Nothing is saved.
     Masks       the image's mask (the corrected one if any, else the active method's latest run)
-                over the channels, with the VRC call that belongs to it: VRC+ and VRC- nuclei on
+                over the channels, with the ICP8 call that belongs to it: ICP8+ and ICP8- nuclei on
                 or off, as outlines over the whole image or with only the nuclei (and what is
                 inside them) visible.
 
@@ -97,7 +97,7 @@ def width_box(on_change, value: int = 1) -> QSpinBox:
 
 
 def colour_by_class(layer, pos_ids, neg_ids) -> None:
-    """Outlines coloured by the infection call: VRC+ magenta, VRC- cyan, anything else (a nucleus
+    """Outlines coloured by the infection call: ICP8+ magenta, ICP8- cyan, anything else (a nucleus
     drawn or split since) yellow."""
     from napari.utils.colormaps import DirectLabelColormap
 
@@ -140,7 +140,7 @@ class ChannelPage(QWidget):
             "what a simple method finds. Nothing is saved."
             if kind == "raw" else
             "The image's mask over its channels: the corrected mask if there is one, else the latest "
-            "run of the method chosen in the top bar. VRC+ and VRC- are that run's call; on a corrected "
+            "run of the method chosen in the top bar. ICP8+ and ICP8- are that run's call; on a corrected "
             "mask, the nuclei marked by hand, and recap's call for the rest."
         )  # fmt: skip
         intro.setWordWrap(True)
@@ -450,8 +450,8 @@ class ChannelPage(QWidget):
         self.mask_src = QLabel("")
         self.mask_src.setWordWrap(True)
         lay.addWidget(self.mask_src)
-        self.pos_box = QCheckBox("VRC+ nuclei (magenta)")
-        self.neg_box = QCheckBox("VRC- nuclei (cyan)")
+        self.pos_box = QCheckBox("ICP8+ nuclei (magenta)")
+        self.neg_box = QCheckBox("ICP8- nuclei (cyan)")
         for b in (self.pos_box, self.neg_box):
             b.setChecked(True)
             b.toggled.connect(lambda *_: self._mask_visibility())
@@ -480,22 +480,22 @@ class ChannelPage(QWidget):
             labels, table, source, marks = None, None, "", {}
             self.counts.setText(str(e))
         if labels is None:
-            self.mask_src.setText("No mask yet: run the image first (Images tab: Run > Run selected images).")
+            self.mask_src.setText("No mask yet: run the image first (step 5 Run).")
             self.counts.setText("")
             return
         if source.startswith("corrected"):
             who = source.rsplit("(", 1)[-1].rstrip(")")
-            extra = f"; {len(marks)} nuclei marked VRC+/VRC- by hand" if marks else ""
+            extra = f"; {len(marks)} nuclei marked ICP8+/ICP8- by hand" if marks else ""
             self.mask_src.setText(f"Corrected mask by <b>{who}</b> ({source.split(' (')[0]}{extra})")
         elif source.startswith("hsv1-nuclei "):
             self.mask_src.setText(f"recap's mask ({source.removeprefix('hsv1-nuclei ')})")
         else:
             method, _, run = source.partition(" ")
             self.mask_src.setText(f"The mask of <b>{method}</b> ({run})")
-        if table is not None and "infected" in table:
-            self.pos, self.neg = classes(labels, table)  # (the VRC call that belongs to this mask)
+        if table is not None and "icp8_pos" in table:
+            self.pos, self.neg = classes(labels, table)  # (the ICP8 call that belongs to this mask)
         elif self.cfg is None:
-            self.counts.setText("VRC+ / VRC- unknown: this image's settings are not valid.")
+            self.counts.setText("ICP8+ / ICP8- unknown: this image's settings are not valid.")
             self.pos, self.neg = np.zeros_like(labels), labels
         else:
             try:
@@ -505,8 +505,8 @@ class ChannelPage(QWidget):
                 self.pos, self.neg = np.zeros_like(labels), labels
         n_pos, n_neg = (len(np.unique(a[a > 0])) for a in (self.pos, self.neg))
         if self.cfg is not None:
-            self.counts.setText(f"{n_pos + n_neg} nuclei: {n_pos} VRC+, {n_neg} VRC-")
-        for name, data, colour in (("VRC+", self.pos, VRC_POS), ("VRC-", self.neg, VRC_NEG)):
+            self.counts.setText(f"{n_pos + n_neg} nuclei: {n_pos} ICP8+, {n_neg} ICP8-")
+        for name, data, colour in (("ICP8+", self.pos, VRC_POS), ("ICP8-", self.neg, VRC_NEG)):
             ly = self.viewer.add_labels(data, name=self.name(name), opacity=1.0)
             one_colour(ly, colour)
             ly.contour = self.width
@@ -517,13 +517,13 @@ class ChannelPage(QWidget):
     def _order(self) -> None:
         """Black-out layer above the channels, the outlines above it."""
         layers = self.viewer.layers
-        for name in ("outside the nuclei", "VRC+", "VRC-"):
+        for name in ("outside the nuclei", "ICP8+", "ICP8-"):
             ly = self._layer(name)
             if ly is not None:
                 layers.move(layers.index(ly), len(layers))
 
     def _mask_visibility(self) -> None:
-        pos, neg, out = self._layer("VRC+"), self._layer("VRC-"), self._layer("outside the nuclei")
+        pos, neg, out = self._layer("ICP8+"), self._layer("ICP8-"), self._layer("outside the nuclei")
         if pos is None:
             return
         pos.visible = self.active and self.pos_box.isChecked()

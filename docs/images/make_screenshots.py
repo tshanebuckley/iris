@@ -286,7 +286,7 @@ def capture_all(root: Path, out: Path) -> None:
     s.wait(800)
     nuc = pd.read_csv(next((root / "processed").rglob("day79_01_nuclei.csv")))
     for _, r in nuc[(abs(nuc.y - 520) < 140) & (abs(nuc.x - 700) < 230)].head(30).iterrows():
-        win.count.click(r.y, r.x, shift=bool(r.infected))
+        win.count.click(r.y, r.x, shift=bool(r.icp8_pos))
     c = win.count
     s.shoot("count_tab.png", [
         c.totals, (s.button("Undo", c), s.button("Clear", c), s.button("Save count", c)),
@@ -350,11 +350,11 @@ def scripted_ai():
         if not done:
             return ModelResponse(parts=[ToolCallPart("list_images", {})])
         rows = [r for r in done[-1].content if r.get("n_nuclei")]
-        best = max(rows, key=lambda r: r["n_infected"] / r["n_nuclei"])
-        lines = [f"- {r['name']}: {r['n_infected']} of {r['n_nuclei']} nuclei VRC+ "
-                 f"({100 * r['n_infected'] / r['n_nuclei']:.0f}%)" for r in rows]  # fmt: skip
+        best = max(rows, key=lambda r: r["n_icp8_pos"] / r["n_nuclei"])
+        lines = [f"- {r['name']}: {r['n_icp8_pos']} of {r['n_nuclei']} nuclei ICP8+ "
+                 f"({100 * r['n_icp8_pos'] / r['n_nuclei']:.0f}%)" for r in rows]  # fmt: skip
         stale = [r["name"] for r in done[-1].content if r["state"] == "out of date"]
-        text = f"{best['name']} has the highest share of VRC+ nuclei.\n\n" + "\n".join(lines)
+        text = f"{best['name']} has the highest share of ICP8+ nuclei.\n\n" + "\n".join(lines)
         if stale:
             text += f"\n\n{', '.join(stale)}: out of date (settings changed since the run); run before comparing."
         return ModelResponse(parts=[TextPart(text)])
@@ -370,7 +370,7 @@ def modules_and_assistant(win, s, label) -> None:
     from recap.gui import common as C
 
     ws = C.STATE.workspace
-    drafts.create(ws.root, "icp8-vrc-intensity", "Mean ICP8 of VRC+ nuclei", "Mean ICP8 intensity of each VRC+ nucleus")
+    drafts.create(ws.root, "icp8-vrc-intensity", "Mean ICP8 of ICP8+ nuclei", "Mean ICP8 intensity of each ICP8+ nucleus")
     m = win.show_modules()
     m.resize(1000, 820)
     m.move(40, 40)
@@ -402,9 +402,9 @@ def modules_and_assistant(win, s, label) -> None:
     a.resize(900, 760)
     a.move(40, 40)
     a.show_status()
-    a.input.setPlainText("Which image has the most VRC+ nuclei, relative to its count?")
+    a.input.setPlainText("Which image has the most ICP8+ nuclei, relative to its count?")
     a.send()
-    a.input.setPlainText("Can you measure the mean ICP8 intensity of each VRC+ nucleus?")
+    a.input.setPlainText("Can you measure the mean ICP8 intensity of each ICP8+ nucleus?")
     s.wait(1200)
     s.shoot("assistant_window.png", [
         (a.provider, s.button("Settings...", a), s.button("Set up the model...", a), s.button("What it may see...", a)),

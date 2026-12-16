@@ -3,9 +3,9 @@ recap can tell when one no longer matches what the workspace would make now.
 
     module pin       a module's version, content hash (and git commit): from recap-modules.lock
     requires pins    the pins of every module a module needs (its `requires`, all the way down)
-    counting pin     the mask and VRC calls an analysis used: a counting run (method, run stamp,
+    counting pin     the mask and ICP8 calls an analysis used: a counting run (method, run stamp,
                      and the pins of the module that counted, as the run recorded them) or a
-                     corrected mask (its number, when it was saved, the person's VRC marks)
+                     corrected mask (its number, when it was saved, the person's ICP8 marks)
     input pins       for an analysis that needs another analysis's saved result: that result's
                      module pin and the SHA-256 of its record
 
@@ -78,7 +78,7 @@ def file_sha256(path: Path) -> str:
 
 
 def counting_pin(ws, sha: str, method: str, source: str = "auto") -> dict[str, Any] | None:
-    """The mask and VRC calls an analysis of this image would use now (as mask_and_table chooses)."""
+    """The mask and ICP8 calls an analysis of this image would use now (as mask_and_table chooses)."""
     corrected = ws.corrected_mask(sha) if source in ("auto", "corrected") else None
     if corrected is not None and Path(corrected["path"]).is_file():
         marks = json.dumps(corrected.get("vrc") or {}, sort_keys=True)

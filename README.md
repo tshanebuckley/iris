@@ -15,7 +15,7 @@ neural tissue (DAPI + a viral replication compartment marker such as ICP8).
 
 Nuclei are found in a combined image, max(DAPI, VRC), so infected nuclei whose chromatin is
 pushed to the rim by replication compartments are still found whole. Each nucleus is called
-VRC+ or VRC−, filtered (focus, shape, size, image border) and written to tables with a full
+ICP8+ or ICP8−, filtered (focus, shape, size, image border) and written to tables with a full
 run log, per-image QC warnings and a count range. Manual counts (in Fiji, which recap opens, or
 by clicking in recap's app) are compared with one or more segmentation methods. Hand-corrected
 counts are used to tune the settings of the unsupervised steps; hand-corrected masks, later, to
@@ -46,6 +46,7 @@ recap validate [FOLDER]          # check its settings, list its images
 recap run [FOLDER]               # run every image with its own settings (-i IMG, --out-of-date, --settings FILE)
 recap status [FOLDER]            # every image: batch, recap's count, up to date?, manual counts, ...
 recap batch assign|remove|list|rename|delete   # staining batches
+recap metadata set|show|export|import   # what is known about the images: viral_strain=KOS moi=1 (workspace, --batch, --image); a YAML file in and out
 recap settings set|unset|clear|show            # settings for the workspace, a batch or an image
 recap settings export|import FILE              # the whole settings file, to share or reuse
 recap count IMG...               # count by hand in Fiji; counts go into the workspace
@@ -91,7 +92,7 @@ the command for every button in the app. **New to recap? Start with the
 | `pyproject.toml` | Package definition; installs the `recap` command; lint settings |
 | `pixi.toml` | pixi project: `default` environment (StarDist) and `cellpose` environment |
 | `config_template.yaml` | Every setting, with comments and defaults (same as `recap template`) |
-| `examples/` | The example workspace for the day-79 organoid image (`recap.yaml`: StarDist, 472 nuclei, 248 VRC+) and a Cellpose settings file to compare with |
+| `examples/` | The example workspace for the day-79 organoid image (`recap.yaml`: StarDist, 472 nuclei, 248 ICP8+) and a Cellpose settings file to compare with |
 | `requirements.txt`, `environment.yml` | pip / conda alternatives to pixi |
 | `packaging/` | Offline install bundles: build script, installers (`pixi run bundle <platform>`) |
 | `tests/` | Tests (no Fiji or StarDist model needed) |
@@ -264,15 +265,15 @@ pixi run recap run examples --settings examples/other_settings/cellpose.yaml
 recap count examples/raw/unbatched/*.tif --by ana --remember
 #    or import counts made in plain Fiji (the app: More > Import counts)
 recap import-counts IMAGE markers.xml --by ben          # Cell Counter
-recap import-counts IMAGE --nuclei 472 --vrc-pos 240    # totals only
+recap import-counts IMAGE --nuclei 472 --icp8-pos 240    # totals only
 
 # 3. report: every run folder of the workspace against every manual count in it
 recap report examples                 # -> examples/processed/reports/<date>/ (the app: More > Report)
 ```
 
 `report.md` summarises it; `summary.csv` has, per method, the total difference, the
-per-image bias with 95% limits of agreement, % VRC+ (program vs manual) and, when counts have
-clicked points, missed / merged / extra nuclei and per-nucleus VRC+ agreement.
+per-image bias with 95% limits of agreement, % ICP8+ (program vs manual) and, when counts have
+clicked points, missed / merged / extra nuclei and per-nucleus ICP8+ agreement.
 `method_agreement.csv` compares the methods nucleus by nucleus, and `inter_rater.csv` compares
 counters who counted the same image. Images are matched by file content, so renamed copies
 still match.
@@ -280,15 +281,15 @@ still match.
 **Counting in Fiji.** `recap count`, the spot check (`validation.enabled`) and the app's "Count in
 Fiji" open the image in Fiji with the Multi-point tool, in recap's adjusted view (normalised DAPI
 blue and ICP8 green, with the image's own settings; `recap count --original` shows the file as
-it is). Counter 0 = VRC−, counter 1 = VRC+: double-click the Multi-point tool to switch.
+it is). Counter 0 = ICP8−, counter 1 = ICP8+: double-click the Multi-point tool to switch.
 Click "Done counting": Fiji shows the totals and asks whether to import them. Counts are saved
 under your name: the app asks once (and can remember it), `recap count --by NAME --remember`. Points are saved
 every second, so if Fiji is closed first, recap asks whether to keep them. Or count in plain Fiji
 and import:
 
-- *Cell Counter* plugin: type 1 for VRC− nuclei, type 2 for VRC+,
+- *Cell Counter* plugin: type 1 for ICP8− nuclei, type 2 for ICP8+,
   then "Save Markers" (XML, pixel coordinates). Other types are ignored with a note.
-- *Multi-point tool*: counter 0 for VRC−, counter 1 for VRC+, then Analyze > Measure and save the
+- *Multi-point tool*: counter 0 for ICP8−, counter 1 for ICP8+, then Analyze > Measure and save the
   Results table as CSV. If the image has a scale (Image > Properties), the coordinates are in
   calibrated units: pass `--pixel-size` (units per pixel). Points outside the image are
   rejected with that hint.
@@ -306,7 +307,7 @@ Every image in `image_summary_*.csv` gets:
   `many_out_of_focus`, `high_vrc_background`, `vrc_range_not_fixed`, `blurry_vs_batch`
   (sharpness well below the rest of the batch, needs >= 3 images). Thresholds in the `qc`
   settings; flagged images are also logged.
-- `n_nuclei_low` / `n_nuclei_high` (and the same for VRC+): the count when each filter cutoff
+- `n_nuclei_low` / `n_nuclei_high` (and the same for ICP8+): the count when each filter cutoff
   (focus, circularity, border clipping, infection fraction) is moved a little down and up, one
   at a time. A wide range means the count depends on a cutoff more than you may want.
 
@@ -331,8 +332,8 @@ See `config_template.yaml` (or `recap template`) for every key with comments.
 In the workspace's `processed/` folder (see [Workspaces](#workspaces)):
 
 - per image, in `processed/batches/<batch>/<image>/` (or `processed/unbatched/<image>/`):
-  `<image>_nuclei.csv`, `<image>_excluded.csv`, label images, `<image>_qc.png` (white = VRC−,
-  red = VRC+, blue = excluded), and corrected masks (`<image>_corrected_<N>.tif`). These are the
+  `<image>_nuclei.csv`, `<image>_excluded.csv`, label images, `<image>_qc.png` (white = ICP8−,
+  red = ICP8+, blue = excluded), and corrected masks (`<image>_corrected_<N>.tif`). These are the
   image's latest results. When a run replaces them, the old ones move to `previous/` in the same
   folder, and what was in `previous/` is zipped into `previous_runs/<date_time>.zip` (named after
   the run that made it). Corrected masks are never moved or replaced.
@@ -477,10 +478,10 @@ recap models compare                          # every version on the same images
 recap models use v2                           # segment the workspace with v2 (the app: Use selected version)
 ```
 
-Tuning tries combinations of the settings of the unsupervised steps (VRC weight, StarDist's or
+Tuning tries combinations of the settings of the unsupervised steps (ICP8 weight, StarDist's or
 the classical method's thresholds, fragment merging, the focus / circularity / border filters and,
-when the counts recorded VRC+, the infection call) and scores each by how far recap's counts are
-from the manual ones: nuclei as a % of the manual count, plus % VRC+ in percentage points.
+when the counts recorded ICP8+, the infection call) and scores each by how far recap's counts are
+from the manual ones: nuclei as a % of the manual count, plus % ICP8+ in percentage points.
 Training fine-tunes on the corrected masks and saves a new version; versions are never overwritten,
 and each records what it was trained on and its validation score. `recap models use` writes the
 chosen version into recap.yaml, which makes every result out of date until the images are run
@@ -535,37 +536,56 @@ pixi run recap desktop-icon              # desktop icon that opens the app
 
 ![The recap window](docs/images/window.png)
 
-One window: the image on the left (drawn by [napari](https://napari.org), with only what
-counting and correcting need), and seven tabs on the right. Ctrl+1 to Ctrl+7 switch tabs; Ctrl+Z
+recap opens on **Home**: the workspace, and its images grouped by what they are stained with
+(for example *dapi, icp8, vimentin*: 12 images, which counting methods and analyses fit them,
+their metadata). **Open images** shows that group in the image window.
+
+The image window: the image on the left (drawn by [napari](https://napari.org), with only what
+counting and correcting need), and the pages on the right, numbered as the steps of the work on one image (1 Images, 2 Channels, 3 Count, 4 Settings, 5 Run, 6 Adjust masks, 7 Statistics; each tab shows where the open image stands, and **Next:** goes to the first step still to do). Ctrl+1 to Ctrl+8 switch tabs; Ctrl+Z
 undoes the last point or outline edit. Under the image: the **Show** bar (a lock that stops
 panning and zooming, the outline width, each stain, brightness) and a legend of the colours. The [user guide](docs/guide/README.md) shows each tab
 with its buttons numbered.
 
-- **Top bar**: **Add images** (files or a folder; asks which batch, or makes a new one),
-  **Tools** (Tuning and training, Modules, the notebooks), **Results** (the workspace's results
-  and your analyses: marimo notebooks in a window of their own), **Assistant**, **Method**, and ◀
-  the image list ▶. Above the tabs: the latest message, and **History** for every message of the
+- **Top bar**: **Home**, **Add images** (files or a folder; asks which batch, or makes a new one),
+  **Tools** (Modules, the notebooks), **Results** (the workspace's results and your analyses:
+  marimo notebooks in a window of their own), **Assistant**, **Methods** and **Analyses** (below),
+  **Showing:** (the counting method whose counts and outlines the window shows; choosing another
+  changes the view only, the workspace's default method stays), and the open image's name,
+  stains and metadata. Page Up / Page Down step through the images.
+- **Methods** and **Analyses**: what fits the open image's stains (the rest is greyed, with the
+  reason). A method opens in a window of its own: what it is, its settings for the open image
+  and where each value comes from, its own **Tuning** and **Training**, and **Use by default**
+  (what `recap run` counts with). An analysis opens in a window of its own: its options as
+  controls, its result next to an overlay on the image (cells, objects, spots); Save for this
+  image, or Run on every image.
+- **Open images** (the thumbnails above the image): every image opened in this session. The
+  marked one is in the active view; double-click another to put it there; **Add** more without
+  leaving it; **Compare** shows them side by side (stains, outlines in the same magenta / cyan,
+  metadata, counts, a scale bar; the same brightness range for every image; zoom and pan
+  together, matched in micrometres). Images are counted and corrected in the active view only.
+- **Metadata**: right-click images > **Set metadata...** records what you know about them (viral
+  strain, MOI, organoid age, treatment, any field you name) for those images, their batch or the
+  whole workspace. It is shown with the image everywhere and saved with every analysis; it never
+  changes a count. `recap metadata set viral_strain=KOS moi=1`, `--batch`, `--image`. **Metadata from a phone...** takes it from the phone app over Bluetooth, after it scans a QR code recap shows. Above the tabs: the latest message, and **History** for every message of the
   session.
-- **Measure**: an analysis on the open image, its options as controls, its result next to an
-  overlay on the image (cells, objects, spots); Save for this image, or Run on every image.
-- **Images**: the workspace (Open... / New..., recent workspaces), the image table (filter: out
+- **Images**: the image table (filter: out
   of date, not counted, no corrected mask), **Run out-of-date** (its arrow: selected images, or
   all), Set batch, Summary, and More: open, batches, ignore, rescan, import counts, report, your
   name, Fiji location, recap.yaml, export / import settings. Right-click a row: open, run, set batch, set channels (which channel is DAPI / ICP8,
   per image, batch or workspace), ignore, summary, count in Fiji, show its files, copy the path,
   delete. A banner says when the open image's results are out of date, with **Run this image**.
-  Outlines are magenta for VRC+ nuclei and cyan for VRC−.
+  Outlines are magenta for ICP8+ nuclei and cyan for ICP8−.
 - **Raw image**: every channel of the file, each with its own colour and brightness range; Otsu
   threshold and watershed on one channel or on a merge of chosen channels (one weighted, like the
   recovery step). **Open in new window** for a second screen.
-- **Masks**: the saved mask over the channels; VRC+ and VRC− nuclei on or off separately; outlines
+- **Masks**: the saved mask over the channels; ICP8+ and ICP8− nuclei on or off separately; outlines
   over the whole image, or only the nuclei and what is inside them. Also in its own window.
-- **Count**: click = VRC−, Shift+click = VRC+, right-click removes a point; Undo, Save count;
+- **Count**: click = ICP8−, Shift+click = ICP8+, right-click removes a point; Undo, Save count;
   or count this image in Fiji instead.
 - **Fix outlines**: Draw new (drag around a missed nucleus), Delete, Split (drag a line across),
   Merge (click two pieces); Undo, Save corrected mask.
-- **Settings** (Guided): the image's settings in six steps (the first: its channels) with a live preview (VRC+ magenta,
-  VRC− cyan), saved to the workspace, the batch or this image.
+- **Settings** (Guided): the image's settings in six steps (the first: its channels) with a live preview (ICP8+ magenta,
+  ICP8− cyan), saved to the workspace, the batch or this image.
 
 Each tab shows only its own layers; leaving a tab, an image or the app with unsaved work asks
 first. One copy of the app runs at a time. `recap gui --napari` opens the 4.3 layout (full
@@ -587,7 +607,7 @@ including its own settings in the Settings tab with a live preview, and its tuni
 them, and `recap report` compares every method with the manual counts. `recap run --jobs N`
 counts N images at once (worker processes; about N times the memory).
 
-**Corrected masks** carry your VRC+ / VRC- marks (Fix outlines > VRC+ / VRC-); unmarked nuclei
+**Corrected masks** carry your ICP8+ / ICP8- marks (Fix outlines > ICP8+ / ICP8-); unmarked nuclei
 keep recap's call. Analyses, the Masks tab and training use a mask together with the table that
 belongs to it: the corrected mask (measured by recap, with your marks), else the method's run.
 
@@ -598,7 +618,7 @@ recap run --method otsu-count --jobs 2              # count with a module's meth
 recap settings set modules.otsu-count.min_area=60   # a method's own settings (also --batch / --image)
 recap modules add builtin:npc-neurons              # one that comes with recap (Add > Comes with recap)
 # an analysis says what each image needs first (counted, a channel set, another analysis);
-# images that are not ready are skipped with the reason, and the Measure tab offers the fix
+# images that are not ready are skipped with the reason, and the analysis's window offers the fix
 recap modules add github:OWNER/REPO --version ">=1.0,<2"   # or a git URL, a folder, a .recapmod file
 recap modules sync                                  # get exactly the locked versions (on another computer)
 recap modules results                               # saved analysis results: current, or out of date and why
@@ -628,10 +648,10 @@ grown by `ring_px`, optionally kept inside a cell channel's foreground):
 | `object_colocalization` | How many of A's objects sit on B's (object-based)? | per cell: fraction of A colocalized, Jaccard, Dice, optional expected fraction and p-value from random placements |
 | `localization` | Nuclear or cytoplasmic? | nucleus and cytoplasm means, N/C ratio, fraction nuclear |
 | `radial_profile` | How does a signal change from the nuclear edge outwards? | mean intensity per distance bin |
-| `icp8_signal` | How much ICP8 (or any channel) in each nucleus, VRC+ vs VRC-, and in the whole image; how much inside nuclei? | per nucleus: area, mean, integrated, VRC+; numbers: total, mean, positive area, share in nuclei and in VRC+ nuclei |
-| `icp8_map` | Where is the ICP8 in the image? | per tile: mean, positive fraction, nuclei and VRC+ nuclei |
-| `icp8_around_infected` | How far does ICP8 reach from the infected nuclei? | mean signal by distance from the nearest VRC+ nucleus; the half fall-off distance |
-| `vrc_per_nucleus` | What does the ICP8 look like in each nucleus: one replication compartment (VRC) or scattered puncta, and how big? | per nucleus: `cell_id`, area, ICP8 mean and integrated, compartments, their area, the largest one, `pattern` (vrc / puncta / none), `vrc_pos` |
+| `icp8_signal` | How much ICP8 (or any channel) in each nucleus, ICP8+ vs ICP8-, and in the whole image; how much inside nuclei? | per nucleus: area, mean, integrated, ICP8+; numbers: total, mean, positive area, share in nuclei and in ICP8+ nuclei |
+| `icp8_map` | Where is the ICP8 in the image? | per tile: mean, positive fraction, nuclei and ICP8+ nuclei |
+| `icp8_around_infected` | How far does ICP8 reach from the infected nuclei? | mean signal by distance from the nearest ICP8+ nucleus; the half fall-off distance |
+| `vrc_per_nucleus` | What does the ICP8 look like in each nucleus: one replication compartment (VRC) or scattered puncta, and how big? | per nucleus: `cell_id`, area, ICP8 mean and integrated, compartments, their area, the largest one, `pattern` (vrc / puncta / none), `icp8_pos` |
 
 ```bash
 recap modules run quantify spots --param channel=icp8 --param k=5
@@ -643,41 +663,41 @@ recap modules run quantify vrc_per_nucleus                  # one row per nucleu
 Backgrounds are subtracted from outside the cells by default (`background=outside`). `spots`
 (Laplacian of Gaussian, threshold = median + k·MAD) is for punctate signal: on large, flat
 compartments it also finds "spots" along their edges, so measure those with
-`object_colocalization --param objects=otsu`, `localization`, or recap's own VRC call. Which
+`object_colocalization --param objects=otsu`, `localization`, or recap's own ICP8 call. Which
 analysis for which question, and good practice: the skill file
 `src/recap/modules/builtin/quantify/skills/measure-spots-and-colocalization/SKILL.md`. The same
 functions are plain Python for scripts and notebooks (`recap.quantify`).
 
-### NPCs and neurons, VRC+ and VRC- (`npc-neurons`)
+### NPCs and neurons, ICP8+ and ICP8- (`npc-neurons`)
 
 An optional module that comes with recap: an **NPC** is a nucleus that the marker channel
 (Vimentin, red in the example image) surrounds; every other nucleus is a **neuron**. It counts
-VRC+ and VRC- of each, from the counting method's calls (a person's marks first).
+ICP8+ and ICP8- of each, from the counting method's calls (a person's marks first).
 
 ```bash
 recap modules add builtin:npc-neurons
-recap modules run npc-neurons npc_neurons           # npc, neuron, npc_vrc_pos, npc_vrc_neg, neuron_vrc_pos, ...
-recap modules run npc-neurons icp8_by_cell_type     # ICP8 per nucleus by NPC/neuron and VRC status
+recap modules run npc-neurons npc_neurons           # npc, neuron, npc_icp8_pos, npc_icp8_neg, neuron_icp8_pos, ...
+recap modules run npc-neurons icp8_by_cell_type     # ICP8 per nucleus by NPC/neuron and ICP8 status
 ```
 
 How a nucleus is called an NPC: the marker is smoothed (1 px) and thresholded (triangle, for a
 sparse bright stain on a dark background); in a ring `ring_px` (5) wide outside the nucleus,
 recap looks in 16 directions; the nucleus is an NPC when the marker covers most of the ring in at
 least `min_surround` (0.5) of them, so a speck of marker on one side is not enough. On the example
-image: 30 NPCs (20 VRC+, 10 VRC-) and 442 neurons (228 VRC+, 214 VRC-). The Results notebook has
+image: 30 NPCs (20 ICP8+, 10 ICP8-) and 442 neurons (228 ICP8+, 214 ICP8-). The Results notebook has
 a section for it (counts by batch and image, plots, and one image coloured by group), and the
-Measure tab draws each group as a layer. Guide: US-56.
+analysis window draws each group as a layer. Guide: US-56.
 
 ## Results and your own analyses (marimo notebooks)
 
-recap's app does the image work (segmenting, counting, correcting, and the Measure tab's preview
+recap's app does the image work (segmenting, counting, correcting, and the analysis windows' preview
 of an analysis on one image). Everything about results is a [marimo](https://marimo.io) notebook,
 so analysis code and plots live in one place: reactive (change a control and what depends on it
 updates), stored as plain Python files in the workspace's `notebooks/` folder, runnable as
 scripts. The app's **Results** button opens them in a window of their own (one local notebook
 server per workspace, stopped when recap closes).
 
-- **analysis** (the Results notebook): counts and % VRC+ by batch, recap against the manual
+- **analysis** (the Results notebook): counts and % ICP8+ by batch, recap against the manual
   counts; **nuclei, infected nuclei and ICP8 across the images** (one row per image, the lab's
   standard question; a button measures ICP8 on the images that lack it); for one image, its
   nuclei coloured by ICP8 (click one to see its numbers), the ICP8 map and its fall-off around
@@ -691,7 +711,7 @@ server per workspace, stopped when recap closes).
 
 ```bash
 recap notebook                        # the notebooks of the workspace
-recap notebook analysis -w WORKSPACE  # results: % VRC+ by batch, recap vs manual counts, every saved analysis, CSV downloads
+recap notebook analysis -w WORKSPACE  # results: % ICP8+ by batch, recap vs manual counts, every saved analysis, CSV downloads
 recap notebook measure                # one image: choose an analysis and its settings, see the result and an overlay, save it or run it on every image
 recap notebook my-analysis --edit     # your own notebook (starts from a template), opened for editing
 recap notebook analysis --reset       # back to recap's version (yours is kept in notebooks/.kept/)
@@ -828,7 +848,7 @@ and commands.
 - Validated on one image only (total count vs manual). Per-nucleus checking on more images is
   needed before relying on the cutoffs (focus 0.65, circularity 0.65, border clipping 15%,
   infection 5%), which were set by eye on that image.
-- "VRC+" means detectable replication compartments, not all infected cells.
+- "ICP8+" means detectable replication compartments, not all infected cells.
 - The Cellpose method and Cellpose training have not been run on real data.
 - Counting in a real Fiji is untested (the protocol is tested with a stand-in).
 - Windows and macOS are covered by the test suite in CI, not by a real-image run; the app and

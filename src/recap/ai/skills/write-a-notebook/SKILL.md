@@ -40,7 +40,7 @@ Never change `analysis` or `measure` (recap's own) unless asked: write a new not
 from recap import notebook_data as nd, quantify as q, widgets
 
 ws = nd.find_workspace(mo.cli_args().get("workspace"), mo.notebook_dir())  # (always this)
-imgs = nd.images(ws)  # name, batch, state, n_nuclei, n_infected, pct_vrc_pos, manual_nuclei, sha256
+imgs = nd.images(ws)  # name, batch, state, n_nuclei, n_icp8_pos, pct_icp8_pos, manual_nuclei, sha256
 numbers, rows = nd.load_analysis(ws, "quantify", "icp8_signal")  # saved: per image / per nucleus (image, batch columns)
 ctx = nd.image_context(
     ws, "img.tif"

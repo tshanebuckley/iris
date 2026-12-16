@@ -153,7 +153,7 @@ def test_workspaces_from_before_get_the_quantify_module(synth_dir):
 
 
 def _two_nuclei():
-    """A VRC+ nucleus (signal 100, with a halo that fades over 20 px) and a VRC- one (signal 10)."""
+    """A ICP8+ nucleus (signal 100, with a halo that fades over 20 px) and an ICP8- one (signal 10)."""
     labels = np.zeros((200, 200), int)
     yy, xx = np.mgrid[:200, :200]
     labels[(yy - 50) ** 2 + (xx - 50) ** 2 <= 15**2] = 1
@@ -161,7 +161,7 @@ def _two_nuclei():
     d = np.hypot(yy - 50, xx - 50) - 15
     sig = np.where(d <= 0, 100.0, np.clip(40 * (1 - d / 20), 0, None))
     sig[labels == 2] = 10.0
-    table = pd.DataFrame({"label": [1, 2], "infected": [True, False]})
+    table = pd.DataFrame({"label": [1, 2], "icp8_pos": [True, False]})
     return labels, sig, table
 
 
@@ -172,15 +172,15 @@ def test_signal_across_the_image_known_answers():
     assert q.vrc_status(labels, table, {2: True}) == {1: True, 2: True}  # (a person's mark wins)
     per = q.signal_per_nucleus(sig, labels, vrc).set_index("label")
     assert per.loc[1, "mean"] == pytest.approx(100) and per.loc[2, "mean"] == pytest.approx(10)
-    assert per.loc[1, "integrated"] == pytest.approx(100 * per.loc[1, "area_px"]) and per.loc[1, "vrc_pos"]
+    assert per.loc[1, "integrated"] == pytest.approx(100 * per.loc[1, "area_px"]) and per.loc[1, "icp8_pos"]
     s = q.signal_summary(sig, labels, vrc, threshold=50)
     inside = 100 * (labels == 1).sum() + 10 * (labels == 2).sum()
     assert s["total"] == pytest.approx(sig.sum()) and s["fraction_in_nuclei"] == pytest.approx(inside / sig.sum())
-    assert s["positive_area_fraction"] == pytest.approx((labels == 1).mean())  # (only the VRC+ nucleus is > 50)
+    assert s["positive_area_fraction"] == pytest.approx((labels == 1).mean())  # (only the ICP8+ nucleus is > 50)
     assert s["fraction_positive_area_in_nuclei"] == 1.0
-    assert s["mean_vrc_pos_nuclei"] == pytest.approx(100) and s["mean_vrc_neg_nuclei"] == pytest.approx(10)
+    assert s["mean_icp8_pos_nuclei"] == pytest.approx(100) and s["mean_icp8_neg_nuclei"] == pytest.approx(10)
     m = q.signal_map(sig, labels, vrc, tile_px=100, threshold=50)
-    assert len(m) == 4 and m.loc[(m.row == 0) & (m.col == 0), "vrc_pos_nuclei"].item() == 1
+    assert len(m) == 4 and m.loc[(m.row == 0) & (m.col == 0), "icp8_pos_nuclei"].item() == 1
     assert m.loc[(m.row == 1) & (m.col == 1), "nuclei"].item() == 1 and m["mean"].idxmax() == 0
     prof = q.signal_around(sig, labels, vrc, bin_px=5, max_px=60)
     assert prof["mean"].iloc[0] == pytest.approx(100) and prof["mean"].is_monotonic_decreasing
@@ -196,8 +196,8 @@ def test_icp8_analyses_in_a_workspace(synth_dir):
         assert res.exit_code == 0, res.output
     folder = next(synth_dir.rglob("modules/quantify/*/icp8_signal.json")).parent
     rec = json.loads((folder / "icp8_signal.json").read_text())
-    assert rec["numbers"]["nuclei"] == 4 and rec["numbers"]["vrc_pos_nuclei"] == 1
-    assert rec["numbers"]["mean_vrc_pos_nuclei"] > rec["numbers"]["mean_vrc_neg_nuclei"]
+    assert rec["numbers"]["nuclei"] == 4 and rec["numbers"]["icp8_pos_nuclei"] == 1
+    assert rec["numbers"]["mean_icp8_pos_nuclei"] > rec["numbers"]["mean_icp8_neg_nuclei"]
     assert len(pd.read_csv(folder / "icp8_signal.csv")) == 4 and len(pd.read_csv(folder / "icp8_map.csv")) > 1
 
 
@@ -236,9 +236,9 @@ def test_surround_tells_a_ring_of_marker_from_a_speck():
     s = t.set_index("label")["surround"]
     assert s[1] == 1.0 and 0.4 <= s[2] <= 0.6 and s[3] < 0.2 and 5 < thr < 105
     typed = q.cell_types(t, {1: True, 2: False}, min_surround=0.4)
-    assert list(typed.cell_type) == ["NPC", "NPC", "neuron"] and list(typed.group)[2] == "neuron (no VRC call)"
+    assert list(typed.cell_type) == ["NPC", "NPC", "neuron"] and list(typed.group)[2] == "neuron (no ICP8 call)"
     n = q.cell_type_counts(typed)
-    assert (n["npc_vrc_pos"], n["npc_vrc_neg"], n["neuron"], n["no_vrc_call"]) == (1, 1, 1, 1)
+    assert (n["npc_icp8_pos"], n["npc_icp8_neg"], n["neuron"], n["no_icp8_call"]) == (1, 1, 1, 1)
     assert q.signal_threshold(marker, "40") == 40.0
     with pytest.raises(RecapError, match="otsu, triangle or a number"):
         q.signal_threshold(marker, "li")
@@ -261,10 +261,10 @@ def test_npc_neurons_is_added_from_recap_and_counts_in_a_workspace(synth_dir):
     assert res.exit_code == 0, res.output
     rec = json.loads(next(synth_dir.rglob("modules/npc-neurons/*/npc_neurons.json")).read_text())["numbers"]
     assert rec["nuclei"] == 4 and rec["npc"] + rec["neuron"] == 4
-    assert rec["npc_vrc_pos"] + rec["neuron_vrc_pos"] == 1 and rec["no_vrc_call"] == 0
+    assert rec["npc_icp8_pos"] + rec["neuron_icp8_pos"] == 1 and rec["no_icp8_call"] == 0
     ws = nd.find_workspace(str(synth_dir))
     numbers, rows = nd.load_analysis(ws, "npc-neurons", "npc_neurons")
-    assert len(numbers) == 1 and set(rows.group) <= {"NPC VRC+", "NPC VRC-", "neuron VRC+", "neuron VRC-"}
+    assert len(numbers) == 1 and set(rows.group) <= {"NPC ICP8+", "NPC ICP8-", "neuron ICP8+", "neuron ICP8-"}
     ctx = nd.image_context(ws, "img1.tif")
     out = nd.run_live(ctx, "npc-neurons", "npc_neurons", {"channel": "1"}, ws=ws)
     lay = nd.group_overlay(ctx, out.table)  # (the Measure tab draws a layer per group)
@@ -297,13 +297,13 @@ def test_icp8_compartments_tell_a_vrc_from_puncta():
     assert one.compartments == 1 and 1200 < one.compartment_area_px < 1300  # pi * 20^2
     assert one.largest_compartment_px == one.compartment_area_px and one.largest_of_compartments == 1.0
     assert two.compartments == 4 and two.compartment_area_px < one.compartment_area_px / 5
-    assert three.compartments == 0 and three.compartment_area_px == 0 and not three.vrc_pos
+    assert three.compartments == 0 and three.compartment_area_px == 0 and not three.icp8_pos
     assert round(one.area_um2, 1) == round(one.area_px * 0.04, 1)  # micrometres where the pixel size is known
     assert one.signal_mean > two.signal_mean > three.signal_mean  # (background subtracted)
     assert round(three.signal_mean, 3) == 0.0
     n = q.compartment_summary(t, 50)
     assert (n["vrc_nuclei"], n["puncta_nuclei"], n["none_nuclei"]) == (1, 1, 1)
-    assert n["nuclei"] == 3 and n["vrc_pos_nuclei"] == 2 and n["threshold"] == 50
+    assert n["nuclei"] == 3 and n["icp8_pos_nuclei"] == 2 and n["threshold"] == 50
     assert n["median_compartments_when_puncta"] == 4 and n["pct_vrc"] == 33.33
     # the same pieces, as an image to draw
     pieces = q.compartments_image(sig - 5.0, nuclei, 50, min_area_px=6)
@@ -323,14 +323,14 @@ def test_vrc_per_nucleus_in_a_workspace(synth_dir):
     assert res.exit_code == 0, res.output
     folder = next(synth_dir.rglob("modules/quantify/*/vrc_per_nucleus.json")).parent
     rec = json.loads((folder / "vrc_per_nucleus.json").read_text())
-    assert rec["numbers"]["nuclei"] == 4 and rec["numbers"]["vrc_pos_nuclei"] == 1
+    assert rec["numbers"]["nuclei"] == 4 and rec["numbers"]["icp8_pos_nuclei"] == 1
     assert rec["numbers"]["vrc_nuclei"] + rec["numbers"]["puncta_nuclei"] == 1  # the infected nucleus
     assert rec["numbers"]["none_nuclei"] == 3 and rec["numbers"]["threshold"] > 0
     t = pd.read_csv(folder / "vrc_per_nucleus.csv")
     assert list(t.cell_id) == [1, 2, 3, 4] and set(t.group) <= {"VRC", "puncta", "no ICP8"}
-    infected = t[t.vrc_pos]
+    infected = t[t.icp8_pos]
     assert len(infected) == 1 and infected.iloc[0].pattern in ("vrc", "puncta")
-    assert infected.iloc[0].compartment_area_px > 0 and (t[~t.vrc_pos].compartment_area_px == 0).all()
+    assert infected.iloc[0].compartment_area_px > 0 and (t[~t.icp8_pos].compartment_area_px == 0).all()
     out = run_cli("modules", "run", "quantify", "vrc_per_nucleus", one, "-w", synth_dir,
                   "--param", "threshold=otsu").output  # fmt: skip
     assert "nuclei=4" in out

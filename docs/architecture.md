@@ -20,7 +20,7 @@ gui ─┤         │           └──► counts               │  └─�
      ├──► importers ──► counts, io
      ├──► modules (manager) ──► loader, spec, store, vcs, github ──► secrets
      │        └──► runner, pipeline (count_image: the run's counting method, a module's or recap's own)
-     ├──► corrected (a corrected mask's table and VRC marks; mask_and_table for analyses, Masks tab, training)
+     ├──► corrected (a corrected mask's table and ICP8 marks; mask_and_table for analyses, Masks tab, training)
      ├──► ai (agent) ──► tools ──► workspace, runner, modules, ai.drafts
      │        └──► providers, auth, copilot, config ──► secrets
      ├──► mcp_server ──► ai.tools (the same tools, for AI apps over MCP)
@@ -52,14 +52,14 @@ errors: used everywhere
 | `counting` | Manual counting shared by `recap count`, the app and the spot check: recap's adjusted view, saving under the counter's name. | Yes. |
 | `db`, `migrations` | SQLModel tables; version check, backup and Alembic upgrade when a workspace is opened. | Via `workspace`. |
 | `evaluate` | Score a segmentation against edited masks (F1, precision, recall, count error); `mask_references` (the images training and model comparison use). | Yes. |
-| `tune` | Search the settings of the unsupervised steps (recovery, segmentation thresholds, fragments, filters, infection call), scored against the manual counts (nuclei and % VRC+). | Yes (Tuning panel). |
+| `tune` | Search the settings of the unsupervised steps (recovery, segmentation thresholds, fragments, filters, infection call), scored against the manual counts (nuclei and % ICP8+). | Yes (Tuning panel). |
 | `logs` | Logging: structlog renders recap's messages in the terminal and `logs/recap.log`; Logfire's SDK sends them, with spans, to an OpenTelemetry server only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. | `recap.logs.configure()` in scripts. |
 | `uninstall` | Remove an installed copy (its folder after the process exits), its icons and its Settings > Apps entry; never workspaces. | Via the CLI and the app. |
 | `train` | Fine-tune StarDist / Cellpose on edited masks; versioned models; comparison. | Yes (Training panel). |
 | `fijicount` | Counting in Fiji (started as its own program with `assets/fiji_count.groovy`). | Yes. |
-| `explore` | Looking at raw channels: `merge` (scaled channels, one weighted, the brightest kept), `threshold` (recap's classical method, Otsu and watershed, on any channel), `classify` (the VRC+ call for any mask). | Yes (the Raw image and Masks tabs, `recap threshold`). |
+| `explore` | Looking at raw channels: `merge` (scaled channels, one weighted, the brightest kept), `threshold` (recap's classical method, Otsu and watershed, on any channel), `classify` (the ICP8+ call for any mask). | Yes (the Raw image and Masks tabs, `recap threshold`). |
 | `levels` | Settings per staining batch and image on top of the workspace's: allowed keys, merge, diff, `nest` / `flatten` (recap.yaml's layout), `settings_hash` (the out-of-date check). Stored in recap.yaml by `workspace`. | Yes: the run, tuning, training and guided mode use it. |
-| `gui` (package) | `recap gui`: recap's window (Images, Raw image, Masks, Count, Fix outlines, Settings and Measure tabs; the Measure tab and opening notebooks (`gui/results.py`); every dialog through `gui/messages.py`; Tuning and training in their own window); with `--napari` the 4.3 layout, napari with recap's docked panels (`napari.yaml`); one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. |
+| `gui` (package) | `recap gui`: recap's window (Images, Raw image, Masks, Count, Fix outlines, Settings and analysis windows; the analysis's window and opening notebooks (`gui/results.py`); every dialog through `gui/messages.py`; Tuning and training in their own window); with `--napari` the 4.3 layout, napari with recap's docked panels (`napari.yaml`); one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. `gui/home.py`: the main menu (workspace, contexts = images by stain combination, `Workspace.contexts`); `gui/method_window.py`: a counting method's own window (About, Settings, Tuning, Training); `results.AnalysisWindow`: one analysis in its own window; `gui/lightview.py`: the tray of open images, `picture` (an image as RGB with outlines) and the Compare window, recap's own drawing (napari stays the one active view). |
 | `desktop` | `recap desktop-icon`: per-OS shortcut that runs `recap gui`; replaces recap's old icons. | Only for the icon command. |
 | `fiji` | Find, save and check the Fiji installation; per-OS launchers and folders. | Via `fijicount`. |
 | `spotcheck` | Random spot check; counting is done by a `counter` callback (Fiji or napari). | Via `runner`. |
@@ -71,7 +71,7 @@ errors: used everywhere
 | `mcp_server` | `recap mcp`: an MCP server (the `mcp` SDK, stdio) offering `ai.tools`' functions to AI apps, each marked read-only, writes-results or changes (`ToolAnnotations`); `--read-only` leaves out the changing ones; previews follow the AI policy; recap's and modules' skill files as `recap://skills/...` resources; `client_config` for `--config`. | No (it is for AI apps). |
 | `notebook`, `notebook_data`, `notebooks/` | `recap notebook` and the app's Results button / Tools menu: copies a marimo notebook (`analysis`, `measure`, `starter`) into the workspace's `notebooks/` and starts `marimo run` or `edit` (`--mcp`: marimo's own MCP server); from the app, one server per workspace on its notebooks/ folder (`serve`), shown in an app window (`show`). `notebook_data`: what the notebooks read (images with counts, saved analyses as tables, one image's context, running an analysis live, overlays). | `notebook.launch`. |
 | `notebook_authoring`, `widgets` | Notebooks an AI writes (`write`: checked with `marimo check` and a run on the workspace before they replace anything; the old version kept in notebooks/.kept/); `widgets.image_view`: an anywidget of the image with clickable nuclei for notebooks. | Via the assistant, MCP and notebooks. |
-| `corrected` | Corrected masks' VRC marks and their tables (`measure_mask`: recap's measurements, the person's mark or else recap's call); `mask_and_table`: an image's mask with the table that belongs to it (corrected, else the method's run). | Yes (Masks tab, Fix outlines). |
+| `corrected` | Corrected masks' ICP8 marks and their tables (`measure_mask`: recap's measurements, the person's mark or else recap's call); `mask_and_table`: an image's mask with the table that belongs to it (corrected, else the method's run). | Yes (Masks tab, Fix outlines). |
 | `secrets` | Keys and tokens in the system's password store (keyring), or a private file where there is none. | Via `ai`, `modules`. |
 | `cli` | Typer commands (`cli_modules`: `recap modules`; `cli_ai`: `recap ai`): argument parsing, messages, exit codes. Nothing else. | No. |
 | `errors` | `RecapError`, `ConfigError`, `Cancelled`. | Catch these. |
@@ -188,7 +188,7 @@ from recap.ai import config
 from recap.ai.agent import Session
 
 s = Session(ws, config.load(), approve=lambda tool, args: True, allow_preview=lambda image: False)
-print(s.send("Which image has the highest % VRC+?"))  # s.events: the tools it used
+print(s.send("Which image has the highest % ICP8+?"))  # s.events: the tools it used
 ```
 
 The same tools serve AI apps through MCP (`recap.mcp_server.build_server(root, read_only=True)`),

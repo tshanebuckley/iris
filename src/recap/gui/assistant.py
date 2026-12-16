@@ -397,8 +397,8 @@ class AssistantWindow(QDialog):
         row = QHBoxLayout()
         self.input = QPlainTextEdit()
         self.input.setPlaceholderText(
-            "Ask about this workspace, e.g. 'Why does day79_03 have fewer VRC+ nuclei "
-            "than my count?' or 'I need the area of each VRC+ nucleus'. Ctrl+Enter sends."
+            "Ask about this workspace, e.g. 'Why does day79_03 have fewer ICP8+ nuclei "
+            "than my count?' or 'I need the area of each ICP8+ nucleus'. Ctrl+Enter sends."
         )
         self.input.setMaximumHeight(90)
         row.addWidget(self.input, 1)

@@ -60,8 +60,9 @@ class ModulesWindow(QDialog):
         lay = QVBoxLayout(self)
         intro = QLabel(
             "Modules do the image processing. Each pipeline is a counting method (recap's own: hsv1-nuclei); "
-            "every method keeps its own results, and the window shows the active one (★, and Method in the top "
-            "bar). Others add analyses. recap-modules.lock pins their exact versions, so results can be reproduced."
+            "every method keeps its own results. ★ is the workspace's default: what `recap run` counts with and "
+            "what the image window shows when it opens (Showing, in its top bar, looks at another). "
+            "Others add analyses. recap-modules.lock pins their exact versions, so results can be reproduced."
         )
         intro.setWordWrap(True)
         lay.addWidget(intro)
@@ -82,10 +83,10 @@ class ModulesWindow(QDialog):
         for label, fn, tip in (
             ("Remove", self.remove, "Take the module out of this workspace"),
             (
-                "Use for counting",
+                "Use by default",
                 self.use_pipeline,
-                "Make this module's method the active one (★): what the window "
-                "shows and Run counts with; the other methods' results are kept",
+                "Make this module's method the workspace's default (★): what `recap run` counts with and "
+                "what the image window shows when it opens; the other methods' results are kept",
             ),
             ("Update", self.update, "Move to the newest version its range allows, and lock it"),
             ("Lock", self.lock, "Write recap-modules.lock again (after editing recap-modules.yaml)"),
@@ -267,7 +268,7 @@ class ModulesWindow(QDialog):
                 return
         self._do(
             lambda: self.mm().use_pipeline(method),
-            f"{method} is the active counting method now (the other methods' results are kept).",
+            f"{method} is the default counting method now (the other methods' results are kept).",
         )
 
     def update(self) -> None:

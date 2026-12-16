@@ -6,7 +6,7 @@
 
 *As a lab member, I train a new model version on my corrected masks and compare it with earlier ones.*
 
-| In the app (**Tools > Tuning and training** > **Training**) | In a terminal |
+| In the app (**Methods** > the method > **Training**) | In a terminal |
 |---|---|
 | **Train new version** (Model: stardist; Start from: empty = the model in use, or v1, v2...) | `recap train --epochs 20` (`--start v1`) |
 | **Compare all versions** | `recap models compare` |
@@ -58,7 +58,7 @@ levels used (`settings`), what they changed (`overridden`) and why (`settings_re
 
 The report goes to `processed/reports/<date>/`. It compares the workspace's results (each
 image's latest run) and every comparison run with the manual counts. `report.md` summarises it; `summary.csv` has,
-per method, the total difference, the per-image bias with 95% limits of agreement, % VRC+ (recap
+per method, the total difference, the per-image bias with 95% limits of agreement, % ICP8+ (recap
 vs manual) and, for counts with clicked points, missed / merged / extra nuclei.
 `inter_rater.csv` compares people who counted the same image. Images are matched by content, so
 renamed copies still match.

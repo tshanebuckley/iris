@@ -1,12 +1,12 @@
 name: quantify
-version: 1.4.0
+version: 1.5.0
 title: Spots, colocalization and localization
 description: >-
   recap's standard analyses of segmented images, for any counting method: spots (puncta) per
   nucleus or cell, pixel-based colocalization (Pearson, Manders with Costes thresholds, Costes
   randomization), object-based colocalization (overlap and nearest-neighbour distance, against
   random placement), nuclear vs cytoplasmic signal and radial profiles. Every workspace has it.
-api: 1
+api: 2
 recap: ">=5.9.0"
 entry: module.py
 python: []

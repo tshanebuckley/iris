@@ -55,13 +55,13 @@ def my_analysis(ctx: ImageContext) -> dict:  # or a DataFrame, or (dict, DataFra
 @MODULE.pipeline(description="...")  # only for another way of COUNTING: a new counting method
 def count(ctx: ImageContext):
     labels = ...  # an int label image
-    return make_result(labels, measure_objects(labels, ctx.channels, infected=None), ctx.channels)
+    return make_result(labels, measure_objects(labels, ctx.channels, icp8_pos=None), ctx.channels)
 ```
 Analyses can declare options: `params=MyOptions` (a pydantic BaseModel with defaults); read them
 from `ctx.params`. In tests call `.run(ctx, option=value)`, which fills `ctx.params` as recap does.
 
-An analysis's table belongs to its labels: the image's corrected mask (with `vrc_call`,
-`vrc_marked`, and `infected` = the person's mark or else recap's call) or a method's run.
+An analysis's table belongs to its labels: the image's corrected mask (with `icp8_call`,
+`icp8_marked`, and `icp8_pos` = the person's mark or else recap's call) or a method's run.
 `ctx.source` says which. Do not mix a mask from one with a table from the other.
 
 A pipeline is a counting method: it is added next to recap's own, and the person runs it with
@@ -90,12 +90,12 @@ from recap.modules.testing import load_module_under_test, synthetic_context
 
 def test_my_analysis():
     module = load_module_under_test()
-    out = module.analyses["my_analysis"].run(synthetic_context())  # 4 nuclei, 1 VRC+
+    out = module.analyses["my_analysis"].run(synthetic_context())  # 4 nuclei, 1 ICP8+
     assert out["n"] == 4
 ```
 
 ## Rules
 - Deterministic, no network, no files written (return numbers and tables; recap saves them).
-- Numbers with units in their names (`area_px`, `pct_vrc_pos`).
+- Numbers with units in their names (`area_px`, `pct_icp8_pos`).
 - Fast: an analysis should take seconds on a 2000 x 2000 image.
 - The SKILL.md says what each analysis computes and when to use it (other assistants read it).

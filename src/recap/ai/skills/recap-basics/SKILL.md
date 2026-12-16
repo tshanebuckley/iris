@@ -10,21 +10,25 @@ description: "How a recap workspace is organised (images, batches, settings leve
   recap-modules.lock).
 - **Batches**: images stained together. **Settings** have three levels, workspace → batch →
   image; the most specific wins. An image's own settings need a reason.
+- **Metadata**: what the lab recorded about images (viral_strain, moi, organoid_age_days, treatment, any
+  field), per workspace, batch or image: `metadata.<field>` settings keys (`recap metadata set field=value
+  [--batch B | --image I]`). list_images returns each image's stains and metadata. Changing metadata never
+  makes a result out of date. Group or compare results by these fields when asked about conditions.
 - **Counting methods**: every pipeline of every module is a method (recap's own: hsv1-nuclei;
   others are named module or module:pipeline). An image can be counted by several; each method
   keeps its own counts and states. The **active method** (workspace_overview) is what the app
   shows; list_images and run_images take a method to look at or use another one.
 - **States** (per method): not run, up to date, out of date (settings or the method's module
   changed since its last run), ignored.
-- **Manual counts** (people counting nuclei and VRC+ nuclei by hand) are the ground truth for
-  tuning; **corrected masks** (outlines fixed by hand, each nucleus VRC+ or VRC- by a person's
+- **Manual counts** (people counting nuclei and ICP8+ nuclei by hand) are the ground truth for
+  tuning; **corrected masks** (outlines fixed by hand, each nucleus ICP8+ or ICP8- by a person's
   mark or else recap's call) are for training models and are shared by every method.
 - **Modules** do the image processing: pipelines (methods, with their own settings, tuning and
   training) and analyses. Use list_modules, describe_analyses (every option) and run_analysis.
 - **Measurements**: the standard module quantify (in every workspace) counts spots and measures
   pixel- and object-based colocalization and nuclear/cytoplasmic localization; its skill file
   says which analysis answers which question. Use it before writing a module for these.
-- **The lab's standard question**: count the nuclei, count the infected (VRC+) ones, measure ICP8
+- **The lab's standard question**: count the nuclei, count the infected (ICP8+) ones, measure ICP8
   across the image: run the images, then quantify's icp8_signal (and icp8_map,
   icp8_around_infected for where the signal is). The Results notebook (the app's Results button)
   shows them by batch.

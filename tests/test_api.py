@@ -14,7 +14,7 @@ def test_process_file(write_config, synth_dir):
     cfg_path = write_config(BASE)
     _, cfg, _ = load_config(cfg_path)
     res = process_file(cfg, synth_dir / "data" / "img1.tif")
-    assert res.labels.max() == 4 and len(res.table) == 4 and int(res.table.infected.sum()) == 1
+    assert res.labels.max() == 4 and len(res.table) == 4 and int(res.table.icp8_pos.sum()) == 1
     assert res.labels.dtype.kind in "iu" and res.labels.shape == (200, 300)
 
 

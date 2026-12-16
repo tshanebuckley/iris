@@ -17,6 +17,46 @@ from recap.segment import drop_small
 log = logging.getLogger(__name__)
 
 
+def vrc_piece(above: np.ndarray, area: int, meas: MeasurementConfig) -> np.ndarray | None:
+    """The VRC among a nucleus's ICP8+ pixels (above: bool, inside the nucleus only; area: the nucleus's),
+    or None. The pieces of at least vrc_min_area pixels are its compartments; the largest is a VRC when
+    it covers at least vrc_min_fraction of the nucleus and is at least vrc_dominance of all of them.
+    Scattered puncta are ICP8 without a VRC."""
+    pieces = measure.label(above)
+    sizes = np.bincount(pieces.ravel())[1:]
+    kept = sizes[sizes >= meas.vrc_min_area]
+    if not len(kept):
+        return None
+    biggest = int(np.argmax(sizes)) + 1
+    a = int(sizes[biggest - 1])
+    if a / max(area, 1) < meas.vrc_min_fraction or a / kept.sum() < meas.vrc_dominance:
+        return None
+    return pieces == biggest
+
+
+def find_vrcs(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig) -> np.ndarray:
+    """The VRC mask of a nucleus mask: each nucleus's VRC (vrc_piece) carries the nucleus's label, 0
+    elsewhere. vrc_n: the normalised ICP8 the ICP8+ call is made on."""
+    out = np.zeros(labels.shape, np.int32)
+    for r in measure.regionprops(np.asarray(labels).astype(np.int32)):
+        sl, m = r.slice, r.image
+        piece = vrc_piece((vrc_n[sl] > meas.vrc_threshold) & m, int(r.area), meas)
+        if piece is not None:
+            out[sl][piece] = r.label
+    return out
+
+
+def vrc_columns(table: pd.DataFrame, vrc_labels: np.ndarray | None) -> pd.DataFrame:
+    """A per-nucleus table with `has_vrc` and `vrc_area` (px) as a VRC mask says: a nucleus has a VRC
+    when the mask holds pixels of its label (a person's drawing decides outright)."""
+    if vrc_labels is None or "label" not in table.columns:
+        return table
+    areas = np.bincount(np.asarray(vrc_labels).ravel())
+    labs = table["label"].astype(int).to_numpy()
+    a = np.array([int(areas[i]) if 0 < i < len(areas) else 0 for i in labs], dtype=int)
+    return table.assign(has_vrc=a > 0, vrc_area=a)
+
+
 def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None) -> pd.DataFrame:
     ring_means: dict[int, float] = {}
     if neuron is not None:
@@ -39,10 +79,10 @@ def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=Non
             solidity=r.solidity,
             dapi_integrated=float(d.sum()),
             dapi_mean=float(d.mean()),
-            vrc_integrated=float(v.sum()),
-            vrc_area_fraction=vrc_frac,
+            icp8_integrated=float(v.sum()),
+            icp8_area_fraction=vrc_frac,
             n_chromatin_fragments=len(np.unique(frag)) - 1,
-            infected=vrc_frac >= meas.infected_fraction,
+            icp8_pos=vrc_frac >= meas.infected_fraction,
         )
         if neuron is not None:
             row["neuron_ring_mean"] = float(ring_means.get(r.label, np.nan))
@@ -121,7 +161,7 @@ def object_features(labels: np.ndarray, comb: np.ndarray, excluded: np.ndarray, 
 def infected_label_image(labels, df: pd.DataFrame) -> np.ndarray:
     if df.empty:
         return np.zeros_like(labels)
-    return np.where(np.isin(labels, df.loc[df.infected, "label"]), labels, 0)
+    return np.where(np.isin(labels, df.loc[df.icp8_pos, "label"]), labels, 0)
 
 
 def pct(part: float, whole: float) -> float | None:

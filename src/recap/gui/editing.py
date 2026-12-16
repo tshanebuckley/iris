@@ -1,6 +1,6 @@
 """What the Count and Fix outlines tabs do to the data, without Qt (tested on their own).
 
-Counting: points (y, x, counter), counter 0 = VRC-, 1 = VRC+; remove the nearest; undo.
+Counting: points (y, x, counter), counter 0 = ICP8-, 1 = ICP8+; remove the nearest; undo.
 Outlines: a label image edited one nucleus at a time: draw a new one, delete, split with a line,
 merge two; undo. The tabs turn mouse clicks and drags into these calls.
 """
@@ -49,7 +49,7 @@ class CountEdit:
 
     @property
     def totals(self) -> tuple[int, int]:
-        """(VRC-, VRC+)"""
+        """(ICP8-, ICP8+)"""
         pos = sum(1 for *_, c in self.points if c == 1)
         return len(self.points) - pos, pos
 
@@ -61,24 +61,62 @@ class CountEdit:
 class OutlineEdit:
     """Corrections to a label image (one integer per nucleus, 0 = background)."""
 
-    def __init__(self, labels: np.ndarray, marks: dict[int, bool] | None = None):
+    def __init__(self, labels: np.ndarray, marks: dict[int, bool] | None = None, vrc: np.ndarray | None = None):
         self.labels = np.asarray(labels).astype(np.int32, copy=True)
-        self.marks: dict[int, bool] = dict(marks or {})  # a person's VRC+ (True) / VRC- (False) per nucleus
-        self._undo: list[tuple[np.ndarray, dict[int, bool]]] = []
+        self.marks: dict[int, bool] = dict(marks or {})  # a person's ICP8+ (True) / ICP8- (False) per nucleus
+        # the VRC mask: each nucleus's VRC (at most one) under the nucleus's label, 0 elsewhere
+        self.vrc = np.zeros(self.labels.shape, np.int32) if vrc is None else np.asarray(vrc).astype(np.int32, copy=True)
+        self._undo: list[tuple[np.ndarray, dict[int, bool], np.ndarray]] = []
         self.changed = False
 
     def _push(self) -> None:
-        self._undo = [*self._undo[-(UNDO_STEPS - 1) :], (self.labels.copy(), dict(self.marks))]
+        self._undo = [*self._undo[-(UNDO_STEPS - 1) :], (self.labels.copy(), dict(self.marks), self.vrc.copy())]
         self.changed = True
 
     def undo(self) -> bool:
         if not self._undo:
             return False
-        self.labels, self.marks = self._undo.pop()
+        self.labels, self.marks, self.vrc = self._undo.pop()
         return True
 
+    def tidy_vrc(self) -> None:
+        """A VRC lies inside its own nucleus: after nuclei were changed, what no longer does is dropped."""
+        self.vrc[self.vrc != self.labels] = 0
+
+    def n_vrc(self) -> int:
+        return int(len(np.unique(self.vrc)) - (1 if (self.vrc == 0).any() else 0))
+
+    def draw_vrc(self, path: np.ndarray) -> int | None:
+        """The VRC of a nucleus, from a closed freehand outline [(y, x), ...]: what of the outline lies
+        inside the nucleus it covers most becomes that nucleus's VRC, replacing the one it had (one VRC
+        per nucleus). Returns the nucleus's label, or None if the outline is on no nucleus."""
+        path = np.asarray(path, float)
+        if len(path) < 3:
+            return None
+        rr, cc = draw.polygon(path[:, 0], path[:, 1], self.labels.shape)
+        inside = self.labels[rr, cc]
+        inside = inside[inside > 0]
+        if len(inside) < 3:
+            return None
+        lab = int(np.bincount(inside).argmax())
+        keep = self.labels[rr, cc] == lab
+        self._push()
+        self.vrc[self.vrc == lab] = 0
+        self.vrc[rr[keep], cc[keep]] = lab
+        return lab
+
+    def delete_vrc(self, y: float, x: float) -> int | None:
+        """Take the VRC out of the nucleus at a point (it is then VRC-). Returns the nucleus's label,
+        or None if there is no nucleus, or it has no VRC."""
+        lab = self.label_at(y, x)
+        if not lab or not (self.vrc == lab).any():
+            return None
+        self._push()
+        self.vrc[self.vrc == lab] = 0
+        return lab
+
     def mark(self, y: float, x: float, vrc: bool | None) -> int | None:
-        """Mark the nucleus at (y, x) VRC+ (True) or VRC- (False), or clear its mark (None:
+        """Mark the nucleus at (y, x) ICP8+ (True) or ICP8- (False), or clear its mark (None:
         recap's call again). Returns its label, or None if there is no nucleus there."""
         lab = self.label_at(y, x)
         if not lab:
@@ -165,7 +203,7 @@ class OutlineEdit:
                     self.labels[pieces == k] = nid
                     new_ids.append(nid)
         if new_ids:
-            self._undo = [*self._undo[-(UNDO_STEPS - 1) :], (before, dict(self.marks))]
+            self._undo = [*self._undo[-(UNDO_STEPS - 1) :], (before, dict(self.marks), self.vrc.copy())]
             self.changed = True
         else:
             self.labels = before

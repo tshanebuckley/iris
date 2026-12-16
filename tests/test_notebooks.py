@@ -29,7 +29,7 @@ def ws(synth_dir):
 
 def test_notebook_data_reads_the_workspace(ws):
     imgs = nd.images(ws)
-    assert len(imgs) == 6 and set(imgs.pct_vrc_pos.dropna()) == {25.0}  # (1 of 4 nuclei infected)
+    assert len(imgs) == 6 and set(imgs.pct_icp8_pos.dropna()) == {25.0}  # (1 of 4 nuclei infected)
     saved = nd.saved_analyses(ws)
     assert set(zip(saved.module, saved.analysis)) == {("quantify", "localization"), ("quantify", "spots")}
     numbers, table = nd.load_analysis(ws, "quantify", "localization")
@@ -144,8 +144,8 @@ def test_image_widget_links_a_click_to_the_nucleus(ws):
     assert view.selected == 2 and view.selected_value == pytest.approx(per.set_index("label").loc[2, "mean"])
     view.click = [0, 0]
     assert view.selected == 0 and view.caption == ""
-    plain = widgets.image_view(ctx)  # (VRC+ / VRC- colours)
-    assert "VRC+ magenta" in plain.caption
+    plain = widgets.image_view(ctx)  # (ICP8+ / ICP8- colours)
+    assert "ICP8+ magenta" in plain.caption
 
 
 def test_an_ai_written_notebook_is_checked_before_it_is_saved(ws):

@@ -84,7 +84,7 @@ def win(synth_dir, monkeypatch):
     return w
 
 
-TABS = ("images", "raw", "masks", "count", "outlines", "settings", "measure")
+TABS = ("images", "raw", "count", "settings", "run", "outlines", "masks", "statistics")
 
 
 def _open(w, name):
@@ -120,12 +120,13 @@ def test_window_tabs_count_outlines_settings(win):
     from recap.workspace import Workspace
 
     w = win
-    assert w.image_box.count() == 6 and "[up to date]" in w.image_box.itemText(0)
+    assert len(w.image_rows()) == 6 and w.image_label.text() == "6 image(s)"
     sha = _open(w, "img1.tif")
+    assert "<b>img1.tif</b>  [up to date]  1 of 6" in w.image_label.text()
     assert _visible(w) >= {"DAPI (ch 0)", "ICP8 (ch 1)", "nuclei (program)"}  # Images tab
     assert [b.text() for b in w.view.boxes][:2] == ["ICP8 (ch 1)", "DAPI (ch 0)"]
     offered = lambda: {n for n, b in w.view.extra_boxes.items() if not b.isHidden()}  # noqa: E731
-    assert offered() == {"excluded nuclei"}
+    assert offered() == {"nuclei", "VRC", "excluded nuclei"}  # (the two masks, each on or off, and an extra)
     # Count: click, shift-click, right-click near a point removes it; recap's outlines hidden
     w.tabs.setCurrentIndex(TABS.index("count"))
     assert "nuclei (program)" not in _visible(w) and camera(w.viewer).mouse_pan and not offered()
@@ -138,7 +139,7 @@ def test_window_tabs_count_outlines_settings(win):
     assert w.count.edit.totals == (1, 1) and w.count.unsaved()
     w.count.save()
     (mc,) = Workspace(w.images.viewer and common.STATE.workspace.root).counts(sha)
-    assert (mc.nuclei, mc.infected, mc.counted_by, mc.tool) == (2, 1, "ana", "recap") and (10.0, 10.0, 0) in mc.points
+    assert (mc.nuclei, mc.icp8_pos, mc.counted_by, mc.tool) == (2, 1, "ana", "recap") and (10.0, 10.0, 0) in mc.points
     assert not w.count.unsaved()
     # Fix outlines: drawing turns panning off; a drawn outline becomes a new nucleus; delete; undo
     w.tabs.setCurrentIndex(TABS.index("outlines"))
@@ -163,11 +164,11 @@ def test_window_tabs_count_outlines_settings(win):
     # Settings: only the preview; leaving with unsaved changes asks
     w.tabs.setCurrentIndex(TABS.index("settings"))
     w.guided.refresh()
-    assert "preview: VRC+" in _visible(w) and "nuclei (edited)" not in _visible(w) and "count" not in _visible(w)
+    assert "preview: ICP8+" in _visible(w) and "nuclei (edited)" not in _visible(w) and "count" not in _visible(w)
     assert "4 nuclei" in w.guided.readout.text()
     assert offered() == {"recovered (DAPI + ICP8)", "preview: excluded"}
     w.tabs.setCurrentIndex(TABS.index("images"))
-    assert "preview: VRC+" not in _visible(w)
+    assert "preview: ICP8+" not in _visible(w)
     # moving to another image with unsaved work asks first (answered No: stays)
     w.tabs.setCurrentIndex(TABS.index("count"))
     w.count.click(50, 50)
@@ -178,9 +179,10 @@ def test_window_tabs_count_outlines_settings(win):
     ev = QtGui.QCloseEvent()  # closing with an unsaved count, answered No: the window stays open
     w.closeEvent(ev)
     assert not ev.isAccepted()
-    # Tuning and Training open in their own window
-    jobs = w.show_jobs().findChild(QtWidgets.QTabWidget)
-    assert [jobs.tabText(i) for i in range(jobs.count())] == ["Tuning", "Training"]
+    # Tuning and Training are in the method's own window
+    jobs = w.show_jobs().tabs
+    assert [jobs.tabText(i) for i in range(jobs.count())] == ["About", "Settings", "Tuning", "Training"]
+    assert jobs.tabText(jobs.currentIndex()) == "Tuning"
 
 
 def test_add_images_dialog(win, tmp_path_factory, monkeypatch):
@@ -215,7 +217,7 @@ def test_add_images_dialog(win, tmp_path_factory, monkeypatch):
     rows = {r["name"]: r for r in common.STATE.workspace.status()}
     assert rows["fresh.tif"]["batch"] == "stain B" and rows["img1.tif"]["batch"] == "stain B"
     assert "1 image(s) added" in win.images.msg.text() and "1 already in the workspace" in win.images.msg.text()
-    assert win.image_box.count() == 7
+    assert len(win.image_rows()) == 7
 
 
 def test_ignore_and_bring_back_in_the_images_tab(win):
@@ -227,7 +229,7 @@ def test_ignore_and_bring_back_in_the_images_tab(win):
     name = panel.table.item(0, 0).text()
     panel.set_ignored(True)
     assert "1 image(s) ignored" in panel.msg.text()
-    assert panel.table.rowCount() == 5 and w.image_box.count() == 5  # gone from "all images" and the image list
+    assert panel.table.rowCount() == 5 and len(w.image_rows()) == 5  # gone from "all images" and the image list
     panel.filter.setCurrentIndex(panel.filter.count() - 1)
     assert panel.filter.currentText() == "ignored images (1)" and panel.table.item(0, 0).text() == name
     assert name in (common.STATE.workspace.root / ".recapignore").read_text(encoding="utf-8")
@@ -235,7 +237,7 @@ def test_ignore_and_bring_back_in_the_images_tab(win):
     panel.set_ignored(False)
     assert panel.table.rowCount() == 0 and "back in the workspace" in panel.msg.text()
     panel.filter.setCurrentIndex(0)
-    assert panel.table.rowCount() == 6 and w.image_box.count() == 6
+    assert panel.table.rowCount() == 6 and len(w.image_rows()) == 6
 
 
 def test_settings_and_model_export_import_in_the_app(win, tmp_path_factory, monkeypatch):
@@ -265,7 +267,7 @@ def test_settings_and_model_export_import_in_the_app(win, tmp_path_factory, monk
     # Training tab: export the selected version, import one
     v1 = _fake_stardist(ws.model_dir("stardist", 1))
     ws.register_model("stardist", 1, v1, parent="2D_versatile_fluo")
-    training = win.show_jobs().findChild(QtWidgets.QTabWidget).widget(1)
+    training = win.show_jobs().training
     training.show_versions()
     training.versions.selectRow(0)
     monkeypatch.setattr(messages, "save_file", lambda *a, **k: shared / "v1.zip")
@@ -296,7 +298,9 @@ def test_right_click_menu_channels_and_delete(win, monkeypatch):
     sha = _open(w, "img1.tif")
     _select(panel, ["img1.tif"])
     labels = [a.text() for a in panel.table_menu().actions() if a.text()]
-    assert labels[:2] == ["Open", "Run"] and "Set channels..." in labels and labels[-1] == "Delete..."
+    assert labels[:2] == ["Open", "Add to the open images"] and "Run" not in labels  # (one image at a time: 5 Run)
+    assert not panel.run_btn.isVisibleTo(panel)
+    assert "Set channels..." in labels and labels[-1] == "Delete..."
     _select(panel, ["img2.tif", "img3.tif"])
     menu = {a.text(): a for a in panel.table_menu().actions()}
     assert not menu["Open"].isEnabled() and "Delete... (2 images)" in menu
@@ -326,7 +330,7 @@ def test_right_click_menu_channels_and_delete(win, monkeypatch):
     monkeypatch.setattr(dialogs.DeleteDialog, "exec", lambda self: True)
     panel.delete_selected()
     assert "deleted: moved to recap-data/deleted/" in panel.msg.text()
-    assert common.STATE.sha is None and panel.table.rowCount() == 5 and w.image_box.count() == 5
+    assert common.STATE.sha is None and panel.table.rowCount() == 5 and len(w.image_rows()) == 5
     assert not any(ly.name.startswith("DAPI") for ly in w.viewer.layers)
 
 
@@ -337,9 +341,9 @@ def test_raw_image_and_masks_tabs_lock_outline_width_legend(win):
     _open(w, "img1.tif")
     # Images tab: recap's outlines coloured by the infection call, with a legend
     mask = w.viewer.layers["nuclei (program)"]
-    assert mask.metadata.get("classified") and "VRC+ nucleus" in w.legend.text()
+    assert mask.metadata.get("classified") and "ICP8+ nucleus" in w.legend.text()
     colours = {tuple(np.round(mask.colormap.map(i), 2)) for i in np.unique(mask.data[mask.data > 0])}
-    assert len(colours) == 2  # magenta and cyan: 1 VRC+, 3 VRC-
+    assert len(colours) == 2  # magenta and cyan: 1 ICP8+, 3 ICP8-
     # outline width: every outline, now and later
     w.view.width.setValue(3)
     assert mask.contour == 3
@@ -367,17 +371,17 @@ def test_raw_image_and_masks_tabs_lock_outline_width_legend(win):
         c.setChecked(False)
     raw.run_threshold()
     assert "at least one channel" in raw.result.text()
-    # Masks: VRC+ and VRC- separately; outlines or only the nuclei
+    # Masks: ICP8+ and ICP8- separately; outlines or only the nuclei
     w.tabs.setCurrentIndex(TABS.index("masks"))
     m = w.masks
-    assert "1 VRC+, 3 VRC-" in m.counts.text() and "recap's mask" in m.mask_src.text()
-    assert {"masks: VRC+", "masks: VRC-"} <= _visible(w) and "raw: objects" not in _visible(w)
+    assert "1 ICP8+, 3 ICP8-" in m.counts.text() and "recap's mask" in m.mask_src.text()
+    assert {"masks: ICP8+", "masks: ICP8-"} <= _visible(w) and "raw: objects" not in _visible(w)
     m.neg_box.setChecked(False)
-    assert "masks: VRC-" not in _visible(w)
+    assert "masks: ICP8-" not in _visible(w)
     m.content_btn.setChecked(True)
     m._mask_visibility()
     out = w.viewer.layers["masks: outside the nuclei"]
-    assert out.visible and (out.data[..., 3] == 0).sum() == (m.pos > 0).sum()  # only the VRC+ nuclei show
+    assert out.visible and (out.data[..., 3] == 0).sum() == (m.pos > 0).sum()  # only the ICP8+ nuclei show
     # Lock: no panning or zooming, in any tab; clicks still count
     w.view.lock.setChecked(True)
     w.tabs.setCurrentIndex(TABS.index("count"))
@@ -699,11 +703,27 @@ def test_methods_in_the_window_settings_preview_tuning_training(win, monkeypatch
     items = [w.method_box.itemText(i) for i in range(w.method_box.count())]
     assert items == ["hsv1-nuclei", "otsu-plus:otsu", "otsu-plus:bright"]
     t = w.images.table
-    assert t.horizontalHeaderItem(2).text() == "recap (VRC+)" and t.horizontalHeaderItem(5).text() == "counts"
+    assert t.horizontalHeaderItem(2).text() == "recap (ICP8+)" and t.horizontalHeaderItem(5).text() == "counts"
     own = {t.item(i, 0).text(): t.item(i, 3).text() for i in range(t.rowCount())}
     w.method_box.setCurrentIndex(1)
     w._method_chosen(1)
-    assert ws.active_method() == "otsu-plus:otsu" and t.horizontalHeaderItem(2).text() == "otsu-plus:otsu (VRC+)"
+    assert ws.active_method() == "otsu-plus:otsu" and t.horizontalHeaderItem(2).text() == "otsu-plus:otsu (ICP8+)"
+    # Showing changes the view only: the workspace's default (what `recap run` uses) stays, nothing is written
+    from recap.modules.manager import ModuleManager
+    from recap.workspace import Workspace
+
+    assert ws.default_method() == "hsv1-nuclei" and ModuleManager(ws.root).spec().pipeline == "hsv1-nuclei"
+    assert Workspace(ws.root).active_method() == "otsu-plus:otsu"  # (in this process, wherever it is asked)
+    mw = w.show_method("otsu-plus:otsu")
+    assert "The image window shows this method" in mw.head.text() and "default" not in mw.head.text()
+    assert mw.default_btn.isEnabled() and not w.show_method("hsv1-nuclei").default_btn.isEnabled()
+    mw.make_default()
+    assert ws.default_method() == "otsu-plus:otsu" and not mw.default_btn.isEnabled()
+    assert "workspace's default" in mw.head.text()
+    w.show_method("hsv1-nuclei").make_default()  # (and back, for the rest of this test)
+    assert ws.default_method() == "hsv1-nuclei" and ws.active_method() == "hsv1-nuclei"
+    w._method_chosen(1)
+    assert ws.active_method() == "otsu-plus:otsu"
     assert {t.item(i, 3).text() for i in range(t.rowCount())} == {"not run"}
     _open(w, "img1.tif")
     w.tabs.setCurrentIndex(TABS.index("settings"))
@@ -711,12 +731,11 @@ def test_methods_in_the_window_settings_preview_tuning_training(win, monkeypatch
     assert w.settings.current is page and set(page.editors) == {"modules.otsu-plus.min_area", "modules.otsu-plus.scale"}
     page.editors["modules.otsu-plus.min_area"].setValue(9)
     page.refresh()  # (the timer's job)
-    assert "preview: VRC-" in w.viewer.layers and "unsaved changes" in page.readout.text()
+    assert "preview: ICP8-" in w.viewer.layers and "unsaved changes" in page.readout.text()
     assert w.settings.unsaved() == ["modules.otsu-plus.min_area"]
     assert page.save() and ws.settings().modules["otsu-plus"]["min_area"] == 9 and not w.settings.unsaved()
     # tuning and training for this method
-    jobs = w.show_jobs().findChild(QtWidgets.QTabWidget)
-    training = jobs.widget(1)
+    training = w.show_jobs().training
     training.show_versions()
     assert training.method.currentText() == "otsu-plus:otsu's model" and not training.epochs.isEnabled()
     # back: recap's own results, outlines and guided settings
@@ -725,12 +744,15 @@ def test_methods_in_the_window_settings_preview_tuning_training(win, monkeypatch
     assert {t.item(i, 0).text(): t.item(i, 3).text() for i in range(t.rowCount())} == own
     w.tabs.setCurrentIndex(TABS.index("settings"))
     assert w.settings.current is w.guided
-    training.show_versions()
-    assert [training.method.itemText(i) for i in range(training.method.count())] == ["stardist", "cellpose"]
+    training.show_versions()  # (the otsu method's window stays that method's)
+    assert [training.method.itemText(i) for i in range(training.method.count())] == ["otsu-plus:otsu's model"]
+    own_training = w.show_jobs().training  # (the window of the method shown now: recap's own)
+    assert own_training is not training and w.show_jobs().method == "hsv1-nuclei"
+    assert [own_training.method.itemText(i) for i in range(own_training.method.count())] == ["stardist", "cellpose"]
 
 
 def test_marking_vrc_on_a_corrected_mask(win):
-    """Fix outlines > VRC+ / VRC-: click VRC+, Shift+click VRC-, right-click clears; saved with the
+    """Fix outlines > ICP8+ / ICP8-: click ICP8+, Shift+click ICP8-, right-click clears; saved with the
     mask; the Masks tab and analyses then use the marks."""
     from scipy import ndimage as ndi
 
@@ -744,26 +766,26 @@ def test_marking_vrc_on_a_corrected_mask(win):
     o = w.outlines
     o.set_tool("vrc")
     labels = o.edit.labels
-    calls = dict(zip(*[image_context(ws, sha).table[c] for c in ("label", "infected")], strict=True))
+    calls = dict(zip(*[image_context(ws, sha).table[c] for c in ("label", "icp8_pos")], strict=True))
     neg = [int(k) for k, v in calls.items() if not v]
     a, b = neg[0], neg[1]
     ya, xa = ndi.center_of_mass(labels == a)
     yb, xb = ndi.center_of_mass(labels == b)
-    o.finish((ya, xa), [], False)  # click: VRC+
-    o.finish((yb, xb), [], False, ("Shift",))  # Shift+click: VRC-
+    o.finish((ya, xa), [], False)  # click: ICP8+
+    o.finish((yb, xb), [], False, ("Shift",))  # Shift+click: ICP8-
     assert o.edit.current_marks() == {a: True, b: False} and o.unsaved()
-    assert "marked VRC+ 1, VRC- 1" in o.state.text() and "VRC marks" in w.viewer.layers
+    assert "marked ICP8+ 1, ICP8- 1" in o.state.text() and "ICP8 marks" in w.viewer.layers
     o.finish((yb, xb), [], False, (), 2)  # right-click: cleared
     assert o.edit.current_marks() == {a: True}
     o.undo()
     assert o.edit.current_marks() == {a: True, b: False}
     assert o.save() and ws.corrected_mask(sha)["vrc"] == {a: True, b: False} and not o.unsaved()
     ctx = image_context(ws, sha)
-    assert ctx.table.set_index("label").loc[a, "infected"]  # VRC+ by the mark, though recap called it VRC-
+    assert ctx.table.set_index("label").loc[a, "icp8_pos"]  # ICP8+ by the mark, though recap called it ICP8-
     w.tabs.setCurrentIndex(TABS.index("masks"))
     assert "Corrected mask by <b>ana</b>" in w.masks.mask_src.text() and "2 nuclei marked" in w.masks.mask_src.text()
     n_pos = sum(calls.values()) + 1
-    assert f"{n_pos} VRC+" in w.masks.counts.text()
+    assert f"{n_pos} ICP8+" in w.masks.counts.text()
 
 
 def test_tools_menu_opens_the_workspace_notebooks(win, monkeypatch):
@@ -796,17 +818,16 @@ def test_tools_menu_opens_the_workspace_notebooks(win, monkeypatch):
     assert any("no marimo" in text for _, text, _kind in common.STATE.history)  # (History keeps every message)
 
 
-def test_measure_tab(win, monkeypatch):
+def test_an_analysis_window_measures_and_draws_its_overlay(win, monkeypatch):
     from recap.gui import common
 
     w = win
     sha = _open(w, "img1.tif")
-    w.tabs.setCurrentIndex(TABS.index("measure"))
-    m = w.measure
-    keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
-    assert keys[0][0] == "quantify" and ("quantify", "localization") in keys
-    m.analysis.setCurrentIndex(keys.index(("quantify", "object_colocalization")))
-    m.build_form()
+    assert not any("Measure" in w.tabs.tabText(i) for i in range(w.tabs.count()))  # (no Measure tab: Analyses)
+    aw = w.show_analysis("quantify", "object_colocalization")
+    aw.show()
+    m = aw.page
+    assert [m.analysis.itemData(i) for i in range(m.analysis.count())] == [("quantify", "object_colocalization")]
     m.fields["channel_a"].setCurrentText("icp8")
     m.fields["channel_b"].setCurrentText("dapi")
     m.fields["objects"].setCurrentText("otsu")
@@ -815,10 +836,14 @@ def test_measure_tab(win, monkeypatch):
     layers = {ly.name for ly in w.viewer.layers if ly.name.startswith("measure: ")}
     assert {"measure: cell", "measure: objects A", "measure: objects B"} <= layers
     assert all(ly.visible for ly in w.viewer.layers if ly.name in layers)
-    assert "objects A" in w.legend.text()
+    assert "analysis: objects A" in w.legend.text()
     m.save(every=False)
-    w.tabs.setCurrentIndex(TABS.index("images"))
-    assert not any(ly.visible for ly in w.viewer.layers if ly.name in layers)  # (only in the Measure tab)
+    w.tabs.setCurrentIndex(TABS.index("count"))
+    assert all(ly.visible for ly in w.viewer.layers if ly.name in layers)  # (in any tab while its window is open)
+    assert "analysis: objects A" in w.legend.text() and "ICP8+ (Shift+click)" in w.legend.text()
+    aw.close()
+    assert not any(ly.name.startswith("measure: ") for ly in w.viewer.layers)  # (the overlay goes with its window)
+    assert "analysis:" not in w.legend.text()
     from recap import notebook_data as nd
 
     numbers, _ = nd.load_analysis(common.STATE.workspace, "quantify", "object_colocalization")
@@ -895,17 +920,13 @@ def test_the_app_shows_recaps_logo(win):
     assert app.windowIcon().cacheKey() == win.windowIcon().cacheKey() or not win.windowIcon().isNull()
 
 
-def test_measure_tab_says_what_an_image_needs_first(win, monkeypatch):
-    """An image that is not counted yet: the Measure tab says to run the VRC counting first, keeps
+def test_an_analysis_window_says_what_an_image_needs_first(win, monkeypatch):
+    """An image that is not counted yet: the analysis window says to run the counting first, keeps
     Measure off, and its button runs the counting; then the analysis works."""
     w = win
     _open(w, "img2.tif")  # (the fixture counted img1 only)
-    w.tabs.setCurrentIndex(TABS.index("measure"))
-    m = w.measure
-    keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
-    m.analysis.setCurrentIndex(keys.index(("quantify", "icp8_signal")))
-    m.build_form()
-    assert not m.need_box.isHidden() and "run the VRC counting first" in m.need_text.text()
+    m = w.show_analysis("quantify", "icp8_signal").page
+    assert not m.need_box.isHidden() and "run the counting first" in m.need_text.text()
     assert not m.measure_btn.isEnabled() and not m.save_btn.isEnabled()
     assert m.need_btn.text() == "Run the counting on this image"
     m.fix_need()  # (runs the counting: synchronously in tests)
@@ -917,10 +938,99 @@ def test_measure_tab_says_what_an_image_needs_first(win, monkeypatch):
     from recap.modules.manager import ModuleManager
 
     ModuleManager(common.STATE.workspace.root).add("builtin:npc-neurons")
-    m.fill_analyses()
-    keys = [m.analysis.itemData(i) for i in range(m.analysis.count())]
-    m.analysis.setCurrentIndex(keys.index(("npc-neurons", "npc_neurons")))
-    m.build_form()
+    m = w.show_analysis("npc-neurons", "npc_neurons").page
     assert "it has no vimentin stain" in m.need_text.text() and m.need_btn.text() == "Open Settings"
     m.fix_need()
     assert w.tabs.currentIndex() == TABS.index("settings")
+    # an analysis that needs another analysis saved first opens that one's window
+    by_type = w.show_analysis("npc-neurons", "icp8_by_cell_type").page
+    by_type._fix = "analysis:npc-neurons/npc_neurons"
+    by_type.fix_need()
+    assert w.analysis_windows[("npc-neurons", "npc_neurons")].page.status.text().startswith("Save for this image")
+
+
+def test_set_metadata_dialog(win, monkeypatch):
+    """Right-click > Set metadata...: any fields, per image, batch or workspace; only changed rows are saved."""
+    from recap.gui import common, dialogs
+
+    w, panel = win, win.images
+    ws = common.STATE.workspace
+    sha = _open(w, "img1.tif")
+    _select(panel, ["img1.tif"])
+    assert "Set metadata..." in [a.text() for a in panel.table_menu().actions()]
+    assert panel.COLUMNS[-1] == "QC"  # (metadata: a column per field, after recap's own)
+    ws.set_metadata([], "workspace", {"viral_strain": "KOS"})
+    d = dialogs.MetadataDialog(ws, [sha], panel)
+    assert d.table.rowCount() == 1 and d.table.item(0, 2).text() == "workspace"
+    assert d.field.findText("moi") >= 0 and d.field.findText("viral_strain") < 0  # (suggested; not twice)
+    assert not d.level_buttons["batch"].isEnabled()  # (img1 is in no batch)
+    d._accept()
+    assert "Nothing changed" in d.note.text()
+    d.field.setCurrentText("9 lives")
+    d.add_field()
+    assert "starting with a letter" in d.note.text()
+    d.set_value("MOI", "0.5")
+    d.set_value("Treatment", "mock")
+    assert d.changes() == {"moi": 0.5, "treatment": "mock"}
+    d._accept()
+    assert d.said == ["img1.tif: moi = 0.5, treatment = mock"]
+    assert ws.metadata([sha])[sha] == {"viral_strain": "KOS", "moi": 0.5, "treatment": "mock"}
+    monkeypatch.setattr(dialogs.messages, "run", lambda dlg: (dlg.set_value("treatment", ""), dlg._accept())[1] or True)
+    panel.set_metadata()  # (emptied: the field is removed for the image)
+    assert ws.metadata([sha])[sha] == {"viral_strain": "KOS", "moi": 0.5}
+    row = next(i for i in range(panel.table.rowCount()) if panel.table.item(i, 0).text() == "img1.tif")
+    heads = [panel.table.horizontalHeaderItem(c).text() for c in range(panel.table.columnCount())]
+    assert heads[9:] == ["viral strain", "moi"]
+    assert [panel.table.item(row, c).text() for c in (9, 10)] == ["KOS", "0.5"]
+    assert panel.table.item(row, 3).text() == "up to date"
+
+
+def test_metadata_from_a_phone(win, monkeypatch):
+    """Right-click > Metadata from a phone...: a QR code; what the phone sends is shown, and saved only on Apply."""
+    lablink = pytest.importorskip("lablink")
+    import time
+
+    from recap.gui import common
+    from recap.gui.phone import PhoneLinkDialog
+    from test_phone_link import message, phone
+
+    w, panel = win, win.images
+    ws = common.STATE.workspace
+    sha = _open(w, "img1.tif")
+    _select(panel, ["img1.tif"])
+    assert "Metadata from a phone..." in [a.text() for a in panel.table_menu().actions()]
+    ws.set_metadata([sha], "image", {"moi": 5})
+
+    def wait(until):
+        end = time.time() + 10
+        while not until() and time.time() < end:
+            QtWidgets.QApplication.processEvents()
+            time.sleep(0.01)
+        assert until()
+
+    replies = []
+    d = PhoneLinkDialog(ws, [sha], panel, receive=phone(message(), replies))
+    assert not d.code.pixmap().isNull() and "code valid for" in d.status.text()
+    wait(lambda: d.pending is not None)
+    cells = [[d.table.item(r, c).text() for c in range(4)] for r in range(d.table.rowCount())]
+    assert cells[0] == ["viral_strain", "KOS", "", "Virus strain the culture was infected with."]
+    assert cells[1][:3] == ["moi", "1", "5"]  # (what the image has now, beside what would replace it)
+    assert "LabelForge 0.3" in d.note.text() and d.apply_btn.text() == "Apply to img1.tif"
+    assert ws.metadata([sha])[sha] == {"moi": 5}  # (nothing saved yet)
+    d.apply()
+    assert ws.metadata([sha])[sha] == {"moi": 1, "viral_strain": "KOS", "organoid_age_days": 79}
+    wait(lambda: bool(replies) and "ended the link" in d.status.text())
+    assert replies[0].accepted and replies[0].note == "saved for img1.tif" and d.applied
+    d.close()
+
+    # refused: nothing saved, and the phone is told
+    replies = []
+    d = PhoneLinkDialog(ws, [sha], panel, receive=phone(message(fields={"moi": 9}), replies))
+    wait(lambda: d.pending is not None)
+    d.refuse()
+    wait(lambda: bool(replies))
+    assert not replies[0].accepted and ws.metadata([sha])[sha]["moi"] == 1 and not d.applied
+    d.restart()  # (a new code)
+    wait(lambda: d.pending is not None)
+    d.close()  # (closing with a message waiting refuses it)
+    assert d.link is None and lablink.VERSION == 1

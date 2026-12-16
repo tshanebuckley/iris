@@ -258,8 +258,8 @@ def _signal(ctx: ImageContext, p: SignalOptions):
 
 
 @MODULE.analysis(
-    description="ICP8 (or any channel) across the image: per nucleus (VRC+ vs VRC-) and for the whole image "
-    "(total, mean, positive area, share inside nuclei and inside VRC+ nuclei)",
+    description="ICP8 (or any channel) across the image: per nucleus (ICP8+ vs ICP8-) and for the whole image "
+    "(total, mean, positive area, share inside nuclei and inside ICP8+ nuclei)",
     params=SignalOptions,
     needs=("vrc", "channel:{channel}"),
 )
@@ -274,7 +274,7 @@ def icp8_signal(ctx: ImageContext):
 class CompartmentOptions(SignalOptions):
     threshold: str = Field(
         "recap",
-        description="ICP8-positive pixels: recap (the workspace's own VRC+ cut-off), otsu, triangle, or a number",
+        description="ICP8-positive pixels: recap (the workspace's own ICP8+ cut-off), otsu, triangle, or a number",
     )
     min_area_px: int = Field(6, ge=1, le=10000, description="Ignore pieces of signal smaller than this (px)")
     min_signal_fraction: float = Field(
@@ -314,12 +314,12 @@ def vrc_per_nucleus(ctx: ImageContext):
 
 def recap_vrc_level(ctx: ImageContext, signal: np.ndarray) -> float:
     """The signal value above which recap's own counting calls a pixel ICP8-positive: the image's
-    normalization.vrc_range and measurement.vrc_threshold (what `vrc_area_fraction` is made of)."""
+    normalization.vrc_range and measurement.vrc_threshold (what `icp8_area_fraction` is made of)."""
     from recap.errors import RecapError
     from recap.segment import vrc_range_for
 
     if ctx.cfg is None:
-        raise RecapError(f"{ctx.name} has no settings, so recap's own VRC+ level is unknown: choose a threshold")
+        raise RecapError(f"{ctx.name} has no settings, so recap's own ICP8+ level is unknown: choose a threshold")
     lo, hi = vrc_range_for(np.asarray(signal, dtype=float), ctx.cfg.normalization)
     return float(lo + ctx.cfg.measurement.vrc_threshold * (hi - lo))
 
@@ -329,7 +329,7 @@ class MapOptions(SignalOptions):
 
 
 @MODULE.analysis(
-    description="A map of ICP8 (or any channel) across the image: mean signal, positive area and VRC+ nuclei per tile",
+    description="A map of ICP8 (or any channel) across the image: mean signal, positive area and ICP8+ nuclei per tile",
     params=MapOptions,
     needs=("vrc", "channel:{channel}"),
 )
@@ -345,7 +345,9 @@ def icp8_map(ctx: ImageContext):
             "mean_of_tiles": float(m.mean()),
             "cv_of_tiles": float(m.std() / m.mean()) if m.mean() else None,
             "brightest_tile_mean": float(m.max()),
-            "corr_signal_vs_vrc_pos": float(t["mean"].corr(t["vrc_pos_nuclei"])) if t["vrc_pos_nuclei"].std() else None,
+            "corr_signal_vs_icp8_pos": float(t["mean"].corr(t["icp8_pos_nuclei"]))
+            if t["icp8_pos_nuclei"].std()
+            else None,
             "channel": p.channel,
         },
         t,
@@ -354,11 +356,11 @@ def icp8_map(ctx: ImageContext):
 
 class AroundOptions(SignalOptions):
     bin_px: float = Field(5.0, gt=0, le=100, description="Distance bin, px")
-    max_px: float = Field(100.0, gt=0, le=5000, description="How far from the VRC+ nuclei to look, px")
+    max_px: float = Field(100.0, gt=0, le=5000, description="How far from the ICP8+ nuclei to look, px")
 
 
 @MODULE.analysis(
-    description="How ICP8 (or any channel) falls off with the distance from the nearest VRC+ nucleus, across the "
+    description="How ICP8 (or any channel) falls off with the distance from the nearest ICP8+ nucleus, across the "
     "image (0: inside one)",
     params=AroundOptions,
     needs=("vrc", "channel:{channel}"),
@@ -369,7 +371,7 @@ def icp8_around_infected(ctx: ImageContext):
     t = q.signal_around(sig, nuclei, vrc, bg=bg, bin_px=p.bin_px, max_px=p.max_px)
     return (
         {
-            "vrc_pos_nuclei": int(sum(vrc.values())),
+            "icp8_pos_nuclei": int(sum(vrc.values())),
             "inside_mean": float(t["mean"].iloc[0]) if len(t) else None,
             "far_mean": float(t["mean"].iloc[-max(1, len(t) // 4) :].mean()) if len(t) else None,
             "half_falloff_px": q.falloff_px(t),
@@ -385,7 +387,7 @@ _CH = Col("channels", "The two channels compared, A vs B.")
 _REGION = Col("region", "Where it was measured: nucleus, cell (nucleus grown by ring_px) or cytoplasm.")
 _BG = Col("background", "The channel's background level, which was subtracted.", _I)
 _THR = Col("threshold", "Signal level (background subtracted) above which a pixel counts as positive.", _I)
-_VRC_N = Col("VRC+ nuclei", "Nuclei called infected (VRC+) by the counting method or a person's mark.", "count")
+_VRC_N = Col("ICP8+ nuclei", "Nuclei called infected (ICP8+) by the counting method or a person's mark.", "count")
 _OBJECTS = Col("objects", "Number of objects measured (nuclei, cells or cytoplasms, by region).", "count")
 _CELLS = Col("cells", "Number of cells measured (each nucleus with its ring).", "count")
 _MEAN = Col("signal mean", "Mean signal in the nucleus, background subtracted.", _I)
@@ -536,15 +538,15 @@ MODULE.describe(
         "threshold": _THR,
         "positive_area_fraction": Col("positive area", "Share of the image's pixels above the threshold.", "0-1"),
         "fraction_in_nuclei": Col("signal in nuclei", "Share of the total signal that is inside nuclei.", "0-1"),
-        "fraction_in_vrc_pos_nuclei": Col(
-            "signal in VRC+ nuclei", "Share of the total signal inside VRC+ nuclei.", "0-1"
+        "fraction_in_icp8_pos_nuclei": Col(
+            "signal in ICP8+ nuclei", "Share of the total signal inside ICP8+ nuclei.", "0-1"
         ),  # fmt: skip
         "fraction_positive_area_in_nuclei": Col(
             "positive area in nuclei", "Share of the positive pixels that are inside nuclei.", "0-1"
         ),  # fmt: skip
-        "mean_vrc_pos_nuclei": Col("mean, VRC+ nuclei", "Mean of the VRC+ nuclei's signal means.", _I),
-        "mean_vrc_neg_nuclei": Col("mean, VRC- nuclei", "Mean of the VRC- nuclei's signal means.", _I),
-        "vrc_pos_nuclei": _VRC_N,
+        "mean_icp8_pos_nuclei": Col("mean, ICP8+ nuclei", "Mean of the ICP8+ nuclei's signal means.", _I),
+        "mean_icp8_neg_nuclei": Col("mean, ICP8- nuclei", "Mean of the ICP8- nuclei's signal means.", _I),
+        "icp8_pos_nuclei": _VRC_N,
         "background": _BG,
     },
 )
@@ -576,7 +578,7 @@ MODULE.describe(
         "*_um2": Col("area", "The same area in square micrometres (when the pixel size is known).", "um2"),
     },
     numbers={
-        "vrc_pos_nuclei": _VRC_N,
+        "icp8_pos_nuclei": _VRC_N,
         "vrc_nuclei": Col("nuclei with a VRC", "Nuclei whose pattern is vrc.", "count"),
         "pct_vrc": Col("% with a VRC", "Nuclei whose pattern is vrc.", "%"),
         "median_vrc_area_px": Col("median VRC area", "Median compartment area of the vrc nuclei.", "px2"),
@@ -609,7 +611,7 @@ MODULE.describe(
         "total": Col("total signal", "Sum of the signal in the tile.", _I),
         "positive_fraction": Col("positive area", "Share of the tile's pixels above the threshold.", "0-1"),
         "nuclei": Col("nuclei", "Nuclei whose centre is in the tile.", "count"),
-        "vrc_pos_nuclei": Col("VRC+ nuclei", "VRC+ nuclei whose centre is in the tile.", "count"),
+        "icp8_pos_nuclei": Col("ICP8+ nuclei", "ICP8+ nuclei whose centre is in the tile.", "count"),
     },
     numbers={
         "tiles": Col("tiles", "Number of tiles in the map.", "count"),
@@ -621,9 +623,9 @@ MODULE.describe(
             "ratio",
         ),  # fmt: skip
         "brightest_tile_mean": Col("brightest tile", "Mean signal of the brightest tile.", _I),
-        "corr_signal_vs_vrc_pos": Col(
-            "signal vs VRC+ nuclei",
-            "Correlation across tiles between mean signal and the number of VRC+ nuclei.",
+        "corr_signal_vs_icp8_pos": Col(
+            "signal vs ICP8+ nuclei",
+            "Correlation across tiles between mean signal and the number of ICP8+ nuclei.",
             "-1 to 1",
         ),  # fmt: skip
     },
@@ -631,13 +633,15 @@ MODULE.describe(
 MODULE.describe(
     "icp8_around_infected",
     columns={
-        "distance_px": Col("distance from the nearest VRC+ nucleus", "Distance bin; 0 = inside a VRC+ nucleus.", "px"),
+        "distance_px": Col(
+            "distance from the nearest ICP8+ nucleus", "Distance bin; 0 = inside an ICP8+ nucleus.", "px"
+        ),
         "mean": Col("mean signal", "Mean signal of the image's pixels at that distance, background subtracted.", _I),
         "n_px": Col("pixels", "Number of pixels in the bin.", "px2"),
     },
     numbers={
-        "vrc_pos_nuclei": _VRC_N,
-        "inside_mean": Col("mean inside", "Mean signal inside the VRC+ nuclei.", _I),
+        "icp8_pos_nuclei": _VRC_N,
+        "inside_mean": Col("mean inside", "Mean signal inside the ICP8+ nuclei.", _I),
         "far_mean": Col("mean far away", "Mean signal in the farthest quarter of the distance bins.", _I),
         "half_falloff_px": Col(
             "half fall-off distance",

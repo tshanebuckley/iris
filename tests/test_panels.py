@@ -101,13 +101,13 @@ def test_workspace_run_count_correct_and_save(app, ws, monkeypatch):
     assert names[-1] == "nuclei (program)" and {"DAPI (ch 0)", "ICP8 (ch 1)"} <= set(names)
     # count here
     p.manual.count_here()
-    viewer.layers["count: VRC-"].data = np.array([[10.0, 20.0], [30.0, 40.0]])  # (row, col) = (y, x)
+    viewer.layers["count: ICP8-"].data = np.array([[10.0, 20.0], [30.0, 40.0]])  # (row, col) = (y, x)
     p.manual.choose_counter(1)
-    assert viewer.layers.selection.active.name == "count: VRC+"
-    viewer.layers["count: VRC+"].data = np.array([[50.0, 60.0]])
+    assert viewer.layers.selection.active.name == "count: ICP8+"
+    viewer.layers["count: ICP8+"].data = np.array([[50.0, 60.0]])
     p.manual.save_count()
     (mc,) = Workspace(ws).counts()
-    assert (mc.nuclei, mc.infected, mc.counted_by, mc.tool) == (3, 1, "ana", "napari") and (20.0, 10.0, 0) in mc.points
+    assert (mc.nuclei, mc.icp8_pos, mc.counted_by, mc.tool) == (3, 1, "ana", "napari") and (20.0, 10.0, 0) in mc.points
     # correct outlines
     mask = viewer.layers["nuclei (program)"]
     p.manual.tool("new")
@@ -121,7 +121,7 @@ def test_workspace_run_count_correct_and_save(app, ws, monkeypatch):
     p.filter.setCurrentText("all images")
     _select(p, "img1.tif")
     p.open_selected()  # reopens with the corrected mask and the saved count
-    assert "nuclei (edited)" in viewer.layers and "last count: VRC+" in viewer.layers
+    assert "nuclei (edited)" in viewer.layers and "last count: ICP8+" in viewer.layers
     from recap.gui.dialogs import SummaryDialog
 
     assert "img1.tif" in SummaryDialog(Workspace(ws), common.STATE.sha).windowTitle()
@@ -141,7 +141,7 @@ def test_batches_guided_save_and_out_of_date(app, ws, monkeypatch):
     p.set_mode("guided")
     g = p.guided
     g.refresh()  # (the window would start it from a timer once the page is shown)
-    assert "preview: VRC+" in viewer.layers and not viewer.layers["nuclei (program)"].visible  # one set of outlines
+    assert "preview: ICP8+" in viewer.layers and not viewer.layers["nuclei (program)"].visible  # one set of outlines
     assert "4 nuclei" in g.readout.text() and g.level.currentData() == "batch"
     assert "batch stain A" in g.explain.text()
     row = g.rows["filters.min_area"]
@@ -154,7 +154,7 @@ def test_batches_guided_save_and_out_of_date(app, ws, monkeypatch):
     assert w.level_settings("batch", "stain A") == {"filters.min_area": 100000}
     assert _state(p, "img1.tif") == "out of date" and not p.banner.isHidden()
     p.set_mode("manual")
-    assert viewer.layers["nuclei (program)"].visible and not viewer.layers["preview: VRC+"].visible
+    assert viewer.layers["nuclei (program)"].visible and not viewer.layers["preview: ICP8+"].visible
     p.run_images("stale")  # img1 (settings changed) and the five never run
     assert {_state(p, f"img{i}.tif") for i in range(1, 7)} == {"up to date"}
     # an image's own settings, then cleared
@@ -217,7 +217,7 @@ def test_tuning_and_training_panels(app, ws):
     w.save_mask(sha, tifffile.imread(w.latest_masks(sha)[1]))
     from recap.counts import ManualCount
 
-    w.add_count(ManualCount(image=str(w.image_path(sha)), image_name="img1.tif", sha256=sha, nuclei=5, infected=1,
+    w.add_count(ManualCount(image=str(w.image_path(sha)), image_name="img1.tif", sha256=sha, nuclei=5, icp8_pos=1,
                             counted_at="2026-11-30T10:00:00", counted_by="ana"))  # fmt: skip
     common.STATE.workspace = w
     t = panels.TuningPanel(Viewer())

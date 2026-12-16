@@ -30,7 +30,7 @@ from packaging.version import Version
 
 from recap.errors import RecapError
 from recap.modules import github, store, vcs
-from recap.modules.api import API_VERSION, Function
+from recap.modules.api import API_VERSION, Function, legacy_table
 from recap.modules.loader import LoadedModule, builtin_folder, load
 from recap.modules.spec import (
     DEFAULT_PIPELINE,
@@ -162,10 +162,37 @@ class Resolved:
     locked: Locked
 
 
+SHOWN: dict[str, str] = {}  # in this process only: {workspace root: the counting method being looked at}
+
+
 class ModuleManager:
     def __init__(self, root: Path, online: bool | None = None):
         self.root = Path(root).resolve()
         self.online = (os.environ.get("RECAP_OFFLINE") != "1") if online is None else online
+
+    # ---- which counting method: the workspace's default, and the one being looked at ---------------
+    def default_method(self) -> str:
+        """The workspace's default counting method (`pipeline:` in recap-modules.yaml): what `recap run`
+        counts with and what the app shows when it opens the workspace."""
+        return self.spec().pipeline
+
+    def shown(self) -> str:
+        """The counting method this process works with when none is named: the one the app is showing
+        (show(); kept in memory only, never written to the workspace), else the default."""
+        spec = self.spec()
+        name = SHOWN.get(str(self.root))
+        if name and method_module(name) in spec.modules:
+            return name
+        return spec.pipeline
+
+    def show(self, name: str | None) -> None:
+        """Look at another counting method in this process (None: the default again). Nothing is
+        written: the workspace's default and what `recap run` uses stay as they are."""
+        if name is None or name == self.spec().pipeline:
+            SHOWN.pop(str(self.root), None)
+            return
+        self.method(name)  # (an unknown method: say so)
+        SHOWN[str(self.root)] = name
 
     # ---- the two files ---------------------------------------------------------------------------
     def spec(self) -> WorkspaceModules:
@@ -400,8 +427,8 @@ class ModuleManager:
         return out
 
     def method(self, method: str | None = None) -> Method:
-        """A counting method by name (default: the active one, `pipeline:` in recap-modules.yaml)."""
-        want = method or self.spec().pipeline
+        """A counting method by name (default: the one shown in this process, else the workspace's default)."""
+        want = method or self.shown()
         src = self.spec().modules.get(DEFAULT_PIPELINE)
         if want == DEFAULT_PIPELINE and src is not None and src.builtin:
             return Method(DEFAULT_PIPELINE, None, None)  # (without loading anything)
@@ -529,13 +556,14 @@ class ModuleManager:
         self.lock()
 
     def use_pipeline(self, name: str) -> None:
-        """Make a counting method the active one (what the app shows and `recap run` uses)."""
+        """Make a counting method the workspace's default (what `recap run` uses and the app opens on)."""
         spec = self.spec()
         if method_module(name) not in spec.modules:
             raise RecapError(f"add module {method_module(name)} first")
         before = spec.pipeline
         spec.pipeline = name
         self.save_spec(spec)
+        SHOWN.pop(str(self.root), None)  # (the new default is what this process looks at, too)
         try:
             self.lock()
             self.method(name)
@@ -609,7 +637,7 @@ class ModuleManager:
         out = []
         from recap.modules.spec import method_folder_name
 
-        method = method or self.spec().pipeline
+        method = method or self.shown()
         checks = {r.sha: r for r in self.readiness(ws, module, analysis, shas, p, method, source)}
         if shas and not any(r.ready for r in checks.values()):
             first = next(iter(checks.values()))
@@ -625,6 +653,7 @@ class ModuleManager:
                 continue
             pins = self._pins_now(ws, sha, module, fn, lock, method, source)
             ctx = image_context(ws, sha, p, method=method, source=source)
+            ctx.table = legacy_table(ctx.table, mods[module].manifest.api)  # (API 1: `infected` too)
             res = normalise_output(fn.fn(ctx))
             used = "corrected" if ctx.source.startswith("corrected") else method_folder_name(method)
             folder = ws.image_folder(sha) / "modules" / module / used
@@ -639,6 +668,7 @@ class ModuleManager:
                 "params": p.model_dump(mode="json") if p else {},
                 "source": ctx.source,  # the mask and table it used, which belong together
                 "manual_counts": n_counts.get(sha, 0),
+                "metadata": ws.metadata([sha]).get(sha, {}),  # strain, MOI, age... as they were when it ran
                 "numbers": numbers,
                 "pins": pins,  # exactly what made it (recap.modules.pins): see saved_state
             }
@@ -711,7 +741,7 @@ class ModuleManager:
             return ["the image is no longer in the workspace"]
         source = "corrected" if str(rec.get("source", "")).startswith("corrected") else "run"
         made_with = ((rec.get("pins") or {}).get("counting") or {}).get("method")  # (the method it used)
-        now = self._pins_now(ws, sha, module, fn, cache["lock"], made_with or method or self.spec().pipeline, source)
+        now = self._pins_now(ws, sha, module, fn, cache["lock"], made_with or method or self.shown(), source)
         why = P.compare(rec.get("pins"), now)
         if source == "run" and ws.corrected_mask(sha) is not None:
             why.append("the image has a corrected mask now")
@@ -796,7 +826,7 @@ class ModuleManager:
         not, what is missing and what to do first; warnings for results that are out of date."""
         fn = self._analysis(self.load_all(), module, analysis)
         p = fn.options(params) if params is None or not hasattr(params, "model_dump") else params
-        method = method or self.spec().pipeline
+        method = method or self.shown()
         needs = list(fn.needs)
         if "vrc" in needs and "nuclei" not in needs:
             needs.insert(0, "nuclei")
@@ -969,7 +999,7 @@ def publish(folder: Path, repo: str, private: bool = True) -> str:
 def image_context(ws, sha: str, params=None, method: str | None = None, source: str = "auto"):
     """An ImageContext for one of a workspace's images: its channels, settings, and a mask with the
     table that belongs to it. source "auto": the image's corrected mask if it has one (its table
-    measured by recap, VRC from the person's marks or else recap's call), else the latest run of
+    measured by recap, the ICP8 call from the person's marks or else recap's call), else the latest run of
     the counting method (default: the active one), whose mask and table were made together;
     "corrected" or "run" to choose."""
     from recap.corrected import mask_and_table
@@ -1051,7 +1081,7 @@ def _check_counted(ws, sha: str, row: dict | None, method: str, source: str, r: 
         r.missing.append("it has no corrected mask")
         r.fix = r.fix or "correct"
         return
-    what = "the VRC counting" if method == DEFAULT_PIPELINE else f"the counting ({method})"
+    what = "the counting" if method == DEFAULT_PIPELINE else f"the counting ({method})"
     state = (row or {}).get("state", "not run")
     if state == "ignored":
         r.missing.append("it is left out of this workspace (.recapignore)")

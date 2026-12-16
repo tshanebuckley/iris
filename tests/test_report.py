@@ -23,7 +23,7 @@ def test_report_end_to_end(write_config, synth_dir):
             "--by",
             "ana",
         )
-    run_cli("import-counts", img(synth_dir, "img1.tif"), "--nuclei", "5", "--vrc-pos", "1", "-o", mfile, "--by", "ben")
+    run_cli("import-counts", img(synth_dir, "img1.tif"), "--nuclei", "5", "--icp8-pos", "1", "-o", mfile, "--by", "ben")
     out = synth_dir / "rep"
     (run_all,) = runs(synth_dir)
     comp = synth_dir / "processed" / "comparisons" / "strict"

@@ -7,7 +7,7 @@ training and validation sets (by image; a single image is split into halves), th
 starting model are both scored on the validation set, and everything is recorded in recap.db and
 in vN/recap-model.yaml. compare_models() scores all versions on the same images.
 
-The model sees exactly what the pipeline gives it: the combined DAPI/VRC channel, normalised and
+The model sees exactly what the pipeline gives it: the combined DAPI/ICP8 channel, normalised and
 rescaled the same way (segmentation.stardist_scale).
 
 StarDist training is tested. Cellpose training follows the Cellpose 4 API but has not been run
@@ -280,7 +280,7 @@ def compare_models(
 
 # ---- training a module's method (Module.train) ------------------------------------------------------------
 def training_examples(ws: Workspace, cfg: PipelineConfig, refs: list[Reference]) -> list:
-    """TrainingExample for each corrected image: the image, its corrected mask, and VRC+ / VRC- for
+    """TrainingExample for each corrected image: the image, its corrected mask, and ICP8+ / ICP8- for
     each nucleus (the person's mark, else recap's call)."""
     import tifffile
 
@@ -295,7 +295,7 @@ def training_examples(ws: Workspace, cfg: PipelineConfig, refs: list[Reference])
         labels = tifffile.imread(r.mask)
         info = ws.corrected_mask(r.sha256) or {}
         table = measure_mask(labels, img, c, info.get("vrc"))
-        vrc = {int(lab): bool(inf) for lab, inf in zip(table["label"], table["infected"], strict=True)}
+        vrc = {int(lab): bool(inf) for lab, inf in zip(table["label"], table["icp8_pos"], strict=True)}
         out.append(TrainingExample(r.path.name, img, labels, vrc, c))
     return out
 

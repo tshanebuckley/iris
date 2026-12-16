@@ -2,7 +2,7 @@
 
 How to use recap from start to finish, for the lab and for the undergrads who test and develop
 it. Each page follows one stage of the workflow and is organised by the **user stories** of the
-test plan (US-01 to US-58): what you want to do, how to do it in the app and in a terminal, how
+test plan (US-01 to US-63): what you want to do, how to do it in the app and in a terminal, how
 to tell it worked, and what tends to go wrong.
 
 ```mermaid
@@ -37,7 +37,8 @@ go back to counting and correcting whenever the settings change.
 | 6. Train and run all | [Model versions, the full run, the report](06-train-and-run-all.md) | US-18 to US-20 |
 | 7. Keep and share work | [Import, move, share settings and models, update, terminal and app together](07-keep-and-share.md) | US-21, US-22, US-32, US-23 to US-25, US-28 |
 | 9. Modules and the assistant | [Analyses, adding and sharing modules, writing your own, the AI assistant and its drafts, the built-in model and the graphics card](09-modules-and-assistant.md) | US-39 to US-47, US-55 |
-| 10. Measuring, notebooks and AI apps | [Spots, colocalization, localization and ICP8 across the image (Measure tab); results and your own analyses as marimo notebooks; asking an AI for new pipelines and analyses; Claude Desktop, Claude Code or VS Code through MCP](10-measure-notebooks-and-ai-apps.md) | US-49 to US-53, US-56 to US-58 |
+| 10. Measuring, notebooks and AI apps | [Spots, colocalization, localization and ICP8 across the image (analysis window); results and your own analyses as marimo notebooks; asking an AI for new pipelines and analyses; Claude Desktop, Claude Code or VS Code through MCP](10-measure-notebooks-and-ai-apps.md) | US-49 to US-53, US-56 to US-58 |
+| 11. Home, windows and metadata | [The main menu and images by staining, a window per counting method and per analysis, open images side by side, metadata per image](11-home-windows-and-metadata.md) | US-59 to US-63 |
 | Handoff and testing | [Using the test plan, recap's logs, reporting problems](08-testing-and-handoff.md) | US-38, US-26, US-27 |
 | How recap counts | [The pipeline step by step, and the recovery step in detail](../pipeline.md) | |
 | Words used | [Glossary](glossary.md) | |
@@ -61,14 +62,20 @@ go back to counting and correcting whenever the settings change.
 
 ![The recap window: the image on the left, the tabs on the right](../images/window.png)
 
-1. **Add images**: image files or a folder, into a staining batch (US-29).
-2. **Tools** (Tuning and training, Modules, notebooks) and **Assistant**: each in its own window
-   (US-17, US-18; US-39 to US-46, US-50); **Method**: the counting method the window shows
-   (US-47). **Results** opens the workspace's results and your analyses as notebooks in a window
-   of their own (US-50). *(This picture shows the 5.6 top bar.)*
-3. **◀ the image list ▶**: the open image and its state; the arrows open the previous or next one.
+recap opens on **Home** (the workspace and its images by staining, US-59); **Open images** there
+shows this window.
+
+1. **Home** (where the workspace is chosen) and **Add images**: image files or a folder, into a
+   staining batch (US-29).
+2. **Tools** (Modules, notebooks) and **Assistant**: each in its own window (US-39 to US-46,
+   US-50); **Methods** and **Analyses**: each counting method (its settings, tuning and
+   training: US-17, US-18) and each analysis in a window of its own (US-60); **Showing:** the
+   counting method the window shows (US-47). **Results** opens the workspace's results and your
+   analyses as notebooks in a window of their own (US-50). Under the top bar: the **open
+   images** as thumbnails, and **Compare** (US-61). *(This picture shows the 5.6 top bar.)*
+3. **The open image**: its name, state, stains and metadata; choose another in the open images or the Images tab (Page Up / Page Down step).
 4. **The tabs**: **Images** (the workspace, its images, running recap), **Raw image** (every
-   channel of the file, thresholding), **Masks** (the mask over the stains, VRC+ and VRC− apart),
+   channel of the file, thresholding), **Masks** (the mask over the stains, ICP8+ and ICP8− apart),
    **Count** (count by clicking), **Fix outlines** (correct recap's outlines), **Settings**
    (settings with a live preview). Each tab's page in this guide shows it with its buttons
    numbered the same way.
@@ -80,7 +87,7 @@ go back to counting and correcting whenever the settings change.
 7. **The legend**: what the colours on the image mean in the current tab.
 
 The image is the lab's day-79 organoid example: DAPI blue, ICP8 green, the marker red, recap's
-outlines in thin lines, magenta for VRC+ nuclei and cyan for VRC−. Scroll to zoom, drag to pan.
+outlines in thin lines, magenta for ICP8+ nuclei and cyan for ICP8−. Scroll to zoom, drag to pan.
 
 Each tab shows only what it needs: no recap outlines while you count, only the preview in
 Settings. Ctrl+1 to Ctrl+6 switch tabs. `recap gui --napari` opens the older layout (full

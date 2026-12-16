@@ -26,8 +26,8 @@ NUCLEI: dict[str, Col] = {
     "solidity": Col("solidity", "Area divided by the area of its convex hull: 1 = no dents.", "0-1"),
     "dapi_integrated": Col("DAPI total", "Sum of the DAPI channel over the nucleus (raw values).", _I),
     "dapi_mean": Col("DAPI mean", "Mean of the DAPI channel over the nucleus (raw values).", _I),
-    "vrc_integrated": Col("ICP8 total", "Sum of the ICP8 channel over the nucleus (raw values).", _I),
-    "vrc_area_fraction": Col(
+    "icp8_integrated": Col("ICP8 total", "Sum of the ICP8 channel over the nucleus (raw values).", _I),
+    "icp8_area_fraction": Col(
         "ICP8+ fraction",
         "Share of the nucleus's pixels whose normalised ICP8 is above measurement.vrc_threshold.",
         "0-1",
@@ -37,9 +37,16 @@ NUCLEI: dict[str, Col] = {
         "Separate bright DAPI pieces inside the nucleus (infected nuclei often show several, pushed to the edge).",
         "count",
     ),  # fmt: skip
-    "infected": Col(
-        "VRC+", "True if the nucleus is called infected: its ICP8+ fraction is at least measurement.infected_fraction."
+    "icp8_pos": Col(
+        "ICP8+", "True if the nucleus is called infected: its ICP8+ fraction is at least measurement.infected_fraction."
     ),  # fmt: skip
+    "has_vrc": Col(
+        "VRC+",
+        "True if the nucleus holds a VRC (replication compartment): its largest connected piece of ICP8+ pixels "
+        "covers at least measurement.vrc_min_fraction of it and is at least measurement.vrc_dominance of all its "
+        "pieces; or a person drew one. Scattered puncta are ICP8+ without a VRC.",
+    ),
+    "vrc_area": Col("VRC area", "Area of the nucleus's VRC (0: none).", "px2"),
     "neuron_ring_mean": Col(
         "marker ring mean",
         "Mean of the marker channel in a ring measurement.neuron_ring_px "
@@ -82,13 +89,15 @@ SUMMARY: dict[str, Col] = {
     "counting_method": Col("counting method", "The counting method (module) that counted the image."),
     "manual_counts": Col("manual counts", "How many manual counts the image has.", "count"),
     "n_nuclei": Col("nuclei", "Nuclei counted in the image.", "count"),
-    "n_infected": Col("VRC+ nuclei", "Nuclei called infected (VRC+).", "count"),
-    "n_uninfected": Col("VRC- nuclei", "Nuclei called not infected (VRC-).", "count"),
-    "pct_infected": Col("% VRC+", "VRC+ nuclei as a percentage of all nuclei.", "%"),
+    "n_icp8_pos": Col("ICP8+ nuclei", "Nuclei called infected (ICP8+).", "count"),
+    "n_icp8_neg": Col("ICP8- nuclei", "Nuclei called not infected (ICP8-).", "count"),
+    "pct_icp8_pos": Col("% ICP8+", "ICP8+ nuclei as a percentage of all nuclei.", "%"),
+    "n_vrc": Col("VRC+ nuclei", "Nuclei that hold a VRC (a replication compartment).", "count"),
+    "pct_vrc": Col("% VRC+", "Nuclei with a VRC as a percentage of all nuclei.", "%"),
     "n_nuclei_low": Col("nuclei, low", "The lowest nuclei count " + _RANGE, "count"),
     "n_nuclei_high": Col("nuclei, high", "The highest nuclei count " + _RANGE, "count"),
-    "n_infected_low": Col("VRC+, low", "The lowest VRC+ count " + _RANGE, "count"),
-    "n_infected_high": Col("VRC+, high", "The highest VRC+ count " + _RANGE, "count"),
+    "n_icp8_pos_low": Col("ICP8+, low", "The lowest ICP8+ count " + _RANGE, "count"),
+    "n_icp8_pos_high": Col("ICP8+, high", "The highest ICP8+ count " + _RANGE, "count"),
     "qc_flags": Col("quality flags", "Warnings about the image (e.g. few_nuclei, saturated, blurry_vs_batch)."),
     "n_small_bodies": Col("small bodies", "Objects below the small-body cutoff, not counted as nuclei.", "count"),
     "n_fragment_merges": Col("fragments merged", "Chromatin fragments that were merged into one nucleus.", "count"),

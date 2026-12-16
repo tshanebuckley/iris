@@ -23,7 +23,7 @@ def _ws_with_swapped(synth_dir):
 
 
 def _counts(ws):
-    return {r["name"]: (r["n_nuclei"], r["n_infected"]) for r in ws.status()}
+    return {r["name"]: (r["n_nuclei"], r["n_icp8_pos"]) for r in ws.status()}
 
 
 def test_an_image_can_have_its_own_channels(synth_dir):
@@ -72,7 +72,7 @@ def test_delete_moves_everything_aside_and_forgets_the_image(synth_dir):
     sha = ws.sha_of(path)
     labels = tifffile.imread(next(ws.image_folder(sha).glob("*_labels.tif")))
     ws.save_mask(sha, labels, edited_by="ana")
-    ws.add_count(ManualCount(image=str(path), image_name=path.name, sha256=sha, counted_by="ana", nuclei=4, infected=1,
+    ws.add_count(ManualCount(image=str(path), image_name=path.name, sha256=sha, counted_by="ana", nuclei=4, icp8_pos=1,
                              counted_at="2026-11-30T10:00:00", points=[[10, 10, 0], [20, 20, 1]]))  # fmt: skip
     ws.update_level("image", sha, {"filters.min_area": 30}, reason="test")
     folder = ws.image_folder(sha)

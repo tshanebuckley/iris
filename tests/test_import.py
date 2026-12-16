@@ -66,7 +66,7 @@ def test_cell_counter_xml(synth_dir):
     img = synth_dir / "data" / "img1.tif"
     res = import_counts(img, cell_counter_xml(synth_dir / "m.xml", "img1.tif", CENTRES))
     mc = res.count
-    assert (mc.nuclei, mc.infected, len(mc.points), mc.source) == (4, 1, 4, "imported")
+    assert (mc.nuclei, mc.icp8_pos, len(mc.points), mc.source) == (4, 1, 4, "imported")
     assert (200.0, 100.0, 1) in [tuple(p) for p in mc.points]
     assert any("type(s) [3]" in n for n in res.notes)
 
@@ -77,17 +77,17 @@ def test_multipoint_csv_calibrated(synth_dir):
     with pytest.raises(RecapError, match="pixel-size"):
         import_counts(img, csv)
     mc = import_counts(img, csv, pixel_size=2.0).count
-    assert (mc.nuclei, mc.infected) == (4, 1) and (200.0, 100.0, 1) in [tuple(p) for p in mc.points]
+    assert (mc.nuclei, mc.icp8_pos) == (4, 1) and (200.0, 100.0, 1) in [tuple(p) for p in mc.points]
 
 
 def test_csv_without_counter_and_typed_totals(synth_dir):
     img = synth_dir / "data" / "img1.tif"
     res = import_counts(img, multipoint_csv(synth_dir / "nc.csv", CENTRES, counter=False))
-    assert res.count.nuclei == 4 and res.count.infected is None and res.notes
-    mc = import_counts(img, nuclei=5, vrc_pos=2).count
-    assert (mc.nuclei, mc.infected, mc.points, mc.origin) == (5, 2, [], "typed")
+    assert res.count.nuclei == 4 and res.count.icp8_pos is None and res.notes
+    mc = import_counts(img, nuclei=5, icp8_pos=2).count
+    assert (mc.nuclei, mc.icp8_pos, mc.points, mc.origin) == (5, 2, [], "typed")
     with pytest.raises(RecapError):
-        import_counts(img, nuclei=2, vrc_pos=3)  # VRC+ > nuclei
+        import_counts(img, nuclei=2, icp8_pos=3)  # ICP8+ > nuclei
 
 
 def test_wrong_file_rejected(synth_dir):
@@ -102,10 +102,10 @@ def test_import_command_replace_and_second_counter(synth_dir):
     xml = cell_counter_xml(synth_dir / "m.xml", "img1.tif", CENTRES)
     out = synth_dir / "manual_counts.csv"
     r1 = run_cli("import-counts", img, xml, "--out", out, "--by", "ana")
-    assert r1.exit_code == 0 and "Added" in r1.output and "4 nuclei (1 VRC+, 3 VRC-)" in r1.output
+    assert r1.exit_code == 0 and "Added" in r1.output and "4 nuclei (1 ICP8+, 3 ICP8-)" in r1.output
     r2 = run_cli("import-counts", img, xml, "--out", out, "--by", "ana")
     assert "Replaced" in r2.output
-    run_cli("import-counts", img, "--nuclei", "5", "--vrc-pos", "1", "--out", out, "--by", "ben")
+    run_cli("import-counts", img, "--nuclei", "5", "--icp8-pos", "1", "--out", out, "--by", "ben")
     rows = read_manual_counts(out)
     assert sorted(r.counted_by for r in rows) == ["ana", "ben"]
     assert len(load_manual_counts(out)) == 1  # one per image for spot-check reuse
@@ -145,7 +145,7 @@ def test_old_manual_counts_file_still_loads(synth_dir):
                 "image_name": "img1.tif",
                 "sha256": "abc",
                 "nuclei": 4,
-                "infected": 1,
+                "icp8_pos": 1,
                 "points": "[[50, 50, 0]]",
                 "source": "new",
                 "counted_at": "2026-11-19T10:00:00",
@@ -153,5 +153,5 @@ def test_old_manual_counts_file_still_loads(synth_dir):
         ]
     ).to_csv(old, index=False)
     (mc,) = read_manual_counts(old)
-    assert (mc.nuclei, mc.infected, mc.counted_by, mc.origin, mc.points) == (4, 1, None, None, [(50.0, 50.0, 0)])
+    assert (mc.nuclei, mc.icp8_pos, mc.counted_by, mc.origin, mc.points) == (4, 1, None, None, [(50.0, 50.0, 0)])
     assert load_manual_counts(old)["abc"].source == "previous"

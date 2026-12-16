@@ -45,6 +45,7 @@ from recap.db import (
     MaskRow,
     ModelRow,
     ResultRow,
+    ReviewRow,
     RunRow,
     TuningRow,
     open_database,
@@ -697,7 +698,10 @@ class Workspace:
             return 0  # a comparison run (recap run --settings): not the images' results
         model = seg.get("stardist_model") if seg.get("method") == "stardist" else seg.get("cellpose_model")
         rows = []
+        from recap.compat import modern_keys
+
         for d in rl.get("images") or []:
+            d = modern_keys(d)  # (run logs from before 5.10: n_infected)
             if "n_nuclei" not in d:
                 continue
             sha = self._sha_for(d["image"])
@@ -706,9 +710,9 @@ class Workspace:
             outs = d.get("outputs", {})
             rows.append(
                 ResultRow(
-                    run_id=run_id, sha256=sha, image=d["image"], n_nuclei=d["n_nuclei"], n_infected=d["n_infected"],
+                    run_id=run_id, sha256=sha, image=d["image"], n_nuclei=d["n_nuclei"], n_icp8_pos=d["n_icp8_pos"],
                     n_nuclei_low=d.get("n_nuclei_low"), n_nuclei_high=d.get("n_nuclei_high"),
-                    n_infected_low=d.get("n_infected_low"), n_infected_high=d.get("n_infected_high"),
+                    n_icp8_pos_low=d.get("n_icp8_pos_low"), n_icp8_pos_high=d.get("n_icp8_pos_high"),
                     qc_flags=", ".join(d.get("qc_flags") or []),
                     labels_path=self.rel(outs["labels"]) if outs.get("labels") else None,
                     excluded_path=self.rel(outs["excluded_labels"]) if outs.get("excluded_labels") else None,
@@ -743,12 +747,22 @@ class Workspace:
             for c in s.exec(select(CountRow).order_by(CountRow.counted_at)):
                 counts.setdefault(c.sha256, []).append(c)
             masks = dict(s.exec(select(MaskRow.sha256, func.count()).group_by(MaskRow.sha256)).all())
+            approvals: dict[str, list[bool]] = {}  # per image: is each of its corrected masks approved, oldest first
+            for m in s.exec(select(MaskRow).order_by(MaskRow.id)):
+                approvals.setdefault(m.sha256, []).append(bool(m.approved_at))
+            reviewed = {r.sha256: r.run_id for r in s.exec(select(ReviewRow).where(ReviewRow.method == method))}
             batches = self.image_batches()
-        own = set(self._levels().get("images") or {})
+        own = {  # images with settings of their own (metadata alone does not count)
+            k
+            for k, e in (self._levels().get("images") or {}).items()
+            if set(e or {}) - {"metadata", "reason", "by", "date"}
+        }
         ignored = self.ignored_shas()
         current = self.current_hashes([im.sha256 for im in images if im.sha256 not in ignored], method)
         counting_now = self._counting_module_pin(method)
         stains = self.stains([im.sha256 for im in images if im.sha256 not in ignored])
+        meta = self.metadata([im.sha256 for im in images if im.sha256 not in ignored])
+        confirmed = self.channels_confirmed([im.sha256 for im in images if im.sha256 not in ignored])
         rows = []
         for im in images:
             res, run = latest.get(im.sha256, (None, None))
@@ -776,7 +790,7 @@ class Workspace:
                     "method": run.method if run else None,  # (the segmentation: stardist, cellpose, classical)
                     "counting_method": method,
                     "n_nuclei": res.n_nuclei if res else None,
-                    "n_infected": res.n_infected if res else None,
+                    "n_icp8_pos": res.n_icp8_pos if res else None,
                     "qc_flags": res.qc_flags if res else None,
                     "manual_counts": len(cs),
                     "counted_by": ", ".join(sorted({c.counted_by or "?" for c in cs})) or None,
@@ -785,6 +799,21 @@ class Workspace:
                     "batch": batches.get(im.sha256),
                     "own_settings": im.path in own,
                     "stains": stains.get(im.sha256),  # e.g. "dapi, icp8, vimentin" (its settings' channels)
+                    "metadata": meta.get(im.sha256, {}),  # e.g. {"viral_strain": "KOS", "moi": 1}
+                    # the masks its numbers are made from (review()): approved (corrected) | approved (automatic)
+                    # | not reviewed | None (not run); review_draft: a newer correction waits for approval
+                    "review": (
+                        "approved (corrected)"
+                        if any(approvals.get(im.sha256, []))
+                        else None
+                        if res is None
+                        else "approved (automatic)"
+                        if reviewed.get(im.sha256) == res.run_id
+                        else "not reviewed"
+                    ),
+                    "review_draft": bool(approvals.get(im.sha256)) and not approvals[im.sha256][-1],
+                    # a person checked its channels (or it was counted with them: results from before 5.10)
+                    "channels_ok": bool(confirmed.get(im.sha256)) or res is not None,
                     "state": state,  # up to date | out of date (settings changed since) | not run | unknown | ignored
                     "why": why,  # why it is out of date: its settings, or the counting module, changed
                 }
@@ -846,7 +875,7 @@ class Workspace:
             if dup is not None:
                 return 0
             s.add(CountRow(sha256=mc.sha256, image=mc.image, image_name=mc.image_name, counted_by=by, tool=mc.tool,
-                           source=mc.source, counted_at=mc.counted_at, nuclei=mc.nuclei, infected=mc.infected,
+                           source=mc.source, counted_at=mc.counted_at, nuclei=mc.nuclei, icp8_pos=mc.icp8_pos,
                            origin=mc.origin, points=[list(p) for p in mc.points]))  # fmt: skip
             s.commit()
         return 1
@@ -874,9 +903,15 @@ class Workspace:
         from_run: str | None = None,
         note=None,
         vrc: dict | None = None,
+        approve: bool = True,
+        vrc_labels: np.ndarray | None = None,
     ) -> Path:
         """Save a hand-edited mask as a new file (earlier versions are kept) and record it, with the
-        person's VRC marks ({label: True for VRC+, False for VRC-}; unmarked nuclei: recap's call)."""
+        person's ICP8 marks ({label: True for ICP8+, False for ICP8-}; unmarked nuclei: recap's call).
+        approve=False saves a draft: kept and shown in the editor, but statistics, analyses and
+        training go on using the last approved masks until it is approved (approve()).
+        vrc_labels: the VRC mask that goes with it (each VRC under its nucleus's label), saved beside
+        it; a nucleus is then VRC+ exactly when it has pixels there. None: recap finds the VRCs."""
         from recap.corrected import clean_marks
 
         name = Path(self.image(sha)["image"]["name"]).stem
@@ -888,31 +923,160 @@ class Workspace:
 
         path = unique(d / f"{name}_corrected_{k}.tif")
         tifffile.imwrite(path, np.asarray(labels).astype(np.uint16))
+        vrc_file = None
+        if vrc_labels is not None:
+            vrc_file = path.with_name(path.stem + "_vrc.tif")
+            keep = np.where(np.asarray(vrc_labels) == np.asarray(labels), vrc_labels, 0)  # (inside its own nucleus)
+            tifffile.imwrite(vrc_file, np.asarray(keep).astype(np.uint16))
         n = int(len(np.unique(labels)) - (1 if (labels == 0).any() else 0))
         with self.session() as s:
             by = edited_by or default_counter_name()
             marks = {str(k): v for k, v in clean_marks(vrc, labels).items()} or None
-            s.add(MaskRow(sha256=sha, path=self.rel(path), from_run=from_run, edited_by=by, edited_at=now(),
-                          n_nuclei=n, note=note, vrc=marks))  # fmt: skip
+            when = now()
+            s.add(MaskRow(sha256=sha, path=self.rel(path), from_run=from_run, edited_by=by, edited_at=when,
+                          n_nuclei=n, note=note, vrc=marks, approved_by=by if approve else None,
+                          vrc_path=self.rel(vrc_file) if vrc_file is not None else None,
+                          approved_at=when if approve else None))  # fmt: skip
             s.commit()
         return path
 
-    def corrected_mask(self, sha: str) -> dict[str, Any] | None:
-        """The image's latest corrected mask: {path, number, edited_by, edited_at, vrc (marks)}, or None."""
+    def corrected_mask(self, sha: str, drafts: bool = False) -> dict[str, Any] | None:
+        """The image's latest approved corrected mask: {path, number, edited_by, edited_at, vrc (marks),
+        approved_by, approved_at}, or None. drafts=True: the latest one, approved or not (the editor)."""
         from recap.corrected import clean_marks
 
         masks = self.image(sha)["masks"]
-        if not masks:
+        numbered = [(k + 1, m) for k, m in enumerate(masks) if drafts or m.get("approved_at")]
+        if not numbered:
             return None
-        m = masks[-1]
-        return {**m, "path": self.abs(m["path"]), "number": len(masks), "vrc": clean_marks(m.get("vrc"))}
+        k, m = numbered[-1]
+        return {**m, "path": self.abs(m["path"]), "number": k, "vrc": clean_marks(m.get("vrc"))}
+
+    # ---- channels confirmed: a person said each stain is in its channel -----------------------------
+    CHANNELS = "(channels)"  # reviews.method of a channel confirmation; reviews.run_id: the channels confirmed
+
+    def _channel_key(self, sha: str, base=None) -> str | None:
+        """The image's channel assignment as one text (what a confirmation is for); None without valid settings."""
+        try:
+            inp = self.resolve(sha, base).cfg.input
+        except (RecapError, ValueError):
+            return None
+        named = ",".join(f"{k}={v}" for k, v in sorted(inp.stains.items()))
+        return f"dapi={inp.dapi_channel};icp8={inp.vrc_channel};marker={inp.neuron_channel};{named}"
+
+    def confirm_channels(self, shas: list[str], by: str | None = None) -> int:
+        """Record that a person checked these images' channels (each stain is in the channel the settings
+        name). It holds until an image's channels are set differently. Returns how many were confirmed."""
+        by = by or default_counter_name()
+        n = 0
+        with self.session() as s:
+            for sha in shas:
+                key = self._channel_key(sha)
+                if key is None:
+                    continue
+                row = s.get(ReviewRow, (sha, self.CHANNELS)) or ReviewRow(sha256=sha, method=self.CHANNELS)
+                row.run_id, row.approved_by, row.approved_at = key, by, now()
+                s.add(row)
+                n += 1
+            s.commit()
+        return n
+
+    def channels_confirmed(self, shas: list[str]) -> dict[str, bool]:
+        """Whether each image's channels, as they are set now, were confirmed by a person."""
+        try:
+            base = self.settings()
+        except RecapError:
+            return {}
+        with self.session() as s:
+            rows = {r.sha256: r.run_id for r in s.exec(select(ReviewRow).where(ReviewRow.method == self.CHANNELS))}
+        return {sha: sha in rows and rows[sha] == self._channel_key(sha, base) for sha in shas}
+
+    # ---- review: a person approves the masks an image's numbers are made from ----------------------
+    def review(self, sha: str, method: str | None = None) -> dict[str, Any]:
+        """Where an image's masks stand for a counting method (default: the one shown):
+        {"state": "approved" | "not reviewed" | "not run", "basis": "corrected" | "automatic" | None (what
+        statistics and analyses use now), "draft": a newer correction waits for approval, "by", "at",
+        "text": for people}. Approved corrected masks come first; else the method's automatic masks,
+        approved if a person approved them as that run made them."""
+        method = method or self.active_method()
+        info = self.image(sha)
+        masks = info["masks"]
+        approved = [(k + 1, m) for k, m in enumerate(masks) if m.get("approved_at")]
+        draft = bool(masks) and not masks[-1].get("approved_at")
+        runs = [r for r in info["results"] if r.get("counting_method") == method]
+        note = f"; corrected mask {len(masks)} is a draft (approve it to use it)" if draft else ""
+        if approved:
+            k, m = approved[-1]
+            return {"state": "approved", "basis": "corrected", "draft": draft, "by": m.get("approved_by"),
+                    "at": m.get("approved_at"),
+                    "text": f"approved: corrected mask {k} ({m.get('approved_by') or '?'}){note}"}  # fmt: skip
+        if not runs:
+            return {"state": "not run", "basis": None, "draft": draft, "by": None, "at": None,
+                    "text": "not counted yet" + note}  # fmt: skip
+        with self.session() as s:
+            row = s.get(ReviewRow, (sha, method))
+        if row is not None and row.run_id == runs[-1].get("run_id"):
+            return {"state": "approved", "basis": "automatic", "draft": draft, "by": row.approved_by,
+                    "at": row.approved_at,
+                    "text": f"approved: the automatic masks ({row.approved_by or '?'}){note}"}  # fmt: skip
+        again = " (run again since they were approved)" if row is not None else ""
+        return {"state": "not reviewed", "basis": "automatic", "draft": draft, "by": None, "at": None,
+                "text": f"not reviewed: the automatic masks are used{again}{note}"}  # fmt: skip
+
+    def approve(self, sha: str, by: str | None = None, method: str | None = None) -> str:
+        """Approve the image's masks: its latest correction if it has one (a draft becomes the masks in
+        use), else the counting method's automatic masks as its latest run made them. Returns what
+        was approved, for people."""
+        method = method or self.active_method()
+        by = by or default_counter_name()
+        info = self.image(sha)
+        name = info["image"]["name"]
+        if info["masks"]:
+            last = info["masks"][-1]
+            if not last.get("approved_at"):
+                with self.session() as s:
+                    row = s.get(MaskRow, last["id"])
+                    row.approved_by, row.approved_at = by, now()
+                    s.add(row)
+                    s.commit()
+            return f"{name}: corrected mask {len(info['masks'])} approved"
+        runs = [r for r in info["results"] if r.get("counting_method") == method]
+        if not runs:
+            raise RecapError(f"{name} has no masks yet: run it first.")
+        with self.session() as s:
+            row = s.get(ReviewRow, (sha, method)) or ReviewRow(sha256=sha, method=method)
+            row.run_id, row.approved_by, row.approved_at = runs[-1].get("run_id"), by, now()
+            s.add(row)
+            s.commit()
+        return f"{name}: the automatic masks of {method} approved"
+
+    def withdraw_approval(self, sha: str, method: str | None = None) -> str:
+        """Take back the approval in force: the latest approved correction becomes a draft again, or
+        the automatic masks go back to not reviewed."""
+        method = method or self.active_method()
+        info = self.image(sha)
+        name = info["image"]["name"]
+        approved = [m for m in info["masks"] if m.get("approved_at")]
+        with self.session() as s:
+            if approved:
+                row = s.get(MaskRow, approved[-1]["id"])
+                row.approved_by = row.approved_at = None
+                s.add(row)
+                s.commit()
+                return f"{name}: the corrected mask is a draft again"
+            row = s.get(ReviewRow, (sha, method))
+            if row is None:
+                raise RecapError(f"{name} has no approved masks.")
+            s.delete(row)
+            s.commit()
+        return f"{name}: the automatic masks are not reviewed again"
 
     def reference_masks(self) -> dict[str, Path]:
         """Latest edited mask per image: the ground truth for tuning, training and comparing models."""
         with self.session() as s:
             rows = s.exec(select(MaskRow).order_by(MaskRow.id)).all()
-        ignored = self.ignored_shas()
-        return {r.sha256: self.abs(r.path) for r in rows if r.sha256 not in ignored}
+        ignored = self.ignored_shas()  # (approved masks only: a draft is not a reference yet)
+        return {r.sha256: self.abs(r.path) for r in rows if r.sha256 not in ignored and r.approved_at}
 
     def latest_masks(self, sha: str, method: str | None = None) -> tuple[Path | None, Path | None, Path | None]:
         """(corrected mask, the method's mask, its excluded mask) for an image, from the method's
@@ -1121,7 +1285,10 @@ class Workspace:
 
         if level not in ("batch", "image"):
             raise RecapError("set_level_settings stores batch and image settings; for the workspace use update_level")
-        if level == "image" and overrides and not (reason or self.level_reason(target) or "").strip():
+        from recap.levels import is_metadata
+
+        own = [k for k in overrides if not is_metadata(k)]  # (metadata says what an image is: no reason needed)
+        if level == "image" and own and not (reason or self.level_reason(target) or "").strip():
             raise RecapError("Settings for a single image need a reason (e.g. 'weak DAPI staining').")
         check_overrides(overrides)
         self._check_combined(level, target, overrides)
@@ -1130,7 +1297,7 @@ class Workspace:
             return
         self.settings()
         info = {}
-        if overrides:
+        if own:
             info = {"reason": reason or self.level_reason(target), "by": by or default_counter_name(),
                     "date": dt.date.today().isoformat()}  # fmt: skip
         set_entry(self.settings_path, "images", self._image_key(target), info, nest(overrides))
@@ -1333,6 +1500,116 @@ class Workspace:
                 out[sha] = None
         return out
 
+    def contexts(self, method: str | None = None) -> list[dict[str, Any]]:
+        """The workspace's images grouped by what they are stained with: one entry per stain combination,
+        most images first: {"key": "dapi, icp8, vimentin", "stains": [...], "images": [status rows],
+        "methods": [counting methods that fit], "analyses": how many analyses fit, "metadata": {field:
+        [its values among these images]}}. Images of one context can be counted, tuned, trained on and
+        compared together; an image without valid settings is under "unknown stains"."""
+        from recap.modules.manager import ModuleManager
+
+        groups: dict[str, list[dict]] = {}
+        for r in self.status(method):
+            if r["state"] != "ignored":
+                groups.setdefault(r.get("stains") or "unknown stains", []).append(r)
+        try:
+            mm = ModuleManager(self.root)
+        except RecapError:
+            mm = None
+        out = []
+        for key, rows in groups.items():
+            fits: dict[str, Any] = {"methods": {}, "analyses": {}}
+            if mm is not None and key != "unknown stains":
+                try:
+                    fits = mm.fits(self, rows[0]["sha256"])
+                except (RecapError, ValueError):
+                    pass
+            meta: dict[str, list] = {}
+            for r in rows:
+                for k, v in (r.get("metadata") or {}).items():
+                    if v not in meta.setdefault(k, []):
+                        meta[k].append(v)
+            out.append({
+                "key": key,
+                "stains": [] if key == "unknown stains" else key.split(", "),
+                "images": rows,
+                "methods": [m for m, why in fits["methods"].items() if not why],
+                "analyses": sum(1 for why in fits["analyses"].values() if not why),
+                "metadata": meta,
+            })  # fmt: skip
+        return sorted(out, key=lambda c: (-len(c["images"]), c["key"]))
+
+    def metadata(self, shas: list[str]) -> dict[str, dict[str, Any]]:
+        """Each image's metadata ({field: value}): the workspace's, then its batch's, then its own."""
+        try:
+            base = self.settings()
+        except RecapError:
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for sha in shas:
+            try:
+                out[sha] = dict(self.resolve(sha, base).cfg.metadata)
+            except (RecapError, ValueError):
+                out[sha] = {}
+        return out
+
+    def metadata_fields(self) -> list[str]:
+        """Every metadata field in use anywhere in the workspace, in the order first seen."""
+        from recap.levels import METADATA
+
+        seen: dict[str, None] = {}
+        try:
+            seen.update(dict.fromkeys(self.settings().metadata))
+        except RecapError:
+            pass
+        lv = self._levels()
+        for section in ("batches", "images"):
+            for entry in (lv.get(section) or {}).values():
+                seen.update(dict.fromkeys((entry or {}).get(METADATA) or {}))
+        return list(seen)
+
+    def metadata_sources(self, sha: str) -> dict[str, str]:
+        """Where each of an image's metadata values comes from: {field: "workspace" | "batch:<name>" | "image"}."""
+        r = self.resolve(sha)
+        return {k: r.sources.get(f"metadata.{k}", "workspace") for k in r.cfg.metadata}
+
+    def set_metadata(self, shas: list[str], level: str, values: dict[str, Any]) -> list[str]:
+        """Set metadata fields ({field: value}; None or "" removes the field at that level) for the images
+        (level "image"), their batches ("batch") or the whole workspace ("workspace"). Results stay up
+        to date: metadata is not part of any fingerprint. Returns one line per level written."""
+        from recap.config import metadata_field
+        from recap.settingsfile import remove_keys
+
+        clean = {metadata_field(k): (v.strip() if isinstance(v, str) else v) for k, v in values.items()}
+        put = {f"metadata.{k}": v for k, v in clean.items() if v not in (None, "")}
+        drop = [f"metadata.{k}" for k, v in clean.items() if v in (None, "")]
+        for k, v in put.items():
+            if not isinstance(v, (str, int, float, bool)):
+                raise RecapError(f"{k}: a text, a number or yes/no, not {type(v).__name__}")
+        if level == "image":
+            targets = [(sha, self.image(sha)["image"]["name"]) for sha in shas]
+        elif level == "batch":
+            batches = self.image_batches()
+            if missing := [self.image(s)["image"]["name"] for s in shas if not batches.get(s)]:
+                raise RecapError(f"In no batch (set it per image, or put them in a batch): {', '.join(missing)}")
+            targets = [(b, f"batch {b}") for b in dict.fromkeys(batches[s] for s in shas)]
+        elif level == "workspace":
+            targets = [("", "workspace")]
+        else:
+            raise RecapError(f"level {level!r}: workspace, batch or image")
+        said = []
+        for target, label in targets:
+            if level == "workspace":
+                self.update_level("workspace", "", put)
+                if drop:
+                    remove_keys(self.settings_path, drop)
+            else:
+                self.update_level(level, target, put, remove=drop)
+            parts = [f"{k.split('.', 1)[1]} = {v}" for k, v in put.items()]
+            parts += [f"{k.split('.', 1)[1]} removed" for k in drop]
+            said.append(f"{label}: {', '.join(parts)}")
+        return said
+
     def current_hashes(self, shas: list[str], method: str | None = None) -> dict[str, str | None]:
         """Each image's settings fingerprint now for a counting method (default: the active one);
         None for all if there is no valid recap.yaml."""
@@ -1357,11 +1634,23 @@ class Workspace:
         return [r["sha256"] for r in self.status(method) if r["state"] in ("not run", "out of date")]
 
     def active_method(self) -> str:
-        """The counting method the app shows and `recap run` uses (recap-modules.yaml `pipeline:`)."""
+        """The counting method in use when none is named: the one the app is showing in this process
+        (ModuleManager.show; never written to the workspace), else the workspace's default."""
         from recap.modules.manager import ModuleManager
 
         try:
-            return ModuleManager(self.root).spec().pipeline
+            return ModuleManager(self.root).shown()
+        except RecapError:
+            from recap.modules.spec import DEFAULT_PIPELINE
+
+            return DEFAULT_PIPELINE
+
+    def default_method(self) -> str:
+        """The workspace's default counting method (recap-modules.yaml `pipeline:`): what `recap run` uses."""
+        from recap.modules.manager import ModuleManager
+
+        try:
+            return ModuleManager(self.root).default_method()
         except RecapError:
             from recap.modules.spec import DEFAULT_PIPELINE
 
@@ -1491,7 +1780,7 @@ class Workspace:
         res = import_counts(
             self.current_path(image), counts_file, options.get("fmt", "auto"), options.get("pixel_size"),
             options.get("uninfected_types"), options.get("infected_types"), options.get("no_infection", False),
-            options.get("nuclei"), options.get("vrc_pos"), by or default_counter_name(),
+            options.get("nuclei"), options.get("icp8_pos"), by or default_counter_name(),
         )  # fmt: skip
         added = bool(self.add_count(res.count))
         return res.count, res.notes, added

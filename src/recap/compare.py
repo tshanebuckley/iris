@@ -2,11 +2,11 @@
 
     recap compare RUN_A_DIR RUN_B_DIR [--names stardist cellpose] [--out compare]
 
-For each image present in both runs it reports counts, VRC+ calls, and object-level agreement:
+For each image present in both runs it reports counts, ICP8+ calls, and object-level agreement:
 nuclei are matched one-to-one when their overlap (IoU) is at least --iou (default 0.5).
   matched      : found by both methods
   only_<A/B>   : found by one method only (missed, split or merged by the other)
-  infection_agreement : same VRC+/VRC- call on matched nuclei
+  infection_agreement : same ICP8+/ICP8- call on matched nuclei
 It also writes <image>_compare.png: A outlines in magenta, B in green, on the DAPI channel.
 The image paths come from run A's run log; the channels and blanked regions from its final_config_*.yaml.
 """
@@ -21,6 +21,7 @@ import tifffile
 import yaml
 from skimage import io, segmentation
 
+from recap.compat import read_table
 from recap.config import PipelineConfig
 from recap.errors import RecapError
 from recap.io import load_channels
@@ -98,8 +99,8 @@ def compare_runs(
         yaml.safe_load(latest(run_a, "final_config_*.yaml").read_text(encoding="utf-8"))
     )
     images = {p.stem: p for p in run_images(run_a)}
-    sa = pd.read_csv(latest(run_a, "image_summary_*.csv"))
-    sb = pd.read_csv(latest(run_b, "image_summary_*.csv"))
+    sa = read_table(latest(run_a, "image_summary_*.csv"))
+    sb = read_table(latest(run_b, "image_summary_*.csv"))
 
     files_a = {Path(k).stem: v for k, v in run_outputs(run_a).items()}
     files_b = {Path(k).stem: v for k, v in run_outputs(run_b).items()}
@@ -113,10 +114,10 @@ def compare_runs(
             print(f"skipping {stem}: labels missing in one run")
             continue
         la, lb = tifffile.imread(la_p), tifffile.imread(lb_p)
-        ta = pd.read_csv(files_a[stem]["table"]).set_index("label")
-        tb = pd.read_csv(files_b[stem]["table"]).set_index("label")
+        ta = read_table(files_a[stem]["table"]).set_index("label")
+        tb = read_table(files_b[stem]["table"]).set_index("label")
         pairs = match(la, lb, iou)
-        agree = [bool(ta.at[p, "infected"]) == bool(tb.at[q, "infected"]) for p, q, _ in pairs]
+        agree = [bool(ta.at[p, "icp8_pos"]) == bool(tb.at[q, "icp8_pos"]) for p, q, _ in pairs]
         ra = sa[sa.image.map(lambda s: Path(s).stem) == stem].iloc[0]
         rb = sb[sb.image.map(lambda s: Path(s).stem) == stem].iloc[0]
         rows.append(
@@ -124,10 +125,10 @@ def compare_runs(
                 "image": stem,
                 f"{na}_nuclei": int(ra.n_nuclei),
                 f"{nb}_nuclei": int(rb.n_nuclei),
-                f"{na}_vrc_pos": int(ra.n_infected),
-                f"{nb}_vrc_pos": int(rb.n_infected),
-                f"{na}_pct_vrc_pos": ra.pct_infected,
-                f"{nb}_pct_vrc_pos": rb.pct_infected,
+                f"{na}_icp8_pos": int(ra.n_icp8_pos),
+                f"{nb}_icp8_pos": int(rb.n_icp8_pos),
+                f"{na}_pct_icp8_pos": ra.pct_icp8_pos,
+                f"{nb}_pct_icp8_pos": rb.pct_icp8_pos,
                 "matched": len(pairs),
                 f"only_{na}": int(la.max()) - len(pairs),
                 f"only_{nb}": int(lb.max()) - len(pairs),

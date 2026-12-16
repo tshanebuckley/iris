@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 
 
 def rgb_for_counting(dapi_n: np.ndarray, vrc_n: np.ndarray) -> np.ndarray:
-    """DAPI magenta, VRC green (colour-blind safe). No segmentation shown: counting is blind."""
+    """DAPI magenta, ICP8 green (colour-blind safe). No segmentation shown: counting is blind."""
     rgb = np.stack([dapi_n, vrc_n, dapi_n], axis=-1)
     return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
 
@@ -75,35 +75,35 @@ def overview_text(df: pd.DataFrame, summary: dict[str, Any]) -> str:
     if "total_missed" in summary:
         lines.append(f"Missed {g('total_missed')}, merged {g('total_merged')}, extra {g('total_extra')}")
 
-    if "manual_infected" in summary:
+    if "manual_icp8_pos" in summary:
         lines += [
             "",
             "INFECTED vs UNINFECTED",
             table(
                 {
                     "image_name": "image",
-                    "manual_infected": "man_inf",
-                    "program_infected": "prog_inf",
-                    "manual_uninfected": "man_uninf",
-                    "program_uninfected": "prog_uninf",
-                    "manual_pct_infected": "man_%inf",
-                    "program_pct_infected": "prog_%inf",
+                    "manual_icp8_pos": "man_inf",
+                    "program_icp8_pos": "prog_inf",
+                    "manual_icp8_neg": "man_uninf",
+                    "program_icp8_neg": "prog_uninf",
+                    "manual_pct_icp8_pos": "man_%inf",
+                    "program_pct_icp8_pos": "prog_%inf",
                 }
             ),
-            f"Manual : {g('manual_infected')} infected / {g('manual_uninfected')} uninfected "
-            f"({g('manual_pct_infected')}% infected)",
-            f"Program: {g('program_infected')} infected / {g('program_uninfected')} uninfected "
-            f"({g('program_pct_infected')}% infected)",
+            f"Manual : {g('manual_icp8_pos')} infected / {g('manual_icp8_neg')} uninfected "
+            f"({g('manual_pct_icp8_pos')}% infected)",
+            f"Program: {g('program_icp8_pos')} infected / {g('program_icp8_neg')} uninfected "
+            f"({g('program_pct_icp8_pos')}% infected)",
         ]
         if "infection_split_images" in summary:
             lines.append(f"(split totals cover the {g('infection_split_images')} image(s) counted with infection)")
-    if "both_infected" in summary:
+    if "both_icp8_pos" in summary:
         lines += [
             "",
             "Per-nucleus calls on matched nuclei (rows = manual, columns = program):",
             "                 prog inf   prog uninf",
-            f"  manual inf     {g('both_infected'):>8}   {g('manual_inf_program_uninf'):>10}",
-            f"  manual uninf   {g('manual_uninf_program_inf'):>8}   {g('both_uninfected'):>10}",
+            f"  manual inf     {g('both_icp8_pos'):>8}   {g('manual_inf_program_uninf'):>10}",
+            f"  manual uninf   {g('manual_uninf_program_inf'):>8}   {g('both_icp8_neg'):>10}",
             f"Agreement: {g('infection_agreement')}   "
             "(many manual-inf/prog-uninf: lower vrc_threshold or infected_fraction; "
             "the reverse: raise them)",
@@ -227,7 +227,7 @@ def run_spot_check(
                 image_name=p.name,
                 sha256=sha,
                 nuclei=nuclei,
-                infected=infected,
+                icp8_pos=infected,
                 points=points,
                 source="new",
                 counted_at=dt.datetime.now().isoformat(timespec="seconds"),

@@ -47,7 +47,15 @@ RAW = "raw"
 PROCESSED = "processed"
 PREVIOUS = "previous"  # in an image's folder: the outputs of the run before the latest
 PREVIOUS_RUNS = "previous_runs"  # in an image's folder: <date_time>.zip of each earlier run
-OUTPUT_SUFFIXES = ("_labels.tif", "_excluded_labels.tif", "_nuclei.csv", "_excluded.csv", "_merges.csv", "_qc.png")
+OUTPUT_SUFFIXES = (
+    "_labels.tif",
+    "_vrc.tif",
+    "_excluded_labels.tif",
+    "_nuclei.csv",
+    "_excluded.csv",
+    "_merges.csv",
+    "_qc.png",
+)
 BATCHES = "batches"
 UNBATCHED = "unbatched"
 RUNS = "runs"

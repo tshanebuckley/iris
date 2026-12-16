@@ -49,10 +49,10 @@ def session(ws, model, policy="numbers", approve=lambda t, a: False, allow=lambd
 
 def test_answers_from_tools_and_keeps_the_conversation(ws):
     model, seen = script(
-        ("workspace_overview", {}), ("image_summary", {"image": "img1.tif"}), "img1.tif: 4 nuclei, 1 VRC+."
+        ("workspace_overview", {}), ("image_summary", {"image": "img1.tif"}), "img1.tif: 4 nuclei, 1 ICP8+."
     )
     s = session(ws, model)
-    assert s.send("How many nuclei in img1?") == "img1.tif: 4 nuclei, 1 VRC+."
+    assert s.send("How many nuclei in img1?") == "img1.tif: 4 nuclei, 1 ICP8+."
     overview = dict(seen["results"])["workspace_overview"]
     assert (
         overview["images"] == 6

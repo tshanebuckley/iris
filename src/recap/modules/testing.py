@@ -4,7 +4,7 @@
 
     def test_counts():
         module = load_module_under_test()          # the module these tests belong to
-        ctx = synthetic_context()                  # 4 nuclei, 1 of them VRC+ (DAPI channel 0, ICP8 1)
+        ctx = synthetic_context()                  # 4 nuclei, 1 of them ICP8+ (DAPI channel 0, ICP8 1)
         assert module.analyses["my_analysis"].run(ctx)["n"] == 4
 
 recap runs a module's tests (pytest, in a separate process) before it can be enabled, released
@@ -23,7 +23,7 @@ from recap.modules.api import ImageContext, Module
 
 def synthetic_image(seed: int = 0) -> np.ndarray:
     """(2, 200, 300) float32: DAPI (channel 0) with 4 nuclei (3 round, 1 fragmented ring), ICP8
-    (channel 1) bright inside the ring: 4 nuclei, 1 VRC+. The same image recap's own tests use."""
+    (channel 1) bright inside the ring: 4 nuclei, 1 ICP8+. The same image recap's own tests use."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[:200, :300]
     dapi, vrc = np.zeros((200, 300)), np.zeros((200, 300))

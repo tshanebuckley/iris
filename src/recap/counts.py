@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from recap.compat import read_table
 from recap.config import StrictModel
 from recap.measure import pct
 from recap.pipeline import Result
@@ -56,8 +57,8 @@ class ManualCount(StrictModel):
     image_name: str
     sha256: str
     nuclei: int = Field(ge=0)
-    infected: int | None = Field(None, ge=0)
-    points: list[tuple[float, float, int]] = Field(default_factory=list)  # (x, y, 0=VRC- / 1=VRC+), pixels
+    icp8_pos: int | None = Field(None, ge=0)  # ICP8+ nuclei (None: only nuclei were counted)
+    points: list[tuple[float, float, int]] = Field(default_factory=list)  # (x, y, 0=ICP8- / 1=ICP8+), pixels
     source: Literal["new", "previous", "imported"] = "new"
     counted_at: str
     counted_by: str | None = None  # who counted (for comparing counters)
@@ -66,8 +67,8 @@ class ManualCount(StrictModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> ManualCount:
-        if self.infected is not None and self.infected > self.nuclei:
-            raise ValueError("infected cannot exceed nuclei")
+        if self.icp8_pos is not None and self.icp8_pos > self.nuclei:
+            raise ValueError("ICP8+ nuclei cannot exceed nuclei")
         return self
 
 
@@ -87,7 +88,7 @@ def read_manual_counts(path: Path) -> list[ManualCount]:
         from recap.workspace import Workspace  # here, not at the top: workspace imports this module
 
         return Workspace.from_db(path).counts()
-    df = pd.read_csv(path, dtype={"sha256": str, "counted_by": str, "origin": str})
+    df = read_table(path, dtype={"sha256": str, "counted_by": str, "origin": str})
     out: list[ManualCount] = []
     for rec in df.to_dict("records"):
         rec = {k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in rec.items()}
@@ -115,8 +116,8 @@ def load_manual_counts(path: Path) -> dict[str, ManualCount]:
 def compare_counts(mc: ManualCount, res: Result) -> dict[str, Any]:
     t = res.table
     prog_n = len(t)
-    prog_inf = int(t.infected.sum()) if prog_n else 0
-    man_inf = mc.infected
+    prog_inf = int(t.icp8_pos.sum()) if prog_n else 0
+    man_inf = mc.icp8_pos
     row: dict[str, Any] = dict(
         image_name=mc.image_name,
         source=mc.source,
@@ -124,12 +125,12 @@ def compare_counts(mc: ManualCount, res: Result) -> dict[str, Any]:
         program_nuclei=prog_n,
         difference=prog_n - mc.nuclei,
         pct_difference=100 * (prog_n - mc.nuclei) / mc.nuclei if mc.nuclei else np.nan,
-        manual_infected=man_inf,
-        program_infected=prog_inf,
-        manual_uninfected=mc.nuclei - man_inf if man_inf is not None else None,
-        program_uninfected=prog_n - prog_inf,
-        manual_pct_infected=100 * man_inf / mc.nuclei if (man_inf is not None and mc.nuclei) else np.nan,
-        program_pct_infected=100 * prog_inf / prog_n if prog_n else np.nan,
+        manual_icp8_pos=man_inf,
+        program_icp8_pos=prog_inf,
+        manual_icp8_neg=mc.nuclei - man_inf if man_inf is not None else None,
+        program_icp8_neg=prog_n - prog_inf,
+        manual_pct_icp8_pos=100 * man_inf / mc.nuclei if (man_inf is not None and mc.nuclei) else np.nan,
+        program_pct_icp8_pos=100 * prog_inf / prog_n if prog_n else np.nan,
     )
     if mc.points:
         H, W = res.labels.shape
@@ -149,15 +150,15 @@ def compare_counts(mc: ManualCount, res: Result) -> dict[str, Any]:
         )  # object with no manual point
         if man_inf is not None:
             # per-nucleus infection calls on one-to-one matches (manual call vs program call)
-            infected_by_label = dict(zip(t.label, t.infected)) if prog_n else {}
+            infected_by_label = dict(zip(t.label, t.icp8_pos)) if prog_n else {}
             pairs = [
                 (c == 1, bool(infected_by_label[h_]))
                 for (_, _, c), h_ in zip(mc.points, hits)
                 if h_ and per_obj[h_] == 1
             ]
             row.update(
-                both_infected=sum(1 for m, p_ in pairs if m and p_),
-                both_uninfected=sum(1 for m, p_ in pairs if not m and not p_),
+                both_icp8_pos=sum(1 for m, p_ in pairs if m and p_),
+                both_icp8_neg=sum(1 for m, p_ in pairs if not m and not p_),
                 manual_inf_program_uninf=sum(1 for m, p_ in pairs if m and not p_),  # program too strict
                 manual_uninf_program_inf=sum(1 for m, p_ in pairs if not m and p_),  # program too lenient
                 infection_agreement=float(np.mean([m == p_ for m, p_ in pairs])) if pairs else np.nan,
@@ -169,16 +170,16 @@ _COUNT_COLS = (
     "manual_nuclei",
     "program_nuclei",
     "difference",
-    "manual_infected",
-    "program_infected",
-    "manual_uninfected",
-    "program_uninfected",
+    "manual_icp8_pos",
+    "program_icp8_pos",
+    "manual_icp8_neg",
+    "program_icp8_neg",
     "matched",
     "missed",
     "merged",
     "extra",
-    "both_infected",
-    "both_uninfected",
+    "both_icp8_pos",
+    "both_icp8_neg",
     "manual_inf_program_uninf",
     "manual_uninf_program_inf",
 )
@@ -209,29 +210,29 @@ def summarize(df: pd.DataFrame) -> dict[str, Any]:
             out[f"total_{col}"] = int(df[col].fillna(0).sum())
 
     # infected / uninfected split; manual totals only over images where infection was counted
-    has_inf = df.manual_infected.notna()
+    has_inf = df.manual_icp8_pos.notna()
     if has_inf.any():
         sub = df[has_inf]
-        m_inf, m_n = int(sub.manual_infected.sum()), int(sub.manual_nuclei.sum())
-        p_inf, p_n = int(sub.program_infected.sum()), int(sub.program_nuclei.sum())
+        m_inf, m_n = int(sub.manual_icp8_pos.sum()), int(sub.manual_nuclei.sum())
+        p_inf, p_n = int(sub.program_icp8_pos.sum()), int(sub.program_nuclei.sum())
         out.update(
-            manual_infected=m_inf,
-            manual_uninfected=m_n - m_inf,
-            program_infected=p_inf,
-            program_uninfected=p_n - p_inf,
-            manual_pct_infected=pct(m_inf, m_n),
-            program_pct_infected=pct(p_inf, p_n),
+            manual_icp8_pos=m_inf,
+            manual_icp8_neg=m_n - m_inf,
+            program_icp8_pos=p_inf,
+            program_icp8_neg=p_n - p_inf,
+            manual_pct_icp8_pos=pct(m_inf, m_n),
+            program_pct_icp8_pos=pct(p_inf, p_n),
         )
         if has_inf.sum() < len(df):
             out["infection_split_images"] = int(has_inf.sum())
-    for col in ("both_infected", "both_uninfected", "manual_inf_program_uninf", "manual_uninf_program_inf"):
+    for col in ("both_icp8_pos", "both_icp8_neg", "manual_inf_program_uninf", "manual_uninf_program_inf"):
         if col in df:
             out[col] = int(df[col].fillna(0).sum())
-    if "both_infected" in df:
+    if "both_icp8_pos" in df:
         n_pairs = sum(
-            out[c] for c in ("both_infected", "both_uninfected", "manual_inf_program_uninf", "manual_uninf_program_inf")
+            out[c] for c in ("both_icp8_pos", "both_icp8_neg", "manual_inf_program_uninf", "manual_uninf_program_inf")
         )
         out["infection_agreement"] = (
-            round((out["both_infected"] + out["both_uninfected"]) / n_pairs, 3) if n_pairs else None
+            round((out["both_icp8_pos"] + out["both_icp8_neg"]) / n_pairs, 3) if n_pairs else None
         )
     return out

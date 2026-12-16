@@ -21,7 +21,7 @@ def test_flags_and_ranges_on_synthetic(write_config, synth_dir):
     assert "few_nuclei" in flags  # 3-4 nuclei < 20
     assert "high_exclusion" in flags  # 1 of 4 dropped = 25% > 20%
     assert s.n_nuclei_low <= s.n_nuclei <= s.n_nuclei_high
-    assert s.n_infected_low <= s.n_infected <= s.n_infected_high
+    assert s.n_icp8_pos_low <= s.n_icp8_pos <= s.n_icp8_pos_high
 
 
 def test_vrc_range_not_fixed_flag(write_config, synth_dir):

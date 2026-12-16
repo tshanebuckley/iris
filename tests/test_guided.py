@@ -26,5 +26,5 @@ def test_preview_reruns_only_what_changed(write_config, synth_dir):
     d["normalization"]["vrc_weight"] = 0.5  # recovery: segment again
     assert s.update(type(cfg).model_validate(d)).resegmented and s.n_segmentations == 2
     pos, neg, exc = split_labels(first.result)
-    assert len(np.unique(pos[pos > 0])) == first.counts["vrc_pos"] and not (pos & neg).any()
+    assert len(np.unique(pos[pos > 0])) == first.counts["icp8_pos"] and not (pos & neg).any()
     assert len(np.unique(pos[pos > 0])) + len(np.unique(neg[neg > 0])) == 4

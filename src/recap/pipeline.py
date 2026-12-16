@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 
 def save_qc(path: Path, dapi_n, vrc_n, labels, df, excluded_labels=None) -> None:
-    """White = kept VRC-, red = kept VRC+, blue = excluded by filters."""
+    """White = kept ICP8-, red = kept ICP8+, blue = excluded by filters."""
     rgb = np.zeros(dapi_n.shape + (3,), np.float32)
     rgb[..., 2], rgb[..., 1] = dapi_n, vrc_n
     if excluded_labels is not None and excluded_labels.any():
@@ -56,7 +56,8 @@ class Result:
     excluded_labels: np.ndarray | None = None
     excluded: pd.DataFrame | None = None
     n_excluded: dict[str, int] = field(default_factory=dict)
-    merges: list = field(default_factory=list)  # keep last: Result is built positionally
+    merges: list = field(default_factory=list)  # keep last of those built positionally
+    vrc_labels: np.ndarray | None = None  # each nucleus's VRC under the nucleus's label (measure.find_vrcs)
 
 
 # Settings that change the first (expensive) stage; tuning reruns it only when one of these changes.
@@ -92,7 +93,7 @@ def segment_stage(cfg: PipelineConfig, dapi, vrc) -> Stage1:
 
 
 def finish_stage(cfg: PipelineConfig, s1: Stage1, dapi, vrc, neuron=None) -> Result:
-    """Fragment merging, measurement, filters and the VRC+ call on a first-stage result: the fast part."""
+    """Fragment merging, measurement, filters and the ICP8+ call on a first-stage result: the fast part."""
     seg = cfg.segmentation.resolved()
     labels, n_small, merges = finish_labels(
         s1.raw, s1.smoothed, seg, s1.vrc_n, cfg.fragments, cfg.measurement.vrc_threshold
@@ -128,7 +129,14 @@ def measure_and_filter(
     if not table.empty:
         table = table.merge(feats, on="label", how="left")
     kept_lab, kept, excl_lab, excl, counts = apply_filters(labels, table, f)
-    return Result(kept_lab, kept, dapi_n, vrc_n, n_small, excl_lab, excl, counts)
+    from recap.measure import find_vrcs, vrc_columns
+
+    vrc_lab = find_vrcs(kept_lab, vrc_n, cfg.measurement)
+    if excl is not None and len(excl) and excl_lab is not None:  # (the excluded table has the same columns)
+        excl = vrc_columns(excl, find_vrcs(excl_lab, vrc_n, cfg.measurement))
+    res = Result(kept_lab, vrc_columns(kept, vrc_lab), dapi_n, vrc_n, n_small, excl_lab, excl, counts)
+    res.vrc_labels = vrc_lab
+    return res
 
 
 ProgressFn = Callable[[int, int, Path, dict[str, Any]], None]
@@ -139,13 +147,15 @@ SUMMARY_COLUMNS = (
         "counting_method",
         "manual_counts",
         "n_nuclei",
-        "n_infected",
-        "n_uninfected",
-        "pct_infected",
+        "n_icp8_pos",
+        "n_icp8_neg",
+        "pct_icp8_pos",
+        "n_vrc",
+        "pct_vrc",
         "n_nuclei_low",
         "n_nuclei_high",
-        "n_infected_low",
-        "n_infected_high",
+        "n_icp8_pos_low",
+        "n_icp8_pos_high",
         "qc_flags",
         "n_small_bodies",
         "n_fragment_merges",
@@ -353,13 +363,16 @@ def run_batch(
         if cfg.output.save_labels:
             tifffile.imwrite(f"{stem}_labels.tif", res.labels.astype(np.uint16))
             outputs["labels"] = f"{stem}_labels.tif"
+            if res.vrc_labels is not None:  # (a module's pipeline finds none: found when first needed)
+                tifffile.imwrite(f"{stem}_vrc.tif", res.vrc_labels.astype(np.uint16))
+                outputs["vrc"] = f"{stem}_vrc.tif"
             if res.excluded_labels is not None and res.excluded_labels.any():
                 tifffile.imwrite(f"{stem}_excluded_labels.tif", res.excluded_labels.astype(np.uint16))
                 outputs["excluded_labels"] = f"{stem}_excluded_labels.tif"
         if cfg.output.save_qc:
             save_qc(Path(f"{stem}_qc.png"), res.dapi_n, res.vrc_n, res.labels, res.table, res.excluded_labels)
             outputs["qc"] = f"{stem}_qc.png"
-        n_inf = int(table.infected.sum()) if len(table) else 0
+        n_inf = int(table.icp8_pos.sum()) if len(table) else 0
         n_uninf = len(table) - n_inf
         n_excl = len(res.excluded) if res.excluded is not None else 0
         log.info(
@@ -381,9 +394,11 @@ def run_batch(
                 "manual_counts": manual_counts(p) if manual_counts is not None else None,
                 "shape": shape,
                 "n_nuclei": len(table),
-                "n_infected": n_inf,
-                "n_uninfected": n_uninf,
-                "pct_infected": pct(n_inf, len(table)),
+                "n_icp8_pos": n_inf,
+                "n_icp8_neg": n_uninf,
+                "pct_icp8_pos": pct(n_inf, len(table)),
+                "n_vrc": int(table.has_vrc.sum()) if "has_vrc" in table.columns and len(table) else None,
+                "pct_vrc": pct(int(table.has_vrc.sum()), len(table)) if "has_vrc" in table.columns else None,
                 "n_small_bodies": res.n_small_bodies,
                 "n_fragment_merges": len(res.merges),
                 "n_filtered": n_excl,

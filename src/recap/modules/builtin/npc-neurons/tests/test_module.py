@@ -25,8 +25,8 @@ def _image():
         if lb in (1, 2):
             ch[2][(r >= 15) & (r < 26)] += 120  # a cell body of marker all round
     ch[2][(np.hypot(yy - 120, xx - 140) < 3)] += 200  # a speck beside neuron 4
-    ch[1][labels == 1] += 50  # ICP8 in NPC 1 (VRC+)
-    ch[1][labels == 3] += 30  # and in neuron 3 (VRC+)
+    ch[1][labels == 1] += 50  # ICP8 in NPC 1 (ICP8+)
+    ch[1][labels == 3] += 30  # and in neuron 3 (ICP8+)
     return ch, labels
 
 
@@ -34,7 +34,7 @@ class Ctx:
     def __init__(self, params=None):
         self.channels, self.labels = _image()
         self.params, self.name, self.cfg = params, "synthetic.tif", None
-        self.table = pd.DataFrame({"label": [1, 2, 3, 4], "infected": [True, False, True, False]})
+        self.table = pd.DataFrame({"label": [1, 2, 3, 4], "icp8_pos": [True, False, True, False]})
         self.vrc_marks = {}
 
     def channel(self, role):
@@ -49,10 +49,10 @@ def test_npcs_and_neurons_by_vrc_status():
     types = dict(zip(table["label"], table["cell_type"], strict=True))
     assert types == {1: "NPC", 2: "NPC", 3: "neuron", 4: "neuron"}  # (the speck does not make 4 an NPC)
     assert numbers["npc"] == 2 and numbers["neuron"] == 2
-    assert (numbers["npc_vrc_pos"], numbers["npc_vrc_neg"]) == (1, 1)
-    assert (numbers["neuron_vrc_pos"], numbers["neuron_vrc_neg"]) == (1, 1)
-    assert numbers["pct_vrc_pos_of_npc"] == 50.0 and numbers["pct_npc_of_vrc_pos"] == 50.0
-    assert set(table["group"]) == {"NPC VRC+", "NPC VRC-", "neuron VRC+", "neuron VRC-"}
+    assert (numbers["npc_icp8_pos"], numbers["npc_icp8_neg"]) == (1, 1)
+    assert (numbers["neuron_icp8_pos"], numbers["neuron_icp8_neg"]) == (1, 1)
+    assert numbers["pct_icp8_pos_of_npc"] == 50.0 and numbers["pct_npc_of_icp8_pos"] == 50.0
+    assert set(table["group"]) == {"NPC ICP8+", "NPC ICP8-", "neuron ICP8+", "neuron ICP8-"}
     assert table.set_index("label").loc[1, "surround"] == 1.0 and table.set_index("label").loc[4, "surround"] < 0.5
 
 
@@ -60,7 +60,7 @@ def test_a_persons_marks_come_first_and_options_change_the_call():
     ctx = Ctx()
     ctx.vrc_marks = {2: True}
     numbers, _ = MODULE.analyses["npc_neurons"].fn(ctx)
-    assert numbers["npc_vrc_pos"] == 2
+    assert numbers["npc_icp8_pos"] == 2
     opts = MODULE.analyses["npc_neurons"].options({"threshold": "1000"})  # nothing is marker-positive
     numbers, _ = MODULE.analyses["npc_neurons"].fn(Ctx(opts))
     assert numbers["npc"] == 0 and numbers["neuron"] == 4
@@ -68,6 +68,6 @@ def test_a_persons_marks_come_first_and_options_change_the_call():
 
 def test_icp8_by_cell_type():
     numbers, per = MODULE.analyses["icp8_by_cell_type"].fn(Ctx())
-    assert numbers["npc_vrc_pos_n"] == 1 and numbers["npc_vrc_pos_mean"] > numbers["npc_vrc_neg_mean"] + 40
-    assert numbers["neuron_vrc_pos_mean"] > numbers["neuron_vrc_neg_mean"] + 20
-    assert set(per.columns) >= {"label", "mean", "cell_type", "vrc_pos", "group"}
+    assert numbers["npc_icp8_pos_n"] == 1 and numbers["npc_icp8_pos_mean"] > numbers["npc_icp8_neg_mean"] + 40
+    assert numbers["neuron_icp8_pos_mean"] > numbers["neuron_icp8_neg_mean"] + 20
+    assert set(per.columns) >= {"label", "mean", "cell_type", "icp8_pos", "group"}

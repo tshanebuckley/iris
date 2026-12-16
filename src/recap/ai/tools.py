@@ -19,6 +19,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from recap.ai import drafts
+from recap.compat import read_table
 from recap.errors import RecapError
 
 
@@ -137,7 +138,8 @@ def workspace_overview(ctx: RunContext[Deps]) -> dict:
         "images": len(rows),
         "states": states,
         "batches": batches,
-        "active_method": mm.spec().pipeline,
+        "active_method": mm.shown(),
+        "default_method": mm.default_method(),
         "methods": [m.id for m in mm.methods()],
         "modules": [m["name"] for m in mm.status()],
         "data_policy": ctx.deps.policy,
@@ -152,7 +154,8 @@ def list_images(
     limit: int = 100,
     method: str | None = None,
 ) -> list[dict]:
-    """Images with their batch, state, counts and how many manual counts they have, for one
+    """Images with their batch, stains, metadata (strain, MOI, age... as the lab entered them; set with
+    change_settings and metadata.<field> keys), state, counts and how many manual counts they have, for one
     counting method (default: the active one; each method keeps its own counts and states).
     state: 'up to date', 'out of date', 'not run', 'ignored'."""
     out = []
@@ -160,7 +163,20 @@ def list_images(
         if (state and r["state"] != state) or (batch and r.get("batch") != batch):
             continue
         out.append(
-            {k: r.get(k) for k in ("name", "batch", "state", "n_nuclei", "n_infected", "manual_counts", "qc_flags")}
+            {
+                k: r.get(k)
+                for k in (
+                    "name",
+                    "batch",
+                    "stains",
+                    "metadata",
+                    "state",
+                    "n_nuclei",
+                    "n_icp8_pos",
+                    "manual_counts",
+                    "qc_flags",
+                )
+            }
         )
     return out[:limit]
 
@@ -179,14 +195,14 @@ def image_summary(ctx: RunContext[Deps], image: str) -> dict:
         "batch": row.get("batch"),
         "state": row["state"],
         "results": [
-            {k: r.get(k) for k in ("run_id", "n_nuclei", "n_infected", "n_nuclei_low", "n_nuclei_high", "qc_flags")}
+            {k: r.get(k) for k in ("run_id", "n_nuclei", "n_icp8_pos", "n_nuclei_low", "n_nuclei_high", "qc_flags")}
             for r in info["results"][-3:]
         ],
         "manual_counts": [
             {
                 "by": c.get("counted_by"),
                 "nuclei": c.get("nuclei"),
-                "vrc_pos": c.get("infected"),
+                "icp8_pos": c.get("icp8_pos"),
                 "when": c.get("counted_at"),
             }
             for c in info["counts"]
@@ -240,15 +256,15 @@ def run_images(ctx: RunContext[Deps], images: list[str] | None = None, method: s
 @toolset_builder.tool
 def nucleus_statistics(ctx: RunContext[Deps], image: str) -> dict:
     """Statistics of an image's per-nucleus table (area, shape, intensities...): for each numeric
-    column, count, mean, std, min, quartiles and max, for all, VRC+ and VRC- nuclei. The table
-    belongs to its corrected mask if it has one (VRC: a person's marks, else recap's call), else
+    column, count, mean, std, min, quartiles and max, for all, ICP8+ and ICP8- nuclei. The table
+    belongs to its corrected mask if it has one (ICP8: a person's marks, else recap's call), else
     to the active method's latest run."""
     from recap.modules.manager import image_context
 
     t = image_context(ctx.deps.ws, _sha(ctx.deps.ws, image)).require_table()
     num = t.select_dtypes("number").drop(columns=["label"], errors="ignore")
     out = {"n": len(t), "columns": list(num.columns)}
-    for name, part in (("all", num), ("vrc_pos", num[t.infected.values]), ("vrc_neg", num[~t.infected.values])):
+    for name, part in (("all", num), ("icp8_pos", num[t.icp8_pos.values]), ("icp8_neg", num[~t.icp8_pos.values])):
         d = part.describe().round(4)
         out[name] = {c: {k: _round(v) for k, v in d[c].items()} for c in d.columns}
     return out
@@ -370,7 +386,7 @@ def run_analysis(
 ) -> list[dict]:
     """Run a module's analysis on images; returns its numbers per image (tables are saved next to
     the image's results; their size and columns are returned). Images that are not ready (e.g. not
-    counted yet: the analysis needs the VRC counting first) come back as {"image", "skipped": why,
+    counted yet: the analysis needs the counting first) come back as {"image", "skipped": why,
     "fix"}: tell the person what to do first (fix "count": run the counting; "settings": a channel
     is not set), or run it for them if they agree."""
     from recap.modules.manager import ModuleManager
@@ -390,10 +406,9 @@ def _table_info(ws, rel: str | None) -> dict | None:
     """Where an analysis's table was saved, with its size and columns (not its values)."""
     if not rel:
         return None
-    import pandas as pd
 
     try:
-        t = pd.read_csv(ws.root / rel)
+        t = read_table(ws.root / rel)
     except (OSError, ValueError):
         return {"file": rel}
     return {"file": rel, "rows": len(t), "columns": [str(c) for c in t.columns]}

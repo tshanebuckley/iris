@@ -10,10 +10,10 @@
 |---|---|
 | Select the image; More > **Import counts (Cell Counter XML / CSV)...** | `recap import-counts IMG markers.xml --by ben` |
 
-- *Cell Counter* plugin: type 1 for VRC− nuclei, type 2 for VRC+, then *Save Markers* (XML).
-- *Multi-point tool*: counter 0 for VRC−, counter 1 for VRC+, then Analyze > Measure, save the
+- *Cell Counter* plugin: type 1 for ICP8− nuclei, type 2 for ICP8+, then *Save Markers* (XML).
+- *Multi-point tool*: counter 0 for ICP8−, counter 1 for ICP8+, then Analyze > Measure, save the
   Results as CSV. If the image has a scale, add `--pixel-size` (units per pixel).
-- Totals only: `recap import-counts IMG --nuclei 472 --vrc-pos 240`.
+- Totals only: `recap import-counts IMG --nuclei 472 --icp8-pos 240`.
 
 **Done when:** the totals match Cell Counter's and the count shows in the table. Counts with
 points are worth more than totals: the report can then say which nuclei recap missed or merged.

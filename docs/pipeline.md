@@ -24,7 +24,7 @@ flowchart TD
     S --> F["3. Clean-up and fragments<br/>merge, fill, rejoin, drop small"]
     F --> M["4. Measure<br/>each nucleus, on the raw channels"]
     M --> X["5. Filters<br/>border, size, roundness, focus"]
-    X --> I["6. Infection call<br/>VRC+ / VRC−"]
+    X --> I["6. Infection call<br/>ICP8+ / ICP8−"]
     I --> Q["7. Quality checks<br/>flags, count range"]
     Q --> O["8. Output files"]
     classDef slow fill:#fde7c8,stroke:#b9770e
@@ -131,7 +131,7 @@ batch.*
 - **Why fixed rather than per image:** with `null`, every image is stretched to its own
   brightest pixels. An image with few or no infected cells is then stretched until its
   background noise looks like ICP8, which recovers false nuclei and, because the infection call
-  uses the same scaled ICP8 (step 6), calls false VRC+ nuclei. A fixed range makes "VRC+" mean
+  uses the same scaled ICP8 (step 6), calls false ICP8+ nuclei. A fixed range makes "ICP8+" mean
   the same in every image of a session. recap flags images run without one
   (`vrc_range_not_fixed`).
 - Images stained or imaged on different days usually need different ranges: save the range
@@ -153,7 +153,7 @@ batch.*
   it is exactly the combined image. It redraws instantly as you change the two
   settings. Infected nuclei should look as solid and well-edged as uninfected ones, with dark
   background between nuclei.
-- Then compare the magenta (VRC+) and cyan (VRC−) outlines of the preview with what you see: a
+- Then compare the magenta (ICP8+) and cyan (ICP8−) outlines of the preview with what you see: a
   missed or broken infected nucleus usually means the weight is too low or the range minimum
   too high.
 - To try other combinations, the **Raw image** tab merges any channels the same way (each
@@ -216,7 +216,7 @@ In order:
 
 For each nucleus, on the **original** channel values (not the combined image): position, area,
 solidity, DAPI and ICP8 totals and means, number of chromatin fragments, the share of its
-pixels that are VRC+ (`vrc_area_fraction`, step 6), and the mean of the optional third channel in
+pixels that are ICP8+ (`icp8_area_fraction`, step 6), and the mean of the optional third channel in
 a ring around the nucleus. On the combined image: roundness, a focus score (1.0 = the image's
 median nucleus; measured on the combined image so infected nuclei with dim DAPI are not
 mistaken for blurred ones), and whether it touches the edge or an excluded region, with an
@@ -241,9 +241,9 @@ nothing.
 
 `measure.measure_nuclei` · Settings tab step 5 · `measurement:`
 
-A pixel is VRC+ when its **scaled** ICP8 (`vrc_n`, from step 1) is above
-`measurement.vrc_threshold` (default 0.3). A nucleus is **VRC+** when at least
-`measurement.infected_fraction` (default 0.05, i.e. 5%) of its pixels are VRC+; otherwise VRC−.
+A pixel is ICP8+ when its **scaled** ICP8 (`vrc_n`, from step 1) is above
+`measurement.vrc_threshold` (default 0.3). A nucleus is **ICP8+** when at least
+`measurement.infected_fraction` (default 0.05, i.e. 5%) of its pixels are ICP8+; otherwise ICP8−.
 Because the call uses the scaled ICP8, the ICP8 range from step 1 affects it too: changing the
 range changes both which nuclei are found and which are called infected. Check both after
 changing it.
@@ -254,7 +254,7 @@ changing it.
 
 Warnings in the `qc_flags` column of the summary: saturated channels, few nuclei, many nuclei
 filtered or out of focus, high ICP8 background, no fixed ICP8 range, and images much blurrier
-than the rest of the run. The **count range** (`n_nuclei_low/high`, `n_infected_low/high`) shows
+than the rest of the run. The **count range** (`n_nuclei_low/high`, `n_icp8_pos_low/high`) shows
 how sensitive the counts are: each active cutoff is moved down and up a little and the lowest
 and highest counts are reported, without re-running the model. A wide range means the count
 depends heavily on a setting and is worth checking by hand.
@@ -262,7 +262,7 @@ depends heavily on a setting and is worth checking by hand.
 ## 8. Output files
 
 Per image, in `processed/batches/<batch>/<image>/` (or `processed/unbatched/<image>/`): the
-nuclei table, merges, excluded nuclei, label images and a QC picture (white = VRC−, red = VRC+,
+nuclei table, merges, excluded nuclei, label images and a QC picture (white = ICP8−, red = ICP8+,
 blue = excluded). Each image folder also keeps the outputs of the run before in `previous/`
 and older runs zipped in `previous_runs/<date>.zip`. For the run as a whole, in
 `processed/runs/<date>/`: all nuclei, the per-image summary and the run log. Columns: [output_columns.md](output_columns.md).

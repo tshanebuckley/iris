@@ -34,11 +34,14 @@ MAX_RECENT = 8
 class SharedState:
     workspace: Workspace | None = None
     sha: str | None = None  # the image open in the viewer
+    context: str | None = None  # the stain combination the image window lists ("dapi, icp8, vimentin"); None: all
+    opened: list[str] = field(default_factory=list)  # images opened in this session, oldest first (the tray)
     on_workspace: list[Callable] = field(default_factory=list)  # fn(workspace) when one is opened
     on_open: list[Callable] = field(default_factory=list)  # fn(sha) when an image is opened
     on_changed: list[Callable] = field(default_factory=list)  # fn() when the workspace's data changed
     asked_name: bool = False  # the counter's name was confirmed in this session
     history: list[tuple[str, str, str]] = field(default_factory=list)  # (time, message, kind) this session
+    _owned: dict[int, list] = field(default_factory=dict)  # listen(): id(owner) -> [(list, callback)]
 
     def remember(self, text: str, kind: str = "info") -> None:
         import datetime as dt
@@ -48,8 +51,26 @@ class SharedState:
             del self.history[:-200]
 
     def changed(self) -> None:
-        for fn in self.on_changed:
+        for fn in list(self.on_changed):  # (a copy: a window that closes on a change takes its listeners out)
             fn()
+
+    def listen(self, owner, on_open=None, on_changed=None, on_workspace=None) -> None:
+        """Register callbacks that belong to a window or widget, so forget(owner) can take them out
+        again when it closes (a closed window must not go on refreshing)."""
+        for lst, fn in ((self.on_open, on_open), (self.on_changed, on_changed), (self.on_workspace, on_workspace)):
+            if fn is not None:
+                lst.append(fn)
+                self._owned.setdefault(id(owner), []).append((lst, fn))
+
+    def forget(self, *owners) -> None:
+        """Take out every callback of these owners: those given to listen(), and their bound methods."""
+        ids = {id(o) for o in owners}
+        for o in owners:
+            for lst, fn in self._owned.pop(id(o), []):
+                if fn in lst:
+                    lst.remove(fn)
+        for lst in (self.on_open, self.on_changed, self.on_workspace):
+            lst[:] = [fn for fn in lst if id(getattr(fn, "__self__", None)) not in ids]
 
 
 STATE = SharedState()
@@ -201,6 +222,33 @@ def recent_workspaces() -> list[Path]:
     from recap.fiji import load_settings
 
     return [Path(p) for p in load_settings().get("recent_workspaces", []) if Path(p).is_dir()]
+
+
+def forget_window(widget) -> None:
+    """A window is closing for good: its callbacks and those of every widget in it go."""
+    from qtpy.QtWidgets import QWidget
+
+    STATE.forget(widget, *widget.findChildren(QWidget))
+
+
+def remember_image(root: Path, sha: str | None) -> None:
+    """The image last open in a workspace, for this user (recap opens on it next time)."""
+    from recap.fiji import load_settings, save_settings
+
+    d = load_settings()
+    last = dict(d.get("last_images") or {})
+    if sha is None or last.get(str(root)) == sha:
+        return
+    last[str(root)] = sha
+    keep = {str(p) for p in d.get("recent_workspaces", [])} | {str(root)}
+    d["last_images"] = {k: v for k, v in last.items() if k in keep}
+    save_settings(d)
+
+
+def last_image(root: Path) -> str | None:
+    from recap.fiji import load_settings
+
+    return (load_settings().get("last_images") or {}).get(str(root))
 
 
 def remember_workspace(root: Path) -> None:

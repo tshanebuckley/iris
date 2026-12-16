@@ -2,12 +2,12 @@
 
 Supported inputs
   Cell Counter XML   The Cell Counter plugin, "Save Markers". Pixel coordinates.
-                     Default mapping: type 1 = VRC-, type 2 = VRC+.
+                     Default mapping: type 1 = ICP8-, type 2 = ICP8+.
   Points CSV         Multi-point tool, Analyze > Measure, then save the Results table. Needs X and
                      Y columns; a Counter (or Type / Class) column gives the marker type. X/Y are in
                      calibrated units if the image has a scale: pass pixel_size (units per pixel).
-                     Default mapping: counter 0 = VRC-, counter 1 = VRC+ (as in recap's spot check).
-  Typed totals       nuclei (and optionally VRC+) without points.
+                     Default mapping: counter 0 = ICP8-, counter 1 = ICP8+ (as in recap's spot check).
+  Typed totals       nuclei (and optionally ICP8+) without points.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def import_counts(
     infected_types: Iterable[int] | None = None,
     no_infection: bool = False,
     nuclei: int | None = None,
-    vrc_pos: int | None = None,
+    icp8_pos: int | None = None,
     counted_by: str | None = None,
 ) -> ImportResult:
     """Build a ManualCount for `image` from a Fiji export (or typed totals)."""
@@ -100,15 +100,15 @@ def import_counts(
     )
     if counts_file is None:
         if nuclei is None:
-            raise RecapError("give a counts file, or --nuclei (and optionally --vrc-pos) for typed totals")
+            raise RecapError("give a counts file, or --nuclei (and optionally --icp8-pos) for typed totals")
         try:
             mc = ManualCount(
-                **base, nuclei=nuclei, infected=None if no_infection else vrc_pos, origin="typed", tool="typed"
+                **base, nuclei=nuclei, icp8_pos=None if no_infection else icp8_pos, origin="typed", tool="typed"
             )
         except ValidationError as e:
             raise RecapError(f"invalid totals: {e.errors()[0]['msg']}") from e
         return ImportResult(mc, notes)
-    if nuclei is not None or vrc_pos is not None:
+    if nuclei is not None or icp8_pos is not None:
         raise RecapError("give either a counts file or typed totals, not both")
 
     kind = fmt
@@ -128,7 +128,7 @@ def import_counts(
         if pixel_size:
             pts = [(x / pixel_size, y / pixel_size, t) for x, y, t in pts]
     if un & inf:
-        raise RecapError(f"types {sorted(un & inf)} are listed as both VRC- and VRC+")
+        raise RecapError(f"types {sorted(un & inf)} are listed as both ICP8- and ICP8+")
 
     H, W = _image_shape(image)
     outside = [(x, y) for x, y, _ in pts if not (0 <= x <= W and 0 <= y <= H)]
@@ -145,21 +145,21 @@ def import_counts(
     if not typed:  # no type column: every point is a nucleus
         keep = [(x, y, 0) for x, y, _ in pts]
         infected = None
-        notes.append("no Counter/Type column: all points counted as nuclei, VRC+ not recorded")
+        notes.append("no Counter/Type column: all points counted as nuclei, ICP8+ not recorded")
     else:
         other = sorted({t for *_, t in pts if t not in un | inf})
         if other:
             notes.append(
                 f"ignored {sum(t in other for *_, t in pts)} marker(s) of type(s) {other} "
-                f"(VRC- = {sorted(un)}, VRC+ = {sorted(inf)})"
+                f"(ICP8- = {sorted(un)}, ICP8+ = {sorted(inf)})"
             )
         keep = [(x, y, 1 if t in inf else 0) for x, y, t in pts if t in un | inf]
         infected = None if no_infection else sum(c for *_, c in keep)
         if not no_infection and infected == 0 and keep:
-            notes.append(f"no VRC+ markers (type(s) {sorted(inf)}); if infection was not marked, use --no-infection")
+            notes.append(f"no ICP8+ markers (type(s) {sorted(inf)}); if infection was not marked, use --no-infection")
     tool = "cell-counter" if kind == "cellcounter" else "multipoint-csv"
     mc = ManualCount(
-        **base, nuclei=len(keep), infected=infected, points=keep, origin=str(counts_file.resolve()), tool=tool
+        **base, nuclei=len(keep), icp8_pos=infected, points=keep, origin=str(counts_file.resolve()), tool=tool
     )
     return ImportResult(mc, notes)
 

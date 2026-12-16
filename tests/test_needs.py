@@ -38,9 +38,9 @@ def test_an_image_must_be_counted_and_have_the_channels_first(synth_dir):
     ws = nd.find_workspace(str(synth_dir))
     checks = mm.readiness(ws, "npc-neurons", "npc_neurons", _shas(ws))
     assert len(checks) == 6 and all(not c.ready and c.fix == "count" for c in checks)
-    assert "not counted yet: run the VRC counting first" in checks[0].message()
+    assert "not counted yet: run the counting first" in checks[0].message()
     res = run_cli("modules", "run", "npc-neurons", "npc_neurons", img(synth_dir, "img1.tif"), "-w", synth_dir)
-    assert res.exit_code == 1 and "cannot run yet" in res.output and "VRC counting first" in res.output
+    assert res.exit_code == 1 and "cannot run yet" in res.output and "counting first" in res.output
     assert "not counted" in nd.not_ready(ws, "npc-neurons", "npc_neurons")
 
     assert run_cli("run", synth_dir).exit_code == 0

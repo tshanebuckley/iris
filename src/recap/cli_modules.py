@@ -151,7 +151,7 @@ def modules_use_pipeline(name: str, workspace: WsOpt = Path(".")) -> None:
         _fail(str(e))
     left = len(ws.out_of_date(name))
     todo = f" {left} image(s) to run: recap run --out-of-date" if left else " Every image is up to date with it."
-    typer.echo(f"{name} is the active counting method.{todo}")
+    typer.echo(f"{name} is the default counting method.{todo}")
 
 
 @modules_app.command("run")
@@ -173,7 +173,7 @@ def modules_run(
 ) -> None:
     """Run a module's analysis on images; results go to processed/.../<image>/modules/<module>/<source>/.
 
-    Each image's mask and table belong together: its corrected mask (measured by recap, VRC from
+    Each image's mask and table belong together: its corrected mask (measured by recap, the ICP8 call from
     your marks or recap's call), or else the counting method's latest run."""
     from recap.cli import _shas
 

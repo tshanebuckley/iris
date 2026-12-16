@@ -5,7 +5,7 @@ Image (DAPI, VRC), 200 x 300 px:
   - two neighbouring uninfected nuclei separated by a 2 px gap (bottom left)
   - one infected nucleus: DAPI as three peripheral crescents (marginalised chromatin)
     around a solid VRC core (right)
-Expected: 4 nuclei, 1 VRC+.
+Expected: 4 nuclei, 1 ICP8+.
 """
 
 import os

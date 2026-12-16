@@ -42,7 +42,7 @@ def test_new_workspaces_use_the_builtin_module_and_its_tests_pass(tmp_path):
     builtin = {"builtin": True}
     assert spec == {"pipeline": "hsv1-nuclei", "modules": {"hsv1-nuclei": builtin, "quantify": builtin}}
     assert lock["modules"]["quantify"]["source"] == "built in"  # (recap's standard analyses: every workspace)
-    assert lock["modules"]["hsv1-nuclei"]["version"] == "1.2.0" and lock["modules"]["hsv1-nuclei"]["hash"].startswith(
+    assert lock["modules"]["hsv1-nuclei"]["version"] == "1.3.0" and lock["modules"]["hsv1-nuclei"]["hash"].startswith(
         "sha256:"
     )
     mm = ModuleManager(ws.root)
@@ -104,7 +104,7 @@ def test_a_pipeline_module_counts_and_makes_images_out_of_date(synth_dir):
     assert run_cli("run", synth_dir, "--out-of-date").exit_code == 0
     rows = {r["name"]: r for r in ws.status()}
     assert (
-        rows["img1.tif"]["state"] == "up to date" and rows["img1.tif"]["n_infected"] == 0
+        rows["img1.tif"]["state"] == "up to date" and rows["img1.tif"]["n_icp8_pos"] == 0
     )  # its call: nothing infected
     runs = sorted((synth_dir / "processed" / "runs").iterdir())
     assert "otsu-count" in (runs[-1] / "recap-modules.lock").read_text(encoding="utf-8")
@@ -179,10 +179,10 @@ def test_modules_commands(synth_dir):
     _new_ws(synth_dir)
     run_cli("run", synth_dir)
     res = run_cli("modules", "list", "-w", synth_dir)
-    assert res.exit_code == 0 and "hsv1-nuclei 1.2.0  [built in; locked; API 1]" in res.output
+    assert res.exit_code == 0 and "hsv1-nuclei 1.3.0  [built in; locked; API 2]" in res.output
     assert "* hsv1-nuclei" in res.output and "(settings, tuning, training)" in res.output  # the active method
     res = run_cli("modules", "run", "hsv1-nuclei", "infection_summary", img(synth_dir, "img1.tif"))
-    assert res.exit_code == 0 and "nuclei=4, vrc_pos=1" in res.output
+    assert res.exit_code == 0 and "nuclei=4, icp8_pos=1" in res.output
     res = run_cli("modules", "new", "my-mod", "-w", synth_dir)
     assert res.exit_code == 0 and "modules/my-mod" in res.output
     assert run_cli("modules", "test", "my-mod", "-w", synth_dir).exit_code == 0
@@ -326,5 +326,5 @@ def test_module_api_version_is_checked(tmp_path, monkeypatch, synth_dir):
     folder = ModuleManager(ws.root).new("api-check", who="ana", add=True)
     assert read_manifest(folder).api == api.API_VERSION
     out = run_cli("modules", "list", "-w", synth_dir).output
-    assert f"runs modules written for module API {api.API_VERSION}" in out
+    assert f"runs modules written for module API {api.OLDEST_API} to {api.API_VERSION}" in out
     assert f"api-check 0.1.0  [path: modules/api-check; locked; API {api.API_VERSION}]" in out

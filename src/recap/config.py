@@ -32,6 +32,23 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+METADATA_SUGGESTED = {  # fields the lab usually records (any other name is fine)
+    "viral_strain": "Virus strain the culture was infected with, e.g. KOS or 17syn+.",
+    "moi": "Multiplicity of infection (infectious units per cell).",
+    "organoid_age_days": "Age of the organoid when it was fixed, in days.",
+    "hours_post_infection": "Time from infection to fixation, in hours.",
+    "treatment": "Drug or condition, e.g. acyclovir 50 uM or mock.",
+}
+
+
+def metadata_field(name: str) -> str:
+    """A metadata field's name as stored: lower case, words joined by _ ("Viral strain" -> "viral_strain")."""
+    n = re.sub(r"[^a-z0-9]+", "_", str(name).strip().lower()).strip("_")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", n):
+        raise ValueError(f"metadata field {name!r}: a name of letters, digits and _, starting with a letter")
+    return n
+
+
 class InputConfig(StrictModel):
     # removed in 5.0 (a workspace is every image in its folder, minus .recapignore); see deprecation_notes
     images: list[str] | None = Field(None, exclude=True)
@@ -97,7 +114,7 @@ class InputConfig(StrictModel):
 class NormalizationConfig(StrictModel):
     dapi_percentiles: tuple[float, float] = (1.0, 99.8)
     vrc_range: tuple[float, float] | None = Field(
-        None, description="Fixed VRC min/max (recommended). None = per-image percentiles."
+        None, description="Fixed ICP8 min/max (recommended). None = per-image percentiles."
     )
     vrc_weight: float = Field(1.0, gt=0)
 
@@ -156,8 +173,18 @@ class SegmentationConfig(StrictModel):
 
 
 class MeasurementConfig(StrictModel):
-    vrc_threshold: float = Field(0.3, ge=0, le=1, description="VRC+ pixel cut-off on normalised VRC.")
-    infected_fraction: float = Field(0.05, ge=0, le=1, description="Min VRC+ area fraction to call infected.")
+    vrc_threshold: float = Field(0.3, ge=0, le=1, description="ICP8+ pixel cut-off on normalised ICP8.")
+    infected_fraction: float = Field(0.05, ge=0, le=1, description="Min ICP8+ area fraction to call infected.")
+    # A VRC (replication compartment): the largest connected piece of ICP8+ pixels in a nucleus, when it
+    # is big enough and dominates. At most one per nucleus. (Left out of a result's fingerprint while at
+    # these defaults, so results from before 5.10 stay up to date: levels.NEW_DEFAULTS.)
+    vrc_min_area: int = Field(6, ge=1, description="px; ICP8+ pieces smaller than this are ignored.")
+    vrc_min_fraction: float = Field(
+        0.15, ge=0, le=1, description="A VRC: the largest ICP8+ piece covers at least this much of the nucleus."
+    )
+    vrc_dominance: float = Field(
+        0.5, ge=0, le=1, description="A VRC: the largest ICP8+ piece is at least this much of all the pieces."
+    )
     neuron_ring_px: int = Field(6, ge=1)
     min_fragment_area: int = Field(10, ge=1)
 
@@ -302,7 +329,24 @@ class PipelineConfig(StrictModel):
         description="Settings of counting methods from modules other than recap's own, by module: "
         "{module: {option: value}} (and `model:`, the trained version in use). Each module checks its own.",
     )
+    metadata: dict[str, str | int | float | bool] = Field(
+        default_factory=dict,
+        description="Facts about the images that recap does not compute with, {field: value}, e.g. "
+        "{viral_strain: KOS, organoid_age_days: 79, moi: 1}. Any field names; set for the workspace, a "
+        "batch or an image (each level adds to or replaces the one above). Shown in the images table, "
+        "notebooks and saved analyses; changing them leaves every result up to date.",
+    )
     interactive: InteractiveConfig | None = Field(None, exclude=True)  # removed in 4.0; see deprecation_notes
+
+    @field_validator("metadata", mode="before")
+    @classmethod
+    def _metadata_fields(cls, v):
+        out = {}
+        for name, value in (v or {}).items():
+            if value is None or (isinstance(value, str) and not value.strip()):
+                continue  # (an empty field is no field)
+            out[metadata_field(name)] = value.strip() if isinstance(value, str) else value
+        return out
 
     @model_validator(mode="after")
     def _carry_over_fiji(self) -> PipelineConfig:
@@ -368,6 +412,9 @@ segmentation:
 measurement:
   vrc_threshold: 0.3
   infected_fraction: 0.05
+  vrc_min_area: 6         # px; ICP8+ pieces smaller than this are ignored when looking for a VRC
+  vrc_min_fraction: 0.15  # a VRC: the largest ICP8+ piece covers at least this much of the nucleus ...
+  vrc_dominance: 0.5      # ... and is at least this much of all its ICP8+ pieces (else: puncta, no VRC)
   neuron_ring_px: 6
   min_fragment_area: 10
 
@@ -425,6 +472,11 @@ output:
 #     otsu-count: {min_area: 60}
 # A staining batch or an image can change them too, like the sections above.
 modules: {}
+
+# Facts about the images that recap does not compute with (any field names), e.g.
+#   metadata: {viral_strain: KOS, moi: 1, organoid_age_days: 79}
+# A staining batch or an image can add its own or replace these. Shown with every image and saved analysis.
+metadata: {}
 """
 
 

@@ -25,7 +25,7 @@ What a module can offer:
     tuning     Module(tuning={"option": [values, ...]}): the options recap may try when tuning
                against the manual counts.
     training   @MODULE.train: learns a model from the workspace's corrected masks (and their
-               VRC marks); versions are kept and compared like recap's own; the pipeline finds
+               ICP8 marks); versions are kept and compared like recap's own; the pipeline finds
                the version in use at ctx.model_path.
     analysis   computes something from an image and a mask with its table (the image's
                corrected mask if it has one, else the active method's latest results): numbers
@@ -64,7 +64,10 @@ from pydantic import BaseModel
 
 from recap.errors import RecapError
 
-API_VERSION = 1
+API_VERSION = 2
+# API 2 (recap 5.10): the per-nucleus call is `icp8_pos` in every table (was `infected`; other columns
+# took ICP8 names too: recap.compat.OLD_NAMES). A module written for API 1 still runs: its analyses get
+# the table with `infected` beside `icp8_pos` (legacy_table), and a pipeline's table may say `infected`.
 # Raised (2, 3, ...) only by a change that could break a module written for the one before: a
 # name in this module or recap.modules.testing removed or renamed, an argument or field removed,
 # or what one means changed. Adding something does not raise it. tests/test_modules.py lists
@@ -91,7 +94,7 @@ class ImageContext:
     options: BaseModel | None = None  # the module's own settings for this image (Module(options=...))
     model_path: Path | None = None  # the trained model version in use (modules with @MODULE.train), if any
     source: str = ""  # where labels and table come from, for people: "corrected mask 2 (ana)", "run ..."
-    vrc_marks: dict[int, bool] = field(default_factory=dict)  # a person's VRC marks on a corrected mask
+    vrc_marks: dict[int, bool] = field(default_factory=dict)  # a person's ICP8 marks on a corrected mask
     pixel_size: float | None = None  # micrometres per pixel, where the image file says (None: unknown)
 
     def channel(self, role: str) -> np.ndarray:
@@ -170,13 +173,14 @@ COMMON_COLUMNS: dict[str, Col] = {
     "y": Col("y", "Row of the nucleus's centre in the image (0 at the top).", "px"),
     "x": Col("x", "Column of the nucleus's centre in the image (0 at the left).", "px"),
     "area_px": Col("area", "Area of the nucleus.", "px2"),
-    "vrc_pos": Col(
-        "VRC+",
-        "True if the nucleus is infected (VRC+) by the counting method's call, or a person's mark "
-        "on a corrected mask; False if VRC-.",
+    "icp8_pos": Col(
+        "ICP8+",
+        "True if the nucleus is infected (ICP8+) by the counting method's call, or a person's mark "
+        "on a corrected mask; False if ICP8-.",
     ),  # fmt: skip
     "group": Col(
-        "group", "The group the nucleus is in, as named by the analysis; the Measure tab draws one layer per group."
+        "group",
+        "The group the nucleus is in, as named by the analysis; the analysis's window draws one layer per group.",
     ),  # fmt: skip
     "channel": Col("channel", "The channel (stain) that was measured."),
     "nuclei": Col("nuclei", "Number of nuclei in the image.", "count"),
@@ -236,7 +240,7 @@ class AnalysisOutput:
 
 @dataclass
 class TrainingExample:
-    """One corrected image for @MODULE.train: the image, its corrected mask, and VRC+ (True) or VRC-
+    """One corrected image for @MODULE.train: the image, its corrected mask, and ICP8+ (True) or ICP8-
     (False) for each nucleus (a person's mark where there is one, else recap's call)."""
 
     name: str
@@ -321,7 +325,7 @@ class Module:
         needs: what each image must have before the analysis can run on it; recap checks them first,
         skips the images that lack one with the reason, and the app says what to do:
             "nuclei"              a mask: a counting run (or a corrected mask)
-            "vrc"                 a mask with VRC+/VRC- calls (counted, or marked by a person)
+            "vrc"                 a mask with ICP8+/ICP8- calls (counted, or marked by a person)
             "channel:ROLE"        a channel role in the image's settings (dapi, icp8, marker)
             "channel:{OPTION}"    the channel an option names (e.g. "channel:{channel}"), if a role
             "analysis:MODULE/NAME"  that analysis saved for the image first
@@ -376,9 +380,9 @@ def normalise_output(value: Any) -> AnalysisOutput:
     raise RecapError(f"an analysis must return a dict, a DataFrame or both, not {type(value).__name__}")
 
 
-def measure_objects(labels: np.ndarray, channels: np.ndarray, infected: np.ndarray | None = None) -> pd.DataFrame:
+def measure_objects(labels: np.ndarray, channels: np.ndarray, icp8_pos: np.ndarray | None = None) -> pd.DataFrame:
     """A table for a label image: label, area, centroid, mean intensity of each channel, and
-    infected (False unless given: a bool per label, in label order)."""
+    icp8_pos (False unless given: a bool per label, in label order)."""
     from skimage.measure import regionprops_table
 
     props = regionprops_table(
@@ -386,16 +390,27 @@ def measure_objects(labels: np.ndarray, channels: np.ndarray, infected: np.ndarr
     )
     df = pd.DataFrame(props).rename(columns={"centroid-0": "y", "centroid-1": "x"})
     df = df.rename(columns={f"intensity_mean-{i}": f"mean_ch{i}" for i in range(len(channels))})
-    df["infected"] = np.asarray(infected, bool) if infected is not None else False
+    df["icp8_pos"] = np.asarray(icp8_pos, bool) if icp8_pos is not None else False
     return df
+
+
+def legacy_table(table, api: int):
+    """The per-nucleus table as a module written for that API expects it: for API 1, with the call
+    under its old name `infected` as well."""
+    if table is None or api >= 2 or "icp8_pos" not in table.columns or "infected" in table.columns:
+        return table
+    return table.assign(infected=table["icp8_pos"])
 
 
 def make_result(labels: np.ndarray, table: pd.DataFrame, channels: np.ndarray):
     """A recap.pipeline.Result from a pipeline module's mask and table, so recap saves, counts and
-    shows it like its own (the table needs columns label, area, infected)."""
+    shows it like its own (the table needs columns label, area, icp8_pos; a module written for API 1
+    may still call that column `infected`)."""
+    from recap.compat import modern
     from recap.pipeline import Result
 
-    missing = {"label", "area", "infected"} - set(table.columns)
+    table = modern(table)
+    missing = {"label", "area", "icp8_pos"} - set(table.columns)
     if missing:
         raise RecapError(f"a pipeline's table needs the columns {sorted(missing)}")
     blank = np.zeros(labels.shape, np.float32)

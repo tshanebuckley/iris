@@ -252,7 +252,7 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
     final = resolved
     if cfg.normalization.vrc_range is None:
         log.warning(
-            "vrc_range is null: VRC is percentile-normalised per image, which amplifies "
+            "vrc_range is null: ICP8 is percentile-normalised per image, which amplifies "
             "background in fields without infected cells. Set a fixed range."
         )
 

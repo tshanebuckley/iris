@@ -1,8 +1,8 @@
 """NPCs and neurons: which nuclei a marker surrounds (Vimentin, in the lab's organoids: neural
-progenitor cells, NPCs), which it does not (neurons), and how many of each are VRC+ or VRC-.
+progenitor cells, NPCs), which it does not (neurons), and how many of each are ICP8+ or ICP8-.
 
 Works on the image's nuclei (the corrected mask if there is one, else the active counting
-method's latest run) and their VRC calls (with a person's marks on a corrected mask first), like
+method's latest run) and their ICP8 calls (with a person's marks on a corrected mask first), like
 recap's standard analyses. The computations are recap.quantify.surround, cell_types and
 cell_type_counts, which the notebooks and scripts can use too.
 
@@ -53,7 +53,7 @@ def _types(ctx: ImageContext, p: CellTypeOptions) -> tuple[pd.DataFrame, float]:
 
 @MODULE.analysis(
     description="NPCs (nuclei the marker, Vimentin, surrounds) and neurons (the others): how many of each are "
-    "VRC+ and VRC-",
+    "ICP8+ and ICP8-",
     params=CellTypeOptions,
     needs=["vrc", "channel:{channel}"],
 )
@@ -70,7 +70,7 @@ class Icp8Options(CellTypeOptions):
 
 
 @MODULE.analysis(
-    description="ICP8 (or any channel) in each nucleus by cell type (NPC or neuron) and VRC status",
+    description="ICP8 (or any channel) in each nucleus by cell type (NPC or neuron) and ICP8 status",
     params=Icp8Options,
     needs=["vrc", "channel:{channel}", "channel:{signal_channel}"],
 )
@@ -80,8 +80,8 @@ def icp8_by_cell_type(ctx: ImageContext):
     nuclei = ctx.require_labels()
     sig = ctx.channel(p.signal_channel)
     bg = q.background(sig, nuclei)
-    per = q.signal_per_nucleus(sig, nuclei, {}, bg=bg).drop(columns=["vrc_pos"], errors="ignore")
-    per = per.merge(t[["label", "cell_type", "vrc_pos", "group"]], on="label", how="left")
+    per = q.signal_per_nucleus(sig, nuclei, {}, bg=bg).drop(columns=["icp8_pos"], errors="ignore")
+    per = per.merge(t[["label", "cell_type", "icp8_pos", "group"]], on="label", how="left")
     numbers: dict = {"background": round(float(bg), 3), "channel": p.signal_channel}
     for group, g in per.groupby("group"):
         key = str(group).lower().replace(" ", "_").replace("+", "_pos").replace("-", "_neg")
@@ -94,10 +94,10 @@ def icp8_by_cell_type(ctx: ImageContext):
 _GROUPS = {
     "npc": Col("NPCs", "Nuclei the marker surrounds (NPCs).", "count"),
     "neuron": Col("neurons", "Nuclei the marker does not surround (counted as neurons).", "count"),
-    "npc_vrc_pos": Col("NPC VRC+", "NPCs that are VRC+.", "count"),
-    "npc_vrc_neg": Col("NPC VRC-", "NPCs that are VRC-.", "count"),
-    "neuron_vrc_pos": Col("neuron VRC+", "Neurons that are VRC+.", "count"),
-    "neuron_vrc_neg": Col("neuron VRC-", "Neurons that are VRC-.", "count"),
+    "npc_icp8_pos": Col("NPC ICP8+", "NPCs that are ICP8+.", "count"),
+    "npc_icp8_neg": Col("NPC ICP8-", "NPCs that are ICP8-.", "count"),
+    "neuron_icp8_pos": Col("neuron ICP8+", "Neurons that are ICP8+.", "count"),
+    "neuron_icp8_neg": Col("neuron ICP8-", "Neurons that are ICP8-.", "count"),
 }
 _TYPE = Col("cell type", "NPC if the marker surrounds the nucleus (surround >= min_surround), else neuron.")
 MODULE.describe(
@@ -117,13 +117,13 @@ MODULE.describe(
     numbers={
         **_GROUPS,
         "pct_npc": Col("% NPCs", "NPCs as a percentage of all nuclei.", "%"),
-        "pct_vrc_pos_of_npc": Col("% VRC+ of NPCs", "VRC+ NPCs as a percentage of NPCs with a VRC call.", "%"),
-        "pct_vrc_pos_of_neuron": Col(
-            "% VRC+ of neurons", "VRC+ neurons as a percentage of neurons with a VRC call.", "%"
+        "pct_icp8_pos_of_npc": Col("% ICP8+ of NPCs", "ICP8+ NPCs as a percentage of NPCs with an ICP8 call.", "%"),
+        "pct_icp8_pos_of_neuron": Col(
+            "% ICP8+ of neurons", "ICP8+ neurons as a percentage of neurons with an ICP8 call.", "%"
         ),  # fmt: skip
-        "pct_npc_of_vrc_pos": Col("% NPCs among VRC+", "NPCs as a percentage of all VRC+ nuclei.", "%"),
-        "no_vrc_call": Col(
-            "no VRC call", "Nuclei with neither a VRC+ nor a VRC- call (left out of the VRC counts).", "count"
+        "pct_npc_of_icp8_pos": Col("% NPCs among ICP8+", "NPCs as a percentage of all ICP8+ nuclei.", "%"),
+        "no_icp8_call": Col(
+            "no ICP8 call", "Nuclei with neither an ICP8+ nor an ICP8- call (left out of the ICP8 counts).", "count"
         ),  # fmt: skip
         "threshold": Col(
             "marker threshold", "Marker level above which a pixel counts as marker-positive.", "intensity"
@@ -139,7 +139,7 @@ MODULE.describe(
     },
     numbers={
         "background": Col("background", "The signal channel's background level, which was subtracted.", "intensity"),
-        "*_n": Col("nuclei in the group", "Number of nuclei in that group (e.g. npc_vrc_pos_n).", "count"),
+        "*_n": Col("nuclei in the group", "Number of nuclei in that group (e.g. npc_icp8_pos_n).", "count"),
         "*_mean": Col("group mean", "Mean of the nuclei's signal means in that group.", "intensity"),
     },
 )

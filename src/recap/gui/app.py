@@ -41,14 +41,19 @@ def add_layers(viewer, view: ImageView) -> None:
     for c, colour in ((0, "deepskyblue"), (1, "orange")):
         pts = [(y, x) for x, y, k in view.points if k == c]
         if pts:
-            viewer.add_points(np.array(pts), name=f"last count: VRC{'+' if c else '-'}", face_color=colour,
+            viewer.add_points(np.array(pts), name=f"last count: ICP8{'+' if c else '-'}", face_color=colour,
                               size=8, visible=False)  # fmt: skip
     if view.labels is not None:
+        if view.vrc is not None and view.vrc.shape == view.labels.shape:
+            from recap.gui.channelview import one_colour
+
+            # each nucleus's VRC, filled, under the outlines (Show: nuclei and VRC, each on or off)
+            one_colour(viewer.add_labels(view.vrc, name="VRC", opacity=0.45), "orange")
         name = "nuclei (edited)" if view.edited else "nuclei (program)"
         layer = viewer.add_labels(view.labels, name=name, opacity=0.5)
         layer.contour = 2  # outlines, so the nuclei underneath stay visible
-        if view.vrc_pos is not None:
-            colour_by_class(layer, view.vrc_pos, view.vrc_neg)  # VRC+ magenta, VRC- cyan
+        if view.icp8_pos is not None:
+            colour_by_class(layer, view.icp8_pos, view.icp8_neg)  # ICP8+ magenta, ICP8- cyan
         viewer.layers.selection.active = layer
 
 
@@ -227,7 +232,7 @@ def run(path: Path | None = None, full_napari: bool = False) -> bool:
             from recap.gui.window import open_window, start
 
             app, win = open_window(folder)
-            guard.on_activate = lambda: bring_to_front(win)
+            guard.on_activate = lambda: bring_to_front(win if win.isVisible() or win.home is None else win.home)
             guard.listen()
             QTimer.singleShot(0, lambda: start(win, folder))
             code = app.exec()

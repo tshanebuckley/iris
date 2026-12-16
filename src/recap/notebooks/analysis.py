@@ -41,15 +41,15 @@ def _(method, mo, nd, ws):
 
 
 @app.cell
-def _(batches, imgs, mo, nd):
+def _(batches, imgs, mo, nd, ws):
     shown = imgs[imgs.batch.isin(batches.value)]
     table = mo.ui.table(
         shown.drop(columns=["sha256"]), selection="multi", label="Images (select some to plot only them)"
     )
+    _meanings = nd.explain(nd.IMAGES_COLUMNS | nd.metadata_columns(ws), list(shown.columns))
     mo.vstack([
         mo.md(f"## Images ({len(shown)})"), table,
-        mo.accordion({"What these columns mean": mo.ui.table(
-            nd.explain(nd.IMAGES_COLUMNS, list(shown.columns)), selection=None, pagination=False)}),
+        mo.accordion({"What these columns mean": mo.ui.table(_meanings, selection=None, pagination=False)}),
     ])  # fmt: skip
     return shown, table
 
@@ -59,9 +59,9 @@ def _(mo, plt, shown, table):
     _sel = table.value if len(table.value) else shown
     _fig, (_a1, _a2) = plt.subplots(1, 2, figsize=(10, 3.6))
     for _b, _g in _sel.groupby("batch"):
-        _a1.scatter([_b] * len(_g), _g.pct_vrc_pos, alpha=0.7)
-    _a1.set_ylabel("% VRC+ per image")
-    _a1.set_title("% VRC+ by batch")
+        _a1.scatter([_b] * len(_g), _g.pct_icp8_pos, alpha=0.7)
+    _a1.set_ylabel("% ICP8+ per image")
+    _a1.set_title("% ICP8+ by batch")
     _a1.tick_params(axis="x", rotation=30)
     _have = _sel.dropna(subset=["manual_nuclei", "n_nuclei"])
     if len(_have):
@@ -85,7 +85,7 @@ def _(mo, nd, shown, ws):
     _wait = nd.not_ready(ws, "quantify", "icp8_signal", shown.name.tolist())
     mo.vstack([
         mo.md("## Nuclei, infected nuclei and ICP8 across the images\n\nThe lab's standard question: how "
-              "many nuclei, how many infected (VRC+), and how much ICP8 each image has and where "
+              "many nuclei, how many infected (ICP8+), and how much ICP8 each image has and where "
               "(`quantify / icp8_signal`)."),
         measure_icp8,
         mo.callout(mo.md(_wait), kind="warn") if _wait else mo.md(""),
@@ -112,12 +112,12 @@ def _(ModuleManager, measure_icp8, mo, nd, pd, shown, ws):
         "mean": "ICP8 mean",
         "positive_area_fraction": "ICP8+ area",
         "fraction_in_nuclei": "ICP8 in nuclei",
-        "fraction_in_vrc_pos_nuclei": "ICP8 in VRC+ nuclei",
-        "mean_vrc_pos_nuclei": "ICP8 mean, VRC+ nuclei",
-        "mean_vrc_neg_nuclei": "ICP8 mean, VRC- nuclei",
+        "fraction_in_icp8_pos_nuclei": "ICP8 in ICP8+ nuclei",
+        "mean_icp8_pos_nuclei": "ICP8 mean, ICP8+ nuclei",
+        "mean_icp8_neg_nuclei": "ICP8 mean, ICP8- nuclei",
     }
-    summary = shown[["name", "batch", "n_nuclei", "n_infected", "pct_vrc_pos"]].rename(
-        columns={"name": "image", "n_nuclei": "nuclei", "n_infected": "VRC+", "pct_vrc_pos": "% VRC+"}
+    summary = shown[["name", "batch", "n_nuclei", "n_icp8_pos", "pct_icp8_pos"]].rename(
+        columns={"name": "image", "n_nuclei": "nuclei", "n_icp8_pos": "ICP8+", "pct_icp8_pos": "% ICP8+"}
     )
     if len(icp8):
         summary = summary.merge(
@@ -142,7 +142,7 @@ def _(mo, plt, summary):
     mo.stop("ICP8 total" not in summary or summary["ICP8 total"].isna().all(),
             mo.md("_No ICP8 numbers yet: press the button above._"))  # fmt: skip
     _fig, _axes = plt.subplots(1, 3, figsize=(12, 3.4))
-    for _ax, _col in zip(_axes, ["% VRC+", "ICP8 total", "ICP8 in VRC+ nuclei"], strict=True):
+    for _ax, _col in zip(_axes, ["% ICP8+", "ICP8 total", "ICP8 in ICP8+ nuclei"], strict=True):
         _groups = [(k, g[_col].dropna()) for k, g in summary.groupby("batch")]
         for _i, (_, _g) in enumerate(_groups):
             _ax.scatter([_i] * len(_g), _g, alpha=0.75)
@@ -199,12 +199,12 @@ def _(map_ctx, mo, nd, plt, tile, ws):
     _t = _around.table
     if len(_t):
         _a3.plot(_t.distance_px, _t["mean"], marker="o", ms=3)
-        _a3.set_xlabel("distance from the nearest VRC+ nucleus (px; 0: inside)")
+        _a3.set_xlabel("distance from the nearest ICP8+ nucleus (px; 0: inside)")
         _a3.set_ylabel("mean ICP8")
         _half = _around.numbers.get("half_falloff_px")
         _a3.set_title("fall-off" + (f": half by {_half:.0f} px" if _half else ""))
     else:
-        _a3.text(0.5, 0.5, "no VRC+ nucleus", ha="center", va="center", transform=_a3.transAxes)
+        _a3.text(0.5, 0.5, "no ICP8+ nucleus", ha="center", va="center", transform=_a3.transAxes)
     _fig.tight_layout()
     mo.vstack([mo.md("Where the ICP8 is (left) and how it falls off around infected nuclei (right)."), _fig])
     return
@@ -217,8 +217,8 @@ def _(ModuleManager, mo, nd, shown, ws):
     count_npc = mo.ui.run_button(label="Count NPCs and neurons on the images with no (or out-of-date) counts")
     _wait = nd.not_ready(ws, "npc-neurons", "npc_neurons", shown.name.tolist()) if has_npc else ""
     mo.vstack([
-        mo.md("## NPCs and neurons, VRC+ and VRC-\n\nAn **NPC** is a nucleus that the marker channel "
-              "(Vimentin) surrounds; every other nucleus is a **neuron**. VRC+ / VRC- comes from the "
+        mo.md("## NPCs and neurons, ICP8+ and ICP8-\n\nAn **NPC** is a nucleus that the marker channel "
+              "(Vimentin) surrounds; every other nucleus is a **neuron**. ICP8+ / ICP8- comes from the "
               "counting method (`npc-neurons / npc_neurons`)."),
         count_npc if has_npc else add_npc,
         mo.callout(mo.md(_wait), kind="warn") if _wait else mo.md(""),
@@ -243,7 +243,7 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
             if _todo:
                 ModuleManager(ws.root).run_analysis(ws, "npc-neurons", "npc_neurons", _todo)
     npc = _saved_npc()
-    _cols = ["npc_vrc_pos", "npc_vrc_neg", "neuron_vrc_pos", "neuron_vrc_neg"]
+    _cols = ["npc_icp8_pos", "npc_icp8_neg", "neuron_icp8_pos", "neuron_icp8_neg"]
     mo.stop(not len(npc) or not set(_cols) <= set(npc.columns),
             mo.md("_No NPC counts yet: add the module (if needed), then press the button above._"))  # fmt: skip
     npc = npc[npc.image.isin(shown.name)] if "image" in npc else npc
@@ -252,11 +252,13 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
     def _pct(a, b):
         return (100 * a / b.where(b > 0)).round(1)
 
-    npc_batch["% VRC+ of NPCs"] = _pct(npc_batch.npc_vrc_pos, npc_batch.npc_vrc_pos + npc_batch.npc_vrc_neg)
-    npc_batch["% VRC+ of neurons"] = _pct(npc_batch.neuron_vrc_pos, npc_batch.neuron_vrc_pos + npc_batch.neuron_vrc_neg)
+    npc_batch["% ICP8+ of NPCs"] = _pct(npc_batch.npc_icp8_pos, npc_batch.npc_icp8_pos + npc_batch.npc_icp8_neg)
+    npc_batch["% ICP8+ of neurons"] = _pct(
+        npc_batch.neuron_icp8_pos, npc_batch.neuron_icp8_pos + npc_batch.neuron_icp8_neg
+    )
     npc_batch["% NPCs"] = _pct(npc_batch.npc, npc_batch.nuclei)
     _per_image = npc[["image", "batch", "state", "nuclei", "npc", "neuron", *_cols,
-                      "pct_vrc_pos_of_npc", "pct_vrc_pos_of_neuron", "why"]]  # fmt: skip
+                      "pct_icp8_pos_of_npc", "pct_icp8_pos_of_neuron", "why"]]  # fmt: skip
     mo.vstack([
         mo.md(f"**By batch** ({len(npc_batch)})"), mo.ui.table(npc_batch, selection=None),
         mo.md(f"**By image** ({len(npc)})"), mo.ui.table(_per_image, selection=None),
@@ -275,8 +277,9 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
 
 @app.cell
 def _(mo, npc_batch, plt):
-    _groups = [("npc_vrc_pos", "NPC VRC+", "#d6604d"), ("npc_vrc_neg", "NPC VRC-", "#f4a582"),
-               ("neuron_vrc_pos", "neuron VRC+", "#4393c3"), ("neuron_vrc_neg", "neuron VRC-", "#92c5de")]  # fmt: skip
+    _groups = [("npc_icp8_pos", "NPC ICP8+", "#d6604d"), ("npc_icp8_neg", "NPC ICP8-", "#f4a582"),
+               ("neuron_icp8_pos", "neuron ICP8+", "#4393c3"),
+               ("neuron_icp8_neg", "neuron ICP8-", "#92c5de")]  # fmt: skip
     _fig, (_a1, _a2) = plt.subplots(1, 2, figsize=(10, 3.8))
     _x = range(len(npc_batch))
     _bottom = [0] * len(npc_batch)
@@ -285,15 +288,15 @@ def _(mo, npc_batch, plt):
         _bottom = [b + v for b, v in zip(_bottom, npc_batch[_col], strict=True)]
     _a1.set_xticks(list(_x), npc_batch.batch, rotation=30, ha="right")
     _a1.set_ylabel("nuclei")
-    _a1.set_title("NPCs and neurons, VRC+ and VRC-")
+    _a1.set_title("NPCs and neurons, ICP8+ and ICP8-")
     _a1.legend(fontsize=8, frameon=False)
     _w = 0.38
-    _a2.bar([i - _w / 2 for i in _x], npc_batch["% VRC+ of NPCs"], _w, label="NPCs", color="#d6604d")
-    _a2.bar([i + _w / 2 for i in _x], npc_batch["% VRC+ of neurons"], _w, label="neurons", color="#4393c3")
+    _a2.bar([i - _w / 2 for i in _x], npc_batch["% ICP8+ of NPCs"], _w, label="NPCs", color="#d6604d")
+    _a2.bar([i + _w / 2 for i in _x], npc_batch["% ICP8+ of neurons"], _w, label="neurons", color="#4393c3")
     _a2.set_xticks(list(_x), npc_batch.batch, rotation=30, ha="right")
-    _a2.set_ylabel("% VRC+")
+    _a2.set_ylabel("% ICP8+")
     _a2.set_ylim(0, 100)
-    _a2.set_title("% infected (VRC+) by cell type")
+    _a2.set_title("% infected (ICP8+) by cell type")
     _a2.legend(fontsize=8, frameon=False)
     _fig.tight_layout()
     _fig
@@ -316,17 +319,17 @@ def _(method, mo, nd, npc_image, surround, ws):
 
     _ctx = nd.image_context(ws, npc_image.value, method.value)
     npc_cells = nd.run_live(_ctx, "npc-neurons", "npc_neurons", {"min_surround": surround.value}, ws=ws)
-    _palette = {"NPC VRC+": (255, 80, 40), "NPC VRC-": (255, 220, 0), "neuron VRC+": (255, 0, 255),
-                "neuron VRC-": (0, 255, 255)}  # fmt: skip
+    _palette = {"NPC ICP8+": (255, 80, 40), "NPC ICP8-": (255, 220, 0), "neuron ICP8+": (255, 0, 255),
+                "neuron ICP8-": (0, 255, 255)}  # fmt: skip
     _t = npc_cells.table
     _colours = {int(lb): _palette.get(g, (255, 255, 255)) for lb, g in zip(_t.label, _t.group, strict=True)}
     npc_view = mo.ui.anywidget(_widgets.image_view(
         _ctx, colours=_colours, outline_px=2,
-        caption="NPC VRC+ orange, NPC VRC- yellow, neuron VRC+ magenta, neuron VRC- cyan; click one"))  # fmt: skip
+        caption="NPC ICP8+ orange, NPC ICP8- yellow, neuron ICP8+ magenta, neuron ICP8- cyan; click one"))  # fmt: skip
     _n = npc_cells.numbers
     mo.vstack([
-        mo.md(f"{_n['npc']} NPCs ({_n['npc_vrc_pos']} VRC+, {_n['npc_vrc_neg']} VRC-) and {_n['neuron']} neurons "
-              f"({_n['neuron_vrc_pos']} VRC+, {_n['neuron_vrc_neg']} VRC-) with this setting (not saved: the "
+        mo.md(f"{_n['npc']} NPCs ({_n['npc_icp8_pos']} ICP8+, {_n['npc_icp8_neg']} ICP8-) and {_n['neuron']} neurons "
+              f"({_n['neuron_icp8_pos']} ICP8+, {_n['neuron_icp8_neg']} ICP8-) with this setting (not saved: the "
               "counts above use the saved ones). **Click a nucleus**: its numbers appear below."),
         npc_view,
     ])  # fmt: skip

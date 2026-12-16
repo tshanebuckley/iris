@@ -35,9 +35,10 @@ from recap.gui import messages
 class _JobPanel(QWidget):
     """Shared layout: what it works on, options, run button, progress, log."""
 
-    def __init__(self, napari_viewer, title: str):
+    def __init__(self, napari_viewer, title: str, method: str | None = None):
         super().__init__()
         self.viewer = napari_viewer
+        self.method_id = method  # the counting method it works on (None: the one the image window shows)
         self.bridge = C.Bridge()
         self.bridge.message.connect(lambda m: self.log.append(m))
         self.bridge.progress.connect(lambda i, n: (self.bar.setMaximum(n), self.bar.setValue(i)))
@@ -66,7 +67,7 @@ class _JobPanel(QWidget):
 
     def workspace_changed(self, ws) -> None:
         if ws is None:
-            self.where.setText("Open a workspace in the Images tab.")
+            self.where.setText("Open a workspace first (Home).")
             return
         if self.uses == "counts":
             n = sum(1 for r in ws.status() if r["manual_counts"] and r["state"] != "ignored")
@@ -80,8 +81,22 @@ class _JobPanel(QWidget):
     def workspace(self):
         ws = C.STATE.workspace
         if ws is None:
-            self.log.append("Open a workspace in the recap panel first.")
+            self.log.append("Open a workspace first (Home).")
         return ws
+
+    def method_name(self, ws) -> str:
+        return self.method_id or ws.active_method()
+
+    def method_of(self, ws):
+        """The counting method this panel works on (modules.manager.Method), or None."""
+        if self.method_id is None:
+            return active_method(ws)
+        from recap.modules.manager import ModuleManager
+
+        try:
+            return ModuleManager(ws.root).method(self.method_id) if ws is not None else None
+        except RecapError:
+            return None
 
     def busy(self, on: bool) -> None:
         self.run_btn.setEnabled(not on)
@@ -112,12 +127,13 @@ def active_method(ws):
 class TuningPanel(_JobPanel):
     uses = "counts"
 
-    def __init__(self, napari_viewer):
+    def __init__(self, napari_viewer, method: str | None = None):
         super().__init__(
             napari_viewer,
-            "Tuning: try settings for recap's first masks (recovery, segmentation thresholds, filters, "
-            "infection call) and keep those whose counts come closest to your manual counts. "
-            "Training (next tab) is the later step, from corrected masks.",
+            "Tuning: try settings of this counting method (for recap's own: recovery, segmentation "
+            "thresholds, filters, infection call) and keep those whose counts come closest to your manual "
+            "counts. Training (next tab) is the later step, from corrected masks.",
+            method,
         )
         self.trials = QSpinBox()
         self.trials.setRange(1, 500)
@@ -125,7 +141,7 @@ class TuningPanel(_JobPanel):
         self.form.addRow("Trials", self.trials)
         self.run_btn.setText("Run tuning")
         self.run_btn.clicked.connect(self.run)
-        self.results = C.table(["nuclei off by", "recap counts", "% VRC+ off by", "settings"])
+        self.results = C.table(["nuclei off by", "recap counts", "% ICP8+ off by", "settings"])
         self.lay.addWidget(self.results)
         row = QHBoxLayout()
         row.addWidget(QLabel("Use the best settings for:"))
@@ -153,7 +169,7 @@ class TuningPanel(_JobPanel):
             return
         from recap.tune import tune
 
-        n, b, method = self.trials.value(), self.bridge, ws.active_method()
+        n, b, method = self.trials.value(), self.bridge, self.method_name(ws)
         self.busy(True)
         self.log.append(f"Tuning {method} on {ws.root.name}: {n} trials...")
         job = lambda: tune(ws, n, progress=lambda i, k, r: b.progress.emit(i, k), method=method)  # noqa: E731
@@ -165,8 +181,8 @@ class TuningPanel(_JobPanel):
         df = res.trials.head(15)
         params = [c for c in df.columns if "." in c]
         C.fill(self.results, [[f"{r['count_error']:.1%}", f"{r['count_bias']:+.1%}",
-                               "-" if r["vrc_error"] != r["vrc_error"] or r["vrc_error"] is None
-                               else f"{r['vrc_error']:.1f} pts",
+                               "-" if r["icp8_error"] != r["icp8_error"] or r["icp8_error"] is None
+                               else f"{r['icp8_error']:.1f} pts",
                                ", ".join(f"{p.split('.', 1)[1].removeprefix(_module_prefix(p))}={r[p]}"
                                          for p in params)]
                               for r in df.to_dict("records")])  # fmt: skip
@@ -191,8 +207,8 @@ class TuningPanel(_JobPanel):
 
 
 class TrainingPanel(_JobPanel):
-    def __init__(self, napari_viewer):
-        super().__init__(napari_viewer, "Training: new model versions from the corrected masks")
+    def __init__(self, napari_viewer, method: str | None = None):
+        super().__init__(napari_viewer, "Training: new model versions from the corrected masks", method)
         self.method = QComboBox()
         self.method.addItems(["stardist", "cellpose"])
         self.method.currentIndexChanged.connect(self.show_versions)
@@ -305,7 +321,7 @@ class TrainingPanel(_JobPanel):
 
     def _sync_method(self, ws) -> None:
         """StarDist / Cellpose for recap's own method; a module's method trains its own model."""
-        m = active_method(ws)
+        m = self.method_of(ws)
         own = m is None or m.builtin
         key = None if own else m.id
         if key == self.for_method and self.method.count():
@@ -326,7 +342,7 @@ class TrainingPanel(_JobPanel):
         """(model family, the module's method or None for recap's own)."""
         if self.for_method is None:
             return self.method.currentText(), None
-        m = active_method(ws)
+        m = self.method_of(ws)
         return m.family, m.id
 
     def show_versions(self, *_) -> None:

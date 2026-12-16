@@ -45,7 +45,7 @@ from recap.gui.guided import PREVIEW_LAYERS, GuidedPage
 
 log = logging.getLogger(__name__)
 
-COUNT_LAYERS = {0: ("count: VRC-", "deepskyblue"), 1: ("count: VRC+", "orange")}
+COUNT_LAYERS = {0: ("count: ICP8-", "deepskyblue"), 1: ("count: ICP8+", "orange")}
 GUIDED_ONLY = (*PREVIEW_LAYERS, "recovered (DAPI + ICP8)")
 FILTERS = {  # (ignored images only under "ignored images")
     "all images": lambda r: r["state"] != "ignored",
@@ -61,7 +61,18 @@ def _is_mask(name: str) -> bool:
 
 
 class RecapPanel(QWidget):
-    COLUMNS = ["image", "batch", "recap (VRC+)", "state", "manual (by)", "counts", "corrected", "own settings", "QC"]
+    COLUMNS = [
+        "image",
+        "batch",
+        "recap (ICP8+)",
+        "state",
+        "manual (by)",
+        "counts",
+        "corrected",
+        "own settings",
+        "QC",
+    ]
+    GROUPS = ("no grouping", "batch", "state")  # (then one entry per metadata field)
 
     def __init__(self, napari_viewer, modes: bool = True, guided: GuidedPage | None = None):
         """modes=False: no Manual/Guided switch (the recap window has its own tabs and passes its
@@ -77,8 +88,10 @@ class RecapPanel(QWidget):
         self.mode = "manual"
         lay = QVBoxLayout(self)
 
-        # workspace
-        row = QHBoxLayout()
+        # workspace (docked in napari only: recap's own window chooses the workspace on Home)
+        self.ws_row = QWidget()
+        row = QHBoxLayout(self.ws_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(QLabel("Workspace:"))
         self.ws_combo = QComboBox()
         self.ws_combo.setToolTip("Recently used workspaces")
@@ -92,15 +105,33 @@ class RecapPanel(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(fn)
             row.addWidget(b)
-        lay.addLayout(row)
+        lay.addWidget(self.ws_row)
+        self.ws_row.setVisible(modes)
 
         # images
         self.filter = QComboBox()
         self.filter.addItems(list(FILTERS))
         self.filter.currentIndexChanged.connect(self.refresh)
-        lay.addWidget(self.filter)
+        self.filter.setToolTip("Which images the table lists, by what has been done to them")
+        frow = QHBoxLayout()
+        frow.addWidget(self.filter, 1)
+        self.meta_filter = QComboBox()
+        self.meta_filter.setToolTip("List only the images with one metadata value (for example moi = 1). "
+                                    "To enter metadata: right-click images, or More > Metadata table...")  # fmt: skip
+        self.meta_filter.addItem("any metadata", None)
+        self.meta_filter.activated.connect(self.refresh)
+        frow.addWidget(self.meta_filter, 1)
+        self.group_by = QComboBox()
+        self.group_by.setToolTip("Group the rows by batch, state or a metadata field: each group has a heading with "
+                                 "its images, nuclei and % ICP8+; click a heading to fold its rows")  # fmt: skip
+        self.group_by.addItems(list(self.GROUPS))
+        self.group_by.activated.connect(self.refresh)
+        frow.addWidget(self.group_by, 1)
+        lay.addLayout(frow)
+        self.folded: set[str] = set()  # group headings folded shut
         self.table = C.table(self.COLUMNS, multi=True)
         self.table.doubleClicked.connect(lambda *_: self.open_selected())
+        self.table.cellClicked.connect(self._cell_clicked)
         self.table.setToolTip("Double-click an image to open it. Ctrl/Shift-click to select several; "
                               "right-click for more.")  # fmt: skip
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -132,6 +163,9 @@ class RecapPanel(QWidget):
         self.run_btn.setMenu(run_menu)
         self.run_btn.setMinimumHeight(28)
         row.addWidget(self.run_btn)
+        # recap's own window counts one image at a time (step 5 Run), each checked by a person; runs of
+        # many images stay in the library, the `recap run` command and recap's panels docked in napari
+        self.run_btn.setVisible(modes)
         self.run_buttons = [self.run_btn]
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self._cancel_run)
@@ -154,6 +188,7 @@ class RecapPanel(QWidget):
             ("Images", (
                 ("Open selected image", self.open_selected),
                 ("Batches...", self.show_batches),
+                ("Metadata table...", self.metadata_table),
                 ("Ignore selected images", lambda: self.set_ignored(True)),
                 ("Stop ignoring selected images", lambda: self.set_ignored(False)),
                 ("Rescan folder", self.rescan),
@@ -271,6 +306,10 @@ class RecapPanel(QWidget):
         if not self.confirm_leave():
             return
         C.STATE.workspace, C.STATE.sha = ws, None
+        C.STATE.context = None  # (every image listed; the main menu chooses a stain combination)
+        from recap.modules.manager import SHOWN
+
+        SHOWN.pop(str(ws.root.resolve()), None)  # (a workspace opens on its default counting method)
         try:
             ws.scan()
         except RecapError as e:
@@ -280,10 +319,10 @@ class RecapPanel(QWidget):
         self.refresh()
         if ws.upgrade is not None:
             messages.information(self, "recap", ws.upgrade.message())
-        for fn in C.STATE.on_workspace:
+        for fn in list(C.STATE.on_workspace):
             fn(ws)
         if not ws.has_settings:
-            self.say(f"{ws.root.name} has no settings file yet: press New... and choose this folder.")
+            self.say(f"{ws.root.name} has no settings file yet: press New... (on Home) and choose this folder.")
         else:
             self.say(f"{ws.root.name}: double-click an image to open it.")
 
@@ -294,23 +333,49 @@ class RecapPanel(QWidget):
         all_rows = ws.status()
         keep = list(FILTERS.values())[max(self.filter.currentIndex(), 0)]
         rows = [r for r in all_rows if keep(r)]
+        if C.STATE.context:  # (the image window lists one stain combination; Home lists them all)
+            rows = [r for r in rows if (r.get("stains") or "unknown stains") == C.STATE.context]
+        fields = ws.metadata_fields()
+        self._fill_choices(rows, fields)
+        if (want := self.meta_filter.currentData()) is not None:
+            rows = [r for r in rows if (r.get("metadata") or {}).get(want[0]) == want[1]]
+        base = len(self.COLUMNS)
+        self.table.setSortingEnabled(False)
+        self.table.setColumnCount(base + len(fields))  # one column per metadata field, after recap's own
+        self.table.setHorizontalHeaderLabels([*self.COLUMNS, *(f.replace("_", " ") for f in fields)])
+        from recap.config import METADATA_SUGGESTED
+
+        for k, f in enumerate(fields):
+            self.table.horizontalHeaderItem(base + k).setToolTip(
+                "Metadata: " + METADATA_SUGGESTED.get(f, "what the lab recorded about the image.")
+                + " Right-click images > Set metadata..."
+            )  # fmt: skip
+        group = self.group_by.currentText() if self.group_by.currentIndex() > 0 else None
+        rows, heads = self._grouped(rows, group)
+        self.table.clearSpans()
         C.fill(
             self.table,
             [[r["name"], r["batch"] or "",
-              f"{r['n_nuclei']} ({r['n_infected']})" if r["n_nuclei"] is not None else "-",
+              f"{r['n_nuclei']} ({r['n_icp8_pos']})" if r["n_nuclei"] is not None else "-",
               r["state"],
               f"{r['manual_nuclei']} ({r['counted_by']})" if r["manual_counts"] else "-",
               str(r["manual_counts"]), r["edited_masks"] or "-", "yes" if r["own_settings"] else "",
-              r["qc_flags"] or ""]
+              r["qc_flags"] or "",
+              *("" if (v := (r.get("metadata") or {}).get(f)) is None else v for f in fields)]
+             if r.get("sha256") else [r["name"]] + [""] * (base + len(fields) - 1)
              for r in rows],
-            [r["sha256"] for r in rows],
+            [r.get("sha256") for r in rows],
+            sortable=group is None,
         )  # fmt: skip
+        self._show_groups(rows, heads)
         method = ws.active_method()
-        head = "recap (VRC+)" if method == "hsv1-nuclei" else f"{method} (VRC+)"
+        head = "recap (ICP8+)" if method == "hsv1-nuclei" else f"{method} (ICP8+)"
         self.table.horizontalHeaderItem(2).setText(head)
         self.table.horizontalHeaderItem(2).setToolTip(f"Counts by the active counting method, {method} (top bar)")
         self.table.horizontalHeaderItem(5).setToolTip("How many manual counts the image has (by anyone)")
         for i, r in enumerate(rows):
+            if not r.get("sha256"):
+                continue  # (a group's heading)
             if r["state"] == "ignored":
                 for c in range(self.table.columnCount()):
                     self.table.item(i, c).setForeground(QColor("gray"))
@@ -322,6 +387,81 @@ class RecapPanel(QWidget):
         n_ignored = sum(r["state"] == "ignored" for r in all_rows)
         self.filter.setItemText(self.filter.count() - 1, f"ignored images ({n_ignored})")
         self._banner(all_rows)
+
+    # ---- metadata in the table: a filter by value, groups with their own totals ---------------------
+    def _fill_choices(self, rows: list[dict], fields: list[str]) -> None:
+        """The metadata filter's values and the fields to group by, keeping what is chosen."""
+        values: dict[str, list] = {}
+        for r in rows:
+            for k, v in (r.get("metadata") or {}).items():
+                if v not in values.setdefault(k, []):
+                    values[k].append(v)
+        keep = self.meta_filter.currentData()
+        self.meta_filter.blockSignals(True)
+        self.meta_filter.clear()
+        self.meta_filter.addItem("any metadata", None)
+        for f in fields:
+            for v in sorted(values.get(f, []), key=str):
+                self.meta_filter.addItem(f"{f.replace('_', ' ')} = {v}", (f, v))
+        keys = [self.meta_filter.itemData(i) for i in range(self.meta_filter.count())]
+        self.meta_filter.setCurrentIndex(keys.index(keep) if keep in keys else 0)  # (findData misses tuples)
+        self.meta_filter.blockSignals(False)
+        chosen = self.group_by.currentText()
+        self.group_by.blockSignals(True)
+        self.group_by.clear()
+        self.group_by.addItems([*self.GROUPS, *fields])
+        self.group_by.setCurrentIndex(max(self.group_by.findText(chosen), 0))
+        self.group_by.blockSignals(False)
+
+    @staticmethod
+    def _grouped(rows: list[dict], group: str | None) -> tuple[list[dict], dict[int, str]]:
+        """The rows in groups, each under a heading row ({"name": its text, "group": its key}; no sha256):
+        (rows, {row number of a heading: its key})."""
+        if group is None:
+            return rows, {}
+        buckets: dict[str, list[dict]] = {}
+        for r in rows:
+            v = r.get(group) if group in ("batch", "state") else (r.get("metadata") or {}).get(group)
+            buckets.setdefault("(none)" if v in (None, "") else str(v), []).append(r)
+        out, heads = [], {}
+        for key in sorted(buckets, key=lambda k: (k == "(none)", k)):
+            members = buckets[key]
+            n = sum(r["n_nuclei"] or 0 for r in members)
+            pos = sum(r["n_icp8_pos"] or 0 for r in members)
+            counted = sum(r["n_nuclei"] is not None for r in members)
+            text = f"{group.replace('_', ' ')}: {key}  ·  {len(members)} image(s)"
+            if counted:
+                text += f"  ·  {n} nuclei, {pos} ICP8+" + (f" ({100 * pos / n:.1f}%)" if n else "")
+                text += f" in {counted} counted" if counted < len(members) else ""
+            heads[len(out)] = key
+            out.append({"name": text, "group": key})
+            out.extend(members)
+        return out, heads
+
+    def _show_groups(self, rows: list[dict], heads: dict[int, str]) -> None:
+        self._heads = heads
+        for i in range(self.table.rowCount()):
+            self.table.setRowHidden(i, False)
+        for i, key in heads.items():
+            item = self.table.item(i, 0)
+            folded = key in self.folded
+            item.setText(("▸ " if folded else "▾ ") + item.text())
+            f = item.font()
+            f.setBold(True)
+            item.setFont(f)
+            item.setToolTip("A group's totals (of the counting method shown). Click to fold or unfold its images.")
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            self.table.setSpan(i, 0, 1, self.table.columnCount())
+            j = i + 1
+            while j < len(rows) and rows[j].get("sha256"):
+                self.table.setRowHidden(j, folded)
+                j += 1
+
+    def _cell_clicked(self, row: int, _col: int) -> None:
+        key = getattr(self, "_heads", {}).get(row)
+        if key is not None:
+            self.folded.symmetric_difference_update({key})
+            self.refresh()
 
     def _banner(self, rows=None) -> None:
         sha = C.STATE.sha
@@ -373,10 +513,13 @@ class RecapPanel(QWidget):
         n = "" if one else f" ({len(shas)} images)"
         actions = [
             ("Open", self.open_selected, one),
-            (f"Run{n}", lambda: self.run_images("selected"), not ignored),
+            (f"Add to the open images{n}", self.add_to_tray, not ignored and self.tray is not None),
+            *([(f"Run{n}", lambda: self.run_images("selected"), not ignored)] if self.modes else []),
             None,
             (f"Set batch...{n}", self.set_batch, True),
             (f"Set channels...{n}", self.set_channels, True),
+            (f"Set metadata...{n}", self.set_metadata, True),
+            (f"Metadata from a phone...{n}", self.metadata_from_phone, True),
             ("Stop ignoring" if ignored else "Ignore", lambda: self.set_ignored(not ignored), True),
             None,
             ("Summary", self.show_summary, one),
@@ -407,8 +550,62 @@ class RecapPanel(QWidget):
         except (RecapError, ValueError, OSError) as e:
             return self.say(str(e))
         if messages.run(d):
+            C.STATE.workspace.confirm_channels(shas)  # (set by a person looking at each channel: confirmed)
             self._settings_changed(shas)
             self.say("Channels set. " + "; ".join(d.said) + ". Run the out-of-date images to count them again.")
+
+    tray = None  # the image window's open images (recap.gui.lightview.ImageTray), when it has them
+
+    def add_to_tray(self) -> None:
+        """The selected images join the open images (to compare, or to switch to) without being opened."""
+        for sha in self.selected_shas():
+            self.tray.add(sha)
+        self.say(f"{len(self.selected_shas())} image(s) added to the open images (above the image).")
+
+    def metadata_table(self) -> None:
+        """Every image's metadata as a table to type or paste into; import from / export to a YAML file."""
+        from recap.gui.dialogs import MetadataGrid
+
+        ws = C.STATE.workspace
+        if ws is None or not ws.has_settings:
+            return self.say("Open a workspace first.")
+        try:
+            d = MetadataGrid(ws, None, self)
+        except (RecapError, ValueError, OSError) as e:
+            return self.say(str(e))
+        if messages.run(d):
+            self._settings_changed([])
+            self.say("Metadata saved. Every result stays up to date.")
+
+    def set_metadata(self) -> None:
+        from recap.gui.dialogs import MetadataDialog
+
+        shas = self.selected_shas()
+        if not shas:
+            return self.say("Select images in the table first.")
+        try:
+            d = MetadataDialog(C.STATE.workspace, shas, self)
+        except (RecapError, ValueError, OSError) as e:
+            return self.say(str(e))
+        if messages.run(d):
+            self._settings_changed(shas)
+            self.say("Metadata saved. " + "; ".join(d.said) + ". Every result stays up to date.")
+
+    def metadata_from_phone(self) -> None:
+        """Show a QR code for the phone app; what it sends becomes the selected images' metadata, once accepted."""
+        from recap.gui.phone import PhoneLinkDialog
+
+        shas = self.selected_shas()
+        if not shas:
+            return self.say("Select images in the table first.")
+        try:
+            d = PhoneLinkDialog(C.STATE.workspace, shas, self)
+        except (RecapError, ValueError, OSError) as e:
+            return self.say(str(e))
+        messages.run(d)
+        if d.applied:
+            self._settings_changed(shas)
+            self.say("Metadata from the phone saved. " + "; ".join(d.said) + ". Every result stays up to date.")
 
     def _settings_changed(self, shas: list[str]) -> None:
         self.refresh()
@@ -444,7 +641,7 @@ class RecapPanel(QWidget):
         if C.STATE.sha in shas:
             self.viewer.layers.clear()
             C.STATE.sha = None
-            for fn in C.STATE.on_open:
+            for fn in list(C.STATE.on_open):
                 fn(None)
         try:
             dest = ws.delete_images(shas)
@@ -457,7 +654,8 @@ class RecapPanel(QWidget):
 
     def selected_shas(self) -> list[str]:
         rows = sorted({i.row() for i in self.table.selectedItems()})
-        return [self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in rows]
+        shas = [self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in rows]
+        return [s for s in shas if s]  # (not a group's heading)
 
     def selected_sha(self) -> str | None:
         shas = self.selected_shas()
@@ -503,7 +701,7 @@ class RecapPanel(QWidget):
         if camera is not None:
             cam.center, cam.zoom = camera
         C.STATE.sha = sha
-        for fn in C.STATE.on_open:
+        for fn in list(C.STATE.on_open):
             fn(sha)
         self.guided.resolved = None  # load again when Guided mode is shown
         if self.mode == "guided":
@@ -615,7 +813,7 @@ class RecapPanel(QWidget):
         done = [d for d in result.images if "n_nuclei" in d]
         errors = [d for d in result.images if "error" in d]
         self.refresh()
-        C.STATE.changed()  # (e.g. the Measure tab: an image that was not counted now is)
+        C.STATE.changed()  # (e.g. the analysis's window: an image that was not counted now is)
         if C.STATE.sha and any(Path(d["image"]).resolve() == C.STATE.workspace.image_path(C.STATE.sha).resolve()
                                for d in done):  # fmt: skip
             self.open_image(C.STATE.sha, keep_view=True)  # show the new outlines
@@ -661,7 +859,7 @@ class RecapPanel(QWidget):
         if res is not None:
             self.refresh()
             C.STATE.changed()
-            self.say(res.message() + " Press Run out-of-date to process them.")
+            self.say(res.message() + " Open one and count it (step 5 Run).")
 
     def show_summary(self) -> None:
         from recap.gui.dialogs import SummaryDialog
@@ -740,7 +938,7 @@ class RecapPanel(QWidget):
         except (RecapError, ConfigError) as e:
             return self.say(f"Not imported: {e}")
         self.say(f"{Path(path).name} is now this workspace's settings. Images whose settings changed are "
-                 "out of date: Run out-of-date. " + " ".join(res.notes))  # fmt: skip
+                 "out of date: count them again (step 5 Run). " + " ".join(res.notes))  # fmt: skip
         C.STATE.changed()
         if C.STATE.sha:
             self.guided.load(C.STATE.sha, force=True)
@@ -769,7 +967,7 @@ class RecapPanel(QWidget):
             return self.say(f"Not imported: {e}")
         self.refresh()
         self.say(f"{'Imported' if added else 'Already there'}: {mc.nuclei} nuclei"
-                 + (f", {mc.infected} VRC+" if mc.infected is not None else "") + ". " + " ".join(notes))  # fmt: skip
+                 + (f", {mc.icp8_pos} ICP8+" if mc.icp8_pos is not None else "") + ". " + " ".join(notes))  # fmt: skip
 
     def make_report(self) -> None:
         ws = C.STATE.workspace
@@ -840,7 +1038,7 @@ class RecapPanel(QWidget):
             if out.status != "done":
                 return self.say(f"{image}: not imported ({out.status}).")
             mc = out.count
-            self.say(f"Imported from Fiji: {mc.nuclei} nuclei ({mc.infected} VRC+) by {mc.counted_by}.")
+            self.say(f"Imported from Fiji: {mc.nuclei} nuclei ({mc.icp8_pos} ICP8+) by {mc.counted_by}.")
 
         C.run_in_background(lambda: count_in_fiji(ws, sha, self._fiji, name, self.asker.yesno), done,
                             lambda e: self.say(f"Fiji: {e}"))  # fmt: skip
@@ -888,9 +1086,9 @@ class ManualPage(QWidget):
         save.clicked.connect(self.save_count)
         row.addWidget(save)
         b_lay.addLayout(row)
-        tip = QLabel("Here: press VRC- or VRC+, then click nuclei (to remove one: napari's select tool, click it, "
+        tip = QLabel("Here: press ICP8- or ICP8+, then click nuclei (to remove one: napari's select tool, click it, "
                      "Backspace). "
-                     "In Fiji: counter 0 = VRC-, counter 1 = VRC+ (double-click the Multi-point tool to "
+                     "In Fiji: counter 0 = ICP8-, counter 1 = ICP8+ (double-click the Multi-point tool to "
                      "switch); press 'Done counting' when finished.")  # fmt: skip
         tip.setWordWrap(True)
         tip.setStyleSheet("color: gray")
@@ -955,7 +1153,7 @@ class ManualPage(QWidget):
             self.viewer.add_points(np.empty((0, 2)), name=name, face_color=colour, size=8)
         self.counter_buttons[0].setChecked(True)
         self.choose_counter(0)
-        self.panel.say("Click the VRC- nuclei; press VRC+ to mark infected ones. Then Save count.")
+        self.panel.say("Click the ICP8- nuclei; press ICP8+ to mark infected ones. Then Save count.")
 
     def choose_counter(self, c: int) -> None:
         name = COUNT_LAYERS[c][0]
@@ -986,7 +1184,7 @@ class ManualPage(QWidget):
             return
         mc = save_count(C.STATE.workspace, sha, pts, name, "napari")
         self.panel.refresh()
-        self.panel.say(f"Saved: {mc.nuclei} nuclei ({mc.infected} VRC+) by {mc.counted_by}.")
+        self.panel.say(f"Saved: {mc.nuclei} nuclei ({mc.icp8_pos} ICP8+) by {mc.counted_by}.")
 
     # ---- outlines -----------------------------------------------------------------------------------
     def mask_layer(self):
@@ -995,7 +1193,7 @@ class ManualPage(QWidget):
     def tool(self, mode: str) -> None:
         layer = self.mask_layer()
         if layer is None:
-            return self.panel.say("No outlines for this image yet: run it first (Run selected).")
+            return self.panel.say("No outlines for this image yet: run it first (step 5 Run).")
         if mode == "new":
             layer.selected_label = int(np.asarray(layer.data).max()) + 1
             mode = "paint"

@@ -25,7 +25,7 @@ the **Workspace** list remembers recent ones.
 2. **Filter**: all images, or only those out of date or not run, not counted by hand, without a
    corrected mask, or ignored.
 3. **The table**: one row per image: its batch, the count of the active counting method (recap's
-   own unless you chose another: top bar > Method, US-47; VRC+ in brackets), its *state* for that
+   own unless you chose another: top bar > Method, US-47; ICP8+ in brackets), its *state* for that
    method, the latest manual count and who made the counts, how many manual counts it has,
    corrected masks, own settings, QC flags. Double-click a row
    to open the image; Ctrl/Shift-click to select several; right-click for the row's menu (below).

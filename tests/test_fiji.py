@@ -154,7 +154,7 @@ def test_fiji_session_import_skip_cancel(session, tmp_path, monkeypatch):
     img = _image(tmp_path)
     first = session.count(img, "a.tif", poll=0.05)
     assert first.status == "import" and first.points == [(10.0, 12.0, 0), (30.5, 40.0, 1)]
-    assert (first.nuclei, first.infected) == (2, 1)
+    assert (first.nuclei, first.icp8_pos) == (2, 1)
     assert session.count(img, "b.tif", poll=0.05).status == "skip"
     assert session.count(img, "c.tif", poll=0.05).status == "cancel"
 
@@ -165,7 +165,7 @@ def test_fiji_closed_mid_count_asks_to_keep_points(session, tmp_path, monkeypatc
     assert res.status == "closed" and res.nuclei == 3
     asked = []
     ans = fijicount.answer(res, True, lambda q: asked.append(q) or True)
-    assert ans == ("done", res.points, 3, 2) and "VRC+: 2" in asked[0]
+    assert ans == ("done", res.points, 3, 2) and "ICP8+: 2" in asked[0]
     assert fijicount.answer(res, True, lambda q: False) == ("skip",)
 
 
@@ -209,7 +209,7 @@ def test_count_command_stores_in_workspace(synth_dir, monkeypatch):
     assert run_cli("count", *imgs).exit_code == 1  # no workspace yet
     make_ws(synth_dir)
     res = run_cli("count", *imgs, "--by", "ana", "--remember")
-    assert res.exit_code == 0 and "2 count(s) added" in res.output and "Counter 0 = VRC-" in res.output
+    assert res.exit_code == 0 and "2 count(s) added" in res.output and "Counter 0 = ICP8-" in res.output
     assert calls == ["img1_for_counting.tif", "img2_for_counting.tif"]  # recap's adjusted view
     from recap.counts import default_counter_name
     from recap.workspace import Workspace
@@ -218,5 +218,5 @@ def test_count_command_stores_in_workspace(synth_dir, monkeypatch):
     assert run_cli("count", img(synth_dir, "img1.tif"), "--original").exit_code == 0  # (now in raw/unbatched/)
     assert calls[-1] == "img1.tif"
     counts = Workspace(synth_dir).counts()  # (the same image by the same person in the same second: kept once)
-    assert {(c.nuclei, c.infected, c.counted_by, c.tool) for c in counts} == {(2, 1, "ana", "fiji")}
+    assert {(c.nuclei, c.icp8_pos, c.counted_by, c.tool) for c in counts} == {(2, 1, "ana", "fiji")}
     assert len(counts) >= 2

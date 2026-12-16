@@ -2,7 +2,7 @@
 stay short, people can use the same functions in their own notebooks, and it is all tested.
 
     find_workspace(given, notebook_dir)   the workspace a notebook works on
-    images(ws, method)                    one row per image: batch, state, counts, % VRC+, manual counts
+    images(ws, method)                    one row per image: batch, state, counts, % ICP8+, manual counts
     saved_analyses(ws)                    every analysis result saved in the workspace (module, analysis,
                                           source, image, files)
     load_analysis(ws, module, analysis)   those results pooled: (numbers per image, table rows of all
@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from recap.compat import modern_keys, read_table
 from recap.errors import RecapError
 
 
@@ -50,14 +51,39 @@ def images(ws, method: str | None = None) -> pd.DataFrame:
     rows = ws.status(method)
     df = pd.DataFrame(rows)
     if df.empty:
-        return pd.DataFrame(columns=["name", "batch", "state", "n_nuclei", "n_infected", "pct_vrc_pos",
+        return pd.DataFrame(columns=["name", "batch", "state", "n_nuclei", "n_icp8_pos", "pct_icp8_pos",
                                      "manual_counts", "manual_nuclei", "sha256"])  # fmt: skip
     df["batch"] = df["batch"].fillna("(none)")
     n = pd.to_numeric(df.get("n_nuclei"), errors="coerce")
-    df["pct_vrc_pos"] = (100 * pd.to_numeric(df.get("n_infected"), errors="coerce") / n.where(n > 0)).round(2)
-    keep = ["name", "batch", "stains", "state", "n_nuclei", "n_infected", "pct_vrc_pos", "manual_counts",
+    df["pct_icp8_pos"] = (100 * pd.to_numeric(df.get("n_icp8_pos"), errors="coerce") / n.where(n > 0)).round(2)
+    fields = ws.metadata_fields()
+    meta = df["metadata"] if "metadata" in df.columns else pd.Series([{}] * len(df))
+    for f in fields:  # one column per metadata field (viral_strain, moi...); empty where an image has none
+        if f not in df.columns:
+            df[f] = [(m or {}).get(f) for m in meta]
+    keep = ["name", "batch", "stains", *fields, "state", "n_nuclei", "n_icp8_pos", "pct_icp8_pos", "manual_counts",
             "manual_nuclei", "counted_by", "qc_flags", "sha256"]  # fmt: skip
-    return df[[c for c in keep if c in df.columns]]
+    return df[[c for c in dict.fromkeys(keep) if c in df.columns]]
+
+
+def metadata(ws) -> pd.DataFrame:
+    """One row per image with its metadata fields as columns (image, batch, then the fields): what the
+    lab recorded about it (strain, MOI, age...). Join it to any table by image."""
+    rows = [r for r in ws.status() if r["state"] != "ignored"]
+    fields = ws.metadata_fields()
+    return pd.DataFrame(
+        [{"image": r["name"], "batch": r.get("batch") or "(none)"}
+         | {f: (r.get("metadata") or {}).get(f) for f in fields}
+         for r in rows],
+        columns=["image", "batch", *fields],
+    )  # fmt: skip
+
+
+def metadata_columns(ws) -> dict[str, str]:
+    """{field: meaning} for the workspace's metadata fields (for explain())."""
+    from recap.config import METADATA_SUGGESTED
+
+    return {f: METADATA_SUGGESTED.get(f, "Metadata the lab entered for the image.") for f in ws.metadata_fields()}
 
 
 def saved_analyses(ws, module: str | None = None, analysis: str | None = None) -> pd.DataFrame:
@@ -79,7 +105,7 @@ def load_analysis(ws, module: str, analysis: str, source: str | None = None) -> 
     """An analysis's saved results across the workspace: (numbers, table).
 
     numbers  one row per image: image, batch, source, state and why (current, or out of date and why),
-             the analysis's numbers, its params (as JSON)
+             its metadata fields (as now; viral_strain, moi...), the analysis's numbers, its params (as JSON)
     table    every image's table rows, with image, batch and source columns first
     source   only results from this source ("corrected" or a counting method); default: all
     """
@@ -87,13 +113,15 @@ def load_analysis(ws, module: str, analysis: str, source: str | None = None) -> 
     if source:
         saved = saved[saved.source == source]
     nums, tables = [], []
+    now = {r["name"]: r.get("metadata") or {} for r in ws.status()}  # (metadata as it is now, by image)
     for s in saved.itertuples():
         rec = json.loads(Path(s.json).read_text(encoding="utf-8"))
         nums.append({"image": s.image, "batch": s.batch, "source": s.source, "state": s.state, "why": s.why}
-                    | (rec.get("numbers") or {})
+                    | {k: v for k, v in (now.get(s.image) or rec.get("metadata") or {}).items()}
+                    | modern_keys(rec.get("numbers") or {})  # (saved before 5.10: under today's names)
                     | {"params": json.dumps(rec.get("params") or {}, sort_keys=True)})  # fmt: skip
         if s.csv is not None:
-            t = pd.read_csv(s.csv)
+            t = read_table(s.csv)
             t.insert(0, "source", s.source)
             t.insert(0, "batch", s.batch)
             t.insert(0, "image", s.image)
@@ -115,7 +143,12 @@ def dictionary(ws, module: str, analysis: str, table=None, numbers=None) -> pd.D
         raise RecapError(f"no analysis {module}/{analysis} in this workspace")
     cols = list(table.columns) if table is not None else list(fn.columns)
     nums = list(numbers.columns) if numbers is not None else list(fn.numbers)
-    return pd.DataFrame(fn.dictionary(cols, nums), columns=["table", "column", "label", "unit", "meaning"])
+    rows = fn.dictionary(cols, nums)
+    meta = metadata_columns(ws)
+    for r in rows:  # (metadata fields load_analysis adds to the numbers)
+        if not r["meaning"] and r["column"] in meta and r["column"] not in fn.numbers:
+            r["meaning"] = "Metadata: " + meta[r["column"]]
+    return pd.DataFrame(rows, columns=["table", "column", "label", "unit", "meaning"])
 
 
 IMAGES_COLUMNS = {
@@ -124,8 +157,8 @@ IMAGES_COLUMNS = {
     "stains": "The stains its channels are known to hold (from its channel settings).",
     "state": "up to date, out of date (settings or counting module changed since it was counted), not run, or ignored.",
     "n_nuclei": "Nuclei counted by the counting method.",
-    "n_infected": "Nuclei called infected (VRC+).",
-    "pct_vrc_pos": "VRC+ nuclei as a percentage of all nuclei.",
+    "n_icp8_pos": "Nuclei called infected (ICP8+).",
+    "pct_icp8_pos": "ICP8+ nuclei as a percentage of all nuclei.",
     "manual_counts": "How many manual counts the image has.",
     "manual_nuclei": "Nuclei in its latest manual count.",
     "counted_by": "Who counted it by hand.",
@@ -277,7 +310,7 @@ def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:
 
 def not_ready(ws, module: str, analysis: str, names: list[str] | None = None) -> str:
     """Markdown saying which images an analysis cannot run on yet and what to do first (e.g. "3
-    images are not counted yet: run the VRC counting first"), or "" when every image is ready."""
+    images are not counted yet: run the counting first"), or "" when every image is ready."""
     from recap.modules.manager import ModuleManager
 
     rows = ws.status()
@@ -303,7 +336,7 @@ def not_ready(ws, module: str, analysis: str, names: list[str] | None = None) ->
 
 def group_overlay(ctx, table: pd.DataFrame | None) -> dict:
     """Any module's analysis whose table has `label` and `group` columns (e.g. npc-neurons: "NPC
-    VRC+", ...): one mask of the image's nuclei per group, for drawing like overlay()."""
+    ICP8+", ...): one mask of the image's nuclei per group, for drawing like overlay()."""
     out: dict = {"masks": [], "points": None}
     if table is None or not {"label", "group"} <= set(table.columns) or ctx.labels is None:
         return out
