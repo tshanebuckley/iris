@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 from qtpy.QtCore import Qt, QTimer, Signal
 from qtpy.QtWidgets import (
     QCheckBox,
@@ -60,20 +61,20 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("input.vrc_channel", "ICP8 channel", "int", 0, 15, 1),
         Param("input.neuron_channel", "Marker channel", "int", 0, 15, 1, nullable=True),
     ]),
-    ("1. Recovery (combined DAPI / ICP8 image)", [
+    ("Recovery (combined DAPI / ICP8 image)", [
         Param("normalization.vrc_weight", "ICP8 weight", "float", 0.1, 3.0, 0.05),
         Param("normalization.vrc_range", "ICP8 range (min, max)", "range", 0, 65535, 1, nullable=True),
     ]),
-    ("2. Segmentation", [
+    ("Segmentation", [
         Param("segmentation.method", "Model", "choice", choices=("stardist", "cellpose", "classical")),
         Param("segmentation.prob_thresh", "StarDist threshold", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.nms_thresh", "StarDist overlap", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.diameter", "Nucleus diameter (px)", "float", 5, 200, 1),
     ]),
-    ("3. Fragments", [
+    ("Fragments", [
         Param("segmentation.fragment_merge", "Merge fragments", "choice", choices=("off", "shape", "shape_vrc")),
     ]),
-    ("4. Filters", [
+    ("Filters", [
         Param("filters.min_focus", "Min focus", "float", 0.0, 2.0, 0.05, nullable=True),
         Param("filters.min_circularity", "Min roundness", "float", 0.05, 1.0, 0.05, nullable=True),
         Param("filters.min_area", "Min area (px)", "int", 1, 100000, 10, nullable=True),
@@ -81,9 +82,14 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("filters.exclude_border", "Exclude clipped border nuclei", "bool"),
         Param("filters.border_max_missing", "Border: max missing", "float", 0.0, 0.9, 0.05, nullable=True),
     ]),
-    ("5. Infection call", [
+    ("ICP8 call", [
         Param("measurement.vrc_threshold", "ICP8+ pixel threshold", "float", 0.0, 1.0, 0.025),
         Param("measurement.infected_fraction", "ICP8+ area fraction", "float", 0.0, 1.0, 0.01),
+    ]),
+    ("VRC mask", [
+        Param("measurement.vrc_level", "VRC brightness", "float", 0.0, 1.0, 0.025),
+        Param("measurement.vrc_sigma", "VRC smoothing (px)", "float", 0.0, 10.0, 0.5),
+        Param("measurement.vrc_min_fraction", "VRC min share of nucleus", "float", 0.0, 1.0, 0.01),
     ]),
 ]  # fmt: skip
 HELP = {  # tooltips: what each setting does, in plain words
@@ -121,8 +127,19 @@ HELP = {  # tooltips: what each setting does, in plain words
     ),
     "measurement.vrc_threshold": ("ICP8 brightness (0 to 1) that counts as viral replication in a pixel."),
     "measurement.infected_fraction": ("Share of a nucleus that must be above the pixel threshold to call it ICP8+."),
+    "measurement.vrc_level": (
+        "How bright (0 to 1, after smoothing) ICP8 must be to be part of a replication compartment. Raise it "
+        "when puncta are outlined as VRCs; lower it when clear compartments are missed."
+    ),
+    "measurement.vrc_sigma": (
+        "How much ICP8 is smoothed before looking for a VRC: a compartment stays bright, scattered puncta fade."
+    ),
+    "measurement.vrc_min_fraction": ("The smallest VRC, as a share of its nucleus (0.12 = 12%)."),
 }
 GUIDED_KEYS = [p.key for _, ps in STEPS for p in ps]
+CHANNELS_GROUP = "0. Channels (which stain is in which channel)"  # (set in the Channels step, not shown here)
+ADVANCED = ("Recovery (combined DAPI / ICP8 image)", "Fragments", "Filters")  # shown on request
+PREVIEW_VRC = "preview: VRC"
 PREVIEW_LAYERS = ("preview: ICP8+", "preview: ICP8-", "preview: excluded")
 PREVIEW_COLOURS = ("magenta", "cyan", "gray")  # one colour per layer, so ICP8+ and ICP8- read apart
 
@@ -225,6 +242,8 @@ class GuidedPage(QWidget):
 
     saved = Signal(str, str)  # (sha of the image whose settings were saved, what was saved)
     channels_changed = Signal(str)  # (sha): the image's channels were saved differently: show them again
+    preview_changed = Signal()  # the image shows the preview now, or the saved masks again
+    edited = Signal()  # a setting was changed or changed back
 
     def __init__(self, viewer):
         super().__init__()
@@ -237,18 +256,21 @@ class GuidedPage(QWidget):
         self.busy = self.dirty = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.title = QLabel("Open an image (double-click it in the table).")
+        self.title = QLabel("")  # (kept for messages when an image's settings cannot be read)
         self.title.setWordWrap(True)
+        self.title.hide()
         lay.addWidget(self.title)
         inner = QWidget()
         inner_lay = QVBoxLayout(inner)
         self.rows: dict[str, _ParamRow] = {}
         self.labels: dict[str, QLabel] = {}
+        self.groups: dict[str, QGroupBox] = {}
         for step, params in STEPS:
             box = QGroupBox(step)
             form = QFormLayout(box)
             for p in params:
                 row = _ParamRow(p)
+                row.source.hide()  # (where a value comes from is not a choice in the app any more)
                 row.changed.connect(self.schedule)
                 row.changed.connect(self.show_changes)
                 self.rows[p.key] = row
@@ -256,7 +278,14 @@ class GuidedPage(QWidget):
                 self.labels[p.key] = label
                 label.setToolTip(HELP.get(p.key, ""))
                 form.addRow(label, row)
+            self.groups[step] = box
             inner_lay.addWidget(box)
+        self.advanced = QCheckBox("More settings (recovery, fragments, filters)")
+        self.advanced.setToolTip("Settings that rarely need changing")
+        self.advanced.toggled.connect(self._show_groups)
+        inner_lay.addWidget(self.advanced)
+        inner_lay.addStretch()
+        self._show_groups()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)  # (a narrow window)
@@ -266,36 +295,20 @@ class GuidedPage(QWidget):
         self.readout = QLabel("")
         self.readout.setWordWrap(True)
         lay.addWidget(self.readout)
-        self.changes = QLabel("")  # what is changed and not saved, and what that means
-        self.changes.setWordWrap(True)
-        lay.addWidget(self.changes)
-        save_row = QHBoxLayout()
+        # (the widgets the saving code works with; the app saves through save_default and shows none of them)
+        self.changes, self.explain = QLabel(""), QLabel("")
         self.level = QComboBox()
-        self.level.currentIndexChanged.connect(self._explain)
-        save_row.addWidget(QLabel("Save to:"))
-        save_row.addWidget(self.level, 1)
-        self.save_btn = QPushButton("Save")
-        self.save_btn.clicked.connect(self.save)
-        self.undo_btn = QPushButton("Undo changes")
-        self.undo_btn.setToolTip("Back to the saved settings of this image")
-        self.undo_btn.clicked.connect(self.discard)
-        save_row.addWidget(self.save_btn)
-        save_row.addWidget(self.undo_btn)
-        lay.addLayout(save_row)
-        self.explain = QLabel("")
-        self.explain.setWordWrap(True)
-        self.explain.setStyleSheet("color: gray")
-        lay.addWidget(self.explain)
-        self.clear_btn = QPushButton("Clear this image's own settings")
-        self.clear_btn.setToolTip(
-            "Remove everything saved for this image only: its batch's and the workspace's values apply"
-        )
-        self.clear_btn.clicked.connect(self.clear_image)
-        lay.addWidget(self.clear_btn)
+        self.save_btn, self.undo_btn, self.clear_btn = QPushButton("Save"), QPushButton("Undo"), QPushButton("Clear")
+        self.has_run = False  # the open image has saved masks: shown until a setting is changed
+        self.previewing = False  # the preview layers are what the image shows
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(300)  # wait until the value stops changing
         self.timer.timeout.connect(self.refresh)
+
+    def _show_groups(self, *_) -> None:
+        for name, box in self.groups.items():
+            box.setVisible(name != CHANNELS_GROUP and (name not in ADVANCED or self.advanced.isChecked()))
 
     # ---- loading -----------------------------------------------------------------------------------
     def load(self, sha: str | None, force: bool = False) -> None:
@@ -336,19 +349,16 @@ class GuidedPage(QWidget):
         self.level.addItem("this image", "image")
         self.level.setCurrentIndex(1 if batch else 0)
         self.level.blockSignals(False)
-        self._explain()
-        self.clear_btn.setEnabled(bool(ws.level_settings("image", sha)))
+        try:
+            self.has_run = any(m is not None for m in ws.latest_masks(sha)[:2])  # (corrected, or a run's)
+        except (RecapError, ValueError, OSError):
+            self.has_run = False
         self.title.setText(
             f"<b>{path.name}</b>" + (f"  batch: {batch}" if batch else "  (no batch: select images, then Set batch)")
             + (f"<br>own settings: {self.resolved.reason}" if self.resolved.reason else "")
         )  # fmt: skip
         self.show_changes()
         self.schedule()
-
-    def _explain(self, *_) -> None:
-        level = self.level.currentData() or "workspace"
-        batch = self.resolved.batch if self.resolved else ""
-        self.explain.setText(SAVE_HELP[level].format(batch=batch))
 
     def current(self) -> PipelineConfig:
         from recap.levels import set_path
@@ -368,31 +378,11 @@ class GuidedPage(QWidget):
         return [k for k, row in self.rows.items() if row.get() != get_path(saved, k)]
 
     def show_changes(self, *_) -> None:
-        """Mark the changed settings, and say that only saving changes runs and image states."""
+        """Mark the settings changed here and not yet run."""
         changes = set(self.unsaved())
-        for key, row in self.rows.items():
-            changed = key in changes
-            self.labels[key].setStyleSheet("color: #e8a33d; font-weight: bold" if changed else "")
-            source = getattr(row, "source_full", "workspace")
-            row.source.setText("changed" if changed else SHORT_SOURCE.get(source.split(":")[0], source))
-            row.source.setStyleSheet("color: #e8a33d" if changed else "color: gray")
-            row.source.setToolTip(f"not saved; the saved value comes from {source}" if changed
-                                  else f"value comes from: {source}")  # fmt: skip
-        n = len(changes)
-        if self.resolved is None:
-            self.changes.setText("")
-        elif n:
-            names = ", ".join(self.labels[k].text() for k in self.rows if k in changes)
-            self.changes.setText(
-                f"<span style='color:#e8a33d'><b>{n} unsaved change(s)</b>: {names}.</span> The preview "
-                "shows them; runs, counts and the images' states use only saved settings until you Save."
-            )
-        else:
-            self.changes.setText("<span style='color:gray'>No unsaved changes: these are the saved settings. "
-                                 "Images change state (out of date) only when settings are saved.</span>")  # fmt: skip
-        self.save_btn.setText(f"Save {n} change(s)" if n else "Save")
-        self.save_btn.setEnabled(bool(n))
-        self.undo_btn.setEnabled(bool(n))
+        for key in self.rows:
+            self.labels[key].setStyleSheet("color: #e8a33d; font-weight: bold" if key in changes else "")
+        self.edited.emit()
 
     def discard(self) -> None:
         """Back to the saved settings: the rows and the preview."""
@@ -431,6 +421,12 @@ class GuidedPage(QWidget):
         if self.busy:
             self.dirty = True  # run again when the current update finishes
             return
+        if self.has_run and not self.unsaved():  # nothing changed since it was run: its saved masks are shown
+            if self.previewing:
+                self.previewing = False
+                self.preview_changed.emit()
+            self.readout.setText("")
+            return
         try:
             cfg = self.current()
             recovered = self.session.recovered(cfg)
@@ -440,7 +436,11 @@ class GuidedPage(QWidget):
         self._show_image("recovered (DAPI + ICP8)", recovered)  # instant
         slow = self.session.needs_segmentation(cfg)
         self.busy = True
-        self.readout.setText("Segmenting..." if slow else "Updating...")
+        model = cfg.segmentation.method
+        wait = {"stardist": "Segmenting... (the first time loads the model: up to a minute)",
+                "cellpose": "Segmenting with Cellpose... (minutes without a GPU; its first use downloads the "
+                            "model, about 1.2 GB)"}.get(model, "Segmenting...")  # fmt: skip
+        self.readout.setText(wait if slow else "Updating...")
         C.run_in_background(lambda: self.session.update(cfg), self.shown, self.failed)
 
     def shown(self, pv) -> None:
@@ -457,13 +457,22 @@ class GuidedPage(QWidget):
                 layer.contour = 2
                 colour = PREVIEW_COLOURS[PREVIEW_LAYERS.index(name)]
                 layer.colormap = DirectLabelColormap(color_dict={None: colour, 0: "transparent"})
+        vrc = pv.result.vrc_labels
+        if vrc is not None:
+            if PREVIEW_VRC in self.viewer.layers:
+                self.viewer.layers[PREVIEW_VRC].data = vrc
+            else:
+                from recap.gui.channelview import one_colour
+
+                one_colour(self.viewer.add_labels(vrc, name=PREVIEW_VRC, opacity=0.45), "orange")
+        if not self.previewing:
+            self.previewing = True
+            self.preview_changed.emit()
         c = pv.counts
         excl = ", ".join(f"{k} {v}" for k, v in c["excluded"].items()) or "none"
-        self.readout.setText(
-            f"<b>{c['nuclei']} nuclei</b>, {c['icp8_pos']} ICP8+ ({c['pct_icp8_pos']}%) "
-            f"<span style='color:magenta'>ICP8+</span> / <span style='color:#00bcd4'>ICP8-</span>; "
-            f"excluded: {excl}; fragments merged: {c['fragment_merges']}"
-        )
+        n_vrc = len(set(np.unique(vrc)) - {0}) if vrc is not None else 0
+        self.readout.setText(f"Preview: <b>{c['nuclei']} nuclei</b>, {c['icp8_pos']} ICP8+ ({c['pct_icp8_pos']}%), "
+                             f"{n_vrc} VRC+ · excluded: {excl}")  # fmt: skip
         if self.dirty:
             self.dirty = False
             self.refresh()
@@ -493,15 +502,14 @@ class GuidedPage(QWidget):
             if not ok or not reason.strip():
                 self.readout.setText("Not saved: an image's own settings need a reason.")
                 return False
-        stale_before = _out_of_date(ws)
         try:
             held, shadowed = ws.save_effective(level, self.sha, self.current(), GUIDED_KEYS, reason)
         except (RecapError, ValueError) as e:
             self.readout.setText(f"Not saved: {e}")
             return False
-        msg = f"Saved to {self.level.currentText()}: {len(held)} value(s)." + _newly_stale(ws, stale_before)
+        msg = f"Settings kept as the default ({self.level.currentText()}): {len(held)} value(s)."
         if shadowed:
-            msg += f" This image's own or batch settings still set {', '.join(shadowed)}."
+            msg += f" This image's own settings still set {', '.join(shadowed)}."
         before = self.resolved.cfg.input
         self.load(self.sha, force=True)
         self.saved.emit(self.sha, msg)
@@ -512,26 +520,19 @@ class GuidedPage(QWidget):
             self.channels_changed.emit(self.sha)
         return True
 
+    def save_default(self) -> bool:
+        """Save the changes as the default for the images stained like this one: its batch's settings,
+        or the workspace's when it is in no batch."""
+        i = self.level.findData("batch")
+        self.level.setCurrentIndex(i if i >= 0 else self.level.findData("workspace"))
+        return self.save()
+
     def clear_image(self) -> None:
         ws = C.STATE.workspace
         if self.sha is None:
             return
         if messages.question(self, "recap", "Remove this image's own settings?") != QMessageBox.StandardButton.Yes:
             return
-        stale_before = _out_of_date(ws)
         ws.set_level_settings("image", self.sha, {})
         self.load(self.sha, force=True)
-        self.saved.emit(self.sha, "This image's own settings were removed." + _newly_stale(ws, stale_before))
-
-
-def _out_of_date(ws) -> set[str]:
-    return {r["sha256"] for r in ws.status() if r["state"] == "out of date"}
-
-
-def _newly_stale(ws, before: set[str]) -> str:
-    """' 3 image(s) are now out of date: ...' (or '' if saving changed no image's state)."""
-    new = _out_of_date(ws) - before
-    if not new:
-        return ""
-    return (f" {len(new)} image(s) are now out of date (their counts were made with the old settings): "
-            "Count them again one by one (step 5 Run).")  # fmt: skip
+        self.saved.emit(self.sha, "This image's own settings were removed.")

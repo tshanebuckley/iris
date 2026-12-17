@@ -129,6 +129,8 @@ class MaskRow(SQLModel, table=True):
     vrc_path: str | None = None  # the VRC mask saved with it (a person's VRCs decide outright); None: recap's
     approved_by: str | None = None  # None: a draft (kept, shown in the editor, not used by analyses)
     approved_at: str | None = None
+    # what it says once approved: {"nuclei", "icp8_pos", "vrc"} (None: not worked out yet)
+    counts: dict | None = Field(default=None, sa_column=Column(JSON))
 
 
 class ReviewRow(SQLModel, table=True):

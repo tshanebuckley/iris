@@ -28,8 +28,7 @@ NO_OPENGL = (
 
 
 def add_layers(viewer, view: ImageView) -> None:
-    """Channels as additive colour layers; the excluded nuclei (hidden); the latest manual count
-    (hidden); and the mask (editable, selected so napari's paint / erase / fill tools work at once)."""
+    """Channels as additive colour layers; the excluded nuclei (hidden); the VRC mask and the nucleus mask."""
     from recap.gui.channelview import EXCLUDED, colour_by_class, one_colour
 
     for name, (data, colormap) in view.channels.items():
@@ -38,11 +37,6 @@ def add_layers(viewer, view: ImageView) -> None:
         viewer.add_image(data, name=name, colormap=colormap, blending="additive", contrast_limits=limits)
     if view.excluded is not None:
         one_colour(viewer.add_labels(view.excluded, name="excluded nuclei", opacity=0.5, visible=False), EXCLUDED)
-    for c, colour in ((0, "deepskyblue"), (1, "orange")):
-        pts = [(y, x) for x, y, k in view.points if k == c]
-        if pts:
-            viewer.add_points(np.array(pts), name=f"last count: ICP8{'+' if c else '-'}", face_color=colour,
-                              size=8, visible=False)  # fmt: skip
     if view.labels is not None:
         if view.vrc is not None and view.vrc.shape == view.labels.shape:
             from recap.gui.channelview import one_colour
@@ -188,22 +182,8 @@ def finish(code: int = 0) -> None:
         os._exit(code)
 
 
-def dock_main(viewer, main) -> None:
-    """recap's panels on the right, the recap tab in front."""
-    from recap.gui import panels
-
-    dock = viewer.window.add_dock_widget(main, name="recap", area="right")
-    viewer.window.add_dock_widget(panels.TuningPanel(viewer), name="Tuning", area="right", tabify=True)
-    viewer.window.add_dock_widget(panels.TrainingPanel(viewer), name="Training", area="right", tabify=True)
-    from qtpy.QtCore import QTimer
-
-    dock.setMinimumWidth(460)
-    QTimer.singleShot(0, dock.raise_)  # after napari has shown the tabs (it brings the last one forward)
-
-
-def run(path: Path | None = None, full_napari: bool = False) -> bool:
-    """Start the app on a workspace folder (default: the last one used, else the example workspace):
-    recap's own window, or (full_napari) napari with recap's panels docked.
+def run(path: Path | None = None) -> bool:
+    """Start the app on a workspace folder (default: the last one used, else the example workspace).
     Returns False if it was already running (that window is brought forward). After the window
     closes the process ends (finish)."""
     use_system_gl()
@@ -215,54 +195,32 @@ def run(path: Path | None = None, full_napari: bool = False) -> bool:
         from napari.qt import get_qapp
         from qtpy.QtCore import QTimer
 
-        from recap.gui import common, panels
-
         set_identity(get_qapp())
         if not opengl_works():
             say_no_opengl()
             guard.release()
             finish(1)
 
-        folder = Path(path) if path else next(iter(common.recent_workspaces()), None) or example_workspace()
+        folder = Path(path) if path else next(iter(common_recent()), None) or example_workspace()
         if folder is not None and folder.is_file():  # a settings file or image: its workspace
             from recap.workspace import workspace_root
 
             folder = workspace_root(folder) or folder.parent
-        if not full_napari:
-            from recap.gui.window import open_window, start
+        from recap.gui.window import open_window, start
 
-            app, win = open_window(folder)
-            guard.on_activate = lambda: bring_to_front(win if win.isVisible() or win.home is None else win.home)
-            guard.listen()
-            QTimer.singleShot(0, lambda: start(win, folder))
-            code = app.exec()
-            guard.release()
-            finish(code)
-            return True
-        import napari
-
-        viewer = napari.Viewer(title=TITLE)
-        set_identity()  # (napari's window has napari's logo otherwise)
-        guard.on_activate = lambda: bring_to_front(viewer)
+        app, win = open_window(folder)
+        guard.on_activate = lambda: bring_to_front(win if win.isVisible() or win.home is None else win.home)
         guard.listen()
-        main = panels.RecapPanel(viewer)
-        dock_main(viewer, main)
-
-        def start():
-            if folder is not None:
-                main.open_folder(folder)
-            ws = common.STATE.workspace
-            if ws is not None and ws.has_settings:
-                rows = ws.status()
-                if rows:
-                    main.open_image(rows[0]["sha256"])
-            else:
-                main.say("Open a folder of images: Open... (or New... to make one a workspace).")
-
-        QTimer.singleShot(0, start)  # after the window is shown, so questions appear on top of it
-        napari.run()
+        QTimer.singleShot(0, lambda: start(win, folder))
+        code = app.exec()
         guard.release()
-        finish(0)
+        finish(code)
     finally:
         guard.release()
     return True
+
+
+def common_recent():
+    from recap.gui import common
+
+    return common.recent_workspaces()

@@ -31,9 +31,11 @@ segmentation:
 measurement:
   vrc_threshold: 0.3
   infected_fraction: 0.05
-  vrc_min_area: 6         # px; ICP8+ pieces smaller than this are ignored when looking for a VRC
-  vrc_min_fraction: 0.15  # a VRC: the largest ICP8+ piece covers at least this much of the nucleus ...
-  vrc_dominance: 0.5      # ... and is at least this much of all its ICP8+ pieces (else: puncta, no VRC)
+  vrc_sigma: 2.0          # px; ICP8 is smoothed before looking for a VRC: a compartment stays, puncta fade
+  vrc_level: 0.6          # smoothed ICP8 (0 to 1) at or above which a pixel is compartment-bright
+  vrc_min_area: 20        # px; bright pieces smaller than this are ignored
+  vrc_min_fraction: 0.12  # a VRC: the largest bright piece covers at least this much of the nucleus ...
+  vrc_dominance: 0.5      # ... and is at least this much of all its bright pieces (else: puncta, no VRC)
   neuron_ring_px: 6
   min_fragment_area: 10
 

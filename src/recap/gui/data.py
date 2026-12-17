@@ -103,8 +103,6 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
             view.vrc = vrc_mask(ws, sha, img, cfg, drafts=True)
         except (RecapError, ValueError, OSError, IndexError):
             view.vrc = None
-    if view.labels is None:
-        view.messages.append(f"no outlines for {path.name} yet: run it to make them (step 5 Run)")
     return view
 
 

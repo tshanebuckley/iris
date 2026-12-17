@@ -17,18 +17,28 @@ from recap.segment import drop_small
 log = logging.getLogger(__name__)
 
 
-def vrc_piece(above: np.ndarray, area: int, meas: MeasurementConfig) -> np.ndarray | None:
-    """The VRC among a nucleus's ICP8+ pixels (above: bool, inside the nucleus only; area: the nucleus's),
-    or None. The pieces of at least vrc_min_area pixels are its compartments; the largest is a VRC when
-    it covers at least vrc_min_fraction of the nucleus and is at least vrc_dominance of all of them.
-    Scattered puncta are ICP8 without a VRC."""
-    pieces = measure.label(above)
+def vrc_piece(bright: np.ndarray, nucleus: np.ndarray, meas: MeasurementConfig) -> np.ndarray | None:
+    """The VRC among a nucleus's bright ICP8 (bright: bool, where the smoothed ICP8 is at compartment
+    level; nucleus: bool, the nucleus itself, same shape), or None. A replication compartment is a
+    solid bright domain: thin bridges and specks are opened away, holes are filled, and of the pieces
+    of at least vrc_min_area pixels the largest is the VRC when it covers at least vrc_min_fraction of
+    the nucleus and is at least vrc_dominance of all of them. Scattered puncta are ICP8 without a VRC."""
+    from scipy import ndimage as ndi
+    from skimage import morphology
+
+    cand = bright & nucleus
+    if not cand.any():
+        return None
+    cand = morphology.opening(cand, morphology.disk(1.5))
+    cand = ndi.binary_fill_holes(cand) & nucleus
+    pieces = measure.label(cand)
     sizes = np.bincount(pieces.ravel())[1:]
     kept = sizes[sizes >= meas.vrc_min_area]
     if not len(kept):
         return None
     biggest = int(np.argmax(sizes)) + 1
     a = int(sizes[biggest - 1])
+    area = int(nucleus.sum())
     if a / max(area, 1) < meas.vrc_min_fraction or a / kept.sum() < meas.vrc_dominance:
         return None
     return pieces == biggest
@@ -36,11 +46,15 @@ def vrc_piece(above: np.ndarray, area: int, meas: MeasurementConfig) -> np.ndarr
 
 def find_vrcs(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig) -> np.ndarray:
     """The VRC mask of a nucleus mask: each nucleus's VRC (vrc_piece) carries the nucleus's label, 0
-    elsewhere. vrc_n: the normalised ICP8 the ICP8+ call is made on."""
+    elsewhere. vrc_n: the normalised ICP8 the ICP8+ call is made on. It is smoothed (vrc_sigma) so
+    that a compartment stays bright and puncta fade, then cut at vrc_level (never below the ICP8+
+    pixel threshold)."""
     out = np.zeros(labels.shape, np.int32)
+    sm = filters.gaussian(vrc_n, meas.vrc_sigma, preserve_range=True) if meas.vrc_sigma > 0 else vrc_n
+    bright = sm > max(meas.vrc_threshold, meas.vrc_level)
     for r in measure.regionprops(np.asarray(labels).astype(np.int32)):
         sl, m = r.slice, r.image
-        piece = vrc_piece((vrc_n[sl] > meas.vrc_threshold) & m, int(r.area), meas)
+        piece = vrc_piece(bright[sl], m, meas)
         if piece is not None:
             out[sl][piece] = r.label
     return out

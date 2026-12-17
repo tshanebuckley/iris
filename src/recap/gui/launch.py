@@ -21,18 +21,16 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # (pixi may run commands in a job that ends with it)
 
 
-def detached_command(path: Path | None, napari: bool) -> list[str]:
+def detached_command(path: Path | None) -> list[str]:
     argv = [sys.executable, "-m", "recap", "gui"]
     if path is not None:
         argv.append(str(Path(path).resolve()))
-    if napari:
-        argv.append("--napari")
     return argv + ["--foreground"]
 
 
-def start_detached(path: Path | None, napari: bool = False) -> subprocess.Popen:
+def start_detached(path: Path | None) -> subprocess.Popen:
     """Start `recap gui --foreground` with no console window, outside this terminal's job."""
-    argv = detached_command(path, napari)
+    argv = detached_command(path)
     env = {**os.environ, "RECAP_GUI_CHILD": "1"}
     kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
               cwd=os.getcwd(), close_fds=True)  # fmt: skip

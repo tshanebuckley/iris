@@ -839,9 +839,6 @@ def gui(
             help="A workspace folder (default: the last one used, else the example workspace).",
         ),
     ] = None,
-    napari: Annotated[
-        bool, typer.Option("--napari", help="Full napari with recap's panels docked (all of napari's tools).")
-    ] = False,
     foreground: Annotated[
         bool,
         typer.Option(
@@ -853,16 +850,14 @@ def gui(
 ) -> None:
     """Open the recap desktop app.
 
-    The image with one side panel: Images (workspace, images, runs, batches, adding images),
-    Count (click = ICP8-, Shift+click = ICP8+, right-click = remove), Fix outlines (draw, delete,
-    split, merge) and Settings (step by step with a live preview). --napari opens the full napari
-    with recap's panels instead. Only one copy of the app runs at a time: starting it again
-    brings the open window to the front.
+    Home lists the workspace's images; opening one shows it with its five steps: Image, Channels,
+    Settings (with a preview; Run), Masks (correct, Approve) and Results. Only one copy of the app
+    runs at a time: starting it again brings the open window to the front.
     """
     if sys.platform == "win32" and not foreground and os.environ.get("RECAP_GUI_CHILD") != "1":
         from recap.gui.launch import start_detached
 
-        start_detached(path, napari)
+        start_detached(path)
         typer.echo("recap opens in its own window. Its messages: logs\\recap.log in recap's settings folder.")
         return
     try:
@@ -870,7 +865,7 @@ def gui(
     except ImportError as e:
         _fail(f"The desktop app needs napari and Qt ({e}). They are in both pixi environments: pixi install")
     try:
-        started = run_app(path, full_napari=napari)
+        started = run_app(path)
     except (ConfigError, ValidationError) as e:
         _fail(f"Cannot open the app:\n{e}")
     if not started:

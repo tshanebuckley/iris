@@ -124,7 +124,9 @@ def swatch(colour: str, text: str, kind: str = "line") -> str:
 class ChannelPage(QWidget):
     """Raw image (kind "raw") or Masks (kind "masks") for the image open in the window."""
 
-    def __init__(self, viewer, kind: str, prefix: str | None = None, on_new_window=None):
+    def __init__(self, viewer, kind: str, prefix: str | None = None, on_new_window=None, plain: bool = False):
+        """plain: the channels only (their colour and brightness), without the introduction, the
+        new-window button and the threshold tools: the image window's Channels step."""
         super().__init__()
         self.viewer, self.kind = viewer, kind
         self.prefix = PAGES[kind] if prefix is None else prefix
@@ -145,7 +147,8 @@ class ChannelPage(QWidget):
         )  # fmt: skip
         intro.setWordWrap(True)
         lay.addWidget(intro)
-        if on_new_window is not None:
+        intro.setVisible(not plain)
+        if on_new_window is not None and not plain:
             b = QPushButton("Open in new window")
             b.setToolTip("This view in a window of its own (e.g. on a second screen); it follows the open image")
             b.clicked.connect(on_new_window)
@@ -156,10 +159,9 @@ class ChannelPage(QWidget):
         self.rows: list[dict] = []
         self.note = QLabel("")
         self.note.setWordWrap(True)
-        if kind == "raw":
-            lay.addWidget(self._analysis_box())
-        else:
-            lay.addWidget(self._masks_box())
+        box = self._analysis_box() if kind == "raw" else self._masks_box()
+        box.setVisible(not plain)
+        lay.addWidget(box)
         lay.addWidget(self.note)
         lay.addStretch()
 
@@ -480,7 +482,7 @@ class ChannelPage(QWidget):
             labels, table, source, marks = None, None, "", {}
             self.counts.setText(str(e))
         if labels is None:
-            self.mask_src.setText("No mask yet: run the image first (step 5 Run).")
+            self.mask_src.setText("No mask yet: run the image first.")
             self.counts.setText("")
             return
         if source.startswith("corrected"):

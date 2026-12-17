@@ -179,11 +179,16 @@ def diff(base: PipelineConfig, changed: PipelineConfig, keys: list[str]) -> dict
     return {k: get_path(b, k) for k in keys if get_path(a, k) != get_path(b, k)}
 
 
-NEW_DEFAULTS = {  # settings added after results existed, with the value that changes nothing for those results
-    "measurement.vrc_min_area": 6,
-    "measurement.vrc_min_fraction": 0.15,
-    "measurement.vrc_dominance": 0.5,
-}
+# Settings that shape the VRC mask only. They are no part of a result's fingerprint: the VRC mask is a
+# starting point a person corrects, and changing how it is found makes no count out of date.
+NOT_IN_HASH = (
+    "measurement.vrc_sigma",
+    "measurement.vrc_level",
+    "measurement.vrc_min_area",
+    "measurement.vrc_min_fraction",
+    "measurement.vrc_dominance",
+)
+NEW_DEFAULTS = dict.fromkeys(NOT_IN_HASH)  # (the name other code knows them by)
 
 
 def settings_hash(cfg: PipelineConfig, pipeline: str = "") -> str:
@@ -195,10 +200,9 @@ def settings_hash(cfg: PipelineConfig, pipeline: str = "") -> str:
     d = cfg.model_dump(mode="json")
     d["segmentation"] = cfg.segmentation.resolved().model_dump(mode="json")  # derived values filled in, as run
     keep = {k: dict(d[k]) for k in SECTIONS}
-    for key, default in NEW_DEFAULTS.items():  # (settings newer than existing results: no change while at default)
+    for key in NOT_IN_HASH:
         section, name = key.split(".", 1)
-        if keep[section].get(name) == default:
-            del keep[section][name]
+        keep[section].pop(name, None)
     keep["input"] = {k: d["input"][k] for k in ("dapi_channel", "vrc_channel", "neuron_channel", "exclude_regions")}
     if pipeline:
         keep["pipeline_module"] = pipeline

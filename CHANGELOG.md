@@ -1,5 +1,51 @@
 # Changelog
 
+## 5.11.0 — 2026-12-17
+The app, rebuilt around one image at a time: far less on screen, one button per step, steps that
+lock until the one before is submitted.
+
+- **Home lists the images; the image window works on one.** Home is where you move between images
+  (image, staining, batch, nuclei, ICP8+, step; filter, group, right-click). Opening one brings up
+  the image window on it. The Images tab, the top bar's ten controls, the out-of-date banner and
+  the two lines of text under the image are gone; the image window's top bar is **Home**, the
+  image's name and one **Menu**.
+- **Five steps, strictly in order** (`recap.workflow`): **1 Image** (the raw view; metadata),
+  **2 Channels** (*Confirm channels*), **3 Settings** (*Run*), **4 Masks** (*Approve*),
+  **5 Results**. A step's tab is greyed until the step before it has been submitted, however it is
+  reached (click, shortcut, code); the tooltip says what it waits for. Each page ends with its one
+  submitting button, bottom right. Run moves on to the masks, Approve to the results.
+- **Settings are a starting point.** No more *Save to: workspace / batch / this image*: **Run** keeps
+  the settings shown as the default for the images stained like this one (its batch, else the
+  workspace) and segments this image. The next image starts from them; images already run keep
+  their masks and their place in the steps. The page shows Segmentation, ICP8 call and VRC mask;
+  the rest is under *More settings*.
+- **Manual counting is out of the app.** No Count step, no Count in Fiji, no Import counts, no
+  recap-vs-manual report, no manual columns, no tuning against counts (Methods > Tuning). A click
+  count has no areas; a corrected mask gives counts and measurements. `recap gui --napari` (recap's
+  panels docked in napari, with its manual page) is gone too. **Not yet removed:** the commands
+  (`recap count`, `import-counts`, `report`, `fiji`, `tune`) and their library code; saved counts
+  stay in the database.
+- **Results: counts and measurements** (was Statistics): how many (nuclei, ICP8+, VRC+, their
+  percentages) apart from how large (areas), the automatic masks beside the approved correction.
+  Home shows an approved image's approved numbers (`masks.counts`, database revision 0008).
+- **The VRC mask is a compartment, not a threshold blob.** ICP8 is smoothed
+  (`measurement.vrc_sigma`, 2 px) and cut at `measurement.vrc_level` (0.6), opened and filled: a
+  solid bright domain is a VRC, scattered puncta are not. On the day-79 example: 67 VRC+ nuclei,
+  where the rule of 5.10 outlined speckle in 177. The three VRC settings are in step 3 with a live
+  preview of the mask, and are no part of a result's fingerprint. **The lab has not yet judged the
+  new rule.**
+- **Fixed: windows of their own for the brightness slider and its label.** They were shown before
+  they had a parent. Every control under the image is now made inside its bar; brightness, outline
+  width and the pan/zoom lock are in one **View** menu.
+- **Fixed: the image area could collapse when the window opened from Home.** The side panel keeps
+  its width and the image takes the rest, at every size, until you drag the divider.
+- **Fixed: faint outlines.** Nucleus outlines are drawn at full strength, 2 px wide.
+- **Faster Settings.** An image that has been run shows its saved masks until a setting is changed
+  (no segmentation on opening the step); the segmentation helper starts loading when an image is
+  opened; the wait says what it is waiting for (the model loading; Cellpose's first download).
+- **Toasts moved to the bottom left**, clear of a page's submitting button.
+- The Channels step shows the channels only (on / off, colour, brightness).
+
 ## 5.10.0 — 2026-12-16
 Usability, step 2 of 2: a main menu, images opened by what they are stained with, every method and
 analysis in a window of its own, open images side by side, and metadata per image.

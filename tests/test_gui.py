@@ -21,8 +21,8 @@ def test_view_from_workspace(synth_dir):
     ws = Workspace(make_ws(synth_dir))
     ws.scan()
     sha = file_sha256(img(synth_dir, "img1.tif"))
-    view = view_from_workspace(ws, sha)  # before a run: image only, with a hint
-    assert view.labels is None and "step 5 Run" in view.messages[0]
+    view = view_from_workspace(ws, sha)  # before a run: the image only
+    assert view.labels is None and view.messages == []
     assert set(view.channels) == {"ICP8 (ch 1)", "DAPI (ch 0)"}  # named by the workspace's settings
     assert run_cli("run", synth_dir, "-i", img(synth_dir, "img1.tif")).exit_code == 0
     view = view_from_workspace(ws, sha)

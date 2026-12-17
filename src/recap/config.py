@@ -175,15 +175,20 @@ class SegmentationConfig(StrictModel):
 class MeasurementConfig(StrictModel):
     vrc_threshold: float = Field(0.3, ge=0, le=1, description="ICP8+ pixel cut-off on normalised ICP8.")
     infected_fraction: float = Field(0.05, ge=0, le=1, description="Min ICP8+ area fraction to call infected.")
-    # A VRC (replication compartment): the largest connected piece of ICP8+ pixels in a nucleus, when it
-    # is big enough and dominates. At most one per nucleus. (Left out of a result's fingerprint while at
-    # these defaults, so results from before 5.10 stay up to date: levels.NEW_DEFAULTS.)
-    vrc_min_area: int = Field(6, ge=1, description="px; ICP8+ pieces smaller than this are ignored.")
+    # A VRC (replication compartment): a solid bright ICP8 domain in a nucleus, at most one per nucleus.
+    # ICP8 is smoothed (vrc_sigma) and cut at vrc_level, so a compartment stays and scattered puncta do
+    # not; the largest piece is the VRC when it is big enough and dominates. The mask is a starting
+    # point: a person redraws it (Masks step). Not part of a result's fingerprint (levels.NOT_IN_HASH).
+    vrc_sigma: float = Field(2.0, ge=0, le=10, description="px; smoothing of ICP8 before looking for a VRC.")
+    vrc_level: float = Field(
+        0.6, ge=0, le=1, description="Smoothed, normalised ICP8 at or above which a pixel is compartment-bright."
+    )
+    vrc_min_area: int = Field(20, ge=1, description="px; bright pieces smaller than this are ignored.")
     vrc_min_fraction: float = Field(
-        0.15, ge=0, le=1, description="A VRC: the largest ICP8+ piece covers at least this much of the nucleus."
+        0.12, ge=0, le=1, description="A VRC: the largest bright piece covers at least this much of the nucleus."
     )
     vrc_dominance: float = Field(
-        0.5, ge=0, le=1, description="A VRC: the largest ICP8+ piece is at least this much of all the pieces."
+        0.5, ge=0, le=1, description="A VRC: the largest bright piece is at least this much of all the pieces."
     )
     neuron_ring_px: int = Field(6, ge=1)
     min_fragment_area: int = Field(10, ge=1)
@@ -412,9 +417,11 @@ segmentation:
 measurement:
   vrc_threshold: 0.3
   infected_fraction: 0.05
-  vrc_min_area: 6         # px; ICP8+ pieces smaller than this are ignored when looking for a VRC
-  vrc_min_fraction: 0.15  # a VRC: the largest ICP8+ piece covers at least this much of the nucleus ...
-  vrc_dominance: 0.5      # ... and is at least this much of all its ICP8+ pieces (else: puncta, no VRC)
+  vrc_sigma: 2.0          # px; ICP8 is smoothed before looking for a VRC: a compartment stays, puncta fade
+  vrc_level: 0.6          # smoothed ICP8 (0 to 1) at or above which a pixel is compartment-bright
+  vrc_min_area: 20        # px; bright pieces smaller than this are ignored
+  vrc_min_fraction: 0.12  # a VRC: the largest bright piece covers at least this much of the nucleus ...
+  vrc_dominance: 0.5      # ... and is at least this much of all its bright pieces (else: puncta, no VRC)
   neuron_ring_px: 6
   min_fragment_area: 10
 

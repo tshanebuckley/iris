@@ -110,7 +110,7 @@ class Toaster(QObject):
             t.setFixedWidth(w)
             t.adjustSize()
             y -= t.height()
-            t.move(self.window.width() - w - self.MARGIN, y)
+            t.move(self.MARGIN, y)  # bottom left: the bottom right is where a page's submitting button is
             y -= self.GAP
 
     def eventFilter(self, obj, event):  # noqa: N802 (Qt name)

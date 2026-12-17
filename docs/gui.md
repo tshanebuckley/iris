@@ -1,5 +1,10 @@
 # The recap desktop app
 
+> **5.11:** the app is now Home (the image list) and an image window with five steps: see
+> [guide page 12](guide/12-one-image-five-steps.md). The table below still lists the earlier
+> tabs in places; the commands and library calls it names are unchanged, except that counting
+> by hand, the report and tuning have no place in the app any more.
+
 ```bash
 pixi run recap gui [FOLDER]                # recap's window (default: the last workspace)
 pixi run recap gui --napari [FOLDER]       # the 4.3 layout: full napari with recap's docked panels

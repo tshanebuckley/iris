@@ -14,9 +14,9 @@ between panels lives in common.STATE.
 from recap.gui.common import STATE, SharedState, run_in_background
 from recap.gui.guided import GuidedPage
 from recap.gui.jobs import TrainingPanel, TuningPanel
-from recap.gui.main_panel import ManualPage, RecapPanel
+from recap.gui.main_panel import RecapPanel
 
 __all__ = [
-    "STATE", "GuidedPage", "ManualPage", "RecapPanel", "SharedState", "TrainingPanel", "TuningPanel",
+    "STATE", "GuidedPage", "RecapPanel", "SharedState", "TrainingPanel", "TuningPanel",
     "run_in_background",
 ]  # fmt: skip

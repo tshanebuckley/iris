@@ -42,9 +42,9 @@ NUCLEI: dict[str, Col] = {
     ),  # fmt: skip
     "has_vrc": Col(
         "VRC+",
-        "True if the nucleus holds a VRC (replication compartment): its largest connected piece of ICP8+ pixels "
-        "covers at least measurement.vrc_min_fraction of it and is at least measurement.vrc_dominance of all its "
-        "pieces; or a person drew one. Scattered puncta are ICP8+ without a VRC.",
+        "True if the nucleus holds a VRC (replication compartment): a solid domain of bright ICP8 (smoothed by "
+        "measurement.vrc_sigma, at or above measurement.vrc_level) that covers at least "
+        "measurement.vrc_min_fraction of the nucleus; or a person drew one. Scattered puncta are ICP8+ without a VRC.",
     ),
     "vrc_area": Col("VRC area", "Area of the nucleus's VRC (0: none).", "px2"),
     "neuron_ring_mean": Col(

@@ -1,5 +1,5 @@
 """A counting method in a window of its own: what it is, how it stands in this workspace, its settings
-for the open image, and its tuning and training. Everything that belongs to one method is here; the
+for the open image, and its training. Everything that belongs to one method is here; the
 image window only shows one method's results at a time (the one chosen in its top bar).
 """
 
@@ -14,11 +14,11 @@ from recap.gui import messages
 
 
 class MethodWindow(QWidget):
-    TABS = ("About", "Settings", "Tuning", "Training")
+    TABS = ("About", "Settings", "Training")
 
     def __init__(self, win, method: str):
         super().__init__(win, Qt.WindowType.Window)
-        from .jobs import TrainingPanel, TuningPanel
+        from .jobs import TrainingPanel
 
         self.win, self.method = win, method
         self.setWindowTitle(f"recap method: {method}")
@@ -69,14 +69,11 @@ class MethodWindow(QWidget):
         self.edit_btn.clicked.connect(self.edit_settings)
         s_lay.addWidget(self.edit_btn)
         self.tabs.addTab(settings, "Settings")
-        self.tuning = TuningPanel(win.viewer, method)
         self.training = TrainingPanel(win.viewer, method)
-        self.tabs.addTab(self.tuning, "Tuning")
         self.tabs.addTab(self.training, "Training")
         self.tabs.setTabToolTip(0, "What this method is and how it stands in this workspace")
-        self.tabs.setTabToolTip(1, "Its settings for the open image, and where each comes from")
-        self.tabs.setTabToolTip(2, "Try settings of this method against your manual counts")
-        self.tabs.setTabToolTip(3, "Train and choose model versions of this method from corrected masks")
+        self.tabs.setTabToolTip(1, "Its settings for the open image")
+        self.tabs.setTabToolTip(2, "Train and choose model versions of this method from approved corrected masks")
         lay.addWidget(self.tabs, 1)
         C.STATE.listen(self, on_open=lambda sha: self._later(), on_changed=self._later,
                        on_workspace=lambda ws: self.close())  # fmt: skip
@@ -151,9 +148,8 @@ class MethodWindow(QWidget):
             f"<b>Stains an image needs:</b> {', '.join(m.stains) or 'any'}<br>",
             f"<b>Can be trained:</b> {'yes' if (m.builtin or m.can_train) else 'no'}</p>",
             f"<p><b>In this workspace:</b> {len(fit)} of {len(rows)} image(s) have its stains.<br>",
-            f"{n['up to date']} up to date, {n['out of date']} out of date, {n['not run']} not counted yet.</p>",
-            "<p>Its counts, outlines and results are kept apart from every other method's. Tuning and "
-            "training (the tabs here) work on this method only.</p>",
+            f"{n['up to date'] + n['out of date']} run, {n['not run']} not run yet.</p>",
+            "<p>Its masks and results are kept apart from every other method's.</p>",
         ]
         return "".join(lines)
 

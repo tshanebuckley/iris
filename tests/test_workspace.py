@@ -118,6 +118,7 @@ def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -
     con.execute("ALTER TABLE runs DROP COLUMN module")  # (5.6)
     con.execute("ALTER TABLE runs DROP COLUMN pins")  # (5.7.4)
     con.execute("ALTER TABLE masks DROP COLUMN vrc")
+    con.execute("ALTER TABLE masks DROP COLUMN counts")  # (5.11)
     con.execute("ALTER TABLE masks DROP COLUMN approved_by")  # (5.10)
     con.execute("ALTER TABLE masks DROP COLUMN approved_at")
     con.execute("ALTER TABLE masks DROP COLUMN vrc_path")

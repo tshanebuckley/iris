@@ -210,7 +210,7 @@ class ImageTray(QWidget):
         C.STATE.on_open.append(self.image_opened)
         C.STATE.on_workspace.append(lambda ws: self.clear())
         C.STATE.on_changed.append(self.refresh)
-        self.pinned = False  # shown even with one image (the top bar's Open images button)
+        self.pinned = False  # asked for: images were added to compare (Home: Add to the open images)
         self._drawing: set[str] = set()  # thumbnails being made in the background
         self._buttons()
 
@@ -313,7 +313,8 @@ class ImageTray(QWidget):
                 self.list.scrollToItem(item)
 
     def _buttons(self) -> None:
-        self.setVisible(self.pinned or self.list.count() > 1)  # (one image: nothing to choose between)
+        # shown once images have been added to compare (Home: Add to the open images), not for every image opened
+        self.setVisible(self.pinned and self.list.count() > 1)
         self.compare_btn.setEnabled(self.list.count() > 1)
         self.remove_btn.setEnabled(any(s != C.STATE.sha for s in self.selected()))
 

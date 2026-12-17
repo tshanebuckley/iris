@@ -1,6 +1,6 @@
 """An image's descriptive statistics, side by side for every source it has: the counting method's
-automatic masks, the corrected masks (approved, and a draft if a newer one waits), and each manual
-count. Which of them statistics and analyses use is the image's review (Workspace.review):
+automatic masks and the corrected masks (approved, and a draft if a newer one waits).
+Which of them statistics and analyses use is the image's review (Workspace.review):
 approved corrected masks first, else the automatic masks.
 """
 
@@ -22,9 +22,9 @@ MEASURES = (  # (key, label, what it is)
     ("vrc", "VRC+ nuclei", "Nuclei that hold a VRC (replication compartment): at most one per nucleus."),
     ("pct_vrc", "% VRC+", "Nuclei with a VRC as a percentage of all nuclei."),
     ("pct_vrc_of_icp8", "% VRC+ of ICP8+", "Of the ICP8+ nuclei, the share that hold a VRC."),
-    ("vrc_area_median", "VRC area, median (px2)", "The median area of the VRCs."),
-    ("area_median", "nucleus area, median (px2)", "The median nucleus's area."),
-    ("area_iqr", "nucleus area, IQR (px2)", "The spread of nucleus areas: 75th minus 25th percentile."),
+    ("vrc_area_median", "VRC area, median (px²)", "The median area of the VRCs."),
+    ("area_median", "nucleus area, median (px²)", "The median nucleus's area."),
+    ("area_iqr", "nucleus area, IQR (px²)", "The spread of nucleus areas: 75th minus 25th percentile."),
     (
         "icp8_fraction_mean",
         "ICP8+ fraction of a nucleus, mean",
@@ -86,7 +86,7 @@ def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
     """{"image", "method", "review": Workspace.review, "in_use": the source statistics and analyses use
     ("corrected" | "automatic" | None), "sources": [{"key", "label", "used": bool, "values": {measure:
     value}}], "notes": [what differs between the sources, for people]}. Sources, in order: automatic,
-    corrected (the approved one), draft (a newer correction not approved yet), then each manual count."""
+    corrected (the approved one), draft (a newer correction not approved yet)."""
     from recap.io import load_channels
 
     method = method or ws.active_method()
@@ -125,17 +125,9 @@ def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
             m = masks[-1]
             sources.append({"key": "draft", "values": _corrected(ws, sha, m, channels, cfg),
                             "label": f"corrected mask {len(masks)} ({m.get('edited_by') or '?'}), draft"})  # fmt: skip
-    for c in info["counts"]:
-        c = c if isinstance(c, dict) else c.model_dump()
-        n, pos = c.get("nuclei"), c.get("icp8_pos")
-        values = {"nuclei": n}
-        if pos is not None:
-            values |= {"icp8_pos": pos, "icp8_neg": n - pos, "pct_icp8_pos": round(100 * pos / n, 2) if n else None}
-        when = (c.get("counted_at") or "")[:10]
-        sources.append({"key": f"manual:{len(sources)}", "values": values,
-                        "label": f"manual count ({c.get('counted_by') or '?'}, {when})"})  # fmt: skip
     for s in sources:
         s["used"] = s["key"] == review["basis"]
+        s["short"] = s["key"]  # (a column heading: automatic, corrected, draft)
     return {"image": info["image"]["name"], "method": method, "review": review, "in_use": review["basis"],
             "sources": sources, "notes": _notes(sources)}  # fmt: skip
 

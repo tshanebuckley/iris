@@ -15,7 +15,6 @@ from qtpy.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -102,6 +101,7 @@ class MethodSettingsPage(QWidget):
     """A module method's settings for the open image, with a live preview."""
 
     saved = Signal(str, str)  # sha, message (as GuidedPage)
+    edited = Signal()  # a setting was changed or changed back
 
     def __init__(self, viewer):
         super().__init__()
@@ -118,14 +118,9 @@ class MethodSettingsPage(QWidget):
         self.form_box = QWidget()
         self.form = QFormLayout(self.form_box)
         lay.addWidget(self.form_box)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Save to:"))
+        # (the app saves through save_default and shows neither the level nor a Save button)
         self.level = QComboBox()
-        row.addWidget(self.level, 1)
         self.save_btn = QPushButton("Save")
-        self.save_btn.clicked.connect(self.save)
-        row.addWidget(self.save_btn)
-        lay.addLayout(row)
         self.readout = QLabel("")
         self.readout.setWordWrap(True)
         lay.addWidget(self.readout)
@@ -177,7 +172,7 @@ class MethodSettingsPage(QWidget):
                 w.setToolTip(f"{field.description or name}\n(from: {where.split(':')[0]})")
                 changed_signal(w).connect(lambda *_: self.schedule())
                 self.editors[key] = w
-                self.form.addRow(f"{name.replace('_', ' ')} [{where.split(':')[0]}]", w)
+                self.form.addRow(name.replace("_", " "), w)
             self.readout.setText("")
         self.save_btn.setEnabled(model is not None)
 
@@ -195,6 +190,7 @@ class MethodSettingsPage(QWidget):
 
     # ---- preview --------------------------------------------------------------------------------------
     def schedule(self) -> None:
+        self.edited.emit()
         if self.sha is not None and self.method is not None:
             self.scheduled_for = C.STATE.workspace
             self.timer.start()
@@ -272,9 +268,15 @@ class MethodSettingsPage(QWidget):
             return False
         self.load(self.sha, self.method, force=True)
         self.saved.emit(
-            self.sha, f"Saved {self.method}'s settings to {self.level.currentText()}: {len(held)} value(s)."
+            self.sha, f"{self.method}'s settings kept as the default ({self.level.currentText()}): {len(held)} value(s)"
         )
         return True
+
+    def save_default(self) -> bool:
+        """Save the changes as the default for the images stained like this one (its batch, else the workspace)."""
+        i = self.level.findData("batch")
+        self.level.setCurrentIndex(i if i >= 0 else self.level.findData("workspace"))
+        return self.save()
 
 
 class SettingsTab(QWidget):
@@ -319,3 +321,10 @@ class SettingsTab(QWidget):
 
     def save(self) -> bool:
         return self.current.save()
+
+    def save_default(self) -> bool:
+        return self.current.save_default()
+
+    def showing_preview(self) -> bool:
+        """The image shows the settings' preview (not the saved masks of its last run)."""
+        return self.current is self.method_page or self.guided.previewing

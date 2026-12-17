@@ -31,7 +31,9 @@ def test_toasts_stack_in_their_window_and_are_kept_in_the_history(monkeypatch):
     host = notify.toaster(win)
     assert len(host.toasts) == notify.MAX_SHOWN and host.toasts[-1].kind == "error"
     bottoms = [t.y() + t.height() for t in host.toasts]
-    assert bottoms == sorted(bottoms) and bottoms[-1] <= win.height() and host.toasts[-1].x() > 400
+    assert (
+        bottoms == sorted(bottoms) and bottoms[-1] <= win.height() and host.toasts[-1].x() < 40
+    )  # (bottom left: clear of a page's button)
     host.toasts[-1].dismiss()  # (a click)
     assert all(t.kind == "success" for t in host.toasts)
     notify.toast("Saved image 5.")  # the same note again: shown once

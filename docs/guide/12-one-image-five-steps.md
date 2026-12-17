@@ -1,0 +1,76 @@
+# 12. One image, five steps (recap 5.11)
+
+From 5.11 the app is two windows. **Home** lists the workspace's images and is where you move
+between them. The **image window** shows one image and the five steps of working on it. This page
+replaces what pages 1 to 11 say about the app's tabs and top bar; what they say about commands,
+settings files, modules and notebooks still holds.
+
+## US-66 Take one image from the raw file to approved results
+
+*As a lab member, I open an image and am led through it in order; I cannot skip a step, and each
+step ends with one button.*
+
+| Step | What you do | The button that submits it |
+|---|---|---|
+| **1 Image** | Look at the image as it is. Optionally record what you know about it (**Edit metadata...**, or **From a phone...**). | **Next** |
+| **2 Channels** | Switch each channel on and off; check that DAPI, ICP8 and the marker are where their names say. **Set channels...** renames them. | **Confirm channels** |
+| **3 Settings** | Choose the **Method**. Change a setting and the preview on the image follows: nucleus outlines (ICP8+ magenta, ICP8- cyan) and the VRC mask (orange). | **Run** |
+| **4 Masks** | Correct the nucleus mask (Draw, Delete, Split, Merge, ICP8+/-) and the VRC mask (Draw, Delete). **Save draft** keeps unfinished corrections. | **Approve** |
+| **5 Results** | Read the counts and the measurements. **Export CSV...**; **Analyses** opens further measurements. | (the last step) |
+
+1. On **Home**, select an image and press **Open** (or double-click it). The image window comes up
+   on step 1 for a new image, or on the step the image is waiting at.
+2. A step's tab is grey until the step before it has been submitted; its tooltip says what it waits
+   for. Going back to an earlier step is always possible.
+3. **Run** keeps the settings you see as the default and segments this image. **Approve** saves
+   your corrections, if any, and approves the masks; the results open then.
+4. Back on **Home**, the *step* column shows where every image stands (channels, settings, masks,
+   approved), and *nuclei* and *ICP8+* show an approved image's approved numbers.
+
+**Done when:** every tab but the last shows a tick, Home lists the image as *approved*, and
+Results has a column marked with a tick.
+
+**Watch out for:**
+- **Settings are a starting point, not a verdict.** What you run is kept as the default for the
+  images stained like this one: its batch's settings, or the workspace's when it is in no batch.
+  The next image starts from them. Images already run keep their masks and their place in the
+  steps; nothing is marked out of date in the app.
+- **Withdraw** (step 4) takes an approval back; the results lock again until you approve.
+- Running an image again makes new automatic masks: an approved *correction* stays approved, but
+  approved *automatic* masks must be looked at again.
+- If Settings shows no preview for an image that has been run, that is intended: it shows the
+  masks of its last run until you change a setting.
+
+## Counting and measuring
+
+*Counting* says how many: nuclei, ICP8+ nuclei, VRC+ nuclei, and their percentages. *Measuring* says
+how large: the area of a nucleus, the area of its VRC, the share of a nucleus above the ICP8
+threshold. Both come from the masks, so the Results step lists them under **Counts** and
+**Measurements**, the automatic masks beside the corrected ones when both exist.
+
+Counting by hand (clicking nuclei, counting in Fiji, importing counts) is no longer part of the app:
+a click count has no areas, and a corrected mask gives both. Counts saved before 5.11 stay in the
+workspace's database.
+
+## The VRC mask
+
+A nucleus is **VRC+** when it holds a replication compartment: a solid domain of bright ICP8.
+recap smooths the ICP8 channel and keeps what is still bright, so a compartment stays and scattered
+puncta do not; the largest piece is the VRC when it covers enough of the nucleus. Three settings
+shape it (step 3, *VRC mask*): **VRC brightness**, **VRC smoothing** and **VRC min share of
+nucleus**. The mask is a starting point: redraw it in step 4.
+
+## What moved
+
+| Before 5.11 | Now |
+|---|---|
+| Images tab | Home |
+| Top bar: Add images, Tools, Results, Assistant, Methods, Analyses, Showing | Home (Add images, Assistant, Modules, Results); **Menu** in the image window; Method in step 3; Analyses in step 5 |
+| 3 Count, Count in Fiji, Import counts, the recap-vs-manual report | removed from the app |
+| 4 Settings and 5 Run | 3 Settings (ends with Run) |
+| 6 Adjust masks, View masks | 4 Masks (the *nuclei* and *VRC* boxes under the image show each mask) |
+| 7 Statistics | 5 Results |
+| Save to: workspace / batch / this image | Run keeps the settings for the batch, or the workspace |
+| Out-of-date banner, Run out-of-date | removed from the app (`recap status` and `recap run` still know) |
+| Methods > Tuning | removed from the app (it scored settings against manual counts) |
+| `recap gui --napari` | removed |

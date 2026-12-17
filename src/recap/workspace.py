@@ -748,8 +748,11 @@ class Workspace:
                 counts.setdefault(c.sha256, []).append(c)
             masks = dict(s.exec(select(MaskRow.sha256, func.count()).group_by(MaskRow.sha256)).all())
             approvals: dict[str, list[bool]] = {}  # per image: is each of its corrected masks approved, oldest first
+            said: dict[str, dict] = {}  # per image: what its latest approved corrected mask says
             for m in s.exec(select(MaskRow).order_by(MaskRow.id)):
                 approvals.setdefault(m.sha256, []).append(bool(m.approved_at))
+                if m.approved_at:
+                    said[m.sha256] = dict(m.counts or {"nuclei": m.n_nuclei})
             reviewed = {r.sha256: r.run_id for r in s.exec(select(ReviewRow).where(ReviewRow.method == method))}
             batches = self.image_batches()
         own = {  # images with settings of their own (metadata alone does not count)
@@ -789,8 +792,11 @@ class Workspace:
                     "segmented": run.stamp if run else None,
                     "method": run.method if run else None,  # (the segmentation: stardist, cellpose, classical)
                     "counting_method": method,
-                    "n_nuclei": res.n_nuclei if res else None,
+                    "n_nuclei": res.n_nuclei if res else None,  # (of the method's latest run)
                     "n_icp8_pos": res.n_icp8_pos if res else None,
+                    # what its approved corrected mask says, if it has one ({"nuclei", "icp8_pos", "vrc"}; the
+                    # last two once its results have been worked out): what the image's numbers are
+                    "approved_counts": said.get(im.sha256),
                     "qc_flags": res.qc_flags if res else None,
                     "manual_counts": len(cs),
                     "counted_by": ", ".join(sorted({c.counted_by or "?" for c in cs})) or None,
@@ -1070,6 +1076,17 @@ class Workspace:
             s.delete(row)
             s.commit()
         return f"{name}: the automatic masks are not reviewed again"
+
+    def remember_counts(self, sha: str, counts: dict[str, Any]) -> None:
+        """Keep what an image's latest approved corrected mask says (nuclei, icp8_pos, vrc), for lists."""
+        keep = {k: int(counts[k]) for k in ("nuclei", "icp8_pos", "vrc") if counts.get(k) is not None}
+        with self.session() as s:
+            rows = s.exec(select(MaskRow).where(MaskRow.sha256 == sha).order_by(MaskRow.id)).all()
+            approved = [m for m in rows if m.approved_at]
+            if approved and (approved[-1].counts or {}) != keep:
+                approved[-1].counts = keep
+                s.add(approved[-1])
+                s.commit()
 
     def reference_masks(self) -> dict[str, Path]:
         """Latest edited mask per image: the ground truth for tuning, training and comparing models."""

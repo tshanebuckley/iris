@@ -546,6 +546,14 @@ undoes the last point or outline edit. Under the image: the **Show** bar (a lock
 panning and zooming, the outline width, each stain, brightness) and a legend of the colours. The [user guide](docs/guide/README.md) shows each tab
 with its buttons numbered.
 
+> **From 5.11 the app is simpler than the list below.** **Home** lists the workspace's images and is
+> where you move between them. Opening one shows it in the image window with five steps in order:
+> **1 Image**, **2 Channels** (*Confirm channels*), **3 Settings** (*Run*), **4 Masks** (*Approve*)
+> and **5 Results** (counts and measurements). A step is locked until the one before it is
+> submitted. Counting by hand, the report and tuning are no longer in the app. See
+> [guide page 12](docs/guide/12-one-image-five-steps.md); the list below describes 5.10 and is
+> being rewritten.
+
 - **Top bar**: **Home**, **Add images** (files or a folder; asks which batch, or makes a new one),
   **Tools** (Modules, the notebooks), **Results** (the workspace's results and your analyses:
   marimo notebooks in a window of their own), **Assistant**, **Methods** and **Analyses** (below),

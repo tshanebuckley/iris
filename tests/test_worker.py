@@ -104,7 +104,7 @@ def test_window_stays_on_the_screen():
 
 def test_window_fits_a_small_screen_whatever_the_text_size():
     """No row of buttons may set the window's width: text is wider on Windows (DEF-008 came back
-    there with 1020 px), so the top bar, the Show bar and the tab pages scroll sideways instead."""
+    there with 1020 px), so the row under the image and the step pages scroll sideways instead."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("qtpy.QtWidgets")
     from recap.gui.window import RecapWindow
@@ -117,7 +117,7 @@ def test_window_fits_a_small_screen_whatever_the_text_size():
     try:
         win = RecapWindow()
         assert win.minimumSizeHint().width() < 912
-        assert win._side_width >= max(w.minimumSizeHint().width() for w in (win.images, win.count, win.outlines))
+        assert 460 <= win._side_width <= 600 and win.tabs.tabBar().sizeHint().width() < 600  # (five short tabs)
     finally:
         app.setFont(normal)
 

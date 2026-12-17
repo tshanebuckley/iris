@@ -1,9 +1,12 @@
-"""recap's main menu: the workspace, its images by what they are stained with, and the assistant.
+"""Home: the workspace and its images. recap opens here, and this is where one moves between images.
 
-Images stained the same way (a context: "dapi, icp8, vimentin") can be counted with the same methods,
-measured with the same analyses and compared with each other, so they are opened together: the image
-window lists one context's images at a time. Everything else (methods, analyses, tuning, training)
-is reached from the image window, for the image that is open there.
+    recap 5.11                                   [Assistant] [Modules] [Results]
+    Workspace: [day79 v] [Open...] [New...]
+    the image list (recap.gui.main_panel): image, staining, batch, nuclei, ICP8+, step
+    [Open] [Add images v]                                                 [More v]
+
+Opening an image brings up the image window (recap.gui.window) on that one image: its steps, from
+the raw image to its results. Closing Home closes recap.
 """
 
 from __future__ import annotations
@@ -14,11 +17,7 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from recap import __version__
-from recap.errors import RecapError
 from recap.gui import common as C
-from recap.gui import messages
-
-ALL = "(every image)"
 
 
 def summarize(values: dict[str, list], limit: int = 3) -> str:
@@ -35,13 +34,27 @@ class HomeWindow(QWidget):
         super().__init__()
         self.win = win
         self.setWindowTitle("recap")
-        self.resize(820, 420)
+        self.resize(900, 560)
         lay = QVBoxLayout(self)
-        head = QLabel(f"<b style='font-size:15pt'>recap</b> &nbsp; {__version__} &nbsp; "
-                      "<span style='color:gray'>count and measure nuclei, image by image</span>")  # fmt: skip
-        lay.addWidget(head)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Workspace:"))
+        head = QLabel(f"<b style='font-size:15pt'>recap</b> &nbsp;<span style='color:gray'>{__version__}</span>")
+        row.addWidget(head)
+        row.addStretch()
+        for label, fn, tip in (
+            ("Assistant", lambda: self.win.show_assistant(),
+             "Ask an AI about this workspace (the built-in model on this computer, Claude, Copilot, ...)"),
+            ("Modules", lambda: self.win.show_modules(),
+             "The modules this workspace segments and analyses with: add, update, remove, pin"),
+            ("Results", lambda: self.win.images.open_notebook("analysis"),
+             "The workspace's results as a marimo notebook, in a window of its own"),
+        ):  # fmt: skip
+            b = QPushButton(label)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Workspace"))
         self.ws_combo = QComboBox()
         self.ws_combo.setToolTip("Recently used workspaces (a folder of images with its settings and results)")
         self.ws_combo.activated.connect(self._recent_chosen)
@@ -53,56 +66,12 @@ class HomeWindow(QWidget):
             b.clicked.connect(lambda *_: self.win.images.open_folder())
             row.addWidget(b)
         lay.addLayout(row)
-        self.about = QLabel("")
-        self.about.setWordWrap(True)
-        self.about.setStyleSheet("color: gray")
-        lay.addWidget(self.about)
-        self.table = C.table(["stains", "images", "up to date", "counting methods", "analyses", "metadata"])
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setToolTip("The workspace's images by what they are stained with. Double-click a row to open "
-                              "its images.")  # fmt: skip
-        tips = (
-            "The stains of these images' channels (named in Settings > Channels)",
-            "How many images are stained this way",
-            "How many of them the shown counting method has counted with their current settings",
-            "The counting methods that fit these stains",
-            "How many analyses fit these stains",
-            "What the lab recorded about them (right-click images > Set metadata...)",
-        )
-        for i, tip in enumerate(tips):
-            self.table.horizontalHeaderItem(i).setToolTip(tip)
-        self.table.itemDoubleClicked.connect(lambda *_: self.open_selected())
-        self.table.itemSelectionChanged.connect(self._buttons)
-        lay.addWidget(self.table, 1)
-        row = QHBoxLayout()
-        self.open_btn = QPushButton("Open images")
-        self.open_btn.setToolTip("Open the selected row's images in the image window: the active view, the open "
-                                 "images to compare, and the methods and analyses that fit them")  # fmt: skip
-        self.open_btn.setDefault(True)
-        self.open_btn.clicked.connect(self.open_selected)
-        row.addWidget(self.open_btn)
-        row.addStretch()
-        for label, fn, tip in (
-            ("Assistant", lambda: self.win.show_assistant(),
-             "Ask an AI about this workspace (the built-in model on this computer, Claude, Copilot, ...)"),
-            ("Modules", lambda: self.win.show_modules(),
-             "The modules this workspace counts and analyses with: add, update, remove, pin"),
-            ("Results", lambda: self.win.images.open_notebook("analysis"),
-             "The workspace's results as a marimo notebook, in a window of its own"),
-        ):  # fmt: skip
-            b = QPushButton(label)
-            b.setToolTip(tip)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-        lay.addLayout(row)
-        self.keys: list[str | None] = []
+        self.panel = self.win.images  # the image list
+        self.table = self.panel.table
+        self.open_btn = self.panel.open_btn
+        lay.addWidget(self.panel, 1)
         C.STATE.on_workspace.append(lambda ws: self.refresh())
-        C.STATE.on_changed.append(self._later)
         self.refresh()
-
-    def _later(self) -> None:
-        if self.isVisible():
-            self.refresh()
 
     def showEvent(self, event):  # noqa: N802 (Qt name)
         super().showEvent(event)
@@ -125,89 +94,24 @@ class HomeWindow(QWidget):
             self.win.images.open_folder(Path(path))
         self._fill_recent()  # (if it was not opened: the open one shows again)
 
-    # ---- its images, by stains -----------------------------------------------------------------------
     def refresh(self) -> None:
         self._fill_recent()
         ws = C.STATE.workspace
-        keep = self.selected()
-        self.keys = []
-        rows = []
+        self.setWindowTitle("recap" + (f": {ws.root.name}" if ws is not None else ""))
         if ws is None:
-            self.about.setText("Open a folder of images to begin.")
-        elif not ws.has_settings:
-            self.about.setText(f"{ws.root.name} has no settings file yet: press New... and choose this folder.")
+            self.panel.msg.setText("Open a folder of images to begin.")
         else:
-            try:
-                ctxs = ws.contexts()
-            except (RecapError, ValueError) as e:
-                ctxs = []
-                self.about.setText(str(e))
-            else:
-                n = sum(len(c["images"]) for c in ctxs)
-                self.about.setText(
-                    f"{ws.root}: {n} image(s), stained {len(ctxs)} way(s). Counting method shown: {ws.active_method()}."
-                    if n
-                    else f"{ws.root}: no images yet (Open images > Add images)."
-                )
-            if len(ctxs) != 1:  # (with one stain combination, that row is every image)
-                every = [r for c in ctxs for r in c["images"]]
-                meta: dict[str, list] = {}
-                for c in ctxs:
-                    for k, vs in c["metadata"].items():
-                        meta.setdefault(k, []).extend(v for v in vs if v not in meta[k])
-                self.keys.append(None)
-                rows.append([ALL, len(every), sum(r["state"] == "up to date" for r in every), "", "", summarize(meta)])
-            for c in ctxs:
-                self.keys.append(c["key"])
-                rows.append([c["key"], len(c["images"]), sum(r["state"] == "up to date" for r in c["images"]),
-                             ", ".join(c["methods"]), c["analyses"] or "", summarize(c["metadata"])])  # fmt: skip
-        C.fill(self.table, rows, sortable=False)
-        if rows:
-            self.table.selectRow(self.keys.index(keep) if keep in self.keys else (1 if len(rows) > 1 else 0))
-        self._buttons()
-
-    def selected(self) -> str | None:
-        r = self.table.currentRow()
-        return self.keys[r] if 0 <= r < len(self.keys) else None
-
-    def _buttons(self) -> None:
-        self.open_btn.setEnabled(0 <= self.table.currentRow() < len(self.keys))
-
-    def open_selected(self) -> None:
-        if 0 <= self.table.currentRow() < len(self.keys):
-            self.open_context(self.selected())
-
-    def open_context(self, key: str | None) -> None:
-        """Show the image window with one stain combination's images (None: every image)."""
-        ws = C.STATE.workspace
-        if ws is None:
-            return
-        rows = [r for r in ws.status() if r["state"] != "ignored"
-                and (key is None or (r.get("stains") or "unknown stains") == key)]  # fmt: skip
-        if not rows:
-            return
-        self.win.set_context(key)
-        if C.STATE.sha not in {r["sha256"] for r in rows}:
-            here = {r["sha256"] for r in rows}
-            last = next((s for s in reversed(C.STATE.opened) if s in here), None)
-            if last is None and C.last_image(ws.root) in here:
-                last = C.last_image(ws.root)  # (the image open when recap was last used on this workspace)
-            try:
-                self.win.images.open_image(last or rows[0]["sha256"])
-            except RecapError as e:
-                self.win.say(str(e))
-        if not self.win.isVisible():  # (its first showing: sized for this screen, side panel at full width)
-            from recap.gui.window import fit_to_screen
-
-            fit_to_screen(self.win)
-        messages.show(self.win)
+            self.panel.refresh()
 
     def closeEvent(self, event):  # noqa: N802 (Qt name)
-        """Closing the main menu closes recap: the image window (asking about unsaved work) and the notebooks."""
+        """Closing Home closes recap: the image window (asking about unsaved work) and the notebooks."""
         if self.win is not None:
             self.win.home = None  # (so the image window closes for good)
             if not self.win.close() and self.win.isVisible():
                 self.win.home = self
                 event.ignore()
                 return
+            from recap import notebook
+
+            notebook.stop_all()
         super().closeEvent(event)

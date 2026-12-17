@@ -2,7 +2,7 @@
 
 How to use recap from start to finish, for the lab and for the undergrads who test and develop
 it. Each page follows one stage of the workflow and is organised by the **user stories** of the
-test plan (US-01 to US-63): what you want to do, how to do it in the app and in a terminal, how
+test plan (US-01 to US-66): what you want to do, how to do it in the app and in a terminal, how
 to tell it worked, and what tends to go wrong.
 
 ```mermaid
@@ -18,6 +18,13 @@ flowchart LR
     D -.-> C
     E -.-> C
 ```
+
+> [!IMPORTANT]
+> **The app changed in 5.11.** Home now lists the images and the image window takes one image through
+> five steps; counting by hand is no longer part of the app. [Page 12](12-one-image-five-steps.md)
+> describes the app as it is now. Pages 1 to 11 still describe the earlier tabs, top bar and manual
+> counting where they talk about the app; their commands, settings files, modules and notebooks are
+> unchanged.
 
 > [!WARNING]
 > recap is **under development**. Check its counts against manual counts before relying on them,
@@ -39,6 +46,7 @@ go back to counting and correcting whenever the settings change.
 | 9. Modules and the assistant | [Analyses, adding and sharing modules, writing your own, the AI assistant and its drafts, the built-in model and the graphics card](09-modules-and-assistant.md) | US-39 to US-47, US-55 |
 | 10. Measuring, notebooks and AI apps | [Spots, colocalization, localization and ICP8 across the image (analysis window); results and your own analyses as marimo notebooks; asking an AI for new pipelines and analyses; Claude Desktop, Claude Code or VS Code through MCP](10-measure-notebooks-and-ai-apps.md) | US-49 to US-53, US-56 to US-58 |
 | 11. Home, windows and metadata | [The main menu and images by staining, a window per counting method and per analysis, open images side by side, metadata per image](11-home-windows-and-metadata.md) | US-59 to US-63 |
+| 12. One image, five steps (5.11) | [Home lists the images; the image window takes one through Image, Channels, Settings, Masks, Results](12-one-image-five-steps.md) | US-66 |
 | Handoff and testing | [Using the test plan, recap's logs, reporting problems](08-testing-and-handoff.md) | US-38, US-26, US-27 |
 | How recap counts | [The pipeline step by step, and the recovery step in detail](../pipeline.md) | |
 | Words used | [Glossary](glossary.md) | |
