@@ -32,6 +32,11 @@ Workspace: {workspace}. Images: {n_images}. Counting module: {pipeline}.
 Data policy (what you may see): {policy}.
 Answer in the person's language, briefly, with image names and numbers.
 """
+OTHER_TOOLS = """\
+The person also connected tools from other programs (MCP servers): {servers}. Their tools are named
+<server>_<tool>; they are not recap's. Use them only when the question needs them, the person is
+asked before each call, and never pass them more of the workspace's data than the call needs.
+"""
 
 
 def gather_skills(ws) -> Path:
@@ -62,7 +67,9 @@ def gather_skills(ws) -> Path:
     return out
 
 
-def build_agent(model, ws, settings: AISettings):
+def build_agent(
+    model, ws, settings: AISettings, more_toolsets: list | None = None, more_tools: list[str] | None = None
+):
     from pydantic_ai import Agent, DeferredToolRequests
     from pydantic_ai_harness import Skills
 
@@ -75,12 +82,14 @@ def build_agent(model, ws, settings: AISettings):
         pipeline=ModuleManager(ws.root).spec().pipeline,
         policy=POLICY_TEXT[settings.policy or "numbers"],
     )
+    if more_tools:
+        instructions += OTHER_TOOLS.format(servers=", ".join(more_tools))
     return Agent(
         model,
         deps_type=Deps,
         output_type=[str, DeferredToolRequests],
         instructions=instructions,
-        toolsets=[toolset],
+        toolsets=[toolset, *(more_toolsets or [])],
         capabilities=[Skills(skills.name, workspace=_skill_files(skills.parent), duplicate_names="error")],
         retries=2,
     )
@@ -117,11 +126,15 @@ class Session:
             )
         self.ws, self.settings, self.approve = ws, settings, approve
         self.model = model if model is not None else build_model(settings)
-        self.agent = build_agent(self.model, ws, settings)
+        from recap.ai import mcp_clients
+
+        # the person's MCP servers (other programs' tools): each started once to see that it works
+        more, self.mcp_servers, self.mcp_problems = mcp_clients.toolsets(settings.mcp_servers)
+        self.agent = build_agent(self.model, ws, settings, more, self.mcp_servers)
         self.deps = Deps(ws, settings.policy, allow_preview, who, decide_draft)
         self.history: list = []
         self.id = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.events: list[str] = []  # tool calls, for people (the app shows them)
+        self.events: list[str] = list(self.mcp_problems)  # tool calls and notes, for people (the app shows them)
 
     def send(self, text: str) -> str:
         """Send a message; runs tools (asking approval where needed) until the AI answers."""

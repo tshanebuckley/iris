@@ -71,4 +71,3 @@ if ($LASTEXITCODE) { Write-Host "WARNING: the assistant's built-in AI does not w
 if ($env:RECAP_NO_ICON -ne '1') { & $launcher desktop-icon }
 Write-Host ""
 Write-Host "Done. Open recap from its desktop icon, or run:  `"$launcher`" --help"
-Write-Host "Fiji is not included: install it from https://fiji.sc, then run:  `"$launcher`" fiji set <Fiji folder>"

@@ -149,7 +149,7 @@ or its tests (the template's tests use made-up images from `recap.modules.testin
 ## US-47 Count with several methods and compare them
 
 *As a lab member, I count my images with more than one method (recap's own and a module's), keep
-each method's results, and see which agrees best with my manual counts.*
+each method's results, and see which is closest to my corrected masks.*
 
 Every pipeline of the workspace's modules is a counting method (`recap modules list` lists
 them; recap's own is *hsv1-nuclei*). Each method keeps its own counts, states, outlines and run
@@ -158,9 +158,9 @@ folders; switching between them changes nothing on disk.
 **In the app:** top bar > **Showing:**: choose one (or **Methods** > the method > **Show in the image window**). This changes what you look at, not the workspace: `recap run` keeps counting with the default method until you press **Use by default** in a method's window (or in Modules). The Images table, its states (*not run* until
 you run that method), the outlines, the Masks tab and Summary now show that method. **Run all images**
 counts with it. The **Settings** tab shows its own settings with a live preview (for recap's own
-method: the guided steps), saved to the workspace, a batch or an image as usual; **Tuning and
-training** tunes and trains that method (if its module offers it: `recap modules list` says
-*settings, tuning, training*).
+method: the guided steps), saved to the workspace, a batch or an image as usual; **Training**
+trains that method (if its module offers it: `recap modules list` says
+*settings, training*).
 
 **In a terminal:**
 
@@ -170,14 +170,12 @@ recap run --method otsu-count                       # count with another method 
 recap run --method all --jobs 4                     # every method; 4 images at a time
 recap status --method otsu-count                    # that method's counts and states
 recap settings set modules.otsu-count.min_area=60   # a method's own setting (also --batch, --image)
-recap tune --method otsu-count                      # tune it against the manual counts
 recap train --method otsu-count                     # train it on the corrected masks (if it can)
-recap report .                                      # one column per method, against manual counts
+recap models compare --method otsu-count            # its model versions, scored on the corrected masks
 recap modules use-pipeline otsu-count               # make it the active method (as top bar > Method)
 ```
 
-**Done when:** each method shows its own counts in the Images table when chosen, and the report
-compares every method with the manual counts.
+**Done when:** each method shows its own counts in the image list when chosen.
 
 **Watch out for:** `--jobs N` counts N images at once in separate processes, each with its own
 copy of the model: about N times the memory (StarDist: about 1 GB each). On the lab PCs, start
@@ -254,8 +252,8 @@ and waits: **Yes** or **No**.
 
 **In a terminal:** `recap ai chat /path/to/workspace` (or `-m "question"` for one question).
 
-Good questions: *Which images have the most ICP8+ nuclei?*, *Why does day79_03 count fewer
-nuclei than my manual count?*, *Try a smaller minimum area on batch B and run it.*
+Good questions: *Which images have the most ICP8+ nuclei?*, *Why does day79_03 have fewer
+nuclei than my corrected mask?*, *Try a smaller minimum area on batch B and run it.*
 
 **Done when:** the answer uses the workspace's own numbers, and nothing changed without your
 Yes.

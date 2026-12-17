@@ -255,7 +255,7 @@ class Module:
     """A module's functions. In module.py: MODULE = Module(), then decorate functions.
 
     options: a pydantic model of the module's settings (every field needs a default);
-    tuning: {"option": [values to try]} for recap's tuning against manual counts."""
+    tuning: accepted so older modules load; unused since 5.11 (tuning was removed)."""
 
     def __init__(self, options: type[BaseModel] | None = None, tuning: dict[str, list] | None = None) -> None:
         self.functions: dict[str, Function] = {}

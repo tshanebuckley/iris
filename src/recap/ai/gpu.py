@@ -129,7 +129,7 @@ def server_exe() -> Path | None:
 def device_setting() -> str:
     v = os.environ.get("RECAP_AI_DEVICE")
     if not v:
-        from recap.fiji import load_settings
+        from recap.usersettings import load_settings
 
         v = load_settings().get("ai_device")
     v = str(v or "auto").lower()
@@ -137,7 +137,7 @@ def device_setting() -> str:
 
 
 def set_device(v: str) -> None:
-    from recap.fiji import load_settings, save_settings
+    from recap.usersettings import load_settings, save_settings
 
     if v not in DEVICES:
         raise RecapError(f"{v!r}: choose one of {', '.join(DEVICES)}")

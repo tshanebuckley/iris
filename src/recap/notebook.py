@@ -172,7 +172,7 @@ def app_window_command(url: str) -> list[str] | None:
     # A browser profile of recap's own: the window is then a process recap started (with the person's
     # usual profile, the browser hands the address to the one already running and exits), so recap
     # can close it when it closes (stop_all).
-    from recap.fiji import settings_path
+    from recap.usersettings import settings_path
 
     profile = settings_path().parent / "notebook-browser"
     return [str(exe), f"--app={url}", "--new-window", f"--user-data-dir={profile}", "--no-first-run",

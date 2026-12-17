@@ -2,21 +2,10 @@
 
 [← 6. Train and run all](06-train-and-run-all.md) · [Guide](README.md) · Next: [Testing and handoff →](08-testing-and-handoff.md)
 
-## US-21 Bring in counts made with Fiji's Cell Counter
+## US-21 Bring in counts made with Fiji's Cell Counter (withdrawn)
 
-*As a lab member, I bring in counts I already made with Fiji's Cell Counter.*
-
-| In the app | In a terminal |
-|---|---|
-| Select the image; More > **Import counts (Cell Counter XML / CSV)...** | `recap import-counts IMG markers.xml --by ben` |
-
-- *Cell Counter* plugin: type 1 for ICP8− nuclei, type 2 for ICP8+, then *Save Markers* (XML).
-- *Multi-point tool*: counter 0 for ICP8−, counter 1 for ICP8+, then Analyze > Measure, save the
-  Results as CSV. If the image has a scale, add `--pixel-size` (units per pixel).
-- Totals only: `recap import-counts IMG --nuclei 472 --icp8-pos 240`.
-
-**Done when:** the totals match Cell Counter's and the count shows in the table. Counts with
-points are worth more than totals: the report can then say which nuclei recap missed or merged.
+recap 5.11 removed counting by hand, and `recap import-counts` with it. Counts imported before stay
+in the workspace's database; recap does not read them.
 
 ## US-22 Move or copy a workspace
 
@@ -88,7 +77,7 @@ out-of-date** once.
 
 *As a lab member, when I make a mistake recap tells me plainly what to do.*
 
-Try a wrong image path, Fiji not set, tuning with no manual counts, a wrong channel number.
+Try a wrong image path, a folder that is not a workspace, training with no corrected masks, a wrong channel number.
 
 **Done when:** each gives a short message saying what to do, not an error dump. If one does
 not, it is a defect (see [Testing and handoff](08-testing-and-handoff.md)).
@@ -97,7 +86,7 @@ not, it is a defect (see [Testing and handoff](08-testing-and-handoff.md)).
 
 *As a lab member, what I do in the terminal shows in the app and the other way round.*
 
-With the app open, run `recap settings set --batch NAME filters.min_area=50` and `recap count IMG`
+With the app open, run `recap settings set --batch NAME filters.min_area=50` and `recap run -i IMG`
 in a terminal, then More > **Rescan folder** in the app. Then use **Set batch...** in the app and
 `recap batch list` in the terminal.
 

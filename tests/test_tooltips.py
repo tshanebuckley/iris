@@ -23,7 +23,8 @@ def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
     found = {}
     for name, make in (
         ("modules", w.show_modules),
-        ("tuning and training", w.show_jobs),
+        ("training", w.show_jobs),
+        ("connect", w.show_connect),
         ("assistant", w.show_assistant),
         ("model", lambda: assistant.ModelDialog(w)),
         ("channels", lambda: dialogs.ChannelsDialog(common.STATE.workspace, [sha], w)),

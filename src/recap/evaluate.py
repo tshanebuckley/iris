@@ -1,6 +1,6 @@
 """Scoring a segmentation against hand-edited masks (the workspace's reference masks).
 
-Nuclei are matched one-to-one by overlap (IoU >= iou, as in `recap compare` and `recap report`).
+Nuclei are matched one-to-one by overlap (IoU >= iou, as in `recap compare`).
 precision = share of program nuclei that are real; recall = share of real nuclei found;
 f1 = their harmonic mean; count_error = mean |program - reference| / reference over images.
 """

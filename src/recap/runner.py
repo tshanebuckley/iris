@@ -1,4 +1,4 @@
-"""Running recap: optional spot check, batch, run log.
+"""Running recap: the batch and its run log.
 
 `recap run` and the app's Run buttons both call run_workspace. It never prints; it logs (logger
 "recap") and returns a RunResult, and raises ConfigError / Cancelled:
@@ -27,11 +27,10 @@ from pydantic import ValidationError
 
 from recap import __version__
 from recap.config import PipelineConfig, deprecation_notes, load_config
-from recap.errors import Cancelled, ConfigError, RecapError
+from recap.errors import ConfigError, RecapError
 from recap.logs import span
 from recap.pipeline import ProgressFn, Result, run_batch
 from recap.runlog import close_logging, diff, dump_yaml, package_versions, setup_logging
-from recap.spotcheck import CountFn, DecideFn, run_spot_check
 
 log = logging.getLogger(__name__)
 
@@ -74,17 +73,12 @@ def new_stamp(out_dir: Path) -> str:
 
 def run_pipeline(
     path: Path,
-    decide: DecideFn | None = None,
     progress: ProgressFn | None = None,
     cancel: Callable[[], bool] | None = None,
-    counter: CountFn | None = None,
     images: list[Path] | None = None,
 ) -> RunResult:
     """Run a workspace (its folder or its recap.yaml) end to end: run_workspace. A settings file
-    that is not a workspace's recap.yaml is refused with how to make a workspace from it.
-
-    counter counts the spot-check images that have no previous count (validation.enabled), e.g.
-    recap.fijicount.FijiCounter; decide takes the decision after the spot-check overview."""
+    that is not a workspace's recap.yaml is refused with how to make a workspace from it."""
     from recap.errors import RecapError
     from recap.workspace import SETTINGS_NAME, Workspace, workspace_root
 
@@ -101,29 +95,25 @@ def run_pipeline(
         ws = Workspace(root)
     except RecapError as e:
         raise ConfigError(str(e)) from e
-    return run_workspace(ws, images, decide, progress, cancel, counter)
+    return run_workspace(ws, images, progress, cancel)
 
 
 def run_workspace(
     ws,
     images: list[Path] | None = None,
-    decide: DecideFn | None = None,
     progress: ProgressFn | None = None,
     cancel: Callable[[], bool] | None = None,
-    counter: CountFn | None = None,
-    spot_check: bool = True,
     settings_file: Path | None = None,
     method: str | None = None,
     jobs: int = 1,
 ) -> RunResult:
     """Run a workspace (all its images, or `images`) with each image's own settings (recap.yaml →
-    batch → image); the results are recorded in the workspace. The spot check (validation.enabled)
-    reuses counts already in the workspace and counts more up to sample_size.
+    batch → image); the results are recorded in the workspace.
 
     settings_file: a comparison run (e.g. another segmentation method). That file's settings take
     the place of recap.yaml's own sections (the batch and image settings still apply), the outputs
-    go to its output.directory (relative to the workspace), there is no spot check, and the run is
-    not recorded as the images' results: compare it with `recap report RUN_A RUN_B -m recap.db`.
+    go to its output.directory (relative to the workspace), and the run is not recorded as the
+    images' results.
 
     method: the counting method (default: the workspace's active one); its results are kept apart
     from other methods' (its outputs in each image's methods/<method>/, recap's own in the image's
@@ -149,14 +139,6 @@ def run_workspace(
         )
     if not paths:
         raise ConfigError(f"No images to run in {ws.root}.")
-    if cfg.validation.enabled and cfg.validation.previous_counts is None:
-        d = cfg.model_dump()
-        d["validation"].update(previous_counts=ws.db_path, top_up=True)  # reuse the workspace's counts
-        cfg = PipelineConfig.model_validate(d)
-    if not spot_check or settings_file:
-        d = cfg.model_dump()
-        d["validation"]["enabled"] = False
-        cfg = PipelineConfig.model_validate(d)
     from recap.layout import COMPARISONS, RUNS
 
     image_dir = None
@@ -199,14 +181,12 @@ def run_workspace(
         except RecapError:
             pass
         mm.copy_lock_to(out_dir)  # which modules this run used
-        counts_of = _manual_counts(ws)
         with (
             span("run {stamp}", stamp=stamp, images=len(paths)),
             use_pipeline(m.counter(ws.root), mm.fingerprint(m.id), m.id),
         ):
-            result = _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, progress, cancel,
-                          counter, ws, comparison=settings_file is not None, image_dir=image_dir, jobs=jobs,
-                          manual_counts=counts_of)  # fmt: skip
+            result = _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, progress, cancel, ws,
+                          comparison=settings_file is not None, image_dir=image_dir, jobs=jobs)  # fmt: skip
     finally:
         close_logging()
         if rotated is not None:  # (also after a cancel or an error: the records follow the files moved)
@@ -214,26 +194,12 @@ def run_workspace(
     if settings_file:
         return result
     ws.record_run(out_dir / f"run_log_{stamp}.yaml")
-    if "manual_counts" in result.files:  # the spot check's counts, also when the outputs are outside the folder
-        from recap.counts import read_manual_counts
-
-        for mc in read_manual_counts(Path(result.files["manual_counts"])):
-            if mc.source == "new":
-                ws.add_count(mc)
     ws.scan()
     return result
 
 
-def _manual_counts(ws):
-    """manual_counts(path): how many manual counts an image has (for the image summary)."""
-    n: dict[str, int] = {}
-    for c in ws.counts():
-        n[c.sha256] = n.get(c.sha256, 0) + 1
-    return lambda p: n.get(ws.sha_of(p), 0)
-
-
-def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, progress, cancel, counter,
-         ws, comparison: bool = False, image_dir=None, jobs: int = 1, manual_counts=None) -> RunResult:  # fmt: skip
+def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, progress, cancel, ws,
+         comparison: bool = False, image_dir=None, jobs: int = 1) -> RunResult:  # fmt: skip
     log.info("recap %s | config %s | %d image(s)", __version__, config_path, len(paths))
     for note in deprecation_notes(cfg):
         log.warning(note)
@@ -258,46 +224,9 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
 
     settings_for = workspace_settings(final, ws)
     cache: dict[Path, Result] = {}
-    status, validation_log, files = "completed", None, {"log": str(log_file)}
-    if final.validation.enabled:
-        try:
-            outcome = run_spot_check(
-                final, paths, out_dir, stamp, config_path.parent, cache, decide, counter, settings_for
-            )
-        except (ValidationError, ValueError, FileNotFoundError) as e:
-            raise ConfigError(f"spot check failed: {e}") from e
-        validation_log = outcome.log
-        files["manual_counts"] = str(outcome.counts_file)
-        if outcome.decision == "cancel":
-            log.warning(
-                "Cancelled at the spot check. Manual counts entered so far are kept in %s "
-                "and can be reused via validation.previous_counts.",
-                outcome.counts_file,
-            )
-            raise Cancelled(f"cancelled at the spot check; counts kept in {outcome.counts_file}")
-        files["spot_check"] = str(outcome.comparison_file)
-        if outcome.decision == "save":
-            status = "counts_saved"
-            log.info("Counts and configuration saved; batch not run.")
-
-    images_log = (
-        run_batch(
-            final,
-            paths,
-            out_dir,
-            stamp,
-            cache,
-            progress,
-            cancel,
-            settings_for,
-            image_dir,
-            jobs=jobs,
-            manual_counts=manual_counts,
-            model_root=ws.root if ws is not None else None,
-        )
-        if status == "completed"
-        else []
-    )
+    status, files = "completed", {"log": str(log_file)}
+    images_log = run_batch(final, paths, out_dir, stamp, cache, progress, cancel, settings_for, image_dir, jobs=jobs,
+                           model_root=ws.root if ws is not None else None)  # fmt: skip
     if any("cancelled" in d for d in images_log):
         status = "cancelled"
     if any("n_nuclei" in d for d in images_log):
@@ -311,9 +240,6 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
     final_cfg_path = out_dir / f"final_config_{stamp}.yaml"
     reusable = final.model_dump(mode="json")  # the settings applied: a starting point for recap init --from
     reusable["output"]["directory"] = str(out_dir.resolve())
-    if "manual_counts" in files:  # rerun reuses these counts instead of recounting
-        reusable["validation"]["previous_counts"] = str(Path(files["manual_counts"]).resolve())
-        reusable["validation"]["seed"] = validation_log["seed"]
     dump_yaml(final_cfg_path, reusable)
     files["final_config"] = str(final_cfg_path)
 
@@ -341,7 +267,6 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, decide, pr
             "final_config": final_json,  # what was actually applied
             "changes_from_input": diff(validated, final_json),
             "deprecations": deprecation_notes(cfg),
-            "spot_check": validation_log,
             "image_files": [str(p.resolve()) for p in paths],  # every image of the run (report, compare)
             "images": images_log,
             "files": files,

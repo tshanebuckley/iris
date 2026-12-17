@@ -149,3 +149,81 @@ def test_an_ai_app_writes_a_notebook_and_a_module_draft(synth_dir):
     from recap.modules.manager import ModuleManager
 
     assert "ring-area" not in {m["name"] for m in ModuleManager(root).status()}  # (a person enables it)
+
+
+def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_path, monkeypatch):
+    """`recap mcp --connect APP` writes recap's server into the app's own settings and keeps the rest."""
+    from recap import mcp_server
+
+    root = _workspace(synth_dir)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(mcp_server, "_system", lambda: "linux")  # (where the files are: the same test everywhere)
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: None)  # (no OpenCode installed: v2)
+    (claude,) = mcp_server.client_files("claude-desktop")
+    assert claude == tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
+    claude.parent.mkdir(parents=True)
+    claude.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}), encoding="utf-8")
+    res = run_cli("mcp", root, "--connect", "claude-desktop", "--read-only")
+    assert res.exit_code == 0 and str(claude) in res.output and "start it again" in res.output
+    data = json.loads(claude.read_text(encoding="utf-8"))
+    entry = data["mcpServers"]["recap"]
+    assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}  # (the rest is kept)
+    assert entry["args"][-3:] == ["mcp", str(root.resolve()), "--read-only"] and entry["command"]
+    assert json.loads((claude.parent / (claude.name + ".before-recap")).read_text())["theme"] == "dark"
+    assert mcp_server.connected("claude-desktop")[0][0] == claude
+    # OpenCode: a new file in the current (v2) shape; an existing v1 file keeps its shape
+    assert run_cli("mcp", "--connect", "opencode").exit_code == 0
+    (oc,) = mcp_server.client_files("opencode")
+    data = json.loads(oc.read_text(encoding="utf-8"))
+    assert data["$schema"] == "https://opencode.ai/config.json"
+    assert (
+        data["mcp"]["servers"]["recap"]["type"] == "local" and data["mcp"]["servers"]["recap"]["command"][-1] == "mcp"
+    )
+    oc.write_text(json.dumps({"mcp": {"jira": {"type": "remote", "url": "https://x"}}, "model": "m"}), encoding="utf-8")
+    assert run_cli("mcp", root, "--connect", "opencode").exit_code == 0
+    data = json.loads(oc.read_text(encoding="utf-8"))
+    assert data["mcp"]["recap"] == {"type": "local", "command": data["mcp"]["recap"]["command"], "enabled": True}
+    assert data["mcp"]["jira"]["url"] == "https://x" and data["model"] == "m" and "servers" not in data["mcp"]
+    assert data["mcp"]["recap"]["command"][-2:] == ["mcp", str(root.resolve())]
+    # the server it wrote starts and answers (what the app will do)
+    cmd = data["mcp"]["recap"]["command"]
+    from recap.ai.mcp_clients import MCPServerEntry, tools_of
+
+    names = [n for n, _ in tools_of(MCPServerEntry(command=cmd[0], args=cmd[1:]), timeout=120)]
+    assert "workspace_overview" in names and "run_images" in names
+    # taken out again; a file with comments is left alone, with what to paste instead
+    res = run_cli("mcp", "--disconnect", "opencode")
+    assert res.exit_code == 0 and "recap" not in json.loads(oc.read_text(encoding="utf-8"))["mcp"]
+    assert "did not have recap" in run_cli("mcp", "--disconnect", "opencode").output
+    oc.write_text('{\n  // my servers\n  "mcp": {}\n}\n', encoding="utf-8")
+    res = run_cli("mcp", "--connect", "opencode")
+    assert res.exit_code == 1 and "leaves it alone" in res.output and "// my servers" in oc.read_text(encoding="utf-8")
+    assert run_cli("mcp", "--connect", "vscode").exit_code == 1 and run_cli("mcp", "--connect", "nope").exit_code == 1
+    out = run_cli("mcp", root, "--config").output
+    assert "Claude Desktop" in out and "OpenCode" in out and "opencode mcp add recap --global --" in out
+    assert "claude mcp add recap --" in out and '"type": "stdio"' in out
+
+
+def test_claude_desktop_from_the_store_keeps_its_settings_elsewhere_on_windows(tmp_path, monkeypatch):
+    from recap import mcp_server
+
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(mcp_server, "_system", lambda: "windows")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    plain = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+    assert mcp_server.client_files("claude-desktop") == [plain]
+    packaged = tmp_path / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc" / "LocalCache" / "Roaming" / "Claude"
+    packaged.mkdir(parents=True)
+    assert mcp_server.client_files("claude-desktop") == [packaged / plain.name]
+    plain.parent.mkdir(parents=True)  # both exist: both are written, the one the app reads first
+    assert mcp_server.client_files("claude-desktop") == [packaged / plain.name, plain]
+    # an installed recap starts through its .bat launcher, which an AI app can only run through cmd.exe
+    launcher = tmp_path / "recap.bat"
+    launcher.write_text("", encoding="utf-8")
+    monkeypatch.setenv("RECAP_LAUNCHER", str(launcher))
+    assert len(mcp_server.connect("claude-desktop")) == 2
+    entry = json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]["recap"]
+    assert entry == {"command": "cmd.exe", "args": ["/c", str(launcher), "mcp"]}

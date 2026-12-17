@@ -41,7 +41,7 @@ a row opens the image you last had open in it.
 ## US-60 Open a counting method or an analysis in a window of its own
 
 *As a lab member, I see everything that belongs to one counting method in one place (what it is,
-its settings, its tuning, its training), and I keep an analysis open beside the image.*
+its settings, its training), and I keep an analysis open beside the image.*
 
 | In the app | In a terminal |
 |---|---|
@@ -59,7 +59,7 @@ is greyed; point at it to see which stain is missing. A method's window has four
 2. **Settings**: its values for the open image and where each comes from (default, workspace,
    batch, image). **Edit with a live preview...** shows the method in the image window and opens
    its Settings tab (US-13).
-3. **Tuning** (US-17) and 4. **Training** (US-18): of this method only. Two methods' windows can
+3. **Training** (US-18): of this method only. Two methods' windows can
    be open at once.
 
 Above the tabs: **Show in the image window** (the same as choosing it under **Showing:**; the
@@ -73,8 +73,8 @@ analysis's window holds that one analysis: options, **Measure this image**,
 **Save for this image**, **Run on every image**. It measures the image in the active view and
 follows it when you open another; its overlay stays on the image whichever tab is open.
 
-**Done when:** the method's window names the method in its title and its Tuning and Training
-tabs say which method they run; an analysis window shows a result for the open image.
+**Done when:** the method's window names the method in its title and its Training
+tab says which method it runs; an analysis window shows a result for the open image.
 
 **Watch out for:** **Showing:** decides whose counts and outlines the image window shows, for
 this session only; it is not saved. Opening a method's window does not change it; **Show in the
@@ -185,8 +185,12 @@ column for each field.
 
 ## US-63 Work through one image step by step, approve its masks, read its statistics
 
+> Replaced in 5.11 by five steps (Image, Channels, Settings, Masks, Results): see
+> [page 12](12-one-image-five-steps.md). The text below describes 5.10; counting by hand (its step 3)
+> was removed.
+
 *As a lab member, I am led through one image in order, I say when its masks are right, and I see
-its numbers from recap, from my corrections and from my manual count side by side.*
+its numbers from recap and from my corrections side by side.*
 
 | In the app | In a terminal |
 |---|---|
@@ -201,7 +205,7 @@ Adjust masks, View masks and Statistics open when the image has been counted.
 2. **2 Channels**: every channel of the file as it is. **Set channels...** names the stains;
    **Set metadata...** records what you know (optional). Press **Channels are right** when each
    stain is in its channel (OK in Set channels... confirms too): the next steps open.
-3. **3 Count**: a manual count (optional; it shows up in Statistics and is what tuning uses).
+3. **3 Count**: removed in 5.11.
 4. **4 Settings**: the segmentation and counting settings with the live preview.
 5. **5 Run**: **Count this image**; the page says what came out and any quality warnings.
 6. **6 Adjust masks**: there are two masks, each a layer you can switch on or off under the
@@ -214,7 +218,7 @@ Adjust masks, View masks and Statistics open when the image has been counted.
    on later). If nothing needs correcting, **Approve as they are**. **Withdraw approval** takes
    it back. *View masks* beside it shows the saved masks over the stains.
 7. **7 Statistics**: one column per source: the automatic masks, your approved correction, a
-   draft if one waits, each manual count. **◀ in use** marks the one that statistics and
+   draft if one waits. **◀ in use** marks the one that statistics and
    analyses use; under the table, how the others differ. **Export CSV...** saves it.
 
 Which masks are used: the latest **approved** corrected mask; if there is none, the automatic

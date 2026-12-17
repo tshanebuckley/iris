@@ -100,30 +100,18 @@ def test_new_workspace_from_a_settings_file(app, synth_dir, monkeypatch):
     assert new.settings().output.directory.as_posix() == "res"
 
 
-def test_tuning_and_training_panels(app, ws):
+def test_training_panel(app, ws):
     w = Workspace(ws)
     w.scan()
     sha = next(r["sha256"] for r in w.status() if r["name"] == "img1.tif")
     import tifffile
 
     w.save_mask(sha, tifffile.imread(w.latest_masks(sha)[1]))
-    from recap.counts import ManualCount
-
-    w.add_count(ManualCount(image=str(w.image_path(sha)), image_name="img1.tif", sha256=sha, nuclei=5, icp8_pos=1,
-                            counted_at="2026-11-30T10:00:00", counted_by="ana"))  # fmt: skip
     common.STATE.workspace = w
-    t = panels.TuningPanel(Viewer())
-    assert "1 image(s) counted by hand" in t.where.text()  # tuning: manual counts
-    t.trials.setValue(3)
-    t.run()
-    assert t.results.rowCount() >= 1 and t.apply_btn.isEnabled()
-    assert "On 1 counted image(s). Your settings: nuclei off by 20.0%" in t.log.toPlainText()
-    t.apply()
-    assert "Applied to the workspace" in t.log.toPlainText()
     w.register_model("stardist", 1, w.model_dir("stardist", 1), parent="2D_versatile_fluo",
                      metrics={"new": {"f1": 0.9}}, train_images=[sha], note="first")  # fmt: skip
     tr = panels.TrainingPanel(Viewer())
-    assert "1 image(s) with a corrected mask" in tr.where.text()  # training: corrected masks
+    assert "1 image(s) with an approved corrected mask" in tr.where.text()  # training: corrected masks
     assert tr.versions.rowCount() == 1 and tr.versions.item(0, 0).text() == "v1"
     tr.versions.selectRow(0)
     tr.use_selected()
@@ -131,7 +119,7 @@ def test_tuning_and_training_panels(app, ws):
 
 
 def test_questions_from_a_background_thread(app, monkeypatch):
-    """The spot check and Fiji ask the person from the worker thread and wait for the answer."""
+    """Work in a background thread asks the person and waits for the answer."""
     import threading
     import time
 
@@ -147,3 +135,72 @@ def test_questions_from_a_background_thread(app, monkeypatch):
         time.sleep(0.01)
     assert got == [True]
     assert asker.yesno("same thread") is True  # no deadlock when asked from the window's thread
+
+
+def test_connect_dialog_writes_recap_into_an_ai_apps_settings_and_lists_the_assistants_servers(
+    app, ws, tmp_path, monkeypatch
+):
+    import json
+    import sys
+    from pathlib import Path
+
+    from recap import mcp_server
+    from recap.ai import config
+    from recap.gui import connect
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setattr(mcp_server, "_system", lambda: "linux")
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: None)
+    said = []
+    monkeypatch.setattr(messages, "information", lambda *a, **k: said.append(a[2]))
+    monkeypatch.setattr(messages, "warning", lambda *a, **k: said.append(a[2]))
+    w = Workspace(ws)
+    common.STATE.workspace = w
+    changed = []
+    d = connect.ConnectDialog(None, lambda: changed.append(1))
+    a = d.apps
+    assert a.app.currentData() == "claude-desktop" and a.with_ws.isChecked() and a.connect_btn.isEnabled()
+    assert '"mcpServers"' in a.text.toPlainText() and "Not connected" in a.state.text()
+    a.read_only.setChecked(True)
+    a.connect()
+    file = tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
+    entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["recap"]
+    assert entry["args"][-3:] == ["mcp", str(Path(ws).resolve()), "--read-only"]
+    assert "start it again" in said[-1] and a.state.text().startswith("Connected:")
+    assert a.connect_btn.text() == "Connect again" and a.disconnect_btn.isEnabled()
+    a.disconnect()
+    assert (
+        "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"] and "Not connected" in a.state.text()
+    )
+    a.app.setCurrentIndex(a.app.findData("opencode"))
+    assert "opencode.json" in a.text.toPlainText() and '"type": "local"' in a.text.toPlainText()
+    a.app.setCurrentIndex(a.app.findData("vscode"))
+    assert not a.connect_btn.isEnabled() and "copy the text above" in a.state.text()
+    # the assistant's own servers
+    t = d.tools
+    assert t.table.rowCount() == 0 and "None yet" in t.note.text()
+    fake = Path(__file__).with_name("fake_mcp_server.py")
+
+    class Add:
+        def __init__(self, *a):
+            self.name = type("N", (), {"text": lambda s: "calc"})()
+
+        def words(self):
+            return [sys.executable, str(fake)]
+
+    monkeypatch.setattr(connect, "AddServerDialog", Add)
+    monkeypatch.setattr(messages, "run", lambda dialog: QtWidgets.QDialog.DialogCode.Accepted)
+    t.add()
+    assert t.table.rowCount() == 1 and t.table.item(0, 3).text() == "works: 2 tool(s)" and changed == [1]
+    assert config.load().mcp_servers["calc"].args == [str(fake)]
+    t.table.selectRow(0)
+    t.toggle()
+    assert t.table.item(0, 1).text() == "no" and not config.load().mcp_servers["calc"].enabled
+    t.table.selectRow(0)
+    t.remove()
+    assert t.table.rowCount() == 0 and config.load().mcp_servers == {}
+    monkeypatch.undo()  # (the real dialog again: it splits a command line into words)
+    box = connect.AddServerDialog()
+    box.command.setText('npx -y "@scope/some server" C:/data')
+    assert box.words() == ["npx", "-y", "@scope/some server", "C:/data"]

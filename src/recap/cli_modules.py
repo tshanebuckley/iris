@@ -61,7 +61,7 @@ def modules_list(workspace: WsOpt = Path(".")) -> None:
         return
     typer.echo("\ncounting methods (* = active; recap run --method NAME):")
     for m in methods:
-        can = [w for w, ok in (("settings", m.builtin or m.options_model is not None), ("tuning", m.can_tune),
+        can = [w for w, ok in (("settings", m.builtin or m.options_model is not None),
                                ("training", m.can_train)) if ok]  # fmt: skip
         typer.echo(f"  {'*' if m.id == active else ' '} {m.id:28} {m.title}" + (f"  ({', '.join(can)})" if can else ""))
 

@@ -35,10 +35,10 @@ from qtpy.QtWidgets import (
 )
 
 from recap.ai import config
-from recap.counts import default_counter_name
 from recap.errors import RecapError
 from recap.gui import common as C
 from recap.gui import messages
+from recap.usersettings import default_counter_name
 
 
 class PolicyDialog(QDialog):
@@ -370,6 +370,7 @@ class AssistantWindow(QDialog):
             ("Settings...", self.edit_settings),
             ("Sign in...", self.sign_in),
             ("What it may see...", self.edit_policy),
+            ("Connect...", self.connect_apps),
         ):
             b = QPushButton(label)
             b.clicked.connect(fn)
@@ -552,6 +553,15 @@ class AssistantWindow(QDialog):
                 decide_draft=self._decide_draft,
             )
         return self.session
+
+    def connect_apps(self) -> None:
+        """Connect AI apps to recap, and other programs' tools to this assistant (recap.gui.connect)."""
+        from recap.gui.connect import ConnectDialog
+
+        def changed():  # (the assistant's tools changed: the next message starts a session with them)
+            self.session = None
+
+        messages.run(ConnectDialog(self, changed))
 
     def _decide_draft(self, name: str, title: str, what: str, revises: str | None) -> bool:
         from recap.ai.tools import describe_draft

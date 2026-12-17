@@ -142,7 +142,7 @@ def ai_policy(
 
 
 def _who() -> str | None:
-    from recap.counts import default_counter_name
+    from recap.usersettings import default_counter_name
 
     try:
         return default_counter_name()
@@ -288,6 +288,131 @@ def drafts_discard(name: str, workspace: Annotated[Path, typer.Option("--workspa
     except RecapError as e:
         _fail(str(e))
     typer.echo(f"Draft {name} deleted.")
+
+
+mcp_app = typer.Typer(rich_markup_mode=None, no_args_is_help=True)
+ai_app.add_typer(
+    mcp_app,
+    name="mcp",
+    help="MCP servers the assistant may use: tools from other programs on this computer, next to recap's own.",
+)
+
+
+@mcp_app.command("list")
+def mcp_list() -> None:
+    """The servers you connected to the assistant."""
+    from recap.ai import config
+
+    servers = config.load().mcp_servers
+    if not servers:
+        typer.echo("No MCP servers. Add one: recap ai mcp add NAME -- COMMAND [ARGS...]")
+        return
+    for name, e in servers.items():
+        typer.echo(f"{name:16} {'on ' if e.enabled else 'off'}  {e.line()}")
+    typer.echo("\nrecap ai mcp check: start each one and list its tools.")
+
+
+@mcp_app.command("add", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def mcp_add(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="A short name; its tools are named NAME_tool.")],
+    env: Annotated[list[str] | None, typer.Option("--env", help="KEY=VALUE for the server (repeat).")] = None,
+    cwd: Annotated[str, typer.Option("--cwd", help="The folder the server starts in.")] = "",
+    no_check: Annotated[bool, typer.Option("--no-check", help="Do not start it now to see that it works.")] = False,
+) -> None:
+    """Connect a server: recap ai mcp add NAME -- COMMAND [ARGS...]
+
+    A program on this computer that recap starts when the assistant is used (stdio). The assistant
+    asks you before each call of one of its tools."""
+    from recap.ai import mcp_clients
+
+    words = list(ctx.args)
+    if not words:
+        _fail("give the command after --, e.g.: recap ai mcp add files -- npx -y some-mcp-server")
+    bad = [e for e in env or [] if "=" not in e]
+    if bad:
+        _fail(f"--env takes KEY=VALUE (got {bad[0]})")
+    try:
+        entry = mcp_clients.add(name, words[0], words[1:], dict(e.split("=", 1) for e in env or []), cwd)
+        typer.echo(f"Added {name}: {entry.line()}")
+        if not no_check:
+            tools = mcp_clients.tools_of(entry)
+            typer.echo(f"It works: {len(tools)} tool(s): {', '.join(t for t, _ in tools) or '(none)'}")
+    except RecapError as e:
+        _fail(str(e))
+
+
+@mcp_app.command("remove")
+def mcp_remove(name: str) -> None:
+    """Disconnect a server."""
+    from recap.ai import mcp_clients
+
+    try:
+        mcp_clients.remove(name)
+    except RecapError as e:
+        _fail(str(e))
+    typer.echo(f"Removed {name}.")
+
+
+@mcp_app.command("enable")
+def mcp_enable(name: str) -> None:
+    """Use a server again."""
+    _mcp_enable(name, True)
+
+
+@mcp_app.command("disable")
+def mcp_disable(name: str) -> None:
+    """Keep a server in the list without using it."""
+    _mcp_enable(name, False)
+
+
+def _mcp_enable(name: str, on: bool) -> None:
+    from recap.ai import mcp_clients
+
+    try:
+        mcp_clients.enable(name, on)
+    except RecapError as e:
+        _fail(str(e))
+    typer.echo(f"{name} is {'on' if on else 'off'}.")
+
+
+@mcp_app.command("check")
+def mcp_check(name: Annotated[str | None, typer.Argument(help="One server (default: all).")] = None) -> None:
+    """Start each server and list its tools."""
+    from recap.ai import config, mcp_clients
+
+    servers = config.load().mcp_servers
+    if name is not None and name not in servers:
+        _fail(f"no server named {name} (recap ai mcp list)")
+    failed = False
+    for n, e in servers.items():
+        if name is not None and n != name:
+            continue
+        try:
+            tools = mcp_clients.tools_of(e)
+        except RecapError as err:
+            typer.echo(f"{n}: PROBLEM: {err}")
+            failed = True
+            continue
+        typer.echo(f"{n}: OK, {len(tools)} tool(s){'' if e.enabled else ' (off)'}")
+        for t, what in tools:
+            typer.echo(f"    {n}_{t}" + (f": {what}" if what else ""))
+    if failed:
+        raise typer.Exit(1)
+
+
+@mcp_app.command("import")
+def mcp_import(
+    file: Annotated[Path, typer.Argument(help='A file with "mcpServers", e.g. claude_desktop_config.json.')],
+) -> None:
+    """Add the servers of another AI app's configuration (those started by a command)."""
+    from recap.ai import mcp_clients
+
+    try:
+        added = mcp_clients.import_file(file)
+    except RecapError as e:
+        _fail(str(e))
+    typer.echo(f"Added: {', '.join(added)}" if added else "Nothing to add (no server started by a command).")
 
 
 model_app = typer.Typer(rich_markup_mode=None, no_args_is_help=True)

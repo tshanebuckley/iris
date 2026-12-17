@@ -18,7 +18,7 @@ SERVICE = "recap"
 def _file() -> Path:
     if os.environ.get("RECAP_SECRETS_FILE"):
         return Path(os.environ["RECAP_SECRETS_FILE"])
-    from recap.fiji import settings_path
+    from recap.usersettings import settings_path
 
     return settings_path().parent / "secrets.json"
 

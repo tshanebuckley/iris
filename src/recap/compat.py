@@ -40,7 +40,7 @@ def modern(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def read_table(path, **kw) -> pd.DataFrame:
-    """pd.read_csv for a table recap wrote (per-nucleus, per-image, comparison, manual counts), of any version."""
+    """pd.read_csv for a table recap wrote (per-nucleus, per-image, comparison), of any version."""
     return modern(pd.read_csv(path, **kw))
 
 

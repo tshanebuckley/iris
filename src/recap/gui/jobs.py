@@ -1,11 +1,8 @@
-"""Tuning and Training panels: tuning works on the open workspace's manual counts, training on
-its corrected masks.
+"""The Training panel: model versions made from the workspace's approved corrected masks.
 
-Tuning finds better settings for the unsupervised steps (recap.tune), scored against the manual
-counts, and applies them to the workspace or a batch, as
-`recap tune --apply-to`. Training makes model versions (recap.train) and chooses the one the
-workspace uses, as `recap models use`; it exports and imports StarDist versions, as
-`recap models export|import` (recap.transfer).
+Training makes model versions (recap.train) and chooses the one the workspace uses, as
+`recap models use`; it exports and imports StarDist versions, as `recap models export|import`
+(recap.transfer).
 """
 
 from __future__ import annotations
@@ -63,20 +60,14 @@ class _JobPanel(QWidget):
         C.STATE.on_workspace.append(self.workspace_changed)
         self.workspace_changed(C.STATE.workspace)
 
-    uses = "masks"  # what the job learns from: "masks" (training) or "counts" (tuning)
-
     def workspace_changed(self, ws) -> None:
         if ws is None:
             self.where.setText("Open a workspace first (Home).")
             return
-        if self.uses == "counts":
-            n = sum(1 for r in ws.status() if r["manual_counts"] and r["state"] != "ignored")
-            self.where.setText(f"Workspace {ws.root.name}: {n} image(s) counted by hand (Count tab, Count in Fiji "
-                               "or Import counts). Count at least 3, from different batches.")  # fmt: skip
-            return
         masks = len(ws.reference_masks())
-        self.where.setText(f"Workspace {ws.root.name}: {masks} image(s) with a corrected mask "
-                           "(the Fix outlines tab).")  # fmt: skip
+        self.where.setText(
+            f"Workspace {ws.root.name}: {masks} image(s) with an approved corrected mask (step 4, Masks)."
+        )
 
     def workspace(self):
         ws = C.STATE.workspace
@@ -122,88 +113,6 @@ def active_method(ws):
         return ModuleManager(ws.root).method() if ws is not None else None
     except RecapError:
         return None
-
-
-class TuningPanel(_JobPanel):
-    uses = "counts"
-
-    def __init__(self, napari_viewer, method: str | None = None):
-        super().__init__(
-            napari_viewer,
-            "Tuning: try settings of this counting method (for recap's own: recovery, segmentation "
-            "thresholds, filters, infection call) and keep those whose counts come closest to your manual "
-            "counts. Training (next tab) is the later step, from corrected masks.",
-            method,
-        )
-        self.trials = QSpinBox()
-        self.trials.setRange(1, 500)
-        self.trials.setValue(30)
-        self.form.addRow("Trials", self.trials)
-        self.run_btn.setText("Run tuning")
-        self.run_btn.clicked.connect(self.run)
-        self.results = C.table(["nuclei off by", "recap counts", "% ICP8+ off by", "settings"])
-        self.lay.addWidget(self.results)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Use the best settings for:"))
-        self.target = QComboBox()
-        row.addWidget(self.target, 1)
-        self.apply_btn = QPushButton("Apply")
-        self.apply_btn.setEnabled(False)
-        self.apply_btn.clicked.connect(self.apply)
-        row.addWidget(self.apply_btn)
-        self.lay.addLayout(row)
-        self.best = None
-        self.workspace_changed(C.STATE.workspace)  # (the list of targets exists only now)
-
-    def workspace_changed(self, ws) -> None:
-        super().workspace_changed(ws)
-        if hasattr(self, "target"):
-            self.target.clear()
-            self.target.addItem("the workspace (recap.yaml)", ("workspace", None))
-            for b in ws.batches() if ws else []:
-                self.target.addItem(f"batch: {b['name']}", ("batch", b["name"]))
-
-    def run(self) -> None:
-        ws = self.workspace()
-        if ws is None:
-            return
-        from recap.tune import tune
-
-        n, b, method = self.trials.value(), self.bridge, self.method_name(ws)
-        self.busy(True)
-        self.log.append(f"Tuning {method} on {ws.root.name}: {n} trials...")
-        job = lambda: tune(ws, n, progress=lambda i, k, r: b.progress.emit(i, k), method=method)  # noqa: E731
-        C.run_in_background(job, self.done, self.failed)
-
-    def done(self, res) -> None:
-        self.busy(False)
-        self.best = res
-        df = res.trials.head(15)
-        params = [c for c in df.columns if "." in c]
-        C.fill(self.results, [[f"{r['count_error']:.1%}", f"{r['count_bias']:+.1%}",
-                               "-" if r["icp8_error"] != r["icp8_error"] or r["icp8_error"] is None
-                               else f"{r['icp8_error']:.1f} pts",
-                               ", ".join(f"{p.split('.', 1)[1].removeprefix(_module_prefix(p))}={r[p]}"
-                                         for p in params)]
-                              for r in df.to_dict("records")])  # fmt: skip
-        from recap.tune import describe
-
-        self.log.append(f"On {len(res.references)} counted image(s). Your settings: {describe(res.baseline)}. "
-                        f"Best found: {describe(res.best_scores)}.")  # fmt: skip
-        self.workspace_changed(C.STATE.workspace)  # batches may have changed meanwhile
-        self.apply_btn.setEnabled(True)
-
-    def apply(self) -> None:
-        from recap.tune import apply_tuned
-
-        level, batch = self.target.currentData()
-        try:
-            stored = apply_tuned(C.STATE.workspace, self.best.best_params, level, batch)
-        except (RecapError, ValueError) as e:
-            return self.log.append(f"Not applied: {e}")
-        self.log.append(f"Applied to {self.target.currentText()}: {stored or 'nothing changed'}. "
-                        "Run the out-of-date images to update the counts.")  # fmt: skip
-        C.STATE.changed()
 
 
 class TrainingPanel(_JobPanel):

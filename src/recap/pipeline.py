@@ -145,7 +145,6 @@ SUMMARY_COLUMNS = (
     (
         "image",
         "counting_method",
-        "manual_counts",
         "n_nuclei",
         "n_icp8_pos",
         "n_icp8_neg",
@@ -249,7 +248,7 @@ def _counted(paths, settings, cache, jobs, model_root, cancel):
             cfg = settings(p)
             try:
                 with span("image {name}", name=Path(p).name, method=cfg.segmentation.method):
-                    if p in cache:  # (from the spot check)
+                    if p in cache:
                         img = load_channels(p, cfg.input.exclude_regions)
                         yield i, p, (cache[p], list(img.shape), image_qc(cfg, cache[p], img))
                         continue
@@ -308,7 +307,6 @@ def run_batch(
     settings_for: Callable[[Path], Any] | None = None,
     image_dir: Callable[[Path], Path] | None = None,
     jobs: int = 1,
-    manual_counts: Callable[[Path], int] | None = None,
     model_root: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Process every image and write the per-image and batch outputs into out_dir (per-image
@@ -319,8 +317,7 @@ def run_batch(
     outputs of the images already done are still written. settings_for(path) gives an image's
     own settings (a levels.Resolved: workspace / batch / image levels); None = cfg for all.
     jobs > 1: images are counted in that many worker processes at once (each loads its own copy
-    of the model, so memory use grows with jobs); outputs are still written here, in order.
-    manual_counts(path): how many manual counts the image has (the summary's manual_counts)."""
+    of the model, so memory use grows with jobs); outputs are still written here, in order."""
     cache = cache or {}
     base_cfg = cfg
     images_log, tables = [], []
@@ -391,7 +388,6 @@ def run_batch(
             {
                 "image": str(p),
                 "counting_method": _PIPELINE["method"],
-                "manual_counts": manual_counts(p) if manual_counts is not None else None,
                 "shape": shape,
                 "n_nuclei": len(table),
                 "n_icp8_pos": n_inf,

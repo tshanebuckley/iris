@@ -616,8 +616,7 @@ class RecapPanel(QWidget):
         self._running(True)
         self.say(f"Running {len(paths)} image(s)...")
         progress = lambda i, k, p, info: self.bridge.progress.emit(i, k)  # noqa: E731
-        job = lambda: run_workspace(ws, paths, self.asker.decide, progress, lambda: self._cancel, None,  # noqa: E731
-                                    spot_check=False)  # fmt: skip
+        job = lambda: run_workspace(ws, paths, progress, lambda: self._cancel)  # noqa: E731
         C.run_in_background(job, self._ran, self._run_failed)
 
     def _running(self, on: bool) -> None:

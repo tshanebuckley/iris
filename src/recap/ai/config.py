@@ -16,7 +16,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from recap.fiji import load_settings, save_settings
+from recap.ai.mcp_clients import MCPServerEntry
+from recap.usersettings import load_settings, save_settings
 
 Policy = Literal["numbers", "previews", "anything"]
 POLICY_TEXT = {
@@ -35,6 +36,8 @@ class AISettings(BaseModel):
     client_id: str = ""  # Microsoft sign-in: the app registration IT made for recap
     policy: Policy | None = None  # None: not chosen yet (asked on first use)
     extra: dict[str, str] = Field(default_factory=dict)
+    # MCP servers the assistant may use, by name (recap.ai.mcp_clients; programs on this computer)
+    mcp_servers: dict[str, MCPServerEntry] = Field(default_factory=dict)
 
 
 def load() -> AISettings:

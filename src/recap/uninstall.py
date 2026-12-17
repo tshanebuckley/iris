@@ -9,7 +9,7 @@ source checkout (pixi) there is nothing to uninstall but the icons; delete the f
 The program cannot delete the folder it is running from (Windows keeps running files locked), so
 a small script is started that waits for recap to exit and then deletes the folder.
 
-Optionally also removed: recap's user settings folder (Fiji location, your name, recent
+Optionally also removed: recap's user settings folder (your name, recent
 workspaces, logs, icon files) and the copy of the pretrained StarDist model in ~/.keras
 (shared by every recap installation on this computer, and by anything else using StarDist).
 """
@@ -56,7 +56,7 @@ class Plan:
         if self.apps_entry:
             out.append("its entry in Settings > Apps")
         if self.settings:
-            out.append(f"your recap settings (Fiji location, name, recent workspaces, logs): {self.settings}")
+            out.append(f"your recap settings (name, recent workspaces, logs): {self.settings}")
         if self.module_cache:
             out.append(f"downloaded modules (a cache; workspaces keep theirs): {self.module_cache}")
         if self.secrets:
@@ -101,7 +101,7 @@ def other_versions(folder: Path) -> list[Path]:
 
 def plan(all_versions: bool = False, settings: bool = False, model: bool = False, environ=None) -> Plan:
     from recap.desktop import recorded_icons, usual_places
-    from recap.fiji import settings_path
+    from recap.usersettings import settings_path
 
     folder = install_folder(environ)
     p = Plan(folder)

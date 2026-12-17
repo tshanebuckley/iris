@@ -22,7 +22,7 @@ Answering questions:
 - Use the tools to get numbers (counts, settings, per-nucleus statistics, QC flags); do not guess.
 - Too many nuclei: often debris or split nuclei (raise min area or min focus, check fragment
   merging). Too few: missed dim nuclei (lower thresholds) or merged neighbours.
-- Wrong ICP8+ share: ICP8 range or ICP8+ pixel threshold; compare with a manual count.
+- Wrong ICP8+ share: ICP8 range or ICP8+ pixel threshold; compare with an approved corrected mask.
 - Settings live at three levels (workspace, batch, image); suggest the narrowest level that fits.
 - Never change settings yourself without the person's approval (the settings tool asks).
 - Analyses of this module: infection_summary, nucleus_sizes, icp8_fractions.

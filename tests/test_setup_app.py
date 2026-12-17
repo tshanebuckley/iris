@@ -45,7 +45,7 @@ def _zip(path: Path, top: str, files: dict[str, str]) -> bytes:
     with zipfile.ZipFile(path, "w") as z:
         for name, text in files.items():
             info = zipfile.ZipInfo(f"{top}/{name}")
-            info.external_attr = (0o755 if name.endswith(".sh") or name.startswith("fiji") else 0o644) << 16
+            info.external_attr = (0o755 if name.endswith(".sh") else 0o644) << 16
             z.writestr(info, text)
     return path.read_bytes()
 
@@ -63,8 +63,7 @@ def server(tmp_path):
         "recap-setup-linux": b"#!/bin/sh\necho setup\n",
         "llama-b1-bin-ubuntu-vulkan-x64.tar.gz": b"llama.cpp's GPU build",  # (none for Windows: skipped)
     }  # fmt: skip
-    fiji = _zip(tmp_path / "f.zip", "Fiji", {"fiji-linux-x64": "#!/bin/sh\n"})
-    extra = {"cpsam": os.urandom(4000), "fiji-latest-linux64-jdk.zip": fiji}
+    extra = {"cpsam": os.urandom(4000)}
     older = {n.replace("9.9.9", "9.9.8"): b for n, b in files.items()}  # an earlier, complete release
     served = {**files, **extra, **older}
     # the releases GitHub serves, newest first: (tag, the files it carries). A test can replace them,
@@ -121,11 +120,10 @@ def rs(server, monkeypatch):
     mod = _setup()
     monkeypatch.setattr(mod, "API", server["base"] + "/api")
     monkeypatch.setattr(mod, "CELLPOSE_WEIGHTS", server["base"] + "/dl/cpsam")
-    monkeypatch.setattr(mod, "FIJI", {s: server["base"] + "/dl/fiji-latest-linux64-jdk.zip" for s in mod.FIJI})
     return mod
 
 
-ALL = ["recap", "cellpose", "cellpose-weights", "ai-model", "ai-gpu", "fiji"]
+ALL = ["recap", "cellpose", "cellpose-weights", "ai-model", "ai-gpu"]
 
 
 def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
@@ -138,7 +136,6 @@ def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
         "win-64/recap-9.9.9-win-64-cellpose.zip",
         "common/cpsam",
         "common/Qwen.gguf.part2of2",
-        "linux-64/fiji-latest-linux64-jdk.zip",
         "linux-64/recap-setup-linux",
         "linux-64/llama-b1-bin-ubuntu-vulkan-x64.tar.gz",
     } <= names
@@ -178,10 +175,8 @@ def test_it_installs_from_the_kit_with_no_internet(rs, server, tmp_path, monkeyp
     assert "Cellpose is installed" in said and f"recap installed in {installed}" in said
     assert calls[0] == f"ai model install {kit.folder / 'common' / 'Qwen.gguf.part1of2'}"
     assert calls[1] == f"ai gpu install {kit.folder / 'linux-64' / 'llama-b1-bin-ubuntu-vulkan-x64.tar.gz'}"
-    fiji = tmp_path / "home" / "Fiji" / "Fiji"
-    assert calls[2] == f"fiji set {fiji}" and (fiji / "fiji-linux-x64").is_file()
+    assert len(calls) == 2 and not (tmp_path / "home" / "Fiji").exists()  # (no Fiji since 5.11)
     assert (tmp_path / "home" / ".cellpose" / "models" / "cpsam").read_bytes() == server["extra"]["cpsam"]
-    assert os.access(fiji / "fiji-linux-x64", os.X_OK)  # (zip modes kept)
     with pytest.raises(rs.SetupError, match="no recap for Mac"):
         rs.install(rs.Kit(kit.folder), target, ALL, "osx-arm64", said.append)
 
@@ -235,3 +230,17 @@ def test_a_release_whose_bundles_were_not_built_falls_back_to_the_newest_one_tha
         rs.release_to_install("o/recap", None, ["linux-64"], said.append)
     with pytest.raises(rs.SetupError, match="were not built"):
         rs.plan(rs.find_release("o/recap"), ["linux-64"], ["recap"])
+
+
+def test_the_built_in_model_is_not_installed_unless_asked(rs, server, tmp_path, monkeypatch):
+    """The default choice leaves out the assistant's built-in model and its GPU build (and Fiji is gone)."""
+    assert rs.DEFAULT == ("recap", "cellpose", "cellpose-weights") and "fiji" not in rs.COMPONENTS
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(rs, "this_system", lambda: "linux-64")
+    kit, target = tmp_path / "kit", tmp_path / "r"
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download"]) == 0  # (no --with: the default)
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--install", str(target)]) == 0
+    names = {p["name"] for p in json.loads((kit / "kit.json").read_text())["parts"]}
+    assert "cpsam" in names and not any(".gguf" in n or n.startswith("llama-") for n in names)
+    calls = target / "calls.txt"
+    assert not calls.exists() or "ai model install" not in calls.read_text()

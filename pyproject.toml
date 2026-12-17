@@ -44,6 +44,7 @@ dependencies = [
     "openai>=3.50,<4",
     "pydantic-ai-harness>=0.77,<0.78",
     "mcp>=2.3,<3",                   # `recap mcp` (src/recap/mcp_server.py)
+    "fastmcp-slim[client]>=4,<5",    # the assistant uses MCP servers (pydantic-ai-slim[mcp]; recap.ai.mcp_clients)
     "marimo>=0.26,<0.27",            # `recap notebook` (src/recap/notebooks)
     "anywidget>=0.9.9",              # notebook widgets (src/recap/widgets.py)
 ]

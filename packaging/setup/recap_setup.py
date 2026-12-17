@@ -8,16 +8,19 @@ The kit is the folder `recap-kit/` next to the app:
 
     recap-kit/kit.json                 what is in it: the release, each file's size and SHA-256
     recap-kit/<system>/                recap's bundle and the Cellpose add-on (zips from the release),
-                                       Fiji, and the setup app for that system
-    recap-kit/common/                  what every system shares: the assistant's AI model (two
-                                       parts) and Cellpose-SAM's weights
+                                       and the setup app for that system
+    recap-kit/common/                  what every system shares: Cellpose-SAM's weights and, when
+                                       chosen, the assistant's built-in AI model (two parts)
 
 Online, Setup downloads the parts that are missing (each checked against its SHA-256, resumed if
 interrupted) from the GitHub release of recap (the repository named in REPO, or --repo) and from
-Fiji's and Cellpose's own sites. Offline, it installs from the kit alone. Installing runs the
+Cellpose's own site. Offline, it installs from the kit alone. Installing runs the
 bundle's own installer (install.ps1 / install.sh: recap, its StarDist model, and the Cellpose
-add-on when it is there), then installs the AI model, Cellpose's weights and Fiji, and tells recap
-where Fiji is.
+add-on when it is there), then Cellpose's weights.
+
+The assistant's built-in AI model (3 GB) and its graphics-card build are not installed unless they
+are ticked (--with ...,ai-model,ai-gpu): the assistant works with a model of your own choice (a
+provider's, or one on your own server), and can install the built-in one later.
 
 Only the Python standard library (tkinter for the window), so PyInstaller makes one small app per
 system (packaging/setup/build.py).
@@ -45,11 +48,6 @@ SETUP_VERSION = "1.1.0"
 REPO = "@REPO@"  # owner/repo of recap's releases (filled in when the app is built; or --repo)
 API = "https://api.github.com"
 SYSTEMS = {"win-64": "Windows", "osx-arm64": "Mac (Apple silicon)", "linux-64": "Linux"}
-FIJI = {  # Fiji Latest, with its own Java (https://imagej.net/software/fiji/downloads)
-    "win-64": "https://downloads.imagej.net/fiji/latest/fiji-latest-win64-jdk.zip",
-    "osx-arm64": "https://downloads.imagej.net/fiji/latest/fiji-latest-macos-arm64-jdk.zip",
-    "linux-64": "https://downloads.imagej.net/fiji/latest/fiji-latest-linux64-jdk.zip",
-}
 CELLPOSE_WEIGHTS = "https://huggingface.co/mouseland/cellpose-sam/resolve/main/cpsam"
 SETUP_ASSET = {"win-64": "recap-setup-windows.exe", "osx-arm64": "recap-setup-macos.zip",
                "linux-64": "recap-setup-linux"}  # fmt: skip
@@ -62,10 +60,10 @@ COMPONENTS = {  # name: (label, what it is)
     "recap": ("recap", "the app, Python, StarDist (with its model), napari: required"),
     "cellpose": ("Cellpose", "a second way to find nuclei (PyTorch, Cellpose-SAM; about 3 GB installed)"),
     "cellpose-weights": ("Cellpose-SAM weights", "so Cellpose works offline (1.2 GB)"),
-    "ai-model": ("Built-in AI model", "the assistant's offline model (Qwen3.5-4B, 3 GB)"),
-    "ai-gpu": ("AI on the graphics card", "llama.cpp's GPU build: the built-in AI runs faster (about 30 MB)"),
-    "fiji": ("Fiji", "for counting nuclei by hand (about 650 MB)"),
+    "ai-model": ("Built-in AI model", "optional: the assistant's offline model (Qwen3.5-4B, 3 GB)"),
+    "ai-gpu": ("AI on the graphics card", "optional: llama.cpp's GPU build for the built-in AI (about 30 MB)"),
 }
+DEFAULT = ("recap", "cellpose", "cellpose-weights")  # what is ticked at first, and --with's default
 CHUNK = 1 << 20
 
 
@@ -226,8 +224,6 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
         gpu = [n for n in release.assets if n.startswith("llama-") and n.endswith(GPU_ASSET[system])]
         if "ai-gpu" in components and gpu:  # (releases before 5.7.1 have none: recap runs on the CPU)
             asset("ai-gpu", system, gpu[0])
-        if "fiji" in components:
-            parts.append(Part("fiji", system, Path(FIJI[system]).name, FIJI[system]))
         if SETUP_ASSET[system] in release.assets:  # (the app for that system, for a flash drive)
             asset("setup", system, SETUP_ASSET[system])
     if "ai-model" in components:
@@ -416,29 +412,7 @@ def install(kit: Kit, target: Path, components: list[str], system: str | None = 
         else:
             say("Copying Cellpose-SAM's weights (1.2 GB)...")
             shutil.copy2(kit.path(kit.find("cellpose-weights", system)[0]), dest / "cpsam")
-    if "fiji" in components and kit.find("fiji", system):
-        install_fiji(kit.path(kit.find("fiji", system)[0]), rec, system, say)
     say(f"recap {kit.version} is installed in {target}.")
-
-
-def fiji_folder(system: str) -> Path:
-    return Path.home() / ("Applications" if system == "osx-arm64" else "") / "Fiji"
-
-
-def install_fiji(archive: Path, rec: Path, system: str, say: Callable[[str], None]) -> Path | None:
-    dest = fiji_folder(system)
-    app = next((p for p in (dest / "Fiji.app", dest / "Fiji") if p.is_dir()), None)
-    if app is None:
-        say(f"Unpacking Fiji into {dest}...")
-        dest.mkdir(parents=True, exist_ok=True)
-        top = unzip(archive, dest)
-        app = top if top != dest else next((p for p in dest.iterdir() if p.is_dir()), dest)
-    else:
-        say(f"Fiji already in {app} (kept)")
-    if run([str(rec), "fiji", "set", str(app)], say) != 0:
-        say(f"Tell recap where Fiji is later: recap fiji set {app}")
-        return None
-    return app
 
 
 def copy_to(kit: Kit, dest: Path, systems: list[str], say: Callable[[str], None] = print,
@@ -517,7 +491,7 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
     chosen = {}
     rows = {}
     for c, (label, what) in COMPONENTS.items():
-        var = tk.BooleanVar(value=True)
+        var = tk.BooleanVar(value=c in DEFAULT)
         chosen[c] = var
         cb = ttk.Checkbutton(box, text=f"{label}: {what}", variable=var)
         if c == "recap":
@@ -686,8 +660,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default=os.environ.get("RECAP_SETUP_REPO", REPO), help="owner/repo of recap's releases")
     ap.add_argument("--tag", help="a release (default: the latest)")
     ap.add_argument("--kit", type=Path, default=app_folder() / "recap-kit", help="the kit folder")
-    ap.add_argument("--with", dest="components", default="recap,cellpose,cellpose-weights,ai-model,fiji",
-                    help=f"components: {', '.join(COMPONENTS)} (comma-separated; recap always)")  # fmt: skip
+    ap.add_argument("--with", dest="components", default=",".join(DEFAULT),
+                    help=f"components: {', '.join(COMPONENTS)} (comma-separated; recap always; "
+                    f"default: {', '.join(DEFAULT)})")  # fmt: skip
     ap.add_argument("--system", action="append", choices=list(SYSTEMS),
                     help="for --download / --copy-to: the systems to keep (default: this one)")  # fmt: skip
     ap.add_argument("--list", action="store_true", help="what the kit has, and the release")

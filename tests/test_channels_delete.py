@@ -8,7 +8,6 @@ import tifffile
 
 from conftest import make_synthetic
 from helpers import img, make_ws, run_cli
-from recap.counts import ManualCount
 from recap.errors import RecapError
 from recap.workspace import open_workspace
 
@@ -72,8 +71,6 @@ def test_delete_moves_everything_aside_and_forgets_the_image(synth_dir):
     sha = ws.sha_of(path)
     labels = tifffile.imread(next(ws.image_folder(sha).glob("*_labels.tif")))
     ws.save_mask(sha, labels, edited_by="ana")
-    ws.add_count(ManualCount(image=str(path), image_name=path.name, sha256=sha, counted_by="ana", nuclei=4, icp8_pos=1,
-                             counted_at="2026-11-30T10:00:00", points=[[10, 10, 0], [20, 20, 1]]))  # fmt: skip
     ws.update_level("image", sha, {"filters.min_area": 30}, reason="test")
     folder = ws.image_folder(sha)
     n_before = len(ws.status())
@@ -85,11 +82,10 @@ def test_delete_moves_everything_aside_and_forgets_the_image(synth_dir):
     assert any(p.name.endswith("_corrected_1.tif") for p in (dest / ws.rel(folder)).rglob("*"))
     record = json.loads((dest / "deleted.json").read_text(encoding="utf-8"))
     (entry,) = record["images"]
-    assert entry["sha256"] == sha and entry["counts"][0]["points"] == [[10, 10, 0], [20, 20, 1]]
+    assert entry["sha256"] == sha
     assert entry["settings"] == {"filters.min_area": 30} and entry["masks"] and entry["results"]
     assert len(ws.status()) == n_before - 1 and sha not in {r["sha256"] for r in ws.status()}
     assert "img3.tif" not in (synth_dir / "recap.yaml").read_text(encoding="utf-8")
-    assert ws.counts(sha) == []
     ws.scan()  # a rescan (run logs, recap-data/) does not bring it back
     assert sha not in {r["sha256"] for r in ws.status()}
     assert "deleted" in (ws.data / "moves.csv").read_text(encoding="utf-8")

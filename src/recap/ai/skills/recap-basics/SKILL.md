@@ -20,10 +20,12 @@ description: "How a recap workspace is organised (images, batches, settings leve
   shows; list_images and run_images take a method to look at or use another one.
 - **States** (per method): not run, up to date, out of date (settings or the method's module
   changed since its last run), ignored.
-- **Manual counts** (people counting nuclei and ICP8+ nuclei by hand) are the ground truth for
-  tuning; **corrected masks** (outlines fixed by hand, each nucleus ICP8+ or ICP8- by a person's
-  mark or else recap's call) are for training models and are shared by every method.
-- **Modules** do the image processing: pipelines (methods, with their own settings, tuning and
+- **Masks**: a run makes the automatic masks (nuclei, and a VRC mask per nucleus); a person checks
+  them in the app's Masks step, corrects what is wrong (outlines, ICP8+ or ICP8- marks, VRC) and
+  approves them. Approved **corrected masks** are the reference: results use them, models are
+  trained on them, and every method shares them. Settings are a starting point, not the answer.
+  recap has no counting by hand (removed in 5.11): counts come from the masks.
+- **Modules** do the image processing: pipelines (methods, with their own settings and
   training) and analyses. Use list_modules, describe_analyses (every option) and run_analysis.
 - **Measurements**: the standard module quantify (in every workspace) counts spots and measures
   pixel- and object-based colocalization and nuclear/cytoplasmic localization; its skill file
@@ -33,7 +35,7 @@ description: "How a recap workspace is organised (images, batches, settings leve
   icp8_around_infected for where the signal is). The Results notebook (the app's Results button)
   shows them by batch.
 - **recap's commands**: recap_command runs any `recap ...` command on this workspace (["status"],
-  ["report"], ["modules", "run", ...], ["COMMAND", "--help"] for its options). Commands that change
+  ["modules", "run", ...], ["COMMAND", "--help"] for its options). Commands that change
   things ask the person first. Prefer the dedicated tools when one fits; never tell the person to
   run a command you can run yourself. Built-in modules follow recap's version on their own.
 - **Notebooks vs modules**: plots, comparisons and custom analyses of results are marimo

@@ -179,7 +179,7 @@ jobs:
 
   setup:
     # recap Setup (packaging/setup): the installer app for each system; it downloads this release's
-    # files (and Fiji, Cellpose's weights) into a kit next to itself and installs from it offline.
+    # files (and Cellpose's weights) into a kit next to itself and installs from it offline.
     # It is built and tested whatever the other jobs do, but attached to the release only when they
     # attached theirs: a release with Setup and no bundles (v5.7.0) leaves Setup with nothing to
     # install, and it stops with "has no recap-<version>-<system>.zip".

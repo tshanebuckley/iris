@@ -2,15 +2,13 @@
 tuning and training; parallel runs; corrected masks with ICP8 marks and tables that match them."""
 
 import json
-import re
 
 import numpy as np
 import pandas as pd
 import pytest
 import tifffile
 
-from helpers import img, make_ws, run_cli
-from recap.counts import ManualCount
+from helpers import make_ws, run_cli
 from recap.errors import RecapError
 from recap.modules.manager import ModuleManager
 from recap.workspace import Workspace
@@ -125,7 +123,7 @@ def test_every_pipeline_is_a_method_and_each_keeps_its_own_results(synth_dir):
     assert "counting method: otsu-plus:otsu" in res.output
     assert run_cli("status", synth_dir, "--method", "nope").exit_code == 1
     res = run_cli("modules", "list", "-w", synth_dir)
-    assert "* otsu-plus:otsu" in res.output and "(settings, tuning, training)" in res.output
+    assert "* otsu-plus:otsu" in res.output and "(settings, training)" in res.output
     # a new batch moves every method's outputs with the image, and the results still open
     ws.assign_batch([sha], "stain B")
     moved = ws.method_folder(sha, "otsu-plus:bright")
@@ -154,20 +152,10 @@ def test_parallel_runs_give_the_same_results(synth_dir, tmp_path_factory):
     assert {r["state"] for r in ws_b.status()} == {"up to date"}
 
 
-def test_tuning_and_training_a_modules_method(synth_dir):
+def test_training_a_modules_method(synth_dir):
     from recap.train import compare_method_models, method_model_in_use, train_method, use_method_model
-    from recap.tune import apply_tuned, tune
 
     ws, mm = _ws_with_method(synth_dir)
-    for name in ("img1.tif", "img2.tif"):
-        p = img(synth_dir, name)
-        ws.add_count(ManualCount(image=str(p), image_name=name, sha256=ws.sha_of(p), nuclei=4, icp8_pos=1,
-                                 counted_at="2026-11-30T10:00:00", counted_by="ana"))  # fmt: skip
-    res = tune(ws, trials=4, seed=1, method="otsu-plus:otsu")
-    assert set(res.best_params) == {"modules.otsu-plus.min_area", "modules.otsu-plus.scale"}
-    assert len(ws.tuning(method="otsu-plus:otsu")) == 4 and ws.tuning(method="hsv1-nuclei") == []
-    apply_tuned(ws, res.best_params, "workspace")
-    assert ws.settings().modules["otsu-plus"]["min_area"] == res.best_params["modules.otsu-plus.min_area"]
     # training: corrected masks with their ICP8 calls, a version, scored, chosen
     run_cli("run", synth_dir)
     r = ws.status()[0]
@@ -233,39 +221,3 @@ def test_a_corrected_mask_has_vrc_marks_and_a_table_that_matches_it(synth_dir):
     # the same table as measured directly
     t = measure_mask(ctx.labels, ctx.channels, ctx.cfg, {flip: True})
     pd.testing.assert_frame_equal(t, ctx.table)
-
-
-def test_manual_count_numbers_in_the_tables(synth_dir):
-    make_ws(synth_dir)
-    ModuleManager(synth_dir).ensure_files()
-    ws = Workspace(synth_dir)
-    p = img(synth_dir, "img1.tif")
-    for by in ("ana", "ben"):
-        ws.add_count(ManualCount(image=str(p), image_name="img1.tif", sha256=ws.sha_of(p), nuclei=4, icp8_pos=1,
-                                 counted_at="2026-11-30T10:00:00", counted_by=by))  # fmt: skip
-    run_cli("run", synth_dir)
-    rows = {r["name"]: r for r in ws.status()}
-    assert rows["img1.tif"]["manual_counts"] == 2 and rows["img2.tif"]["manual_counts"] == 0
-    run = sorted((synth_dir / "processed" / "runs").iterdir())[-1]
-    summary = pd.read_csv(next(run.glob("image_summary_*.csv")))
-    got = dict(zip(summary.image.map(lambda s: re.split(r"[\\/]", s)[-1]), summary.manual_counts, strict=True))
-    assert got["img1.tif"] == 2 and got["img2.tif"] == 0 and set(summary.counting_method) == {"hsv1-nuclei"}
-    out = run_cli("modules", "run", "hsv1-nuclei", "infection_summary", p).output
-    assert "[hsv1-nuclei run" in out
-    saved = json.loads((ws.image_folder(rows["img1.tif"]["sha256"]) / "modules" / "hsv1-nuclei" / "hsv1-nuclei"
-                        / "infection_summary.json").read_text())  # fmt: skip
-    assert saved["manual_counts"] == 2 and saved["source"].startswith("hsv1-nuclei run")
-    assert " 2 " in run_cli("status", synth_dir).output.splitlines()[4]
-
-
-def test_the_report_keeps_methods_apart(synth_dir):
-    ws, mm = _ws_with_method(synth_dir)
-    p = img(synth_dir, "img1.tif")
-    ws.add_count(ManualCount(image=str(p), image_name="img1.tif", sha256=ws.sha_of(p), nuclei=4, icp8_pos=1,
-                             counted_at="2026-11-30T10:00:00", counted_by="ana"))  # fmt: skip
-    assert run_cli("run", synth_dir).exit_code == 0
-    assert run_cli("run", synth_dir, "--method", "otsu-plus:otsu").exit_code == 0
-    res = run_cli("report", synth_dir)
-    assert res.exit_code == 0, res.output
-    text = "\n".join(f.read_text(encoding="utf-8") for f in synth_dir.rglob("report*.md"))
-    assert "hsv1-nuclei" in text and "otsu-plus:otsu" in text  # (one column each, never mixed)

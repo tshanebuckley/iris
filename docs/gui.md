@@ -1,13 +1,13 @@
 # The recap desktop app
 
 > **5.11:** the app is now Home (the image list) and an image window with five steps: see
-> [guide page 12](guide/12-one-image-five-steps.md). The table below still lists the earlier
-> tabs in places; the commands and library calls it names are unchanged, except that counting
-> by hand, the report and tuning have no place in the app any more.
+> [guide page 12](guide/12-one-image-five-steps.md). The table below still names the earlier
+> tabs in places (Images = Home, Adjust masks = step 4 Masks, Statistics = step 5 Results).
+> Counting by hand, Fiji, the recap-vs-manual report and tuning were removed from recap in 5.11,
+> with their commands.
 
 ```bash
 pixi run recap gui [FOLDER]                # recap's window (default: the last workspace)
-pixi run recap gui --napari [FOLDER]       # the 4.3 layout: full napari with recap's docked panels
 pixi run recap desktop-icon                # icon that runs the first line
 xvfb-run -a pixi run recap gui             # Linux without a screen (testing)
 pixi run recap gui --foreground            # Windows: keep it in this terminal (by default: no terminal window)
@@ -59,7 +59,7 @@ button calls the same library function as the command beside it, on the same `re
 | Images: the metadata filter, Group by, a column per field | `recap metadata show` | `RecapPanel._fill_choices`, `_grouped` |
 | Home: the contexts table, Open images | (the stains: `recap status`) | `Workspace.contexts`, `RecapWindow.set_context` |
 | Open images (thumbnails): Add, Close, Compare; Images: right-click > Add to the open images | (looking needs the app) | `lightview.ImageTray`, `CompareWindow`, `lightview.picture` |
-| Methods > a method: About, Settings (values and where from), Tuning, Training | `recap settings show IMG`, `recap tune / train --method NAME` | `method_window.MethodWindow`, `jobs.TuningPanel(viewer, method)` |
+| Methods > a method: About, Settings (values and where from), Training | `recap settings show IMG`, `recap train --method NAME` | `method_window.MethodWindow`, `jobs.TrainingPanel(viewer, method)` |
 | Analyses > an analysis, in its own window | `recap modules run MODULE ANALYSIS [IMG] --param K=V` | `results.AnalysisWindow` (a `MeasureTab` for one analysis) |
 | Images: right-click > Delete... (moved to recap-data/deleted/) | `recap delete IMG... [--yes]` | `Workspace.delete_images` |
 | Images: right-click > Show image file in its folder, Open output folder, Copy path | (the paths: `recap status`) | `Workspace.image_path`, `image_folder` |
@@ -70,22 +70,17 @@ button calls the same library function as the command beside it, on the same `re
 | Settings: Save to workspace / batch / this image (all into recap.yaml) | `recap settings set [--batch / --image --reason]` | `Workspace.save_effective`, `update_level` |
 | Settings: Clear this image's own settings | `recap settings clear --image IMG` | `Workspace.set_level_settings` |
 | Settings: values and where they come from | `recap settings show IMG` | `Workspace.resolve` |
-| Count: Count this image in Fiji instead | `recap count IMG` | `counting.count_in_fiji` |
-| Count: click, Save count | (none: clicking needs the app) | `counting.save_count` |
 | Adjust masks: Save draft / Save and approve, Approve as they are, Withdraw approval | (none: drawing needs the app) | `Workspace.save_mask(approve=)`, `approve`, `withdraw_approval`, `review` |
 | Statistics: the image's numbers per source, Approve the masks, Export CSV | (the numbers: `recap status`, the run's CSVs) | `stats.image_statistics`, `stats.table` |
 | Run: Count this image (the app counts one image at a time) | `recap run -i IMG`; many images: `recap run [--out-of-date]` | `runner.run_workspace` |
-| Images: More > Import counts... | `recap import-counts IMG FILE` | `Workspace.import_count` |
-| Images: More > Report (processed/reports/) | `recap report` | `Workspace.report` |
 | Results (top bar): the workspace's notebooks (analysis first) | `recap notebook [analysis]` | `notebook.serve`, `notebook.show` |
 | Analyses > an analysis: on the open image, its overlay; Save for this image / Run on every image | `recap modules run MODULE ANALYSIS [IMG] --param K=V` | `notebook_data.run_live`, `overlay`, `ModuleManager.run_analysis` |
 | Tools > Results / Measure notebook, All the workspace's notebooks, Edit or write a notebook... | `recap notebook analysis` / `measure` / `NAME --edit` | `notebook.serve(root, name, edit)`, `notebook.show` |
-| Images: More > Fiji location... | `recap fiji show / set` | `Workspace.fiji`, `fiji.set_default` |
-| Images: More > Your name for counts... | `recap count --by NAME --remember` | `counts.remember_counter_name` |
 | Images: More > Edit settings file | edit `recap.yaml` | |
 | Images: More > Export / Import settings file... (with the model: a .zip) | `recap settings export FILE [--with-model] / import FILE` | `transfer.export_settings`, `import_settings` |
 | Images: Summary | `recap status` (one image) | `Workspace.image` |
-| Methods > a method > Tuning: Run tuning, Apply (scored against the manual counts) | `recap tune [--apply-to workspace / batch:NAME]` | `tune.tune`, `tune.apply_tuned` |
+| Menu > Connect AI apps... (or Assistant > Connect...): Connect / Disconnect / Copy | `recap mcp --connect claude-desktop / opencode`, `--disconnect APP`, `--config` | `mcp_server.connect`, `disconnect`, `client_text` |
+| Connect AI apps... > Tools for recap's assistant: Add, Remove, On / off, Check, Import | `recap ai mcp add NAME -- COMMAND`, `remove`, `enable / disable`, `check`, `import FILE` | `ai.mcp_clients.add`, `tools_of`, `toolsets` |
 | Images: More > Uninstall recap... | `recap uninstall [--all-versions] [--remove-settings] [--remove-model]` | `uninstall.plan`, `uninstall.uninstall` |
 | (start-up details and messages in the terminal; log file) | `recap --log-level DEBUG COMMAND`, `RECAP_LOG_LEVEL` | `logs.configure`, `logs.log_startup` |
 | Training: Train, Compare, Use selected / standard | `recap train`, `recap models compare`, `recap models use` | `train.train`, `train.compare_models`, `Workspace.use_model` |
@@ -142,14 +137,15 @@ uses saved settings only.
 | `src/recap/gui/channelview.py` | The Raw image and Masks tabs (one page class, in the window or in a window of its own), the lock icon, outline colours |
 | `src/recap/explore.py` | Merging channels, thresholding and watershed on any channel, the ICP8+ call for any mask (no Qt; `recap threshold`) |
 | `src/recap/gui/editing.py` | Counting points and outline edits (draw, delete, split, merge, undo), no Qt |
-| `src/recap/napari.yaml` | Plugin manifest: recap, Tuning, Training (for `--napari` and napari's Plugins menu) |
+| `src/recap/napari.yaml` | Plugin manifest: recap, Training (napari's Plugins menu) |
 | `src/recap/gui/main_panel.py` | The recap panel (the Images tab): workspace, table and its right-click menu, runs, More; with `--napari` also the Manual / Guided switch and Manual mode |
 | `src/recap/gui/guided.py` | The Settings tab (Guided mode): the settings steps, preview layers, saving to a level |
-| `src/recap/gui/jobs.py` | Tuning (manual counts) and Training (corrected masks) tabs |
+| `src/recap/gui/jobs.py` | Training (on approved corrected masks) |
+| `src/recap/gui/connect.py` | Connect AI apps to recap (Claude Desktop, OpenCode...) and other programs' tools to the assistant |
 | `src/recap/gui/modules_window.py` | The Modules window: the workspace's modules, adding, versions and sharing, running analyses, the assistant's drafts |
 | `src/recap/gui/method_settings.py` | The Settings tab: recap's guided steps for its own method, a module method's settings form with a live preview for the others |
 | `src/recap/gui/assistant.py` | The Assistant window: the AI, sign-in, the data policy, the chat (in a background thread; approvals asked in the window) |
-| `src/recap/gui/dialogs.py` | Image summary, batches, Fiji location, making a folder a workspace, adding images into a batch, channels, deleting images, uninstalling |
+| `src/recap/gui/dialogs.py` | Image summary, batches, making a folder a workspace, adding images into a batch, channels, deleting images, uninstalling |
 | `src/recap/gui/common.py` | Shared state (`STATE`), background work, questions from a background thread, tables, remembered names and workspaces |
 | `src/recap/gui/panels.py` | Index of the panels (what the manifest points at) |
 | `src/recap/gui/app.py` | `recap gui`: recap's window, or with `--napari` the napari viewer with docked panels |
@@ -163,7 +159,7 @@ uses saved settings only.
 terminal (version, where it is installed, Python, system, the log file, where telemetry goes) and
 then what it does, rendered by structlog; everything also goes to `logs/recap.log` in the user
 settings folder. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the same messages and the timing of
-runs, images and tuning trials to an OpenTelemetry server (through Pydantic's Logfire SDK, which
+runs and images to an OpenTelemetry server (through Pydantic's Logfire SDK, which
 is never pointed at Logfire's own service). Code: `src/recap/logs.py`; on exit the app flushes it.
 
 **The assistant's thread.** The Assistant window runs `Session.send` in a `QThread`. When the AI

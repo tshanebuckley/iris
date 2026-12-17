@@ -262,7 +262,7 @@ class LocalServer:
         """Start llama-server: llama.cpp's GPU build if it should run here, else (or if it does not
         start) the CPU build that comes with recap (recap.ai.gpu)."""
         from recap.ai import gpu
-        from recap.fiji import settings_path
+        from recap.usersettings import settings_path
 
         log_dir = settings_path().parent / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)

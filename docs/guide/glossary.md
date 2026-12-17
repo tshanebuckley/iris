@@ -4,17 +4,16 @@
 
 | Word | Meaning |
 |---|---|
-| **workspace** | A folder of images with one settings file (`recap.yaml`, all levels of the settings), an optional `.recapignore` (images left out) and recap's folder `recap-data/` (database `recap.db`, model versions, tuning, Fiji sessions, backups, `moves.csv`). The images are in `raw/`, everything recap makes from them (including corrected masks and reports) in `processed/`. |
+| **workspace** | A folder of images with one settings file (`recap.yaml`, all levels of the settings), an optional `.recapignore` (images left out) and recap's folder `recap-data/` (database `recap.db`, model versions, backups, `moves.csv`). The images are in `raw/`, everything recap makes from them (including corrected masks and reports) in `processed/`. |
 | **raw/, processed/** | The workspace's two mirrored trees: `raw/batches/<batch>/` holds the images as acquired, `processed/batches/<batch>/<image>/` everything recap made from each (outputs, corrected masks); `unbatched/` in both for images in no batch; `processed/runs/`, `comparisons/`, `reports/` for runs and reports. |
 | **previous/, previous_runs/** | In an image's folder under `processed/`: the outputs of the run before the latest, and each earlier run's outputs zipped as `<date_time>.zip`. Corrected masks are never moved there. |
-| **ignored image** | An image listed in `.recapignore`: kept in the folder and in the database, but not run, counted, tuned, trained on or reported. `recap ignore` / `unignore`, or Ignore in the app. |
+| **ignored image** | An image listed in `.recapignore`: kept in the folder and in the database, but not run, trained on or shown in results. `recap ignore` / `unignore`, or Ignore in the app. |
 | **recap.yaml** | The workspace's settings, for every image. The workspace level of the settings. |
 | **batch** (staining batch) | Images stained together. A batch can change some settings for its images. |
 | **own settings** | Settings saved for one image only, with a reason. |
 | **level** | Where a setting comes from: workspace → batch → image; the most specific wins. |
 | **state** | Whether recap's count for an image is *up to date* with its current settings and model, *out of date*, *not run*, or *unknown* (invalid recap.yaml). |
 | **run** | recap processing images: each image's outputs in its folder under `processed/`, the run's summary and log in `processed/runs/<date>/`, recorded in the workspace. |
-| **spot check** | Before a full run, counting a random sample by hand to see how recap compares (`validation.enabled`). |
 | **recovery** | Combining DAPI and ICP8 into the image the model sees, so infected nuclei with weak DAPI are still found ([details](../pipeline.md#1-recovery)). |
 | **segmentation** | Finding the nuclei's outlines (StarDist by default). |
 | **channel** | One stain in the image file, numbered from 0 (for RGB exports red = 0, green = 1, blue = 2). The settings say which channel is DAPI, ICP8 and the marker; a batch or an image can say otherwise (Set channels...). |
@@ -24,15 +23,14 @@
 | **fragments** | Pieces of one nucleus that the model split; recap can rejoin them. |
 | **filters** | Rules that drop outlines that are not whole, in-focus nuclei (focus, roundness, area, border). |
 | **ICP8+ / ICP8−** | Nuclei with / without detectable viral replication compartments (ICP8). ICP8+ nuclei are infected; an ICP8− nucleus may still be infected at an earlier stage. |
-| **manual count** | Nuclei counted by a person, in Fiji or in the app, stored with their name. |
+| **manual count** | Nuclei counted by a person by clicking. Removed in 5.11: a corrected mask gives the counts and the areas. Counts made before stay in the database, unread. |
 | **corrected mask** | recap's outlines for an image after a person fixed them; what training learns from and model versions are compared on. |
-| **tuning** | Trying settings for the steps that need no training (recovery, segmentation thresholds, filters, infection call) and keeping those whose counts come closest to the manual counts. |
+| **approved mask** | An image's masks after a person looked at them in step 4 and pressed Approve: as recap made them, or corrected. Results and training use approved masks. |
 | **F1** | The score of model versions (training, `recap models compare`), 0 to 1: high when recap finds the real nuclei of the corrected masks and adds few extra ones. |
 | **telemetry** | recap's log messages and timings sent to an OpenTelemetry server the lab names (`OTEL_EXPORTER_OTLP_ENDPOINT`); off unless set. |
 | **model version** | A StarDist (or Cellpose) model trained on the workspace's corrected masks: `v1`, `v2`, ... |
 | **Raw image / Masks tabs** | Looking at an image in the app: every channel of the file (with thresholding), or the saved mask over the stains with ICP8+ and ICP8− apart. |
-| **Count / Fix outlines / Settings tabs** | The ways to work on an image in the app: count by hand, correct recap's outlines, or adjust settings with a live preview (Guided mode for recap's own method; a module's method shows its own settings). With `recap gui --napari` the first two are *Manual mode* and the third is *Guided mode*. |
-| **adjusted view** | The image as recap sees it (DAPI blue, ICP8 green, normalised), used for counting in Fiji. |
+| **the five steps** | How the app takes one image from file to numbers: Image, Channels, Settings, Masks, Results; a step opens when the one before is done ([page 12](12-one-image-five-steps.md)). |
 | **QC flags** | Warnings per image (saturation, blur, few nuclei...) in the last column of the table and the image summary. |
 | **module** | A folder of code that adds analyses or a way of counting to recap, with its own version, skill files and tests. Every workspace has the built-in `hsv1-nuclei` (recap's DAPI + ICP8 counting) and `quantify` (measurements, [page 10](10-measure-notebooks-and-ai-apps.md)). [Page 9](09-modules-and-assistant.md); writing one: [modules.md](../modules.md). |
 | **analysis** | Something a module computes from an image's results (numbers, a table), saved in the image's `modules/` folder. Never changes recap's counts. |
@@ -50,7 +48,7 @@
 | **colocalization** | Whether two channels' signals occur in the same place: *pixel-based* (do intensities go together: Pearson, Manders) or *object-based* (do A's spots or objects sit on B's). [US-49](10-measure-notebooks-and-ai-apps.md#us-49-count-spots-and-measure-colocalization-or-localization). |
 | **N/C ratio** | A signal's mean in the nucleus over its mean in a ring of cytoplasm around it, after background ([US-49](10-measure-notebooks-and-ai-apps.md#us-49-count-spots-and-measure-colocalization-or-localization)). |
 | **marimo notebook** | A reactive Python notebook, stored as a plain `.py` file, that opens in a window of its own: the workspace's results and your own analyses (the app's Results button, `recap notebook`; [US-50](10-measure-notebooks-and-ai-apps.md#us-50-look-at-results-and-build-your-own-analyses-notebooks)). |
-| **MCP** | Model Context Protocol: how AI apps such as Claude Desktop, Claude Code or VS Code use other programs' functions. `recap mcp` offers recap's ([US-51](10-measure-notebooks-and-ai-apps.md#us-51-use-recap-from-claude-desktop-claude-code-or-vs-code)). |
+| **MCP** | Model Context Protocol: how AI apps such as Claude Desktop, OpenCode, Claude Code or VS Code use other programs' functions. `recap mcp` offers recap's to them, and recap's own assistant can use other programs' ([page 13](13-connect-ai-apps.md); [US-51](10-measure-notebooks-and-ai-apps.md#us-51-use-recap-from-claude-desktop-claude-code-or-vs-code)). |
 | **data policy** | What the assistant may send to the AI: numbers only (default), small previews (each one asked), or anything. Asked the first time. |
 | **approval** | Your Yes or No when the assistant wants to change settings or run images; it waits for it. |
 | **skill file** | `SKILL.md`: instructions an AI reads to know when and how to use something (recap's own, and each module's). |

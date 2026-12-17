@@ -1,12 +1,12 @@
-# recap 5.7.0
+# recap 5.11.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
 > [!WARNING]
 > **Under development.** recap is research software that is still being built and validated:
-> its counts have been checked against manual counts on a small number of images, on Linux, and
-> features, commands and file formats may still change. Check its results against manual counts
-> before relying on them, and keep copies of your images. You use recap at your own risk: as the
+> its results have been checked by eye on a small number of images, on Linux, and
+> features, commands and file formats may still change. Check its masks yourself (the app's step 4)
+> before relying on its numbers, and keep copies of your images. You use recap at your own risk: as the
 > [MIT license](LICENSE) states, it is provided "as is", without warranty of any kind, and the
 > authors are not liable for any claim or damages arising from its use.
 
@@ -16,24 +16,31 @@ neural tissue (DAPI + a viral replication compartment marker such as ICP8).
 Nuclei are found in a combined image, max(DAPI, VRC), so infected nuclei whose chromatin is
 pushed to the rim by replication compartments are still found whole. Each nucleus is called
 ICP8+ or ICP8−, filtered (focus, shape, size, image border) and written to tables with a full
-run log, per-image QC warnings and a count range. Manual counts (in Fiji, which recap opens, or
-by clicking in recap's app) are compared with one or more segmentation methods. Hand-corrected
-counts are used to tune the settings of the unsupervised steps; hand-corrected masks, later, to
-train new model versions.
+run log, per-image QC warnings and a count range. Settings are a starting point: in the app a
+person checks each image's masks (nuclei, and the replication compartment in each), corrects
+what is wrong and approves them. *Counts* (how many) and *measurements* (how large) both come from
+the approved masks, and the corrected masks later train new model versions.
+
+> **5.11** removed counting by hand, Fiji, the recap-vs-manual report, the spot check and tuning
+> (`recap count`, `import-counts`, `report`, `tune`, `fiji`). Sections below that still mention the
+> earlier tabs describe 5.10; [docs/guide/12](docs/guide/12-one-image-five-steps.md) describes the
+> app as it is.
 
 recap is **modular**: that counting is the built-in module `hsv1-nuclei`, which every install
 has. Further modules add analyses or other ways of counting; each workspace pins the exact
 versions it uses in a lock file, and modules can be shared on GitHub or as files for computers
 without internet. An optional **assistant** answers questions about a workspace, makes changes
 only after you agree, and can write new modules (enabled automatically when their tests pass,
-or after you review them: you choose when it starts). By default it uses a built-in open model
-that runs on your computer, offline; Claude, Microsoft 365 Copilot, Azure OpenAI, OpenAI,
-Gemini or Ollama can be chosen instead.
+or after you review them: you choose when it starts). It works with the model you choose:
+Claude, Microsoft 365 Copilot, Azure OpenAI, OpenAI, Gemini, Ollama, or an open model that runs on
+your computer, offline (optional: 3 GB, not installed unless you ask). It can also use tools of
+other programs on your computer (MCP servers).
 
 For measuring, the built-in module `quantify` counts spots and measures colocalization (pixel-
 and object-based) and nuclear/cytoplasmic localization; [marimo](https://marimo.io) notebooks
 show a workspace's results and let you measure one image interactively; and `recap mcp` lets AI
-apps such as Claude Desktop, Claude Code or VS Code use recap's functions directly.
+apps such as Claude Desktop, OpenCode, Claude Code or VS Code use recap's functions directly
+(`recap mcp --connect claude-desktop` sets it up).
 
 A **workspace** is a folder of images with one settings file, `recap.yaml`, and one database,
 `recap-data/recap.db`. The command line and the app work on the same workspace and call the same
@@ -44,20 +51,15 @@ current folder when none is given.
 recap init FOLDER [--from FILE]  # make a folder of images a workspace (or the app: New...)
 recap validate [FOLDER]          # check its settings, list its images
 recap run [FOLDER]               # run every image with its own settings (-i IMG, --out-of-date, --settings FILE)
-recap status [FOLDER]            # every image: batch, recap's count, up to date?, manual counts, ...
+recap status [FOLDER]            # every image: batch, recap's count, up to date?, the step it is at, ...
 recap batch assign|remove|list|rename|delete   # staining batches
 recap metadata set|show|export|import   # what is known about the images: viral_strain=KOS moi=1 (workspace, --batch, --image); a YAML file in and out
 recap settings set|unset|clear|show            # settings for the workspace, a batch or an image
 recap settings export|import FILE              # the whole settings file, to share or reuse
-recap count IMG...               # count by hand in Fiji; counts go into the workspace
-recap import-counts IMG [FILE]   # add counts made in plain Fiji (Cell Counter XML, Multi-point CSV, totals)
-recap report [FOLDER]            # recap vs manual counts across all images (or RUN_DIR... -m FILE)
 recap compare RUN_A RUN_B        # two runs, image by image, with overlays
-recap tune [FOLDER]              # better settings, scored against your manual counts (--apply-to)
 recap train [FOLDER]             # a new model version from corrected masks
 recap models list|compare|use    # versions, their scores, and which one the workspace uses
 recap models export|import       # StarDist weights as a .zip, to share or reuse
-recap fiji set|check|show|unset  # the Fiji recap opens for counting
 recap add FILES/FOLDERS [--batch NAME]  # copy images into the workspace, into a batch
 recap ignore [PATH...] / unignore PATH...  # leave images or folders out (.recapignore); no PATH: list
 recap delete IMG...              # take images out for good (moved to recap-data/deleted/, recoverable)
@@ -95,7 +97,7 @@ the command for every button in the app. **New to recap? Start with the
 | `examples/` | The example workspace for the day-79 organoid image (`recap.yaml`: StarDist, 472 nuclei, 248 ICP8+) and a Cellpose settings file to compare with |
 | `requirements.txt`, `environment.yml` | pip / conda alternatives to pixi |
 | `packaging/` | Offline install bundles: build script, installers (`pixi run bundle <platform>`) |
-| `tests/` | Tests (no Fiji or StarDist model needed) |
+| `tests/` | Tests (no StarDist model needed) |
 | `.github/workflows/ci.yml` | GitHub Actions: lint, then tests on Linux, Windows and macOS, on every push |
 | `.envrc` | direnv: activates the pixi environment on `cd` (run `direnv allow` once) |
 | `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`, `CITATION.cff` | Development guide, version history, license, how to cite |
@@ -108,7 +110,7 @@ the command for every button in the app. **New to recap? Start with the
 | Linux x86-64 | Supported; developed and validated here |
 | Windows 10/11 (x64), native | Supported (pixi or pip). StarDist/TensorFlow come from PyPI on Windows |
 | Windows via WSL2 | Supported: it is Linux. Keep images in the Linux filesystem (`~/data`), not `/mnt/c` |
-| Mac with Apple silicon (M1 or later), macOS 13.3 or later | Supported, including counting in Fiji (Fiji runs as its own program; see [Fiji](#fiji)) |
+| Mac with Apple silicon (M1 or later), macOS 13.3 or later | Supported |
 | Intel Mac, Windows on ARM | Not supported (no TensorFlow 2.21 builds); Cellpose alone may work |
 
 Windows and macOS are tested by CI only; the real-image validation was done on Linux.
@@ -126,7 +128,7 @@ Then, in a terminal (on Windows: PowerShell or Windows Terminal) in the unpacked
 
 ```bash
 cd recap                     # the unpacked folder (recap-<version> from a release zip)
-pixi install                 # default environment: StarDist + Fiji support + desktop app + recap
+pixi install                 # default environment: StarDist + desktop app + recap
 pixi run test                # tests, under a minute
 pixi install -e cellpose     # Cellpose (CPU PyTorch), to choose it as the segmentation model
 ```
@@ -167,20 +169,21 @@ use `pixi shell -e cellpose` or `pixi run -e cellpose ...` as above. On Windows,
 
 Each GitHub Release has a small installer app per system: `recap-setup-windows.exe`,
 `recap-setup-macos.zip` (*recap Setup.app*) and `recap-setup-linux`. Run it, tick what you want
-(recap always; Cellpose and its weights, the assistant's AI model and its graphics-card build,
-Fiji) and press **Install**. It downloads what is missing into a **kit**, the folder `recap-kit/`
+(recap, Cellpose and its weights are ticked; the assistant's built-in AI model, 3 GB, and its
+graphics-card build are optional and not ticked) and press **Install**. It downloads what is missing into a **kit**, the folder `recap-kit/`
 next to itself (each file checked against its SHA-256, interrupted downloads resumed), runs
-recap's own installer, installs the AI model, llama.cpp's GPU build, Cellpose's weights and
-Fiji, and tells recap where Fiji is.
+recap's own installer and installs Cellpose's weights (and, when ticked, the AI model and
+llama.cpp's GPU build).
 
 **For computers without internet:** tick the systems under *Download for offline use* (Windows,
 Mac, Linux), press **Download for offline use**, then **Copy to a flash drive...**: it copies the
 kit and the Setup app for each of those systems. On the other computer, run Setup from the drive:
 it installs from the kit, with no internet. The kit for one system with everything is about
-8 GB (recap 1.4, Cellpose 1.5, its weights 1.2, the AI model 3, Fiji 0.6).
+4 GB (recap 1.4, Cellpose 1.5, its weights 1.2); with the built-in AI model, 3 GB more.
 
 From a terminal: `recap-setup --download --system win-64 --system osx-arm64`, `--install
-[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,ai-model,ai-gpu,...` to choose). The
+[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,cellpose-weights,ai-model,ai-gpu` to choose; without `--with`: recap,
+Cellpose and its weights). The
 app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, right-click *recap
 Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
 built with PyInstaller by `packaging/setup/build.py`).
@@ -189,9 +192,10 @@ built with PyInstaller by `packaging/setup/build.py`).
 
 For computers without pixi or internet: each GitHub Release has one zip per system
 (`recap-<version>-win-64.zip`, `-osx-arm64.zip`, `-linux-64.zip`, about 1.4 GiB each) with
-everything except Fiji, including the StarDist model, and the assistant's built-in AI model as two
+everything recap needs, including the StarDist model. The assistant's built-in AI model is optional
+and separate, as two
 more files (`Qwen_Qwen3.5-4B-Q4_K_M.gguf.part1of2`, `.part2of2`, 1.4 GiB each: one file would be
-over GitHub's 2 GiB limit). Copy the zip and the two parts to the drive, put them in one folder on
+over GitHub's 2 GiB limit). Copy the zip (and, if you want the built-in model, the two parts) to the drive, put them in one folder on
 the target computer, unzip the zip there and double-click **Install recap.exe** (Windows; publisher Shane Buckley, not yet
 signed, so Windows asks: More info > Run anyway) or **Install recap.command** (Mac), or run
 `./install.sh` (Linux). It installs into the user's folder without administrator
@@ -251,65 +255,23 @@ file of its own is a starting point for one (`recap init FOLDER --from FILE`). C
 `~/.keras/models/StarDist2D/`. Cellpose 4 caches its weights in `~/.cellpose/models/` and needs
 minutes per image on a CPU.
 
-## Validating against manual counts
+## Checking recap's masks
 
-A typical comparison of StarDist, Cellpose and manual counting:
+recap's numbers are only as good as its masks, so each image's masks are checked by a person in the
+app: step 3 **Settings** gives a starting point and runs the image, step 4 **Masks** is where you
+correct the nuclei and the replication compartments and press **Approve**, and step 5 **Results**
+shows counts and measurements, the automatic masks beside your corrected ones
+([docs/guide/12](docs/guide/12-one-image-five-steps.md)). To compare two methods on the same images:
 
 ```bash
-# 1. run both methods on the same images
 pixi run recap run examples                 # -> examples/processed/runs/<date>/ and processed/.../<image>/
 pixi run recap run examples --settings examples/other_settings/cellpose.yaml
                                             # -> examples/processed/comparisons/results_cellpose/
-
-# 2. count by hand: recap opens Fiji; counts go into examples/recap-data/recap.db
-recap count examples/raw/unbatched/*.tif --by ana --remember
-#    or import counts made in plain Fiji (the app: More > Import counts)
-recap import-counts IMAGE markers.xml --by ben          # Cell Counter
-recap import-counts IMAGE --nuclei 472 --icp8-pos 240    # totals only
-
-# 3. report: every run folder of the workspace against every manual count in it
-recap report examples                 # -> examples/processed/reports/<date>/ (the app: More > Report)
+recap compare examples/processed/runs/<date> examples/processed/comparisons/results_cellpose
 ```
 
-`report.md` summarises it; `summary.csv` has, per method, the total difference, the
-per-image bias with 95% limits of agreement, % ICP8+ (program vs manual) and, when counts have
-clicked points, missed / merged / extra nuclei and per-nucleus ICP8+ agreement.
-`method_agreement.csv` compares the methods nucleus by nucleus, and `inter_rater.csv` compares
-counters who counted the same image. Images are matched by file content, so renamed copies
-still match.
-
-**Counting in Fiji.** `recap count`, the spot check (`validation.enabled`) and the app's "Count in
-Fiji" open the image in Fiji with the Multi-point tool, in recap's adjusted view (normalised DAPI
-blue and ICP8 green, with the image's own settings; `recap count --original` shows the file as
-it is). Counter 0 = ICP8−, counter 1 = ICP8+: double-click the Multi-point tool to switch.
-Click "Done counting": Fiji shows the totals and asks whether to import them. Counts are saved
-under your name: the app asks once (and can remember it), `recap count --by NAME --remember`. Points are saved
-every second, so if Fiji is closed first, recap asks whether to keep them. Or count in plain Fiji
-and import:
-
-- *Cell Counter* plugin: type 1 for ICP8− nuclei, type 2 for ICP8+,
-  then "Save Markers" (XML, pixel coordinates). Other types are ignored with a note.
-- *Multi-point tool*: counter 0 for ICP8−, counter 1 for ICP8+, then Analyze > Measure and save the
-  Results table as CSV. If the image has a scale (Image > Properties), the coordinates are in
-  calibrated units: pass `--pixel-size` (units per pixel). Points outside the image are
-  rejected with that hint.
-- Other type numbers: `--uninfected-types` / `--infected-types`. Infection not marked:
-  `--no-infection`.
-
-Counts with clicked points are much more informative than totals: they show *which* nuclei
-the program missed, merged or added.
-
-## QC warnings and count ranges
-
-Every image in `image_summary_*.csv` gets:
-
-- `qc_flags`: `saturated_dapi`, `saturated_vrc`, `few_nuclei`, `high_exclusion`,
-  `many_out_of_focus`, `high_vrc_background`, `vrc_range_not_fixed`, `blurry_vs_batch`
-  (sharpness well below the rest of the batch, needs >= 3 images). Thresholds in the `qc`
-  settings; flagged images are also logged.
-- `n_nuclei_low` / `n_nuclei_high` (and the same for ICP8+): the count when each filter cutoff
-  (focus, circularity, border clipping, infection fraction) is moved a little down and up, one
-  at a time. A wide range means the count depends on a cutoff more than you may want.
+Counting by hand (in Fiji or by clicking) and the report against those counts were removed in 5.11:
+a click count has no areas, and a corrected mask gives both the counts and the areas.
 
 ## Settings overview
 
@@ -324,7 +286,6 @@ See `config_template.yaml` (or `recap template`) for every key with comments.
 | `measurement` | infection call: `vrc_threshold`, `infected_fraction` |
 | `filters` | `min_focus`, `min_circularity`, `min_area` / `max_area`, `exclude_border` + `border_max_missing` |
 | `qc` | warning thresholds and count-range steps |
-| `validation` | random manual spot check counted in Fiji, reuse of earlier counts, `fiji` location |
 | `output` | label images, QC images; the folder of a comparison run (`recap run --settings`) |
 
 ## Outputs
@@ -340,8 +301,7 @@ In the workspace's `processed/` folder (see [Workspaces](#workspaces)):
 - per run, in `processed/runs/<date_time>/`: `image_summary_*.csv`, `all_nuclei_*.csv`,
   `run_log_*.yaml` (settings as written / validated / applied, versions, hashes, every image and
   output file), `final_config_*.yaml` (the settings applied: start a workspace from it with
-  `recap init FOLDER --from`, or rerun them with `recap run FOLDER --settings`), the spot check's
-  files and the log.
+  `recap init FOLDER --from`, or rerun them with `recap run FOLDER --settings`) and the log.
 - a comparison run (`recap run --settings FILE`): everything in one folder,
   `processed/comparisons/<FILE's output.directory>/`, kept apart from the images' results.
 
@@ -369,10 +329,9 @@ my-experiment/
           previous/                  the run before
           previous_runs/<date>.zip   earlier runs
     unbatched/
-    runs/<date_time>/                run log, summaries, spot check
+    runs/<date_time>/                run log, summaries
     comparisons/<name>/              comparison runs (recap run --settings)
-    reports/<date_time>/             recap report
-  recap-data/                        database, model versions, tuning, Fiji sessions, backups
+  recap-data/                        database, model versions, backups
 ```
 
 recap keeps it that way: putting an image in a batch (or another batch, or none), renaming or
@@ -385,11 +344,11 @@ move is listed in `recap-data/moves.csv`, and commands accept an image's old pat
   at the end, `batches:` and `images:` hold what a staining batch or a single image changes
   (next section). The app and `recap settings` write them there; you can edit it by hand.
 - `.recapignore` (optional): images or folders to leave out, one per line, like a `.gitignore`
-  (`recap ignore` / `unignore`, or Ignore in the app). Ignored images keep their counts and masks
-  but are not run, counted, tuned or trained on.
-- `recap-data/recap.db`: an SQLite index of images, runs, manual counts, corrected masks, which
-  image is in which batch, model versions and tuning results; plus `models/`, `tuning/`,
-  `fiji/`, `backups/` and `moves.csv`.
+  (`recap ignore` / `unignore`, or Ignore in the app). Ignored images keep their results and masks
+  but are not run or trained on.
+- `recap-data/recap.db`: an SQLite index of images, runs, corrected masks and their approval, which
+  image is in which batch and model versions; plus `models/`,
+  `backups/` and `moves.csv`.
 
 Images are identified by content, and paths are stored relative to the folder, so the folder can
 be moved or shared. Make one with `recap init FOLDER [--from settings.yaml]` or the app's
@@ -406,7 +365,7 @@ refuses to open a workspace used by a newer one.
 
 `recap status` (or the app's table) lists every image: batch, recap's count, whether that result
 is **up to date** with the image's current settings (changing recap.yaml, a batch, an image's own
-settings or the model makes it **out of date**), manual counts and by whom, corrected masks, own
+settings or the model makes it **out of date**), the step it is at, corrected masks, own
 settings and QC flags. `recap run --out-of-date` (the app: **Run out-of-date**) runs only those.
 
 ## Settings for a workspace, a staining batch or one image
@@ -455,21 +414,16 @@ The app's **Settings** tab (Guided mode) saves the same way: change values with 
 workspace, the batch or this image. Levels can change recovery, segmentation thresholds,
 fragment merging, filters, the infection call and `exclude_regions`. They cannot change the
 model, so every image in a workspace is segmented by the same one. An image's own settings need
-a reason. `recap run`, the spot check, tuning and training all use each image's effective
+a reason. `recap run` and training use each image's effective
 settings; the image summary lists the levels used (`settings`), what they changed (`overridden`) and the
 reason. Training on images with their corrected settings is what makes a trained model hold up
 on images of varying quality.
 
-## Tuning and training
+## Training
 
-Tuning comes first and needs only manual counts (in Fiji, by clicking in the app, or imported):
-
-```bash
-recap tune --trials 30 --apply-to workspace   # best settings into recap.yaml (or batch:NAME); the app: Tuning > Apply
-```
-
-Then correct recap's outlines in the app (**Fix outlines** tab: Draw new, Delete, Split, Merge;
-then **Save corrected mask**). Corrected masks are what training learns from:
+Settings give recap's first masks; you correct and approve them in the app (step 4, **Masks**:
+Draw new, Delete, Split, Merge, ICP8+ / ICP8-, Draw VRC). Approved corrected masks are what
+training learns from:
 
 ```bash
 recap train --epochs 20                       # new StarDist version -> recap-data/models/stardist/vN
@@ -478,15 +432,12 @@ recap models compare                          # every version on the same images
 recap models use v2                           # segment the workspace with v2 (the app: Use selected version)
 ```
 
-Tuning tries combinations of the settings of the unsupervised steps (ICP8 weight, StarDist's or
-the classical method's thresholds, fragment merging, the focus / circularity / border filters and,
-when the counts recorded ICP8+, the infection call) and scores each by how far recap's counts are
-from the manual ones: nuclei as a % of the manual count, plus % ICP8+ in percentage points.
 Training fine-tunes on the corrected masks and saves a new version; versions are never overwritten,
 and each records what it was trained on and its validation score. `recap models use` writes the
 chosen version into recap.yaml, which makes every result out of date until the images are run
 again. Cellpose training (`--method cellpose`) is written
-against the Cellpose 4 API but has not been run yet.
+against the Cellpose 4 API but has not been run yet. Tuning (settings scored against counts made
+by hand) was removed in 5.11.
 
 ### Sharing settings and models
 
@@ -509,23 +460,6 @@ the model in use is always reported. `recap models import` also takes any StarDi
 or .zip with `config.json` and `weights_best.h5`); `recap models compare` then scores it on your
 corrected masks.
 
-## Fiji
-
-recap opens Fiji as its own program (Fiji brings its own Java). Tell it where Fiji is once:
-
-```bash
-recap fiji set /opt/Fiji.app          # a Fiji folder, or a launcher inside it (e.g. your alias target)
-recap fiji set C:/Users/you/Fiji.app  # Windows (forward slashes are fine)
-recap fiji set /Applications/Fiji.app # Mac
-recap fiji check                      # folder layout, ImageJ version, launcher, bundled Java
-```
-
-In the app: More > *Fiji location*. Search order: `validation.fiji` in the workspace's recap.yaml
-(relative to the workspace), `$RECAP_FIJI` / `$FIJI_HOME`, the saved default
-(`~/.config/recap/settings.yaml`; Windows: `%APPDATA%\recap\settings.yaml`), a launcher on `PATH`,
-common install folders. The counting script (`src/recap/assets/fiji_count.groovy`) has been
-tested against a stand-in, not yet in a real Fiji: try it once on each lab machine.
-
 ## Desktop app
 
 ```bash
@@ -541,7 +475,7 @@ recap opens on **Home**: the workspace, and its images grouped by what they are 
 their metadata). **Open images** shows that group in the image window.
 
 The image window: the image on the left (drawn by [napari](https://napari.org), with only what
-counting and correcting need), and the pages on the right, numbered as the steps of the work on one image (1 Images, 2 Channels, 3 Count, 4 Settings, 5 Run, 6 Adjust masks, 7 Statistics; each tab shows where the open image stands, and **Next:** goes to the first step still to do). Ctrl+1 to Ctrl+8 switch tabs; Ctrl+Z
+counting and correcting need), and the pages on the right, numbered as the steps of the work on one image (in 5.10: 1 Images, 2 Channels, 3 Count, 4 Settings, 5 Run, 6 Adjust masks, 7 Statistics; each tab shows where the open image stands, and **Next:** goes to the first step still to do). Ctrl+1 to Ctrl+8 switch tabs; Ctrl+Z
 undoes the last point or outline edit. Under the image: the **Show** bar (a lock that stops
 panning and zooming, the outline width, each stain, brightness) and a legend of the colours. The [user guide](docs/guide/README.md) shows each tab
 with its buttons numbered.
@@ -550,7 +484,7 @@ with its buttons numbered.
 > where you move between them. Opening one shows it in the image window with five steps in order:
 > **1 Image**, **2 Channels** (*Confirm channels*), **3 Settings** (*Run*), **4 Masks** (*Approve*)
 > and **5 Results** (counts and measurements). A step is locked until the one before it is
-> submitted. Counting by hand, the report and tuning are no longer in the app. See
+> submitted. Counting by hand, the report and tuning were removed. See
 > [guide page 12](docs/guide/12-one-image-five-steps.md); the list below describes 5.10 and is
 > being rewritten.
 
@@ -562,7 +496,7 @@ with its buttons numbered.
   stains and metadata. Page Up / Page Down step through the images.
 - **Methods** and **Analyses**: what fits the open image's stains (the rest is greyed, with the
   reason). A method opens in a window of its own: what it is, its settings for the open image
-  and where each value comes from, its own **Tuning** and **Training**, and **Use by default**
+  and where each value comes from, its own **Training**, and **Use by default**
   (what `recap run` counts with). An analysis opens in a window of its own: its options as
   controls, its result next to an overlay on the image (cells, objects, spots); Save for this
   image, or Run on every image.
@@ -578,9 +512,9 @@ with its buttons numbered.
   session.
 - **Images**: the image table (filter: out
   of date, not counted, no corrected mask), **Run out-of-date** (its arrow: selected images, or
-  all), Set batch, Summary, and More: open, batches, ignore, rescan, import counts, report, your
-  name, Fiji location, recap.yaml, export / import settings. Right-click a row: open, run, set batch, set channels (which channel is DAPI / ICP8,
-  per image, batch or workspace), ignore, summary, count in Fiji, show its files, copy the path,
+  all), Set batch, Summary, and More: open, batches, ignore, rescan, your
+  name, recap.yaml, export / import settings. Right-click a row: open, run, set batch, set channels (which channel is DAPI / ICP8,
+  per image, batch or workspace), ignore, summary, show its files, copy the path,
   delete. A banner says when the open image's results are out of date, with **Run this image**.
   Outlines are magenta for ICP8+ nuclei and cyan for ICP8−.
 - **Raw image**: every channel of the file, each with its own colour and brightness range; Otsu
@@ -588,16 +522,13 @@ with its buttons numbered.
   recovery step). **Open in new window** for a second screen.
 - **Masks**: the saved mask over the channels; ICP8+ and ICP8− nuclei on or off separately; outlines
   over the whole image, or only the nuclei and what is inside them. Also in its own window.
-- **Count**: click = ICP8−, Shift+click = ICP8+, right-click removes a point; Undo, Save count;
-  or count this image in Fiji instead.
 - **Fix outlines**: Draw new (drag around a missed nucleus), Delete, Split (drag a line across),
   Merge (click two pieces); Undo, Save corrected mask.
 - **Settings** (Guided): the image's settings in six steps (the first: its channels) with a live preview (ICP8+ magenta,
   ICP8− cyan), saved to the workspace, the batch or this image.
 
 Each tab shows only its own layers; leaving a tab, an image or the app with unsaved work asks
-first. One copy of the app runs at a time. `recap gui --napari` opens the 4.3 layout (full
-napari with recap's docked panels) for anything the window does not cover. See
+first. One copy of the app runs at a time. See
 [`docs/gui.md`](docs/gui.md).
 
 ## Modules
@@ -610,9 +541,9 @@ every workspace also has the built-in `quantify` (measurements, below).
 **Counting methods.** Every pipeline of a module is a counting method next to recap's own; an
 image can be counted by several, and each keeps its own counts, states, outlines (in the image's
 `methods/<method>/` folder) and run folders. The app shows one at a time (top bar > **Method**),
-including its own settings in the Settings tab with a live preview, and its tuning and training;
+including its own settings in the Settings tab with a live preview, and its training;
 `recap run --method NAME` (or `all`) counts with others, `recap status --method NAME` shows
-them, and `recap report` compares every method with the manual counts. `recap run --jobs N`
+them. `recap run --jobs N`
 counts N images at once (worker processes; about N times the memory).
 
 **Corrected masks** carry your ICP8+ / ICP8- marks (Fix outlines > ICP8+ / ICP8-); unmarked nuclei
@@ -719,7 +650,7 @@ server per workspace, stopped when recap closes).
 
 ```bash
 recap notebook                        # the notebooks of the workspace
-recap notebook analysis -w WORKSPACE  # results: % ICP8+ by batch, recap vs manual counts, every saved analysis, CSV downloads
+recap notebook analysis -w WORKSPACE  # results: % ICP8+ by batch, automatic vs corrected masks, every saved analysis, CSV downloads
 recap notebook measure                # one image: choose an analysis and its settings, see the result and an overlay, save it or run it on every image
 recap notebook my-analysis --edit     # your own notebook (starts from a template), opened for editing
 recap notebook analysis --reset       # back to recap's version (yours is kept in notebooks/.kept/)
@@ -734,21 +665,29 @@ with the workspace. In your own notebooks, `recap.notebook_data` reads a workspa
 ## Using recap from an AI app (MCP)
 
 `recap mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server: Claude
-Desktop, Claude Code, VS Code (Copilot) and other MCP apps can then use a workspace through
-recap's own functions, as the assistant does: workspace overview, images, settings, nucleus and
-image statistics, modules and their analyses (`describe_analyses` gives every option),
-`run_analysis`, and (unless `--read-only`) changing settings and running images. recap's skill
-files are offered as resources (`recap://skills/...`).
+Desktop, OpenCode (with whichever model you use there), Claude Code, VS Code (Copilot) and other
+MCP apps can then use a workspace through recap's own functions, as the assistant does: workspace
+overview, images, settings, nucleus and image statistics, modules and their analyses
+(`describe_analyses` gives every option), `run_analysis`, and (unless `--read-only`) changing
+settings and running images. recap's skill files are offered as resources (`recap://skills/...`).
 
 ```bash
-recap mcp WORKSPACE --config              # prints the setup for Claude Desktop, Claude Code and VS Code
+recap mcp WORKSPACE --connect claude-desktop   # writes recap into Claude Desktop's own settings; restart it
+recap mcp WORKSPACE --connect opencode         # the same for OpenCode (~/.config/opencode/opencode.json)
+recap mcp --disconnect claude-desktop          # takes it out again
+recap mcp WORKSPACE --config                   # prints every app's entry instead, to paste yourself
 claude mcp add recap -- recap mcp WORKSPACE --read-only   # e.g. Claude Code, read-only
 ```
+
+In the app: **Menu > Connect AI apps...** (or **Assistant > Connect...**). Connect keeps
+everything else in the app's settings file and keeps the file as it was as `<name>.before-recap`.
+The AI app starts recap on this computer and talks to it over stdio. recap has no HTTP server and
+does not listen on the network, so nothing else can reach a workspace through it.
 
 What the AI may see follows the workspace's AI policy (`recap ai policy`; numbers only by
 default: image previews only with `previews` or `anything`). The AI app's own settings decide
 which of its tool calls need your approval; tools are marked read-only, writes-results or
-changes-the-workspace so that it can ask.
+changes-the-workspace so that it can ask. Details: [docs/guide/13](docs/guide/13-connect-ai-apps.md).
 
 ## Assistant
 
@@ -762,7 +701,7 @@ running the draft's tests, since they run its code).
 
 ```bash
 recap ai providers                           # the AIs and how each signs in
-recap ai model install [FILE]                # the built-in model (the default AI): the file or its first part, or download it
+recap ai model install [FILE]                # the built-in model (optional, 3 GB): the file or its first part, or download it
 recap ai model check                         # does the built-in AI work on this computer (on what, how fast)?
 recap ai gpu install [FILE]                  # run it on the graphics card: llama.cpp's GPU build (about 30 MB)
 recap ai gpu use auto|gpu|cpu                # what runs it (auto: the graphics card when it can)
@@ -771,12 +710,14 @@ recap ai setup --provider copilot --tenant TENANT --client-id APP_ID; recap ai l
 recap ai policy numbers                      # what the AI may see: numbers (default) | previews | anything
 recap ai chat [WORKSPACE]                    # or -m "one question"
 recap ai drafts list|review|enable|auto|discard   # modules it is writing
+recap ai mcp add NAME -- COMMAND [ARGS]      # give it another program's tools (an MCP server on this computer)
+recap ai mcp list|check|enable|disable|remove|import   # those servers; each call of their tools asks you first
 ```
 
-- **The built-in model** (the default): Qwen3.5-4B, an open model (Apache 2.0) run on your
+- **The built-in model** (optional; the installers leave it out unless you tick it): Qwen3.5-4B, an open model (Apache 2.0) run on your
   computer by llama.cpp's `llama-server` (installed with recap). No account, no internet,
   nothing leaves the computer; slower than the online AIs and less capable. Its 3 GB file comes
-  with each release as two parts that the installer installs, from a file or its first part
+  with each release as two parts that the installer installs when they are there or ticked, from a file or its first part
   (`recap ai model install FILE`, e.g. from a USB stick), or by one download; its SHA-256 is
   checked. `recap ai model check` (or Check it works in the app) starts it once and asks it a
   question that needs one of recap's tools, and says what it ran on and how fast. Guide: US-46.
@@ -814,7 +755,7 @@ much. Everything is also kept in `logs/recap.log` in the user settings folder (W
 Nothing is sent anywhere unless you name an OpenTelemetry server:
 
 ```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 recap gui   # messages and timings (runs, images, tuning trials)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 recap gui   # messages and timings (runs, images)
 ```
 
 recap uses Pydantic's Logfire SDK and structlog for this (`src/recap/logs.py`), with Logfire's own
@@ -853,12 +794,16 @@ and commands.
 
 ## Known limitations
 
-- Validated on one image only (total count vs manual). Per-nucleus checking on more images is
+- Checked on one image only (the total count against one made by hand, before 5.11). Checking
+  the masks nucleus by nucleus on more images is
   needed before relying on the cutoffs (focus 0.65, circularity 0.65, border clipping 15%,
   infection 5%), which were set by eye on that image.
 - "ICP8+" means detectable replication compartments, not all infected cells.
 - The Cellpose method and Cellpose training have not been run on real data.
-- Counting in a real Fiji is untested (the protocol is tested with a stand-in).
+- The VRC mask's rule (5.11) was set on one image and has not been judged by the lab.
+- Connecting to Claude Desktop and OpenCode was tested on their settings files and with an MCP
+  client, not with the apps themselves; the assistant's use of other MCP servers with a small
+  stand-in server.
 - Windows and macOS are covered by the test suite in CI, not by a real-image run; the app and
   desktop icons were checked on Linux.
 - 8-bit RGB exports limit intensity measurements; raw 16-bit channels are preferable.

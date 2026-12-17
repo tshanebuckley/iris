@@ -63,16 +63,16 @@ def _(mo, plt, shown, table):
     _a1.set_ylabel("% ICP8+ per image")
     _a1.set_title("% ICP8+ by batch")
     _a1.tick_params(axis="x", rotation=30)
-    _have = _sel.dropna(subset=["manual_nuclei", "n_nuclei"])
+    _have = _sel.dropna(subset=["approved_nuclei", "n_nuclei"])
     if len(_have):
-        _a2.scatter(_have.manual_nuclei, _have.n_nuclei)
-        _lim = [0, max(_have.manual_nuclei.max(), _have.n_nuclei.max()) * 1.05]
+        _a2.scatter(_have.approved_nuclei.astype(float), _have.n_nuclei.astype(float))
+        _lim = [0, float(max(_have.approved_nuclei.max(), _have.n_nuclei.max())) * 1.05]
         _a2.plot(_lim, _lim, "k--", lw=0.8)
-        _a2.set_xlabel("manual count (nuclei)")
-        _a2.set_ylabel("recap count (nuclei)")
-        _a2.set_title("recap vs manual counts")
+        _a2.set_xlabel("approved corrected mask (nuclei)")
+        _a2.set_ylabel("automatic masks (nuclei)")
+        _a2.set_title("automatic vs corrected")
     else:
-        _a2.text(0.5, 0.5, "no manual counts yet", ha="center", va="center", transform=_a2.transAxes)
+        _a2.text(0.5, 0.5, "no approved corrections yet", ha="center", va="center", transform=_a2.transAxes)
         _a2.set_axis_off()
     _fig.tight_layout()
     mo.vstack([mo.md("## Counts"), _fig])

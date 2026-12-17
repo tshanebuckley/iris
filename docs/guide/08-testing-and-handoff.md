@@ -9,7 +9,7 @@ The test plan is a shared sheet with three tabs:
 | Tab | For | Who |
 |---|---|---|
 | **User stories** | the workflow on these pages, US-01 to US-38 | everyone; P1 stories on every lab computer |
-| **Technical checks** | CI, installs, edge cases (Fiji closed mid-count, OneDrive, low disk), database upgrades | the developers |
+| **Technical checks** | CI, installs, edge cases (OneDrive, low disk), database upgrades | the developers |
 | **Defects** | anything that failed | whoever found it |
 
 1. Pick a story with Status *Not run*; set your name in *Tester* and the date.
@@ -42,7 +42,7 @@ recap writes its messages to three places on your computer:
 **Nothing leaves the computer** unless you name an OpenTelemetry server: set
 `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://localhost:4318`, a collector or a
 Jaeger/Grafana server the lab runs) and recap also sends its messages and the timing of runs,
-images and tuning trials there. recap uses Pydantic's Logfire library to do this, but never
+images there. recap uses Pydantic's Logfire library to do this, but never
 sends to Logfire's own service.
 
 **Done when:** the start-up line in the terminal says where the log file is and *telemetry=local
@@ -52,7 +52,7 @@ only*, and the log file holds the session you are reporting.
 issue, and do not attach anything about unpublished data.
 
 **What to always write down:** the counts for the example image on your system, install time
-and disk use, how long tuning and training took, and every message that was unclear.
+and disk use, how long training took, and every message that was unclear.
 
 ## US-26 Hand recap to the neuroscience undergrad (Windows)
 

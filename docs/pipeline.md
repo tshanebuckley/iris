@@ -8,7 +8,7 @@ find the code. The **recovery** step gets the most space, because it is the step
 specific to HSV-1 and the one most likely to need attention for each staining batch.
 
 The same code runs everywhere: `recap run`, the app's **Run** buttons, the **Settings** tab's
-live preview, tuning and the spot check all call `recap.pipeline`.
+live preview and training's scoring all call `recap.pipeline`.
 
 This pipeline is the built-in module **hsv1-nuclei** (`src/recap/modules/builtin/hsv1-nuclei/`,
 which calls `recap.pipeline`): recap's own counting method. Modules can add other methods
@@ -34,7 +34,7 @@ flowchart TD
 Steps 0–2 (shaded) are the **slow stage** (`segment_stage`): they run the model. Steps 3–7 are
 the **fast stage** (`finish_stage`) and take about a second. This is why, in the Settings tab,
 changing the recovery or segmentation settings shows *Segmenting...* while changing a filter or
-the infection call updates almost at once, and why tuning can try many filter settings quickly
+the infection call updates almost at once
 (`pipeline.MODEL_STAGE_SETTINGS` lists the settings that need the slow stage again).
 
 Every image uses its own **resolved settings**: the workspace's (`recap.yaml`), then its staining

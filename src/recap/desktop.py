@@ -26,7 +26,7 @@ from importlib import resources
 from pathlib import Path
 
 from recap.errors import RecapError
-from recap.fiji import load_settings, save_settings, settings_path
+from recap.usersettings import load_settings, save_settings, settings_path
 
 log = logging.getLogger(__name__)
 

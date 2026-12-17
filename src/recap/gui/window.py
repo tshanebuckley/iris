@@ -714,6 +714,9 @@ class RecapWindow(QMainWindow):
         notebooks.addAction("All the workspace's notebooks", lambda: self.images.open_notebook(None))
         notebooks.addAction("Edit or write a notebook...", self.new_notebook)
         menu.addAction("Assistant...", self.show_assistant).setToolTip("Ask an AI about this workspace")
+        menu.addAction("Connect AI apps...", self.show_connect).setToolTip(
+            "Let Claude Desktop, OpenCode or another AI app work with this workspace through recap"
+        )
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
         menu_btn.setMenu(menu)
@@ -1035,6 +1038,18 @@ class RecapWindow(QMainWindow):
         messages.show(self._assistant)
         messages.bring_blocking_dialog_forward()  # (a question still waiting would grey it out)
         return self._assistant
+
+    def show_connect(self):
+        """Connect AI apps to recap, and other programs' tools to recap's assistant (recap.gui.connect)."""
+        from .connect import ConnectDialog
+
+        def changed():  # (the assistant's tools changed: its next message starts with them)
+            if getattr(self, "_assistant", None) is not None:
+                self._assistant.session = None
+
+        self._connect = ConnectDialog(self, changed)
+        messages.show(self._connect)
+        return self._connect
 
     def image_name(self) -> str:
         row = self.open_row()

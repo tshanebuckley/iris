@@ -82,10 +82,6 @@ class Method:
         return None if self.module is None else self.module.module.options_model
 
     @property
-    def can_tune(self) -> bool:
-        return self.module is None or bool(self.module.module.tuning)
-
-    @property
     def can_train(self) -> bool:
         return self.module is None or self.module.module.train_fn is not None
 
@@ -643,9 +639,6 @@ class ModuleManager:
             first = next(iter(checks.values()))
             more = f" (and {len(checks) - 1} other image(s))" if len(checks) > 1 else ""
             raise RecapError(f"{module} / {analysis} cannot run yet: {first.name}: {first.message()}{more}")
-        n_counts: dict[str, int] = {}
-        for c in ws.counts():
-            n_counts[c.sha256] = n_counts.get(c.sha256, 0) + 1
         for sha in shas:
             if not checks[sha].ready:
                 out.append({"image": checks[sha].name, "module": module, "analysis": analysis,
@@ -667,7 +660,6 @@ class ModuleManager:
                 "analysis": analysis,
                 "params": p.model_dump(mode="json") if p else {},
                 "source": ctx.source,  # the mask and table it used, which belong together
-                "manual_counts": n_counts.get(sha, 0),
                 "metadata": ws.metadata([sha]).get(sha, {}),  # strain, MOI, age... as they were when it ran
                 "numbers": numbers,
                 "pins": pins,  # exactly what made it (recap.modules.pins): see saved_state

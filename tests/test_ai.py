@@ -521,3 +521,55 @@ def test_the_assistant_runs_recap_commands(ws):
     assert "run `recap run --out-of-date`" in tools.describe_request(
         "recap_command", {"args": ["run", "--out-of-date"]}
     )
+
+
+FAKE_MCP = os.path.join(os.path.dirname(__file__), "fake_mcp_server.py")
+
+
+def test_the_assistant_uses_tools_of_mcp_servers_the_person_connected(ws):
+    """Other programs' tools (MCP servers started on this computer) next to recap's own: named
+    <server>_<tool>, each call asked first; a server that does not start is left out and said."""
+    import sys
+
+    from recap.ai import config, mcp_clients
+
+    assert run_cli("ai", "mcp", "list").output.startswith("No MCP servers")
+    res = run_cli("ai", "mcp", "add", "calc", "--env", "X=1", "--", sys.executable, FAKE_MCP)
+    assert res.exit_code == 0 and "It works: 2 tool(s): add, shout" in res.output
+    assert run_cli("ai", "mcp", "add", "broken", "--no-check", "--", "no-such-program-xyz").exit_code == 0
+    assert run_cli("ai", "mcp", "add", "Bad Name", "--", "x").exit_code == 1
+    assert "not ones reached over" in run_cli("ai", "mcp", "add", "web", "--", "https://example.com/mcp").output
+    servers = config.load().mcp_servers
+    assert servers["calc"].env == {"X": "1"} and servers["calc"].args == [FAKE_MCP]
+    out = run_cli("ai", "mcp", "check")
+    assert out.exit_code == 1 and "calc: OK, 2 tool(s)" in out.output and "calc_add: Add two numbers." in out.output
+    assert "broken: PROBLEM" in out.output and "did not start" in out.output
+
+    settings = AISettings(provider="claude", policy="numbers", mcp_servers=servers)
+    model, seen = script(("workspace_overview", {}), ("calc_add", {"a": 2, "b": 3}), "It is 5.")
+    asked = []
+    s = Session(ws, settings, lambda t, a: asked.append((t, a)) or True, model=model)
+    assert s.mcp_servers == ["calc (2 tools)"] and "MCP server broken is left out" in s.events[0]
+    assert s.send("what is 2 + 3?") == "It is 5."
+    assert {"calc_add", "calc_shout", "workspace_overview"} <= set(seen["tools"])  # theirs next to recap's
+    assert asked == [("calc_add", {"a": 2, "b": 3})]  # (asked; recap's own read-only tool was not)
+    assert ("calc_add", 5) in seen["results"]
+    assert "MCP server calc (another program you connected, not recap)" in describe_request("calc_add", {"a": 1})
+    # declined: the tool does not run
+    model, seen = script(("calc_shout", {"text": "hi"}), "Not done.")
+    s = Session(ws, settings, lambda t, a: False, model=model)
+    assert s.send("shout") == "Not done." and not any(r[1] == "HI" for r in seen["results"])
+    # switched off, removed; servers of another app's settings come over (not URLs, not recap itself)
+    assert run_cli("ai", "mcp", "disable", "calc").exit_code == 0
+    assert mcp_clients.toolsets(config.load().mcp_servers)[1] == []
+    assert (
+        run_cli("ai", "mcp", "remove", "broken").exit_code == 0 and run_cli("ai", "mcp", "remove", "x").exit_code == 1
+    )
+    other = ws.root / "claude_desktop_config.json"
+    other.write_text(json.dumps({"mcpServers": {
+        "Files": {"command": "npx", "args": ["-y", "fs"], "env": {"A": "b"}},
+        "remote": {"url": "https://example.com/mcp"},
+        "recap": {"command": "pixi", "args": ["run", "recap", "mcp"]},
+    }}), encoding="utf-8")  # fmt: skip
+    assert "Added: files" in run_cli("ai", "mcp", "import", other).output
+    assert set(config.load().mcp_servers) == {"calc", "files"}

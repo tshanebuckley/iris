@@ -6,18 +6,16 @@
         .recapignore               images to leave out (optional; see recap.ignore)
         raw/batches/<batch>/       the images as acquired, by staining batch (raw/unbatched/: no batch)
         processed/batches/<batch>/<image>/   everything recap makes from an image: outputs, corrected masks
-        processed/runs/<date>/     one run each: run log, summaries, spot check
+        processed/runs/<date>/     one run each: run log, summaries
         recap-data/
-            recap.db               SQLite index (recap/db.py): images, runs, counts, masks, models, tuning
+            recap.db               SQLite index (recap/db.py): images, runs, masks, models
             moves.csv              every file recap moved to keep the layout (recap/layout.py)
             backups/               copies made before each upgrade to a new recap version
-            fiji/                  Fiji counting sessions
             models/<family>/vN/    trained model versions (never overwritten)
-            tuning/                tuning results
 
 The database is the index that answers "what has been done to which image": it is rebuilt from
-the files by scan() (images, runs, manual_counts CSVs), and is the only store of counts and masks
-made in the app or with `recap count`. Images are identified by content (SHA-256), so renamed or
+the files by scan() (images, runs), and is the only record of the corrected masks and approvals
+made in the app. Images are identified by content (SHA-256), so renamed or
 moved files keep their history. Paths inside the folder are stored relative to it, so the whole
 folder can be moved or copied to another computer.
 """
@@ -36,7 +34,6 @@ import yaml
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from recap.counts import ManualCount, default_counter_name, read_manual_counts
 from recap.db import (
     BatchRow,
     CountRow,
@@ -47,12 +44,12 @@ from recap.db import (
     ResultRow,
     ReviewRow,
     RunRow,
-    TuningRow,
     open_database,
 )
 from recap.errors import RecapError
 from recap.ignore import IgnoreList
 from recap.io import ND2, file_sha256
+from recap.usersettings import default_counter_name
 
 log = logging.getLogger(__name__)
 
@@ -199,16 +196,6 @@ def init_workspace(folder: Path, settings_from: Path | None = None, force: bool 
         raw, cfg, _ = load_config(settings_from)
         text = settings_from.read_text(encoding="utf-8")
         target.write_text(text, encoding="utf-8")
-        from recap.settingsfile import set_values
-
-        fixes: dict[str, Any] = {}  # paths relative to the settings file become relative to the workspace
-        if cfg.validation.fiji and not Path(cfg.validation.fiji).is_absolute():
-            fixes["validation.fiji"] = _relative_to(settings_from.parent / cfg.validation.fiji, folder)
-        prev = cfg.validation.previous_counts
-        if prev is not None and not prev.is_absolute():
-            fixes["validation.previous_counts"] = _relative_to(settings_from.parent / prev, folder)
-        if fixes:
-            set_values(target, fixes)
         from recap.settingsfile import remove_keys
 
         gone = remove_keys(target, ["input.images", "input.use_workspace_settings"], sections=("images",))
@@ -369,16 +356,6 @@ class Workspace:
     def images(self, cfg=None) -> list[Path]:
         """The workspace's images: every image in the folder except those in .recapignore."""
         return self.image_files()
-
-    def fiji(self):
-        """Where Fiji is, from recap.yaml (validation.fiji, relative to the workspace) or the usual places."""
-        from recap.fiji import resolve_fiji
-
-        setting = self.settings().validation.fiji if self.has_settings else None
-        try:
-            return resolve_fiji(setting, self.root)
-        except ValueError as e:
-            raise RecapError(str(e)) from e
 
     def _fold_database_levels(self) -> None:
         """recap 4.2 to 4.4 kept batch and image settings (and 4.2 workspace settings) in the database;
@@ -541,8 +518,8 @@ class Workspace:
         """Take images out of the workspace for good, recoverably: each image's raw file and its
         folder under processed/ (outputs, corrected masks, earlier runs) move to
         recap-data/deleted/<date_time>/ (same paths below it), with deleted.json holding everything
-        the database and recap.yaml knew about them (batch, own settings, manual counts and their
-        points, masks, results). The images then leave the database, recap.yaml and .recapignore.
+        the database and recap.yaml knew about them (batch, own settings, corrected masks,
+        results). The images then leave the database, recap.yaml and .recapignore.
         Runs and model versions are kept. Returns the folder they went to.
         (To leave an image out but keep it in place: ignore it instead.)"""
         import json
@@ -567,6 +544,7 @@ class Workspace:
                 entry = {
                     "sha256": sha, "path": row.path, "name": row.name, "batch": batches.get(sha),
                     "settings": self.level_settings("image", sha), "reason": self.level_reason(sha),
+                    # (manual counts made with recap before 5.11: kept with the record)
                     "counts": [c.model_dump() for c in s.exec(select(CountRow).where(CountRow.sha256 == sha))],
                     "masks": [m.model_dump() for m in s.exec(select(MaskRow).where(MaskRow.sha256 == sha))],
                     "results": [r.model_dump() for r in s.exec(select(ResultRow).where(ResultRow.sha256 == sha))],
@@ -596,7 +574,7 @@ class Workspace:
     def scan(self, organize: bool = True) -> dict[str, int]:
         """Index images, run outputs and manual_counts CSVs below the folder (unchanged files are
         skipped), then put new images into raw/ by batch (organize)."""
-        n_img = n_runs = n_counts = 0
+        n_img = n_runs = 0
         with self.session() as s:
             known = {r.path: r for r in s.exec(select(ImageRow))}
             moved: list[tuple[str, str]] = []
@@ -631,17 +609,9 @@ class Workspace:
         logs = set(self.root.rglob("run_log_*.yaml"))
         for log_file in sorted(logs):
             n_runs += self._index_run(log_file)
-        for csv in sorted(self.root.rglob("manual_counts*.csv")):
-            if DATA_DIR in csv.relative_to(self.root).parts:
-                continue
-            try:
-                for mc in read_manual_counts(csv):
-                    n_counts += self.add_count(mc.model_copy(update={"origin": mc.origin or self.rel(csv)}))
-            except Exception as e:  # noqa: BLE001
-                log.warning("skipped %s: %s", csv, e)
         if organize:
             self.organize()
-        return {"images": n_img, "runs": n_runs, "counts": n_counts}
+        return {"images": n_img, "runs": n_runs}
 
     def current_path(self, path: Path | str) -> Path:
         """Where an image or output is now: the path itself if it exists, else where recap moved
@@ -734,7 +704,7 @@ class Workspace:
     # ---- what the app shows ----------------------------------------------------------------------
     def status(self, method: str | None = None) -> list[dict[str, Any]]:
         """One row per image for one counting method (default: the active one): metadata, that
-        method's latest result and state, manual counts and corrected masks."""
+        method's latest result and state, and corrected masks."""
         method = method or self.active_method()
         with self.session() as s:
             images = s.exec(select(ImageRow).order_by(ImageRow.path)).all()
@@ -743,9 +713,6 @@ class Workspace:
             for res, run in s.exec(q):
                 if run_method(run) == method:
                     latest[res.sha256] = (res, run)  # later runs overwrite earlier ones: the latest wins
-            counts: dict[str, list[CountRow]] = {}
-            for c in s.exec(select(CountRow).order_by(CountRow.counted_at)):
-                counts.setdefault(c.sha256, []).append(c)
             masks = dict(s.exec(select(MaskRow.sha256, func.count()).group_by(MaskRow.sha256)).all())
             approvals: dict[str, list[bool]] = {}  # per image: is each of its corrected masks approved, oldest first
             said: dict[str, dict] = {}  # per image: what its latest approved corrected mask says
@@ -769,7 +736,6 @@ class Workspace:
         rows = []
         for im in images:
             res, run = latest.get(im.sha256, (None, None))
-            cs = counts.get(im.sha256, [])
             why = None
             if im.sha256 in ignored:
                 state = "ignored"  # in .recapignore: not run, counted, tuned or trained on
@@ -798,9 +764,6 @@ class Workspace:
                     # last two once its results have been worked out): what the image's numbers are
                     "approved_counts": said.get(im.sha256),
                     "qc_flags": res.qc_flags if res else None,
-                    "manual_counts": len(cs),
-                    "counted_by": ", ".join(sorted({c.counted_by or "?" for c in cs})) or None,
-                    "manual_nuclei": cs[-1].nuclei if cs else None,
                     "edited_masks": masks.get(im.sha256, 0),
                     "batch": batches.get(im.sha256),
                     "own_settings": im.path in own,
@@ -857,7 +820,7 @@ class Workspace:
                 for r, run in s.exec(q)
             ]  # fmt: skip
             masks = [m.model_dump() for m in s.exec(select(MaskRow).where(MaskRow.sha256 == sha).order_by(MaskRow.id))]
-        return {"image": im.model_dump(), "results": results, "counts": self.counts(sha), "masks": masks}
+        return {"image": im.model_dump(), "results": results, "masks": masks}
 
     def run_pins(self, run_id: str) -> dict | None:
         """What made a run's results, pinned (recap.modules.pins); None for runs before 5.7.4."""
@@ -867,38 +830,6 @@ class Workspace:
 
     def image_path(self, sha: str) -> Path:
         return self.abs(self.image(sha)["image"]["path"])
-
-    # ---- manual counts ---------------------------------------------------------------------------
-    def add_count(self, mc: ManualCount) -> int:
-        """Store a manual count; returns 1 if new, 0 if this exact count was already stored."""
-        by = mc.counted_by or ""
-        with self.session() as s:
-            dup = s.exec(
-                select(CountRow).where(
-                    CountRow.sha256 == mc.sha256, CountRow.counted_by == by, CountRow.counted_at == mc.counted_at
-                )
-            ).first()
-            if dup is not None:
-                return 0
-            s.add(CountRow(sha256=mc.sha256, image=mc.image, image_name=mc.image_name, counted_by=by, tool=mc.tool,
-                           source=mc.source, counted_at=mc.counted_at, nuclei=mc.nuclei, icp8_pos=mc.icp8_pos,
-                           origin=mc.origin, points=[list(p) for p in mc.points]))  # fmt: skip
-            s.commit()
-        return 1
-
-    def counts(self, sha: str | None = None) -> list[ManualCount]:
-        q = select(CountRow).order_by(CountRow.counted_at)
-        if sha:
-            q = q.where(CountRow.sha256 == sha)
-        with self.session() as s:
-            rows = s.exec(q).all()
-        out = []
-        for r in rows:
-            d = r.model_dump(exclude={"id"})
-            d["points"] = [tuple(p) for p in (r.points or [])]
-            d["counted_by"] = r.counted_by or None
-            out.append(ManualCount.model_validate(d))
-        return out
 
     # ---- edited masks --------------------------------------------------------------------------------
     def save_mask(
@@ -1089,7 +1020,7 @@ class Workspace:
                 s.commit()
 
     def reference_masks(self) -> dict[str, Path]:
-        """Latest edited mask per image: the ground truth for tuning, training and comparing models."""
+        """Latest edited mask per image: the reference for results, training and comparing models."""
         with self.session() as s:
             rows = s.exec(select(MaskRow).order_by(MaskRow.id)).all()
         ignored = self.ignored_shas()  # (approved masks only: a draft is not a reference yet)
@@ -1106,7 +1037,7 @@ class Workspace:
         res = mine[-1] if mine else {}
         return edited, self.abs(res.get("labels_path")), self.abs(res.get("excluded_path"))
 
-    # ---- models and tuning ---------------------------------------------------------------------------
+    # ---- models ----------------------------------------------------------------------------------
     def next_model_version(self, family: str) -> int:
         with self.session() as s:
             v = s.exec(select(func.max(ModelRow.version)).where(ModelRow.family == family)).one()
@@ -1139,32 +1070,6 @@ class Workspace:
         for r in rows:
             r["path"] = str(self.abs(r["path"]))
         return rows
-
-    def add_tuning(self, session: str, config_path: Path, params: dict, scores: dict) -> None:
-        with self.session() as s:
-            s.add(TuningRow(session=session, created_at=now(), config_path=str(config_path), params=params,
-                            scores=scores, f1=scores.get("f1")))  # fmt: skip
-            s.commit()
-
-    def tuning(self, session: str | None = None, method: str | None = None) -> list[dict[str, Any]]:
-        """Tuning trials (of one counting method, if given), best first: lowest error against the
-        manual counts (recap 5.5); trials from before 5.5 (scored by F1 against corrected masks)
-        after them, highest F1 first. Trials from before 5.6 are recap's own method's."""
-        from recap.modules.spec import DEFAULT_PIPELINE
-
-        q = select(TuningRow)
-        if session:
-            q = q.where(TuningRow.session == session)
-        with self.session() as s:
-            rows = [r.model_dump() for r in s.exec(q)]
-        if method:
-            rows = [r for r in rows if (r.get("scores") or {}).get("method", DEFAULT_PIPELINE) == method]
-
-        def key(r):
-            sc = r.get("scores") or {}
-            return (0, sc["error"]) if sc.get("error") is not None else (1, -(r.get("f1") or 0))
-
-        return sorted(rows, key=key)
 
     # ---- staining batches and settings per level -------------------------------------------------
     def _levels(self) -> dict[str, Any]:
@@ -1700,18 +1605,6 @@ class Workspace:
             out += [(d.name, d) for d in sorted(comp.iterdir()) if list(d.glob("image_summary_*.csv"))]
         return out
 
-    def report(self, out: Path | None = None, iou: float = 0.5):
-        """`recap report` for this workspace: its run folders against its manual counts."""
-        from recap.report import build_report
-
-        runs = self.run_folders()
-        if not runs:
-            raise RecapError("No runs in this workspace yet: run recap first (recap run, or Run in the app).")
-        from recap.layout import PROCESSED, REPORTS
-
-        out = Path(out) if out else self.root / PROCESSED / REPORTS / dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-        return build_report(runs, [self.db_path], out, iou)
-
     # ---- adding images -----------------------------------------------------------------------------
     def add_images(
         self,
@@ -1789,18 +1682,6 @@ class Workspace:
         return None
 
     # ---- counts made elsewhere -----------------------------------------------------------------------
-    def import_count(self, image: Path, counts_file: Path | None, by: str | None = None, **options) -> tuple:
-        """Import a Cell Counter XML / points CSV (or typed totals) for an image of this workspace.
-        Returns (ManualCount, notes, added: bool)."""
-        from recap.importers import import_counts
-
-        res = import_counts(
-            self.current_path(image), counts_file, options.get("fmt", "auto"), options.get("pixel_size"),
-            options.get("uninfected_types"), options.get("infected_types"), options.get("no_infection", False),
-            options.get("nuclei"), options.get("icp8_pos"), by or default_counter_name(),
-        )  # fmt: skip
-        added = bool(self.add_count(res.count))
-        return res.count, res.notes, added
 
 
 def _counting_changed(run, now: dict | None) -> str | None:

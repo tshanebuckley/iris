@@ -12,10 +12,9 @@
                 previous/                     the outputs of the run before the latest
                 previous_runs/<date_time>.zip each earlier run's outputs, zipped
             unbatched/<image name>/
-            runs/<date_time>/                 one run: run log, image summary, all nuclei, spot check
+            runs/<date_time>/                 one run: run log, image summary, all nuclei
             comparisons/<name>/               runs with another settings file (recap run --settings)
-            reports/<date_time>/              recap report
-        recap-data/                           database, model versions, tuning, Fiji sessions, backups
+        recap-data/                           database, model versions, backups
 
 organize() puts every image (except ignored ones) and its outputs where they belong: when a batch
 is assigned, renamed or deleted, when images are added or dropped into the folder by hand, and the
@@ -142,7 +141,7 @@ class Organizer:
         new.parent.mkdir(parents=True, exist_ok=True)
         try:
             shutil.move(str(old), str(new))
-        except OSError as e:  # e.g. open in Fiji on Windows: try again next time
+        except OSError as e:  # e.g. open in another program on Windows: try again next time
             log.warning("could not move %s to %s (%s); it stays where it is for now", old, new, e)
             return None
         self.moves.append(Move(kind, old.resolve(), new.resolve()))

@@ -8,11 +8,12 @@
 
 **With recap Setup (easiest):** on a computer with internet, download `recap-setup-windows.exe`
 from the release and run it (Windows may warn: **More info** > **Run anyway**). Tick what the lab
-PCs need (recap always; Cellpose and its weights, the AI model, Fiji), tick *Windows* (and *Mac*
+PCs need (recap, Cellpose and its weights are ticked; the assistant's built-in AI model, 3 GB, and its
+graphics-card build are optional and not ticked: tick them only if the assistant should work
+offline with recap's own model), tick *Windows* (and *Mac*
 for the Mac) under *Download for offline use*, press **Download for offline use**, then **Copy to
 a flash drive...** and choose the drive. On each lab PC, run `recap-setup-windows.exe` from the
-drive and press **Install**: everything installs from the drive's kit, with no internet, including
-Fiji (recap is told where it is).
+drive and press **Install**: everything installs from the drive's kit, with no internet.
 
 **By hand (the bundle's own installer):**
 
@@ -73,25 +74,11 @@ the left and the steps of the work on the right: 1 Images, 2 Channels, 3 Count, 
 **Done when:** Home, on your last workspace. If an old icon is left over after moving
 recap, run `recap desktop-icon` once: it removes recap's old icons and makes one new one.
 
-## US-04 Tell recap where Fiji is
+## US-04 Tell recap where Fiji is (withdrawn)
 
-*As a lab member, I tell recap where Fiji is once, so counting in Fiji just works.*
-
-recap opens Fiji (as its own program) for counting by hand. Fiji is the one thing the installer
-does not include: download it from [fiji.sc](https://fiji.sc) and unzip it.
-
-| In the app | In a terminal |
-|---|---|
-| More > **Fiji location...** > **Choose Fiji folder...** and pick `Fiji.app` | `recap fiji set C:/Users/you/Fiji.app` then `recap fiji check` |
-
-The dialog runs checks (folder layout, ImageJ version, launcher, Fiji's own Java). It saves
-only if they pass; it asks before saving one that fails.
-
-**Done when:** the dialog shows your Fiji, and **Count in Fiji** (US-09) opens it.
-
-**Watch out for:** on Windows, forward slashes work in paths (`C:/Users/...`). A workspace can
-also name its own Fiji (`validation.fiji` in recap.yaml, relative to the workspace); that wins
-over your saved choice. `recap fiji show` says which one is used and why.
+recap 5.11 removed counting by hand and with it Fiji: there is nothing to set up, the installer
+does not bring Fiji, and `recap fiji` no longer exists. A Fiji location saved by an earlier
+version stays in your settings file and is ignored.
 
 ## US-37 Uninstall recap
 
@@ -105,7 +92,7 @@ computer that no longer needs it) without losing any workspace.*
 
 It removes the installed program (its folder: a moment after recap closes, since a running
 program cannot delete itself), its desktop and Start-menu icons, and its Settings > Apps entry.
-Optionally also older installed versions next to it, your recap settings (Fiji location, your
+Optionally also older installed versions next to it, your recap settings (your
 name, recent workspaces, logs, the assistant's saved keys and sign-ins, the GitHub token, and
 downloaded modules) and the pretrained StarDist model in `~/.keras` (shared by every
 recap installation on the computer).

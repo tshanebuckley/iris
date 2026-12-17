@@ -95,8 +95,7 @@ def run_in_background(fn, on_done, on_error, bridge: Bridge | None = None):
 
 
 class Asker(QObject):
-    """Lets work in a background thread ask the person something and wait for the answer
-    (e.g. the spot check's decision, or whether to keep points from a closed Fiji)."""
+    """Lets work in a background thread ask the person a yes / no question and wait for the answer."""
 
     _ask = Signal(object)
 
@@ -106,21 +105,8 @@ class Asker(QObject):
         self._ask.connect(self._answer, Qt.ConnectionType.BlockingQueuedConnection)
 
     def _answer(self, req) -> None:
-        kind, text, box = req
-        w = self.parent_widget
-        if kind == "yesno":
-            box.append(messages.question(w, "recap", text) == QMessageBox.StandardButton.Yes)
-        else:  # the spot check's decision after its overview
-            m = QMessageBox(w)
-            m.setWindowTitle("recap: spot check")
-            m.setText("Spot check done. Run every image, keep only the counts, or cancel?")
-            m.setDetailedText(text)
-            run = m.addButton("Run all images", QMessageBox.ButtonRole.AcceptRole)
-            save = m.addButton("Save counts only", QMessageBox.ButtonRole.ActionRole)
-            m.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            messages.run(m)
-            clicked = m.clickedButton()
-            box.append("run_all" if clicked is run else "save" if clicked is save else "cancel")
+        _kind, text, box = req
+        box.append(messages.question(self.parent_widget, "recap", text) == QMessageBox.StandardButton.Yes)
 
     def __call__(self, kind: str, text: str):
         box: list = []
@@ -132,9 +118,6 @@ class Asker(QObject):
 
     def yesno(self, text: str) -> bool:
         return self("yesno", text)
-
-    def decide(self, text: str) -> str:
-        return self("decide", text)
 
 
 # ---- unsaved work ---------------------------------------------------------------------------------
@@ -191,8 +174,7 @@ def fit_height(t: QTableWidget, max_rows: int = 8) -> QTableWidget:
 def counter_name(parent, ask: bool = False) -> str | None:
     """The name counts and corrected masks are saved under. Asked once per session (or when ask),
     with the option to remember it on this computer. None if the person cancels."""
-    from recap.counts import default_counter_name, remember_counter_name
-    from recap.fiji import load_settings
+    from recap.usersettings import default_counter_name, load_settings, remember_counter_name
 
     name = default_counter_name()
     if not ask and (STATE.asked_name or load_settings().get("counter_name")):  # remembered: change in More
@@ -219,7 +201,7 @@ def counter_name(parent, ask: bool = False) -> str | None:
 
 
 def recent_workspaces() -> list[Path]:
-    from recap.fiji import load_settings
+    from recap.usersettings import load_settings
 
     return [Path(p) for p in load_settings().get("recent_workspaces", []) if Path(p).is_dir()]
 
@@ -233,7 +215,7 @@ def forget_window(widget) -> None:
 
 def remember_image(root: Path, sha: str | None) -> None:
     """The image last open in a workspace, for this user (recap opens on it next time)."""
-    from recap.fiji import load_settings, save_settings
+    from recap.usersettings import load_settings, save_settings
 
     d = load_settings()
     last = dict(d.get("last_images") or {})
@@ -246,13 +228,13 @@ def remember_image(root: Path, sha: str | None) -> None:
 
 
 def last_image(root: Path) -> str | None:
-    from recap.fiji import load_settings
+    from recap.usersettings import load_settings
 
     return (load_settings().get("last_images") or {}).get(str(root))
 
 
 def remember_workspace(root: Path) -> None:
-    from recap.fiji import load_settings, save_settings
+    from recap.usersettings import load_settings, save_settings
 
     d = load_settings()
     paths = [str(root)] + [p for p in d.get("recent_workspaces", []) if p != str(root)]

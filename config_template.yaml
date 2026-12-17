@@ -71,18 +71,6 @@ qc:                       # per-image warnings (qc_flags) and count ranges in th
   border_missing_delta: 0.05
   infected_fraction_factor: 2.0   # infected_fraction divided and multiplied by this
 
-validation:               # manual spot check after segmentation, counted in Fiji
-  enabled: false
-  sample_size: 5          # images to count by hand
-  sample_fraction: null   # e.g. 0.1 = 10% of images; overrides sample_size
-  seed: null              # null = random; the seed used is written to the run log
-  count_infected: true    # Multi-point counter 0 = uninfected, counter 1 = infected
-  fiji: null              # null = find automatically (recap fiji set, RECAP_FIJI, ~/Fiji.app,
-                          # /Applications/Fiji.app, C:/Fiji.app ...); or a Fiji folder (forward slashes)
-  counted_by: null        # name stored with new counts; null = your login name
-  previous_counts: null   # e.g. results/manual_counts_20261113_101500.csv
-  top_up: false           # with previous_counts, add random images up to sample_size
-
 output:
   directory: results
   save_labels: true

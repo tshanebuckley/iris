@@ -31,7 +31,6 @@ class ImageView:
     messages: list[str] = field(default_factory=list)  # shown to the user in the window
     sha256: str | None = None
     edited: bool = False  # labels are a hand-edited mask (else the program's)
-    points: list[tuple[float, float, int]] = field(default_factory=list)  # latest manual count (x, y, counter)
     icp8_pos: list[int] | None = None  # the mask's ICP8+ / ICP8- nuclei (None: not known, e.g. invalid settings)
     icp8_neg: list[int] | None = None
     vrc: np.ndarray | None = None  # the VRC mask that goes with labels (each VRC under its nucleus's label)
@@ -81,7 +80,6 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
         raise ConfigError(f"image file missing: {path}")
     edited, program, excluded = ws.latest_masks(sha)
     mask = edited or program
-    counts = ws.counts(sha)
     img = load_channels(path)
     if cfg is not None and not _channels_fit(cfg, len(img)):
         cfg = None  # (named channel 0, 1, ...; Images > right-click > Set channels... to fix)
@@ -93,7 +91,6 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
         labels_path=mask,
         sha256=sha,
         edited=edited is not None,
-        points=list(counts[-1].points) if counts else [],
     )
     if view.labels is not None and cfg is not None:
         classify_view(view, img, cfg)

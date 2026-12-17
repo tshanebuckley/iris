@@ -68,4 +68,3 @@ echo "Checking the assistant's built-in AI (a minute or two when the model is in
 if [ "${RECAP_NO_ICON:-0}" != "1" ]; then "$TARGET/recap" desktop-icon; fi
 echo
 echo "Done. Open recap from its desktop icon, or run:  $TARGET/recap --help"
-echo "Fiji is not included: install it from https://fiji.sc, then run:  $TARGET/recap fiji set <Fiji folder>"

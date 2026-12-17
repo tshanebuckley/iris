@@ -2,7 +2,7 @@
 stay short, people can use the same functions in their own notebooks, and it is all tested.
 
     find_workspace(given, notebook_dir)   the workspace a notebook works on
-    images(ws, method)                    one row per image: batch, state, counts, % ICP8+, manual counts
+    images(ws, method)                    one row per image: batch, state, step, counts, % ICP8+, approved counts
     saved_analyses(ws)                    every analysis result saved in the workspace (module, analysis,
                                           source, image, files)
     load_analysis(ws, module, analysis)   those results pooled: (numbers per image, table rows of all
@@ -51,18 +51,24 @@ def images(ws, method: str | None = None) -> pd.DataFrame:
     rows = ws.status(method)
     df = pd.DataFrame(rows)
     if df.empty:
-        return pd.DataFrame(columns=["name", "batch", "state", "n_nuclei", "n_icp8_pos", "pct_icp8_pos",
-                                     "manual_counts", "manual_nuclei", "sha256"])  # fmt: skip
+        return pd.DataFrame(columns=["name", "batch", "state", "step", "n_nuclei", "n_icp8_pos", "pct_icp8_pos",
+                                     "approved_nuclei", "approved_icp8_pos", "sha256"])  # fmt: skip
     df["batch"] = df["batch"].fillna("(none)")
     n = pd.to_numeric(df.get("n_nuclei"), errors="coerce")
     df["pct_icp8_pos"] = (100 * pd.to_numeric(df.get("n_icp8_pos"), errors="coerce") / n.where(n > 0)).round(2)
+    from recap import workflow
+
+    df["step"] = [workflow.progress(r) for r in rows]  # the step each image is at, or "approved"
+    said = [r.get("approved_counts") or {} for r in rows]  # what an approved corrected mask says
+    df["approved_nuclei"] = pd.array([s.get("nuclei") for s in said], dtype="Int64")
+    df["approved_icp8_pos"] = pd.array([s.get("icp8_pos") for s in said], dtype="Int64")
     fields = ws.metadata_fields()
     meta = df["metadata"] if "metadata" in df.columns else pd.Series([{}] * len(df))
     for f in fields:  # one column per metadata field (viral_strain, moi...); empty where an image has none
         if f not in df.columns:
             df[f] = [(m or {}).get(f) for m in meta]
-    keep = ["name", "batch", "stains", *fields, "state", "n_nuclei", "n_icp8_pos", "pct_icp8_pos", "manual_counts",
-            "manual_nuclei", "counted_by", "qc_flags", "sha256"]  # fmt: skip
+    keep = ["name", "batch", "stains", *fields, "state", "step", "n_nuclei", "n_icp8_pos", "pct_icp8_pos",
+            "approved_nuclei", "approved_icp8_pos", "qc_flags", "sha256"]  # fmt: skip
     return df[[c for c in dict.fromkeys(keep) if c in df.columns]]
 
 
@@ -159,9 +165,9 @@ IMAGES_COLUMNS = {
     "n_nuclei": "Nuclei counted by the counting method.",
     "n_icp8_pos": "Nuclei called infected (ICP8+).",
     "pct_icp8_pos": "ICP8+ nuclei as a percentage of all nuclei.",
-    "manual_counts": "How many manual counts the image has.",
-    "manual_nuclei": "Nuclei in its latest manual count.",
-    "counted_by": "Who counted it by hand.",
+    "step": "The step the image is at in the app (channels, settings, masks), or approved.",
+    "approved_nuclei": "Nuclei in its approved corrected mask (empty: none approved).",
+    "approved_icp8_pos": "ICP8+ nuclei in its approved corrected mask (empty until its results were shown).",
     "qc_flags": "Quality warnings from the counting run.",
 }
 

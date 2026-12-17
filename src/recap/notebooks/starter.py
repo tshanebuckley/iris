@@ -29,7 +29,7 @@ def _(mo, nd):
         This notebook is yours (it lives in the workspace's `notebooks/` folder; the app's
         **Results** button lists it). Useful pieces:
 
-        - `nd.images(ws)`: every image with its batch, state, counts, % ICP8+ and manual counts
+        - `nd.images(ws)`: every image with its batch, state, step, counts, % ICP8+ and approved counts
         - `nd.load_analysis(ws, "quantify", "icp8_signal")`: saved results of an analysis, across the
           workspace: (one row per image, every image's per-nucleus rows)
         - `nd.image_context(ws, "name.tif")`: one image's channels (`ctx.channel("icp8")`), mask

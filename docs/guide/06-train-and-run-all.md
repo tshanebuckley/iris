@@ -13,7 +13,7 @@
 | select the best version, **Use selected version** (or **Use standard model**) | `recap models use v2` (`recap models use standard`) |
 | **Run out-of-date** in the Images tab | `recap run --out-of-date` |
 
-![The Training tab of the Tuning and training window](../images/training_window.png)
+![The Training window](../images/training_window.png)
 
 1. **Train new version**, with the model, the version to start from, the epochs and a note above
    it; progress appears below, then the new version in the table (*in use*, its training and
@@ -48,22 +48,13 @@ been run yet: report what happens.
 **Done when:** every image is *up to date*, and `image_summary_*.csv` lists for each image the
 levels used (`settings`), what they changed (`overridden`) and why (`settings_reason`).
 
-## US-20 Report recap's counts against the manual counts
+## US-20 Report recap's counts against the manual counts (withdrawn)
 
-*As the PI, I get a report comparing recap's counts with the manual counts.*
-
-| In the app | In a terminal |
-|---|---|
-| More > **Report: recap vs manual counts** (report.md opens) | `recap report` |
-
-The report goes to `processed/reports/<date>/`. It compares the workspace's results (each
-image's latest run) and every comparison run with the manual counts. `report.md` summarises it; `summary.csv` has,
-per method, the total difference, the per-image bias with 95% limits of agreement, % ICP8+ (recap
-vs manual) and, for counts with clicked points, missed / merged / extra nuclei.
-`inter_rater.csv` compares people who counted the same image. Images are matched by content, so
-renamed copies still match.
-
-**Done when:** the numbers make sense against what you saw in the images.
+The report compared recap's counts with counts made by hand. recap 5.11 removed counting by hand,
+and `recap report` with it. To see how far the automatic masks are from yours: step 5 **Results**
+shows the automatic and the corrected masks' numbers side by side for an image
+([page 12](12-one-image-five-steps.md)), the Results notebook does it for every image with an
+approved corrected mask, and `recap models compare` scores model versions on the corrected masks.
 
 ### Comparing two methods
 
@@ -72,14 +63,13 @@ To compare StarDist with Cellpose on the same images without changing the worksp
 ```bash
 pixi run recap run examples --settings examples/other_settings/cellpose.yaml
 #   -> examples/processed/comparisons/results_cellpose/
-recap report examples                 # recap (StarDist) and results_cellpose against the manual counts
 recap compare examples/processed/runs/<date> examples/processed/comparisons/results_cellpose   # overlays
 ```
 
 `--settings` makes a comparison run: the workspace's images (not the ignored ones), with their
 batch and image settings, but that file's settings in place of recap.yaml's own sections, into
-`processed/comparisons/<that file's output.directory>/` (one flat folder). There is no spot check,
-and the images' results and *up to date* state stay those of the workspace's own runs. Keep such
+`processed/comparisons/<that file's output.directory>/` (one flat folder).
+The images' results and *up to date* state stay those of the workspace's own runs. Keep such
 files in a subfolder such as `other_settings/`.
 
 Each image's folder holds the outputs of its latest run only. To compare two settings of the

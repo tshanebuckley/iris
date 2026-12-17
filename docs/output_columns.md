@@ -6,9 +6,7 @@ loses a column without this page being updated.
 Where the files are (in a workspace; see the README's *Workspaces*): per image in
 `processed/batches/<batch>/<image>/` (or `processed/unbatched/<image>/`): `<image>_nuclei.csv`,
 `<image>_excluded.csv`, `<image>_merges.csv`; per run in `processed/runs/<date>/`:
-`all_nuclei_<stamp>.csv`, `image_summary_<stamp>.csv`, `spot_check_<stamp>.csv`,
-`manual_counts_<stamp>.csv`; `recap report` in `processed/reports/<date>/`; `recap compare` where
-`--out` says. A comparison run (`recap run --settings`) writes all of its files into
+`all_nuclei_<stamp>.csv`, `image_summary_<stamp>.csv`; `recap compare` where `--out` says. A comparison run (`recap run --settings`) writes all of its files into
 `processed/comparisons/<name>/`.
 
 Counting methods (see [modules.md](modules.md)): recap's own (`hsv1-nuclei`) writes the per-image
@@ -28,7 +26,7 @@ Conventions
 - Intensities called *raw* are in the units of the image file; *normalised* values are 0–1 after
   the `normalization` settings.
 - Empty cells mean "not applicable" or "not recorded" (e.g. clipping columns for nuclei away
-  from the border, point-based columns when only totals were counted).
+  from the border).
 - Columns marked *(optional)* appear only when the setting named in brackets is used.
 
 ## `<image>_nuclei.csv`
@@ -105,7 +103,6 @@ One row per image. Written by `recap run`.
 |---|---|
 | `image` | Image path as given in the settings. |
 | `counting_method` | The method that counted it: `hsv1-nuclei` (recap's own) or a module's pipeline (`module` or `module:pipeline`). |
-| `manual_counts` | How many manual counts the image had when it was run (by anyone; 0: none). |
 | `n_nuclei` | Counted nuclei. |
 | `n_icp8_pos` | ICP8+ nuclei. |
 | `n_icp8_neg` | ICP8− nuclei. |
@@ -133,53 +130,6 @@ One row per image. Written by `recap run`.
 | `overridden` | Settings changed for this image's batch or for the image itself (`;`-separated); empty if none. |
 | `settings_reason` | Why the image has its own settings (required when they are saved). |
 
-## `manual_counts*.csv`
-
-Manual counts, from the spot check (`manual_counts_<stamp>.csv`) or `recap import-counts`. One
-row per image and counter.
-
-| column | meaning |
-|---|---|
-| `image` | Image path when counted or imported. |
-| `image_name` | Image file name. |
-| `sha256` | Hash of the image file: how counts are matched to images (names may change). |
-| `nuclei` | Nuclei counted. |
-| `icp8_pos` | ICP8+ counted (empty = infection not recorded). |
-| `points` | Clicked positions as JSON `[[x, y, c], ...]` in px; `c` = 1 ICP8+, 0 ICP8−. Empty for typed totals. |
-| `source` | `new` (counted in the spot check), `previous` (reused) or `imported`. |
-| `counted_at` | Date and time. |
-| `counted_by` | Counter's name (`--by`), for comparing counters. |
-| `origin` | File the counts were imported from, or `typed`. |
-| `tool` | How the count was made: `fiji` (recap count / spot check), `napari`, `cell-counter`, `multipoint-csv`, `typed`. |
-
-## `spot_check_<stamp>.csv`
-
-Program vs manual for each spot-checked image. Point-based columns need clicked points.
-
-| column | meaning |
-|---|---|
-| `image_name` | Image file name. |
-| `source` | Where the manual count came from (see `manual_counts`). |
-| `manual_nuclei` | Manual count. |
-| `program_nuclei` | Program count. |
-| `difference` | Program − manual. |
-| `pct_difference` | Difference as % of the manual count. |
-| `manual_icp8_pos` | Manual ICP8+. |
-| `program_icp8_pos` | Program ICP8+. |
-| `manual_icp8_neg` | Manual ICP8−. |
-| `program_icp8_neg` | Program ICP8−. |
-| `manual_pct_icp8_pos` | Manual % ICP8+. |
-| `program_pct_icp8_pos` | Program % ICP8+. |
-| `matched` | Program nuclei containing exactly one manual point. |
-| `missed` | Manual points on background or on an excluded nucleus (program missed it). |
-| `merged` | Program nuclei containing two or more points (nuclei fused). |
-| `extra` | Program nuclei with no point (fragment or false positive). |
-| `both_icp8_pos` | Matched nuclei ICP8+ in both. |
-| `both_icp8_neg` | Matched nuclei ICP8− in both. |
-| `manual_inf_program_uninf` | Manual ICP8+, program ICP8− (program too strict). |
-| `manual_uninf_program_inf` | Manual ICP8−, program ICP8+ (program too lenient). |
-| `infection_agreement` | Fraction of matched nuclei with the same call. |
-
 ## `comparison.csv` (`recap compare`)
 
 `<A>` and `<B>` are the `--names` given (default `A`, `B`).
@@ -199,95 +149,11 @@ Program vs manual for each spot-checked image. Point-based columns need clicked 
 | `mean_iou_matched` | Mean overlap of matched nuclei (1 = identical outlines). |
 | `infection_agreement` | Fraction of matched nuclei with the same ICP8+ call. |
 
-## `recap report` files
+## Files recap no longer writes
 
-### `program_counts.csv`
-
-| column | meaning |
-|---|---|
-| `image` | Image file name. |
-| `method` | Run name (`--name`); for a workspace, `recap` and, when its runs used several counting methods, `recap: <method>` for each. |
-| `n_nuclei` | As in `image_summary`. |
-| `n_icp8_pos` | As in `image_summary`. |
-| `pct_icp8_pos` | As in `image_summary`. |
-| `n_nuclei_low` | As in `image_summary`. |
-| `n_nuclei_high` | As in `image_summary`. |
-| `n_icp8_pos_low` | As in `image_summary`. |
-| `n_icp8_pos_high` | As in `image_summary`. |
-| `qc_flags` | As in `image_summary`. |
-
-### `vs_manual.csv`
-
-One row per image, method and counter. Same comparison columns as `spot_check` (from
-`manual_nuclei` to `infection_agreement`), plus:
-
-| column | meaning |
-|---|---|
-| `image` | Image file name. |
-| `method` | Run name. |
-| `counted_by` | Counter (empty if not given). |
-| `manual_within_range` | True if the manual count lies within the program's `n_nuclei_low`–`n_nuclei_high`. |
-
-### `method_agreement.csv`
-
-| column | meaning |
-|---|---|
-| `image` | Image file name. |
-| `method_a` | First run. |
-| `method_b` | Second run. |
-| `n_a` | Nuclei in run A. |
-| `n_b` | Nuclei in run B. |
-| `matched` | Nuclei found by both (overlap IoU >= `--iou`). |
-| `only_a` | Found only by A. |
-| `only_b` | Found only by B. |
-| `mean_iou_matched` | Mean overlap of matched nuclei. |
-| `infection_agreement` | Fraction of matched nuclei with the same ICP8+ call. |
-
-### `inter_rater.csv`
-
-Images counted by more than one person.
-
-| column | meaning |
-|---|---|
-| `image` | Image file name. |
-| `counter_a` | First counter. |
-| `counter_b` | Second counter. |
-| `nuclei_a` | Count by A. |
-| `nuclei_b` | Count by B. |
-| `difference` | B − A. |
-| `pct_difference` | Difference as % of A. |
-| `icp8_pos_a` | ICP8+ by A. |
-| `icp8_pos_b` | ICP8+ by B. |
-
-### `summary.csv`
-
-One row per method, over all image × counter comparisons.
-
-| column | meaning |
-|---|---|
-| `method` | Run name. |
-| `n_comparisons` | Image × counter pairs compared. |
-| `n_images` | Distinct images. |
-| `manual_total` | Sum of manual counts. |
-| `program_total` | Sum of program counts. |
-| `total_pct_difference` | (program_total − manual_total) as % of manual_total. |
-| `mean_difference` | Mean per-image (program − manual): the bias. |
-| `sd_difference` | SD of the per-image differences. |
-| `loa_low` | Lower 95% limit of agreement (mean − 1.96 SD). |
-| `loa_high` | Upper 95% limit of agreement (mean + 1.96 SD). |
-| `mean_abs_pct_difference` | Mean absolute per-image % difference. |
-| `max_abs_pct_difference` | Largest absolute per-image % difference. |
-| `manual_pct_icp8_pos` | Pooled manual % ICP8+ (images where infection was recorded). |
-| `program_pct_icp8_pos` | Pooled program % ICP8+ on the same images. |
-| `pct_icp8_pos_difference` | Program − manual, percentage points. |
-| `images_with_points` | Comparisons with clicked points. |
-| `matched` | Total matched nuclei (with points). |
-| `missed` | Total missed. |
-| `merged` | Total merged. |
-| `extra` | Total extra. |
-| `both_icp8_pos` | Matched nuclei ICP8+ in both. |
-| `both_icp8_neg` | Matched nuclei ICP8− in both. |
-| `manual_pos_program_neg` | Manual ICP8+, program ICP8−. |
-| `manual_neg_program_pos` | Manual ICP8−, program ICP8+. |
-| `infection_agreement` | Fraction of matched nuclei with the same call. |
-| `images_manual_within_range` | Comparisons where the manual count lies in the program's count range. |
+Up to 5.10 recap also wrote `manual_counts*.csv`, `spot_check_<stamp>.csv` and the `recap report`
+files (`program_counts.csv`, `vs_manual.csv`, `method_agreement.csv`, `inter_rater.csv`,
+`summary.csv`), and `image_summary` had a `manual_counts` column. Counting by hand was removed in
+5.11: masks are corrected and approved in the app instead, and the approved mask's own table
+(`<image>_corrected_<n>_nuclei.csv`, the columns of `<image>_nuclei.csv`) is the reference. Files
+of those kinds in an older workspace stay where they are; recap does not read them.

@@ -90,8 +90,11 @@ def test_upgrade_from_4_0_0_backs_up_first(tmp_path):
     assert old.execute("SELECT name FROM sqlite_master WHERE name = 'alembic_version'").fetchone() is None
     old.close()
     assert _version(ws.db_path) == __version__
-    (c,) = ws.counts()  # data written by 4.0.0 still reads, JSON included
-    assert c.points == [(1.0, 2.0, 0), (3.0, 4.0, 1)] and c.counted_by == "ana"
+    kept = sqlite3.connect(
+        ws.db_path
+    )  # manual counts written by 4.0.0 stay in the database (recap no longer reads them)
+    assert kept.execute("SELECT counted_by FROM counts").fetchall() == [("ana",)]
+    kept.close()
     assert ws.models()[0]["metrics"] == {"new": {"f1": 0.9}}
     Workspace(tmp_path)  # same version again: no second backup
     assert len(_backups(tmp_path)) == 1

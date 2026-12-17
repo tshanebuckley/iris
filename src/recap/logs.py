@@ -3,7 +3,7 @@ and in log files; Logfire turns messages and timed steps (spans) into OpenTeleme
 only to an OpenTelemetry server you name. Nothing is ever sent to Logfire's own service.
 
     RECAP_LOG_LEVEL                 DEBUG, INFO or WARNING for the terminal (or --log-level).
-                                    Default: INFO for gui, run, tune and train, WARNING otherwise.
+                                    Default: INFO for gui, run and train, WARNING otherwise.
     RECAP_LOG_FILE=0                no log file in the user settings folder (the tests set it)
     OTEL_EXPORTER_OTLP_ENDPOINT     e.g. http://localhost:4318 (OTLP over HTTP): send logs and spans
                                     there too. The other standard OTEL_* variables apply
@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = "recap"
-LONG_COMMANDS = ("gui", "run", "tune", "train")
+LONG_COMMANDS = ("gui", "run", "train")
 _state: dict[str, Any] = {"configured": False, "logfire": None, "console": None}
 
 
@@ -46,7 +46,7 @@ def otlp_endpoint(environ=None) -> str | None:
 
 
 def log_dir() -> Path:
-    from recap.fiji import settings_path
+    from recap.usersettings import settings_path
 
     return settings_path().parent / "logs"
 
@@ -182,7 +182,7 @@ def span(template: str, /, **attributes):
 def startup_info(command: str | None = None) -> dict[str, Any]:
     """What is useful at the top of a log: which recap, from where, which Python and system."""
     from recap import __version__
-    from recap.fiji import settings_path
+    from recap.usersettings import settings_path
 
     launcher = os.environ.get("RECAP_LAUNCHER")
     return {

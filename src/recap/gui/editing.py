@@ -1,8 +1,8 @@
-"""What the Count and Fix outlines tabs do to the data, without Qt (tested on their own).
+"""What the Masks step does to the data, without Qt (tested on its own).
 
-Counting: points (y, x, counter), counter 0 = ICP8-, 1 = ICP8+; remove the nearest; undo.
-Outlines: a label image edited one nucleus at a time: draw a new one, delete, split with a line,
-merge two; undo. The tabs turn mouse clicks and drags into these calls.
+A label image edited one nucleus at a time: draw a new one, delete, split with a line, merge two,
+mark ICP8+ / ICP8-; a VRC mask drawn or deleted per nucleus; undo. The page turns mouse clicks and
+drags into these calls.
 """
 
 from __future__ import annotations
@@ -12,50 +12,6 @@ from scipy import ndimage as ndi
 from skimage import draw, measure, morphology
 
 UNDO_STEPS = 30
-
-
-class CountEdit:
-    """A manual count in progress."""
-
-    def __init__(self, points: list[tuple[float, float, int]] | None = None):
-        self.points: list[tuple[float, float, int]] = list(points or [])  # (y, x, counter)
-        self._undo: list[list[tuple[float, float, int]]] = []
-
-    def _push(self) -> None:
-        self._undo = [*self._undo[-(UNDO_STEPS - 1) :], list(self.points)]
-
-    def add(self, y: float, x: float, counter: int) -> None:
-        self._push()
-        self.points.append((float(y), float(x), int(counter)))
-
-    def remove_near(self, y: float, x: float, radius: float) -> bool:
-        """Remove the point closest to (y, x) if it is within radius pixels."""
-        if not self.points:
-            return False
-        pts = np.array([(py, px) for py, px, _ in self.points])
-        d = np.hypot(pts[:, 0] - y, pts[:, 1] - x)
-        k = int(d.argmin())
-        if d[k] > radius:
-            return False
-        self._push()
-        del self.points[k]
-        return True
-
-    def undo(self) -> bool:
-        if not self._undo:
-            return False
-        self.points = self._undo.pop()
-        return True
-
-    @property
-    def totals(self) -> tuple[int, int]:
-        """(ICP8-, ICP8+)"""
-        pos = sum(1 for *_, c in self.points if c == 1)
-        return len(self.points) - pos, pos
-
-    def for_saving(self) -> list[tuple[float, float, int]]:
-        """Points as recap stores them: (x, y, counter)."""
-        return [(x, y, c) for y, x, c in self.points]
 
 
 class OutlineEdit:

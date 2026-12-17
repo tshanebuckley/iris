@@ -180,7 +180,7 @@ def test_modules_commands(synth_dir):
     run_cli("run", synth_dir)
     res = run_cli("modules", "list", "-w", synth_dir)
     assert res.exit_code == 0 and "hsv1-nuclei 1.3.0  [built in; locked; API 2]" in res.output
-    assert "* hsv1-nuclei" in res.output and "(settings, tuning, training)" in res.output  # the active method
+    assert "* hsv1-nuclei" in res.output and "(settings, training)" in res.output  # the active method
     res = run_cli("modules", "run", "hsv1-nuclei", "infection_summary", img(synth_dir, "img1.tif"))
     assert res.exit_code == 0 and "nuclei=4, icp8_pos=1" in res.output
     res = run_cli("modules", "new", "my-mod", "-w", synth_dir)

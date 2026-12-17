@@ -87,7 +87,6 @@ _RANGE = ("when each filter cutoff and the infection cutoff are moved a little (
 SUMMARY: dict[str, Col] = {
     "image": Col("image", "The image's file name."),
     "counting_method": Col("counting method", "The counting method (module) that counted the image."),
-    "manual_counts": Col("manual counts", "How many manual counts the image has.", "count"),
     "n_nuclei": Col("nuclei", "Nuclei counted in the image.", "count"),
     "n_icp8_pos": Col("ICP8+ nuclei", "Nuclei called infected (ICP8+).", "count"),
     "n_icp8_neg": Col("ICP8- nuclei", "Nuclei called not infected (ICP8-).", "count"),

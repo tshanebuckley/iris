@@ -7,25 +7,13 @@ import numpy as np
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap.gui.editing import CountEdit, OutlineEdit
+from recap.gui.editing import OutlineEdit
 
 
 def camera(viewer):
     from recap.gui.window import camera as cam
 
     return cam(viewer)
-
-
-def test_count_edit():
-    c = CountEdit()
-    c.add(10, 20, 0)
-    c.add(30, 40, 1)
-    c.add(31, 41, 0)
-    assert c.totals == (2, 1)
-    assert not c.remove_near(100, 100, radius=5)
-    assert c.remove_near(30.5, 40.5, radius=5) and c.points == [(10, 20, 0), (31, 41, 0)]  # the nearest one
-    assert c.undo() and c.totals == (2, 1)
-    assert c.for_saving()[0] == (20, 10, 0)  # recap stores (x, y, counter)
 
 
 def _blobs():

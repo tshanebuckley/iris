@@ -1,4 +1,4 @@
-"""Dialogs of the recap panel: an image's summary, batches, Fiji's location, making a folder a
+"""Dialogs of the recap panel: an image's summary, batches, making a folder a
 workspace, an image's channels, and deleting images."""
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from recap.workspace import Workspace
 
 
 class SummaryDialog(QDialog):
-    """One image: file details, program results per run, manual counts, edited masks, and plots."""
+    """One image: file details, its runs, corrected masks, and plots."""
 
     def __init__(self, ws: Workspace, sha: str, parent=None):
         super().__init__(parent)
@@ -44,17 +44,13 @@ class SummaryDialog(QDialog):
             f"<small>{im['path']}<br>SHA-256 {sha[:16]}...</small>",
         ]
         lay.addWidget(QLabel("<br>".join(lines)))
-        lay.addWidget(QLabel("Program results (one row per run; every counting method)"))
-        t = C.table(["run", "counting method", "segmentation", "nuclei", "range", "ICP8+", "QC"])
+        lay.addWidget(QLabel("Runs (one row each; every method)"))
+        t = C.table(["run", "method", "segmentation", "nuclei", "range", "ICP8+", "QC"])
         C.fill(t, [[r["stamp"], r.get("counting_method") or "", r["method"] or "", r["n_nuclei"],
                     f"{r['n_nuclei_low']}-{r['n_nuclei_high']}" if r["n_nuclei_low"] is not None else "-",
                     r["n_icp8_pos"], r["qc_flags"]] for r in info["results"]])  # fmt: skip
         lay.addWidget(C.fit_height(t))
-        lay.addWidget(QLabel("Manual counts"))
-        t = C.table(["counted by", "tool", "when", "nuclei", "ICP8+"])
-        C.fill(t, [[c.counted_by, c.tool, c.counted_at, c.nuclei, c.icp8_pos] for c in info["counts"]])
-        lay.addWidget(C.fit_height(t))
-        lay.addWidget(QLabel(f"Edited masks: {len(info['masks'])}"
+        lay.addWidget(QLabel(f"Corrected masks: {len(info['masks'])}"
                              + (f" (latest: {info['masks'][-1]['n_nuclei']} nuclei by {info['masks'][-1]['edited_by']})"
                                 if info["masks"] else "")))  # fmt: skip
         method = ws.active_method()
@@ -72,7 +68,7 @@ class SummaryDialog(QDialog):
 
         df = read_table(table)
         fig = Figure(figsize=(7, 2.6), layout="constrained")
-        ax1, ax2, ax3 = fig.subplots(1, 3)
+        ax1, ax2 = fig.subplots(1, 2)
         ax1.hist(df["area"], bins=30, color="#2a78d6")
         ax1.set_title("nucleus area (px)", fontsize=9)
         if "icp8_area_fraction" in df:
@@ -82,13 +78,7 @@ class SummaryDialog(QDialog):
             pos = int(df["icp8_pos"].astype(bool).sum())
             ax2.bar(["ICP8-", "ICP8+"], [len(df) - pos, pos], color=["#2a78d6", "#eb6834"])
             ax2.set_title("nuclei by ICP8 call", fontsize=9)
-        labels, values = ["program"], [len(df)]
-        for c in info["counts"][-3:]:
-            labels.append(c.counted_by or c.tool or "manual")
-            values.append(c.nuclei)
-        ax3.bar(labels, values, color=["#2a78d6"] + ["#eb6834"] * (len(values) - 1))
-        ax3.set_title("nuclei: program vs manual", fontsize=9)
-        for ax in (ax1, ax2, ax3):
+        for ax in (ax1, ax2):
             ax.tick_params(labelsize=7)
             for side in ("top", "right"):
                 ax.spines[side].set_visible(False)
@@ -154,61 +144,6 @@ class BatchesDialog(QDialog):
             self.ws.delete_batch(name)
             self.refresh()
             C.STATE.changed()
-
-
-class FijiDialog(QDialog):
-    """Which Fiji counting opens, and choosing another (the same check as `recap fiji set`)."""
-
-    def __init__(self, ws: Workspace | None, parent=None):
-        super().__init__(parent)
-        self.ws = ws
-        self.setWindowTitle("recap: Fiji location")
-        lay = QVBoxLayout(self)
-        self.info = QLabel()
-        self.info.setWordWrap(True)
-        lay.addWidget(self.info)
-        self.log = QTextEdit()
-        self.log.setReadOnly(True)
-        lay.addWidget(self.log)
-        row = QHBoxLayout()
-        choose = QPushButton("Choose Fiji folder...")
-        choose.clicked.connect(self.choose)
-        close = QPushButton("Close")
-        close.clicked.connect(self.accept)
-        row.addWidget(choose)
-        row.addWidget(close)
-        lay.addLayout(row)
-        self.show_current()
-        self.resize(560, 320)
-
-    def show_current(self) -> None:
-        from recap.fiji import NOT_FOUND_HINT, resolve_fiji
-
-        try:
-            loc = self.ws.fiji() if self.ws is not None else resolve_fiji(None)
-        except RecapError as e:
-            self.info.setText(f"<b>Problem:</b> {e}")
-            return
-        if loc.folder is None:
-            self.info.setText("<b>Fiji not found.</b> " + NOT_FOUND_HINT)
-        else:
-            self.info.setText(f"<b>Fiji:</b> {loc.folder}<br><small>found by: {loc.source}</small>")
-
-    def choose(self) -> None:
-        from recap.fiji import set_default
-
-        folder = messages.open_folder(self, "Fiji folder (Fiji.app)")
-        if not folder:
-            return
-        try:
-            d, results, saved = set_default(folder)
-        except ValueError as e:
-            return self.log.setText(str(e))
-        self.log.setText("\n".join(f"[{st.upper()}] {msg}" for st, msg in results))
-        if not saved and messages.question(self, "recap", "Some checks failed. Save this Fiji anyway?") \
-                == QMessageBox.StandardButton.Yes:  # fmt: skip
-            set_default(folder, force=True)
-        self.show_current()
 
 
 def make_workspace(parent, folder: Path) -> Workspace | None:
@@ -887,7 +822,7 @@ class MetadataDialog(QDialog):
 
 
 class DeleteDialog(QDialog):
-    """Confirm deleting images: lists what goes with them (manual counts, corrected masks)."""
+    """Confirm deleting images: lists what goes with them (corrected masks)."""
 
     def __init__(self, ws: Workspace, shas: list[str], parent=None):
         super().__init__(parent)
@@ -896,8 +831,7 @@ class DeleteDialog(QDialog):
         lines = []
         for s in shas:
             info = ws.image(s)
-            extra = [f"{len(info['counts'])} manual count(s)"] if info["counts"] else []
-            extra += [f"{len(info['masks'])} corrected mask(s)"] if info["masks"] else []
+            extra = [f"{len(info['masks'])} corrected mask(s)"] if info["masks"] else []
             lines.append(f"<li>{info['image']['name']}" + (f" <b>with {' and '.join(extra)}</b>" if extra else "")
                          + "</li>")  # fmt: skip
         lay.addWidget(QLabel(
@@ -932,8 +866,7 @@ class UninstallDialog(QDialog):
         self.all_versions.setEnabled(bool(olds))
         self.all_versions.setToolTip("\n".join(map(str, olds)) or "No other versions are installed")
         self.settings = QCheckBox(
-            "Also delete my recap settings (Fiji location, my name, recent workspaces, logs, "
-            "saved sign-ins, downloaded modules)"
+            "Also delete my recap settings (my name, recent workspaces, logs, saved sign-ins, downloaded modules)"
         )
         self.model = QCheckBox(
             "Also delete the pretrained StarDist model and the assistant's AI model (shared with other recap installs)"

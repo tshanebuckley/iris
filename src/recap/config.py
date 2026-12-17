@@ -195,45 +195,25 @@ class MeasurementConfig(StrictModel):
 
 
 class InteractiveConfig(BaseModel):
-    """Removed in recap 4.0 (Fiji tuning windows). Still accepted so old settings files load;
-    `fiji` is copied to validation.fiji. See deprecation_notes()."""
+    """Removed in recap 4.0 (Fiji tuning windows). Still accepted so old settings files load, and
+    ignored. See deprecation_notes()."""
 
     model_config = ConfigDict(extra="allow")
     enabled: bool = False
-    fiji: str | None = None
+
+
+class ValidationConfig(BaseModel):
+    """Removed in recap 5.11 (the manual spot check, counted in Fiji). Still accepted so old settings
+    files load, and ignored. See deprecation_notes()."""
+
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = False
 
 
 class OutputConfig(StrictModel):
     directory: Path = Path("results")
     save_labels: bool = True
     save_qc: bool = True
-
-
-class ValidationConfig(StrictModel):
-    """Manual spot-check counting of a random subset after segmentation."""
-
-    enabled: bool = False
-    sample_size: int = Field(5, ge=1, description="Images to count by hand.")
-    sample_fraction: float | None = Field(
-        None, gt=0, le=1, description="If set, overrides sample_size (rounded, at least 1)."
-    )
-    seed: int | None = Field(None, ge=0, description="None = random seed, recorded in the log.")
-    exclude_tuning_image: bool = Field(True, description="Unused since 4.0 (no tuning image); kept so old files load.")
-    count_infected: bool = Field(True, description="Mark infected nuclei with Multi-point counter 1.")
-    fiji: str | None = Field(
-        None,
-        description="Fiji used for counting: None = find automatically (recap fiji set, RECAP_FIJI / FIJI_HOME, "
-        "a launcher on PATH, common install folders), or a Fiji folder or launcher.",
-    )
-    counted_by: str | None = Field(None, description="Name recorded with new counts; None = your login name.")
-    previous_counts: Path | None = Field(
-        None, description="manual_counts_*.csv from an earlier run; used instead of random selection."
-    )
-    top_up: bool = Field(False, description="With previous_counts, randomly add images up to the sample size.")
-
-    def target_size(self, n_available: int) -> int:
-        n = max(1, round(self.sample_fraction * n_available)) if self.sample_fraction else self.sample_size
-        return min(n, n_available)
 
 
 class FragmentConfig(StrictModel):
@@ -327,7 +307,7 @@ class PipelineConfig(StrictModel):
     fragments: FragmentConfig = Field(default_factory=FragmentConfig)
     filters: FilterConfig = Field(default_factory=FilterConfig)
     qc: QCConfig = Field(default_factory=QCConfig)
-    validation: ValidationConfig = Field(default_factory=ValidationConfig)
+    validation: ValidationConfig | None = Field(None, exclude=True)  # removed in 5.11; see deprecation_notes
     output: OutputConfig = Field(default_factory=OutputConfig)
     modules: dict[str, dict[str, Any]] = Field(
         default_factory=dict,
@@ -353,12 +333,6 @@ class PipelineConfig(StrictModel):
             out[metadata_field(name)] = value.strip() if isinstance(value, str) else value
         return out
 
-    @model_validator(mode="after")
-    def _carry_over_fiji(self) -> PipelineConfig:
-        if self.interactive is not None and self.interactive.fiji and not self.validation.fiji:
-            self.validation.fiji = self.interactive.fiji
-        return self
-
 
 def deprecation_notes(cfg: PipelineConfig) -> list[str]:
     """Messages about settings that no longer have an effect (shown by validate and run)."""
@@ -367,8 +341,12 @@ def deprecation_notes(cfg: PipelineConfig) -> list[str]:
         notes.append(
             "The `interactive` section was removed in recap 4.0 (tuning in Fiji windows) and is ignored"
             + (" (interactive.enabled: true has no effect)" if cfg.interactive.enabled else "")
-            + ". Tune with `recap tune` or the Tuning panel in `recap gui`."
-            + (" interactive.fiji is used as validation.fiji." if cfg.interactive.fiji else "")
+            + "."
+        )
+    if cfg.validation is not None:
+        notes.append(
+            "The `validation` section (the manual spot check, counted in Fiji) was removed in recap 5.11 and is "
+            "ignored: masks are checked, corrected and approved image by image in the app."
         )
     if cfg.input.images:
         notes.append(
@@ -456,18 +434,6 @@ qc:                       # per-image warnings (qc_flags) and count ranges in th
   circularity_delta: 0.05
   border_missing_delta: 0.05
   infected_fraction_factor: 2.0   # infected_fraction divided and multiplied by this
-
-validation:               # manual spot check after segmentation, counted in Fiji
-  enabled: false
-  sample_size: 5          # images to count by hand
-  sample_fraction: null   # e.g. 0.1 = 10% of images; overrides sample_size
-  seed: null              # null = random; the seed used is written to the run log
-  count_infected: true    # Multi-point counter 0 = uninfected, counter 1 = infected
-  fiji: null              # null = find automatically (recap fiji set, RECAP_FIJI, ~/Fiji.app,
-                          # /Applications/Fiji.app, C:/Fiji.app ...); or a Fiji folder (forward slashes)
-  counted_by: null        # name stored with new counts; null = your login name
-  previous_counts: null   # e.g. results/manual_counts_20261113_101500.csv
-  top_up: false           # with previous_counts, add random images up to sample_size
 
 output:
   directory: results

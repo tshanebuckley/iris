@@ -1,4 +1,4 @@
-# 3. First pass and manual counts
+# 3. First pass
 
 [← 2. Workspace](02-workspace.md) · [Guide](README.md) · Next: [4. Guided settings →](04-guided-settings.md)
 
@@ -23,10 +23,8 @@ Columns are explained in [`docs/output_columns.md`](../output_columns.md).
 **Done when:** counts appear and the state is *up to date*. The example image gives
 **472 nuclei, 248 ICP8+**; on Windows or Mac, write down any difference.
 
-**Spot check:** with `validation.enabled: true` in recap.yaml, **Run all images** (and `recap run`
-without `-i`) first asks you to count a random sample by hand in Fiji, reusing counts already
-in the workspace, then shows how recap compares before running everything. Runs of selected
-images skip it.
+**Spot check:** removed in 5.11 (it asked for a random sample counted by hand in Fiji). A
+`validation:` section in an older recap.yaml is ignored, and `recap validate` says so.
 
 **Watch out for:** the first StarDist run downloads the model (about 5 MB) unless it came with
 the installer. QC flags in the last column (for example `saturated_vrc`, `blurry_vs_batch`)
@@ -128,64 +126,15 @@ outlined nuclei.
 **Watch out for:** the Masks tab shows the saved mask: outline corrections not yet saved (Fix
 outlines) are not in it.
 
-## US-09 Count nuclei by hand in Fiji
+## US-09 Count nuclei by hand in Fiji (withdrawn)
 
-*As a lab member, I count nuclei by hand in Fiji and the count is stored in recap under my name.*
+## US-10 Count by clicking in the app (withdrawn)
 
-| In the app | In a terminal |
-|---|---|
-| Open the image; **Count** tab: **Count this image in Fiji instead** | `recap count IMG... --by ana --remember` |
-
-The first time, recap asks your name (tick *Remember on this computer*; change it later in
-Images > More > **Your name for counts...**). Fiji opens the image in recap's adjusted view (DAPI
-blue, ICP8 green, the same contrast recap uses) with the Multi-point tool:
-
-- click every nucleus; **counter 0 = ICP8−**, **counter 1 = ICP8+**;
-- to switch counters, double-click the Multi-point tool and change *Counter*;
-- press **Done counting** in the small recap window: Fiji shows the totals and asks whether to
-  import them.
-
-Points are saved every second. If Fiji closes before you import, recap asks whether to keep
-the points. `recap count --original` shows the image file as it is instead of recap's view.
-
-**Done when:** the table shows your count and name, and the app stayed usable while Fiji was
-open.
-
-**Watch out for:** count the same field you would report, including border nuclei the way the
-protocol says. Two people counting the same image is useful: the report compares counters
-(US-20).
-
-## US-10 Count by clicking in the app
-
-*As a lab member, I count by clicking in the app instead of Fiji.*
-
-Open an image and choose the **Count** tab. recap's outlines are hidden so they do not guide
-your eye.
-
-| To | Do |
-|---|---|
-| mark a ICP8− nucleus | click it (blue point) |
-| mark a ICP8+ nucleus | Shift+click it (orange point) |
-| remove a point | right-click it |
-| undo the last change | **Undo** or Ctrl+Z |
-| start again | **Clear** (asks first; **Undo** brings the points back) |
-| move around | scroll to zoom, drag to pan (a drag never adds a point) |
-
-![The Count tab while counting](../images/count_tab.png)
-
-1. **Totals**, updated as you click: ICP8− (blue points), ICP8+ (orange points), total.
-2. **Undo**, **Clear**, **Save count** (under the name shown just above, *Counting as ...*).
-3. **Count this image in Fiji instead** (US-09).
-
-The totals update as you click. **Save count** stores it under your name; **Continue my last
-count** brings back your saved points on that image to carry on.
-
-**Done when:** the saved totals match what you clicked, and the table shows the count.
-
-**Watch out for:** unsaved points belong to this tab and this image. Leaving a tab, opening another image or workspace, or closing the window with unsaved work
-asks: **Save** (then go on), **Discard** (back to what was saved: nothing of the unsaved work is
-left behind, also when you come back) or **Cancel** (stay). A count is
-saved only with **Save count** (or Save in that question).
+recap 5.11 removed counting by hand: the Count tab, **Count in Fiji**, `recap count` and
+`recap import-counts`. *Counting* (how many nuclei) and *measuring* (how large) both come from the
+masks, so a corrected, approved mask replaces a click count and gives the areas as well. Correct the
+masks instead (US-11 below; in 5.11 that is step 4, **Masks**, [page 12](12-one-image-five-steps.md)).
+Counts made before 5.11 stay in the workspace's database; recap does not read them.
 
 ## US-11 Correct recap's outlines
 
@@ -214,7 +163,7 @@ all while you draw (a scroll of the mouse wheel zooms), click the **lock** in th
 (US-08). New outlines and split pieces are yellow until the image is run again; magenta and cyan
 are recap's ICP8+ and ICP8− call. **Save corrected mask** keeps it
 (as `<image>_corrected_<N>.tif` in the image's folder under `processed/`; earlier versions are
-kept too). Corrected masks are what training learns from (stage 6; tuning uses manual counts),
+kept too). Corrected masks are what training learns from (stage 6),
 so a few careful ones are worth more than many rough ones. Leaving a tab, opening another image or workspace, or closing the window with unsaved corrections
 asks: **Save** (then go on), **Discard** (back to what was saved: nothing of the unsaved corrections is
 left behind, also when you come back) or **Cancel** (stay).
@@ -245,9 +194,9 @@ drops its mark. Corrected masks and their marks are shared by every counting met
 
 ## US-12 One image's history
 
-*As a lab member, I see one image's history: recap's counts, manual counts, masks.*
+*As a lab member, I see one image's history: recap's runs and my corrected masks.*
 
-Select an image in the Images tab, **Summary**: file details, recap's result for every run, every manual count,
-corrected masks, and plots (nucleus areas, ICP8+ fractions, recap vs manual counts).
+Select an image in the Images tab, **Summary**: file details, recap's result for every run,
+corrected masks, and plots (nucleus areas, ICP8+ fractions).
 
 **Done when:** the summary matches what you did to that image.

@@ -19,12 +19,45 @@ lock until the one before is submitted.
   workspace) and segments this image. The next image starts from them; images already run keep
   their masks and their place in the steps. The page shows Segmentation, ICP8 call and VRC mask;
   the rest is under *More settings*.
-- **Manual counting is out of the app.** No Count step, no Count in Fiji, no Import counts, no
-  recap-vs-manual report, no manual columns, no tuning against counts (Methods > Tuning). A click
-  count has no areas; a corrected mask gives counts and measurements. `recap gui --napari` (recap's
-  panels docked in napari, with its manual page) is gone too. **Not yet removed:** the commands
-  (`recap count`, `import-counts`, `report`, `fiji`, `tune`) and their library code; saved counts
-  stay in the database.
+- **Counting by hand is removed, everywhere.** No Count step, no Count in Fiji, no Import counts, no
+  recap-vs-manual report, no spot check, no manual columns. A click count has no areas; a corrected
+  mask gives counts and measurements. Gone with it: the commands `recap count`, `import-counts`,
+  `report`, `tune` and `fiji`; `recap run --no-spot-check`; the modules `recap.counts`, `counting`,
+  `importers`, `report`, `spotcheck`, `tune`, `fiji`, `fijicount` and Fiji's counting script; the
+  `manual_counts` columns of `image_summary`, `recap status` and the notebooks; `Workspace.counts`,
+  `add_count`, `import_count`, `report`, `fiji`, `tuning`; the Tuning panel. `recap gui --napari`
+  (recap's panels docked in napari, with its manual page) is gone too.
+  - **Old workspaces still open.** Manual counts and tuning results made before stay in the
+    database and in `recap-data/` (recap no longer reads them; a deleted image's record still
+    carries its old counts). A `validation:` section in recap.yaml is accepted and ignored, and
+    `recap validate` says so. A Fiji location in your settings file is ignored.
+  - `Module(tuning=...)` is accepted and unused, so modules written for 5.10 load.
+  - `recap status` shows each image's **step** (channels, settings, masks, approved);
+    `notebook_data.images` has `step`, `approved_nuclei` and `approved_icp8_pos`, and the Results
+    notebook plots the automatic masks against the approved corrected ones.
+  - Your name and recent workspaces moved from `recap.fiji` / `recap.counts` to
+    `recap.usersettings` (the same file).
+- **Connect Claude Desktop or OpenCode to recap in one step.** `recap mcp --connect claude-desktop`
+  (or `opencode`) writes recap's MCP server into the app's own settings and keeps everything else
+  in the file (the file as it was: `<name>.before-recap`); `--disconnect` takes it out; `--config`
+  prints every app's entry (Claude Desktop, OpenCode, Claude Code, VS Code). In the app:
+  **Menu > Connect AI apps...** or **Assistant > Connect...**. recap knows where Claude Desktop from
+  the Microsoft Store keeps its settings on Windows, writes OpenCode's old or new settings shape
+  (what the file has, else `opencode --version`), and starts an installed recap through `cmd.exe`
+  where an AI app cannot run a batch file. The AI app can use any model. **stdio only**: recap has
+  no HTTP server and never listens on the network.
+- **recap's assistant can use other programs' tools (MCP servers).** `recap ai mcp add NAME --
+  COMMAND...`, `list`, `check`, `enable`, `disable`, `remove`, `import FILE` (another app's
+  `mcpServers`); in the app, the same dialog's second tab. The servers are programs on this
+  computer started over stdio (Pydantic AI's `MCPToolset`; new dependency `fastmcp-slim[client]`);
+  a URL is refused. Their tools are named `<server>_<tool>`, **every call asks you first**, and a
+  server that does not start is left out and named, without stopping the assistant. Works with
+  whichever model the assistant uses. Kept in your user settings, not in the workspace.
+- **The installers leave out the built-in AI model unless you ask.** recap Setup ticks recap,
+  Cellpose and its weights; the 3 GB model and its graphics-card build are optional (`--with
+  ...,ai-model,ai-gpu`). The assistant works with the model you choose and can install the built-in
+  one later. **Fiji is no longer downloaded or set up** by Setup or mentioned by the bundle's
+  installers.
 - **Results: counts and measurements** (was Statistics): how many (nuclei, ICP8+, VRC+, their
   percentages) apart from how large (areas), the automatic masks beside the approved correction.
   Home shows an approved image's approved numbers (`masks.counts`, database revision 0008).

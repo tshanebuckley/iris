@@ -22,17 +22,14 @@ the **Workspace** list remembers recent ones.
 ![The Images tab](../images/images_tab.png)
 
 1. **Workspace**: the open workspace (the list remembers recent ones), **Open...**, **New...**.
-2. **Filter**: all images, or only those out of date or not run, not counted by hand, without a
-   corrected mask, or ignored.
+2. **Filter**: all images, or only those to do, approved, or ignored.
 3. **The table**: one row per image: its batch, the count of the active counting method (recap's
    own unless you chose another: top bar > Method, US-47; ICP8+ in brackets), its *state* for that
-   method, the latest manual count and who made the counts, how many manual counts it has,
-   corrected masks, own settings, QC flags. Double-click a row
+   method, the step it is at, corrected masks, own settings, QC flags. Double-click a row
    to open the image; Ctrl/Shift-click to select several; right-click for the row's menu (below).
 4. **Run out-of-date** (with how many); its arrow: **Run selected images**, **Run all images** (US-07).
 5. **Set batch...** (US-06), **Summary** (US-12). Double-click a row to open the image.
-6. **More**: add images, batches, ignore or stop ignoring, import counts, the report, Fiji
-   location, your name for counts, edit recap.yaml, export or import the settings file, rescan
+6. **More**: add images, batches, ignore or stop ignoring, edit recap.yaml, export or import the settings file, rescan
    the folder.
 7. **The banner**: the open image's results are out of date (here its own settings changed after
    the run); **Run this image** brings it up to date.
@@ -42,7 +39,7 @@ the **Workspace** list remembers recent ones.
 ![The table's right-click menu](../images/table_menu.png)
 
 **Open**, **Run**, **Set batch...** (US-06), **Set channels...** (US-33), **Ignore** or **Stop
-ignoring** (US-30), **Summary** (US-12), **Count in Fiji** (US-09), **Show image file in its
+ignoring** (US-30), **Summary** (US-12), **Show image file in its
 folder** and **Open output folder** (in your file manager), **Copy path(s)** and **Delete...**
 (US-34). With several rows selected the menu says how many images it acts on; Open, Summary and
 the one-image actions are greyed out.
@@ -100,8 +97,7 @@ deleting them.*
 
 recap writes them to `.recapignore` in the workspace folder, one path per line, like a
 `.gitignore`. You can edit it by hand for patterns: `*_bad.tif` (a name anywhere), `old/` (a
-folder), `!old/keep.tif` (bring one back). Ignored images are not run, counted in the spot check,
-tuned or trained on, and are not in reports; their counts and corrected masks are kept for when
+folder), `!old/keep.tif` (bring one back). Ignored images are not run or trained on, and are not in the results; their results and corrected masks are kept for when
 you bring them back.
 
 **Done when:** the ignored images leave the table (they are under *ignored images*), **Run > Run all images**
@@ -120,11 +116,11 @@ if I deleted the wrong one.*
 |---|---|
 | Select the images in the table; right-click > **Delete...**; **Delete** | `recap delete raw/unbatched/day79_03.tif` (asks first; `--yes` does not) |
 
-The confirmation lists the images and, in bold, any that have manual counts or corrected masks,
+The confirmation lists the images and, in bold, any that have corrected masks,
 since those are work that would be lost. Nothing is erased: each image's raw file and its whole
 folder under `processed/` (outputs, corrected masks, earlier runs) move to
 `recap-data/deleted/<date_time>/`, keeping their paths below it, with `deleted.json` recording each
-image's batch, own settings, manual counts (with the clicked points), masks and results. Then the
+image's batch, own settings, masks and results. Then the
 image leaves the table, the database and `recap.yaml`; the move is listed in
 `recap-data/moves.csv`. If the open image is deleted, the window is left with no image.
 
@@ -133,9 +129,8 @@ image leaves the table, the database and `recap.yaml`; the move is listed in
 
 **Watch out for:**
 - To get an image back, move its file from `recap-data/deleted/<date_time>/raw/...` into the
-  workspace folder and **Rescan folder**; it comes back as a new image, *not run*. Its counts and
-  masks are in `deleted.json` and the folder next to it (re-import a count with
-  `recap import-counts`). Delete the `deleted/` folder yourself when you are sure, to free the
+  workspace folder and **Rescan folder**; it comes back as a new image, *not run*. Its
+  masks are in `deleted.json` and the folder next to it. Delete the `deleted/` folder yourself when you are sure, to free the
   space.
 - Delete is for images that should never have been in the workspace. To leave an image out but
   keep everything where it is, ignore it (US-30).
@@ -176,7 +171,7 @@ outlines and corrected masks, and its counts and state are unchanged.
 **Watch out for:**
 - Do not rename or move files inside `raw/` and `processed/` by hand while the app is open; use
   **Set batch...** and More > **Batches...**. (A file moved by hand is put back at the next scan.)
-- A file open in another program (Fiji, Excel) cannot be moved on Windows: recap leaves it and
+- A file open in another program (an image viewer, Excel) cannot be moved on Windows: recap leaves it and
   moves it next time.
 - Keep the files you make yourself (notes, spreadsheets) outside `raw/` and `processed/`.
 

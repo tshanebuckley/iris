@@ -48,9 +48,9 @@ how large: the area of a nucleus, the area of its VRC, the share of a nucleus ab
 threshold. Both come from the masks, so the Results step lists them under **Counts** and
 **Measurements**, the automatic masks beside the corrected ones when both exist.
 
-Counting by hand (clicking nuclei, counting in Fiji, importing counts) is no longer part of the app:
-a click count has no areas, and a corrected mask gives both. Counts saved before 5.11 stay in the
-workspace's database.
+Counting by hand (clicking nuclei, counting in Fiji, importing counts) was removed from recap, the
+app and the commands: a click count has no areas, and a corrected mask gives both. Counts saved
+before 5.11 stay in the workspace's database; recap does not read them.
 
 ## The VRC mask
 
@@ -66,11 +66,11 @@ nucleus**. The mask is a starting point: redraw it in step 4.
 |---|---|
 | Images tab | Home |
 | Top bar: Add images, Tools, Results, Assistant, Methods, Analyses, Showing | Home (Add images, Assistant, Modules, Results); **Menu** in the image window; Method in step 3; Analyses in step 5 |
-| 3 Count, Count in Fiji, Import counts, the recap-vs-manual report | removed from the app |
+| 3 Count, Count in Fiji, Import counts, the recap-vs-manual report, the spot check | removed, with `recap count`, `import-counts`, `report`, `fiji` and the `validation` settings |
 | 4 Settings and 5 Run | 3 Settings (ends with Run) |
 | 6 Adjust masks, View masks | 4 Masks (the *nuclei* and *VRC* boxes under the image show each mask) |
 | 7 Statistics | 5 Results |
 | Save to: workspace / batch / this image | Run keeps the settings for the batch, or the workspace |
 | Out-of-date banner, Run out-of-date | removed from the app (`recap status` and `recap run` still know) |
-| Methods > Tuning | removed from the app (it scored settings against manual counts) |
+| Methods > Tuning | removed, with `recap tune` (it scored settings against manual counts; [page 5](05-tuning.md)) |
 | `recap gui --napari` | removed |

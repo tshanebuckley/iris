@@ -33,10 +33,8 @@ BUTTONS = {
     "ICP8 (ch": "Show or hide the ICP8 channel",
     "marker (ch": "Show or hide the marker channel",
     "ch ": "Show or hide this channel in the view",
-    # counting by hand, fixing outlines
-    "Continue my last count": "Put the points of your latest manual count of this image back, to go on with it",
-    "Save count": "Save the points as a manual count of this image, under your name",
-    "Clear": "Remove every point you clicked on this image (not saved counts)",
+    # correcting masks
+    "Clear": "Remove what you drew on this image (nothing saved changes)",
     "Undo": "Take back the last change in this tab",
     # settings
     "Save": "Save these settings at the chosen level (workspace, batch or image); images they change become out of "
@@ -55,9 +53,7 @@ BUTTONS = {
     "Review": "Read the draft's files and what it changes before enabling it",
     "Enable...": "Run the draft's tests and, if they pass, add it to the workspace's modules",
     "Discard": "Delete the draft (nothing else changes)",
-    # tuning and training
-    "Run tuning": "Try the listed setting values on the images with manual counts and rank them by how close the "
-    "counts are",  # fmt: skip
+    # training
     "Apply": "Save the selected trial's settings at the chosen level",
     "Train new version": "Train a new version of the model on the corrected masks; the model in use stays until "
     "you choose the new one",  # fmt: skip
@@ -68,6 +64,7 @@ BUTTONS = {
     "processor)",  # fmt: skip
     "Settings...": "This AI's settings: its address, model name or tenant",
     "Sign in...": "Sign in to this AI (an API key, or a Microsoft sign-in)",
+    "Connect...": "Let Claude Desktop, OpenCode or another AI app use recap, and give this assistant other tools",
     "What it may see...": "The data policy: numbers only (default), previews, or anything",
     # the built-in model
     "From a file...": "Install the model from its file, or the first part of a release's parts (e.g. on a USB stick)",
@@ -110,7 +107,6 @@ BY_OWNER = {
     ("QComboBox", "QGroupBox"): "Choose from the list; the box's title says what it is for",
     ("QLineEdit", "TrainingPanel"): "Text for this training run; the label beside it says what",
     ("QSpinBox", "TrainingPanel"): "A number for this training run (e.g. epochs); the label beside it says what",
-    ("QSpinBox", "TuningPanel"): "How many setting combinations the tuning tries",
     ("QDoubleSpinBox", "QWidget"): "A number for this view; the label beside it says what",
 }
 FIELDS = {  # text fields: by the start of their placeholder
@@ -122,34 +118,31 @@ TABS = {
     "Images": "The workspace's images, their counts and states; run, batch, add and ignore images here",
     "Raw image": "The open image's channels as acquired: colours, brightness, and a quick object finder for any stain",
     "Masks": "The nuclei recap found in the open image: outlines or content only, ICP8+ and ICP8-, excluded nuclei",
-    "Count": "Count the open image's nuclei by hand, here or in Fiji; manual counts check recap's counts",
-    "Fix outlines": "Correct the open image's outlines and ICP8 calls; corrected masks are the reference for tuning "
+    "Fix outlines": "Correct the open image's outlines and ICP8 calls; corrected masks are the reference for results "
     "and training",  # fmt: skip
     "Settings": "The counting method's settings for the open image, step by step, with a live preview",
     "Measure": "Run an analysis on the open image (spots, colocalization, ICP8 per nucleus, NPCs, ...) and see it "
     "on the image",  # fmt: skip
-    "Tuning": "Try setting values against your manual counts and keep the best",
     "Training": "Train a new version of the segmentation model on your corrected masks",
 }
 MENUS = {
     "Open selected image": "Open the selected image in the view",
     "Run selected images": "Count the selected images with the active counting method",
     "Run out-of-date images": "Count the images not run yet or whose settings or counting module changed since",
-    "Run all images": "Count every image; with the spot check on, it first asks you to count a few by hand",
+    "Run all images": "Run every image with the active method",
     "Add to the open images": "Add the selected images to the open images above the image, to compare or switch to",
     "Metadata table": "Every image's metadata as a table: type or paste from a spreadsheet, import or export YAML",
     "Set metadata": "Record what is known about the selected images (viral strain, MOI, organoid age... any fields)",
     "Rescan folder": "Look for new or changed images and runs in the workspace's folder",
     "Edit settings file": "Open recap.yaml, the workspace's settings, in your text editor",
-    "Ignore selected images": "Leave the selected images out of runs, counts, tuning and training (.recapignore)",
+    "Ignore selected images": "Leave the selected images out of runs, results and training (.recapignore)",
     "Stop ignoring selected images": "Take the selected images out of .recapignore",
-    "Report: recap vs manual counts": "Make the report that compares recap's counts with the manual counts",
     "Results notebook": "Open the workspace's results (every image, every saved analysis) as a marimo notebook",
     "Measure notebook": "Open the analyses as a marimo notebook you can change",
     "All the workspace's notebooks": "Open the list of this workspace's notebooks",
     "Image files...": "Copy image files (TIFF, ND2) into this workspace",
     "A folder of images...": "Copy every image of a folder into this workspace",
-    "Tuning and training...": "Open the tuning and training window for the active counting method",
+    "Training...": "Open the training window for the active method",
     "Modules": "The workspace's modules: add, remove, update, run analyses, review the assistant's drafts",
     "Edit or write a notebook...": "Open one of your notebooks to edit, or start a new one from the template",
 }

@@ -1,11 +1,16 @@
-"""recap as an MCP server: AI assistants (Claude Desktop, Claude Code, VS Code Copilot, any MCP
-client) work with a recap workspace through the same tools as recap's own assistant
+"""recap as an MCP server: AI assistants (Claude Desktop, OpenCode, Claude Code, VS Code Copilot, any
+MCP client, with whichever model they use) work with a recap workspace through the same tools as recap's own assistant
 (recap.ai.tools): look at images, counts and settings, run images, run analyses (spots,
 colocalization, localization...), and read recap's skills.
 
     recap mcp [WORKSPACE]            serve over stdio (what a client starts)
-    recap mcp --read-only            no tool that changes settings or counts images
-    recap mcp --config               print the configuration to give a client
+    recap mcp --read-only            no tool that changes settings or runs images
+    recap mcp --config [APP]         print what to give an AI app (claude-desktop, opencode, ...)
+    recap mcp --connect APP          write it into Claude Desktop's or OpenCode's own settings
+    recap mcp --disconnect APP       take it out again
+
+stdio only: the AI app starts recap on this computer and talks to it directly. recap does not
+listen on the network (no HTTP), so nothing else can reach a workspace through it.
 
 Who decides what: the client asks the person before each call of a tool that changes something
 (each tool says whether it is read-only, so clients can tell); recap's data policy still decides
@@ -31,7 +36,7 @@ from recap.errors import RecapError
 INSTRUCTIONS = """\
 recap counts and measures nuclei in fluorescence microscopy images (by default HSV-1 infected
 nuclei: DAPI + ICP8). You are connected to one recap workspace: a folder of images with their
-settings, counts, manual counts and corrected masks.
+settings, masks (automatic, and corrected and approved by a person) and results.
 
 Typical work:
 1. workspace_overview, then list_images (state: 'not run', 'out of date', 'up to date').
@@ -50,7 +55,7 @@ Typical work:
    module: create_module_draft, write_draft_file, test_draft (the skill write-a-module). A person
    enables it (Modules > Drafts, or `recap ai drafts enable NAME`); then it runs like recap's own.
 
-6. Anything else recap's command line does: recap_command (["status"], ["report"],
+6. Anything else recap's command line does: recap_command (["status"],
    ["COMMAND", "--help"]); it runs in the workspace's folder.
 
 Rules: report numbers that tools returned; never invent values. Settings changes and runs need
@@ -117,7 +122,7 @@ class Session:
 
     def open(self, root: Path) -> dict:
         from recap.ai import config, tools
-        from recap.counts import default_counter_name
+        from recap.usersettings import default_counter_name
         from recap.workspace import Workspace
 
         root = Path(root).expanduser().resolve()
@@ -258,9 +263,221 @@ def serve(root: Path | None = None, read_only: bool = False) -> None:
 def client_config(root: Path | None, read_only: bool = False) -> dict:
     """What a client needs to start this server: the command and its arguments, through recap's
     launcher like the desktop icon (installed copy: its launcher; pixi checkout: pixi run; else
-    this Python)."""
+    this Python). On Windows a .bat launcher is started through cmd.exe: AI apps start programs
+    directly and cannot run a batch file by itself."""
     from recap.desktop import launch_command
 
     argv = launch_command().argv[:-1]  # (without "gui")
+    if _system() == "windows" and Path(argv[0]).suffix.lower() in (".bat", ".cmd"):
+        argv = ["cmd.exe", "/c", *argv]
     argv += ["mcp"] + ([str(Path(root).resolve())] if root else []) + (["--read-only"] if read_only else [])
     return {"command": argv[0], "args": argv[1:]}
+
+
+# ---- connecting AI apps ---------------------------------------------------------------------------
+# Each AI app keeps its MCP servers in a file of its own. recap can print the entry for it (to paste)
+# or, for the apps in CONNECT, write it into that file itself (the file as it was is kept next to it).
+CLIENTS = {
+    "claude-desktop": "Claude Desktop",
+    "opencode": "OpenCode",
+    "claude-code": "Claude Code",
+    "vscode": "VS Code",
+}
+CONNECT = ("claude-desktop", "opencode")  # recap writes these apps' files (`recap mcp --connect`)
+OPENCODE_SCHEMA = "https://opencode.ai/config.json"
+
+
+def _client(client: str) -> str:
+    if client not in CLIENTS:
+        raise RecapError(f"unknown AI app {client!r}: one of {', '.join(CLIENTS)}")
+    return client
+
+
+def _system() -> str:
+    """ "windows", "mac" or "linux"."""
+    import os
+    import sys
+
+    return "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "linux"
+
+
+def client_files(client: str) -> list[Path]:
+    """The file(s) of an AI app that list its MCP servers on this computer, for this user. More than
+    one for Claude Desktop on Windows: installed from the Microsoft Store or its installer (MSIX), it
+    reads a copy under AppData/Local/Packages/Claude_*/LocalCache, not the one in AppData/Roaming."""
+    import os
+
+    home = Path.home()
+    if _client(client) == "claude-desktop":
+        name = "claude_desktop_config.json"
+        if _system() == "windows":
+            roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "Claude"
+            local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Packages"
+            packaged = sorted(local.glob("Claude_*/LocalCache/Roaming/Claude")) if local.is_dir() else []
+            folders = [*packaged, roaming] if packaged and roaming.is_dir() else (packaged or [roaming])
+            return [f / name for f in folders]
+        if _system() == "mac":
+            return [home / "Library" / "Application Support" / "Claude" / name]
+        return [Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "Claude" / name]
+    if client == "opencode":
+        if os.environ.get("OPENCODE_CONFIG"):
+            return [Path(os.environ["OPENCODE_CONFIG"])]
+        folder = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "opencode"
+        jsonc = folder / "opencode.jsonc"
+        return [jsonc if jsonc.is_file() and not (folder / "opencode.json").is_file() else folder / "opencode.json"]
+    raise RecapError(f"recap does not write {CLIENTS[client]}'s settings: use `recap mcp --config {client}` and paste")
+
+
+def _read_json(path: Path) -> dict:
+    """An AI app's settings file as a dict ({} if there is none yet). Files with comments (.jsonc)
+    are read, but recap refuses to rewrite them: the comments would be lost."""
+    if not path.is_file() or not path.read_text(encoding="utf-8-sig").strip():
+        return {}
+    import json
+
+    text = path.read_text(encoding="utf-8-sig")
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise RecapError(
+            f"{path} is not plain JSON (comments or a mistake: {e}). recap leaves it alone: paste the entry "
+            "yourself (`recap mcp --config` prints it)."
+        ) from e
+    if not isinstance(data, dict):
+        raise RecapError(f"{path} does not hold a settings object; recap leaves it alone")
+    return data
+
+
+def _write_json(path: Path, data: dict) -> None:
+    import json
+    import shutil
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    backup = path.with_name(path.name + ".before-recap")
+    if path.is_file() and not backup.exists():  # (the file as it was before recap first changed it)
+        shutil.copy2(path, backup)
+    tmp = path.with_name(path.name + ".recap-tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def opencode_format(data: dict | None = None) -> str:
+    """ "v2" (servers under mcp.servers) or "v1" (servers directly under mcp): by what the file already
+    holds, else by the installed OpenCode's version, else v2 (the current one)."""
+    mcp = (data or {}).get("mcp")
+    if isinstance(mcp, dict) and mcp:
+        servers = mcp.get("servers")
+        if isinstance(servers, dict) and "type" not in servers and "command" not in servers:
+            return "v2"
+        return "v1"
+    import re
+    import shutil
+    import subprocess
+
+    exe = shutil.which("opencode")
+    if exe:
+        try:
+            out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
+            m = re.search(r"(\d+)\.\d+", out)
+            if m:
+                return "v2" if int(m.group(1)) >= 2 else "v1"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "v2"
+
+
+def client_entry(client: str, root: Path | None, read_only: bool = False, fmt: str | None = None) -> dict:
+    """The settings of an AI app with only recap's server in them (what to merge into its file)."""
+    c = client_config(root, read_only)
+    if _client(client) in ("claude-desktop", "claude-code"):
+        return {"mcpServers": {"recap": c}}
+    if client == "vscode":
+        return {"servers": {"recap": {"type": "stdio"} | c}}
+    line = [c["command"], *c["args"]]
+    if (fmt or "v2") == "v1":
+        return {"$schema": OPENCODE_SCHEMA, "mcp": {"recap": {"type": "local", "command": line, "enabled": True}}}
+    return {"$schema": OPENCODE_SCHEMA, "mcp": {"servers": {"recap": {"type": "local", "command": line}}}}
+
+
+def client_text(client: str, root: Path | None, read_only: bool = False, fmt: str | None = None) -> str:
+    """What to do by hand for an AI app: where its file is and what goes into it."""
+    import json
+
+    block = json.dumps(client_entry(client, root, read_only, fmt), indent=2)
+    c = client_config(root, read_only)
+    quoted = " ".join(json.dumps(a) for a in [c["command"], *c["args"]])
+    if _client(client) == "claude-desktop":
+        where = " or ".join(str(f) for f in client_files(client))
+        return (
+            f"Claude Desktop: quit it, merge this into {where} (Settings > Developer > Edit Config), start it "
+            f"again:\n{block}"
+        )
+    if client == "opencode":
+        return (
+            f"OpenCode ({fmt or 'v2'} settings): merge this into {client_files(client)[0]} (every project) or "
+            f"opencode.json in a project folder:\n{block}\n"
+            f"or, with OpenCode 2: opencode mcp add recap --global -- {quoted}"
+        )
+    if client == "claude-code":
+        return f"Claude Code:\n  claude mcp add recap -- {quoted}"
+    return f"VS Code (.vscode/mcp.json):\n{block}"
+
+
+def connect(client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None) -> list[Path]:
+    """Write recap's server into an AI app's own settings (CONNECT), keeping everything else in the
+    file; the file as it was is kept as <name>.before-recap. Returns the files written."""
+    files = client_files(client)
+    written = []
+    for path in files:
+        data = _read_json(path)
+        use = fmt or (opencode_format(data) if client == "opencode" else None)
+        entry = client_entry(client, root, read_only, use)
+        if client == "claude-desktop":
+            data.setdefault("mcpServers", {})["recap"] = entry["mcpServers"]["recap"]
+        else:
+            data.setdefault("$schema", OPENCODE_SCHEMA)
+            mcp = data.setdefault("mcp", {})
+            if use == "v1":
+                mcp["recap"] = entry["mcp"]["recap"]
+            else:
+                mcp.setdefault("servers", {})["recap"] = entry["mcp"]["servers"]["recap"]
+        _write_json(path, data)
+        written.append(path)
+    return written
+
+
+def disconnect(client: str) -> list[Path]:
+    """Take recap's server out of an AI app's settings. Returns the files changed."""
+    changed = []
+    for path in client_files(client):
+        data = _read_json(path)
+        places = [data.get("mcpServers")] if client == "claude-desktop" else [
+            data.get("mcp"), (data.get("mcp") or {}).get("servers") if isinstance(data.get("mcp"), dict) else None
+        ]  # fmt: skip
+        hit = False
+        for place in places:
+            if isinstance(place, dict) and isinstance(place.get("recap"), dict):
+                del place["recap"]
+                hit = True
+        if hit:
+            _write_json(path, data)
+            changed.append(path)
+    return changed
+
+
+def connected(client: str) -> list[tuple[Path, str]]:
+    """Where an AI app already has recap's server: [(file, the command it starts)]."""
+    out = []
+    for path in client_files(client):
+        try:
+            data = _read_json(path)
+        except RecapError:
+            continue
+        mcp = data.get("mcp") if isinstance(data.get("mcp"), dict) else {}
+        for place in (data.get("mcpServers"), mcp, mcp.get("servers")):
+            e = place.get("recap") if isinstance(place, dict) else None
+            if isinstance(e, dict) and e.get("command"):
+                cmd = e["command"] if isinstance(e["command"], list) else [e["command"], *(e.get("args") or [])]
+                out.append((path, " ".join(str(c) for c in cmd)))
+                break
+    return out

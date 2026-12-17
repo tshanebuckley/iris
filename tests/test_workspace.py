@@ -4,10 +4,8 @@ import shutil
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from helpers import BASE, img, run_cli, runs
-from recap.counts import ManualCount, read_manual_counts
 from recap.workspace import Workspace
 
 
@@ -19,35 +17,26 @@ def _run(write_config):
 
 def test_scan_status_and_image_details(write_config, synth_dir):
     _run(write_config)
-    run_cli("import-counts", img(synth_dir, "img1.tif"), "--nuclei", "5", "--icp8-pos", "1", "--by", "ana",
-            "-o", synth_dir / "manual_counts.csv")  # fmt: skip
     ws = Workspace(synth_dir)
     found = ws.scan()
-    assert found == {"images": 0, "runs": 0, "counts": 1}  # the run indexed the images and itself
-    assert ws.scan() == {"images": 0, "runs": 0, "counts": 0}  # unchanged files are skipped
+    assert found == {"images": 0, "runs": 0}  # the run indexed the images and itself
     rows = {r["name"]: r for r in ws.status()}
     assert len(rows) == 6 and "img1_labels.tif" not in rows  # labels / excluded_labels are not images
     assert rows["img2.tif"]["state"] == "ignored"  # BASE listed only img1: the others went to .recapignore
-    assert rows["img1.tif"]["n_nuclei"] == 4 and rows["img1.tif"]["manual_nuclei"] == 5
-    assert rows["img1.tif"]["counted_by"] == "ana" and rows["img2.tif"]["n_nuclei"] is None  # img2 not in run
+    assert rows["img1.tif"]["n_nuclei"] == 4 and "manual_nuclei" not in rows["img1.tif"]
+    assert rows["img2.tif"]["n_nuclei"] is None  # img2 not in run
     assert rows["img1.tif"]["size"] == "300x200x2"
     info = ws.image(rows["img1.tif"]["sha256"])
-    assert info["results"][0]["labels_path"].endswith("img1_labels.tif") and len(info["counts"]) == 1
+    assert info["results"][0]["labels_path"].endswith("img1_labels.tif") and "counts" not in info
     res = run_cli("status", synth_dir)
-    assert res.exit_code == 0 and "img1.tif" in res.output and "5 (ana)" in res.output
+    assert res.exit_code == 0 and "img1.tif" in res.output
 
 
-def test_counts_masks_and_moving_the_folder(write_config, synth_dir, tmp_path):
+def test_masks_and_moving_the_folder(write_config, synth_dir, tmp_path):
     _run(write_config)
     ws = Workspace(synth_dir)
     ws.scan()
     sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
-    mc = ManualCount(image="x", image_name="img1.tif", sha256=sha, nuclei=3, icp8_pos=1,
-                     points=[(1.0, 2.0, 0), (3.0, 4.0, 1), (5.0, 6.0, 0)], counted_at="2026-11-23T10:00:00",
-                     counted_by="ben", tool="napari")  # fmt: skip
-    assert ws.add_count(mc) == 1 and ws.add_count(mc) == 0  # the same count is stored once
-    assert ws.counts(sha)[0].points == mc.points
-    assert [c.counted_by for c in read_manual_counts(ws.db_path)] == ["ben"]  # report -m recap.db
     labels = np.zeros((200, 300), np.uint16)
     labels[10:20, 10:20], labels[50:60, 50:60] = 1, 7
     p1 = ws.save_mask(sha, labels, edited_by="ben")
@@ -65,7 +54,7 @@ def test_counts_masks_and_moving_the_folder(write_config, synth_dir, tmp_path):
     assert ws2.image_path(sha) == moved / "raw" / "unbatched" / "img1.tif"
 
 
-def test_models_and_tuning_records(synth_dir):
+def test_model_records(synth_dir):
     ws = Workspace(synth_dir)
     assert ws.next_model_version("stardist") == 1
     d = ws.model_dir("stardist", 1)
@@ -74,22 +63,6 @@ def test_models_and_tuning_records(synth_dir):
     ws.set_model_metrics("stardist", 1, {"f1": 0.95})
     (m,) = ws.models("stardist")
     assert m["metrics"] == {"f1": 0.95} and m["parent"] == "2D_versatile_fluo" and m["path"] == str(d)
-    ws.add_tuning("s1", synth_dir / "c.yaml", {"filters.min_focus": 0.6}, {"f1": 0.8})
-    ws.add_tuning("s1", synth_dir / "c.yaml", {"filters.min_focus": 0.7}, {"f1": 0.9})
-    assert [t["params"]["filters.min_focus"] for t in ws.tuning("s1")] == [0.7, 0.6]  # best first
-
-
-def test_report_reads_counts_from_workspace(write_config, synth_dir):
-    _run(write_config)
-    ws = Workspace(synth_dir)
-    ws.scan()
-    sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
-    ws.add_count(ManualCount(image="x", image_name="img1.tif", sha256=sha, nuclei=4, icp8_pos=1,
-                             counted_at="2026-11-23T10:00:00", counted_by="ana"))  # fmt: skip
-    res = run_cli("report", runs(synth_dir)[-1], "-m", ws.db_path, "-o", synth_dir / "rep")
-    assert res.exit_code == 0, res.output
-    vm = pd.read_csv(synth_dir / "rep" / "vs_manual.csv")
-    assert list(vm.manual_nuclei) == [4]
 
 
 def test_init_from_settings_file_drops_input_images(synth_dir):

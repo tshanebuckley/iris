@@ -4,7 +4,7 @@ A module is a folder of Python code that recap loads into a workspace: an **anal
 or a table computed from an image's results), a **pipeline** (a way of counting an image: a
 *counting method*, next to recap's own), or both, with **skill files** that tell the assistant
 how to use it and **tests**. A pipeline can come with its own **settings**, a fast **preview**,
-a **tuning** space and **training**, so the app's Settings tab, Tuning and Training work for it
+and **training**, so the app's Settings step and Training work for it
 as they do for recap's own method. recap's own counting is the built-in module `hsv1-nuclei`
 (`src/recap/modules/builtin/hsv1-nuclei/`), every new workspace uses it, and it is a working
 example of everything on this page.
@@ -123,7 +123,7 @@ def vrc_area(ctx: ImageContext):
 An analysis returns a dict of numbers, a DataFrame, or both (`numbers, table`). recap saves
 them in the image's folder (`processed/batches/<batch>/<image>/`) as `modules/<module>/<source>/<analysis>.json` and `.csv`
 (`<source>`: `corrected`, or the counting method whose run it used; the JSON also records the
-source and the image's number of manual counts), shows them in the Modules window, and gives
+source), shows them in the Modules window, and gives
 them to the assistant (with the *numbers only* policy, only numbers and short labels). Analyses must not change recap's results.
 Options come from the window's JSON box, `--param KEY=VALUE` or the assistant, and are checked
 against the `params` model before the function runs. (`--param channel=2` arrives as the number
@@ -198,7 +198,7 @@ class Options(BaseModel):  # the method's settings; every field needs a default
     min_area: int = Field(30, ge=0, description="Leave out objects smaller than this (px)")
 
 
-MODULE = Module(options=Options, tuning={"min_area": [10, 30, 60, 100]})
+MODULE = Module(options=Options)
 
 
 @MODULE.pipeline(description="Otsu threshold of DAPI")
@@ -235,9 +235,8 @@ app's Settings tab shows them as a form when the method is active, with a live p
 **Preview** (`@MODULE.preview`, a function like the pipeline): what the Settings tab runs on
 every change; give one when the pipeline is too slow for that (default: the pipeline itself).
 
-**Tuning** (`Module(tuning={"option": [values, ...]})`): `recap tune --method NAME` (or Tuning in
-the app with the method active) tries combinations of these values on the images with manual
-counts and scores them as for recap's own (nuclei off by %, % ICP8+ off by points).
+**Tuning** was removed in recap 5.11 (with counting by hand). `Module(tuning=...)` is still
+accepted, so modules written before load, and is not used.
 
 **Training** (`@MODULE.train`):
 

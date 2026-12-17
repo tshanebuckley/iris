@@ -10,4 +10,4 @@ class ConfigError(RecapError):
 
 
 class Cancelled(RecapError):
-    """The user cancelled (a Fiji dialog, the spot check, or a cancel callback)."""
+    """The user cancelled (a dialog or a cancel callback)."""

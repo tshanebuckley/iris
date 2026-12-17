@@ -104,6 +104,14 @@ def describe_request(tool: str, args: dict) -> str:
             f"write the notebook {args.get('name')} ({lines} lines) into the workspace's notebooks/ folder. recap "
             "runs it once to check it (its code runs on this computer); the version it replaces is kept."
         )
+    from recap.ai import config, mcp_clients
+
+    server = mcp_clients.is_ours(tool, config.load().mcp_servers)
+    if server:
+        return (
+            f"use the tool {tool[len(server) + 1 :]} of the MCP server {server} (another program you connected, not "
+            f"recap) with {args}. What it is given leaves recap; what it does is that program's own."
+        )
     return f"use {tool} with {args}"
 
 
@@ -155,8 +163,8 @@ def list_images(
     method: str | None = None,
 ) -> list[dict]:
     """Images with their batch, stains, metadata (strain, MOI, age... as the lab entered them; set with
-    change_settings and metadata.<field> keys), state, counts and how many manual counts they have, for one
-    counting method (default: the active one; each method keeps its own counts and states).
+    change_settings and metadata.<field> keys), state, counts and the step each is at, for one
+    method (default: the active one; each method keeps its own counts and states).
     state: 'up to date', 'out of date', 'not run', 'ignored'."""
     out = []
     for r in ctx.deps.ws.status(method):
@@ -173,7 +181,7 @@ def list_images(
                     "state",
                     "n_nuclei",
                     "n_icp8_pos",
-                    "manual_counts",
+                    "review",
                     "qc_flags",
                 )
             }
@@ -183,7 +191,7 @@ def list_images(
 
 @toolset_builder.tool
 def image_summary(ctx: RunContext[Deps], image: str) -> dict:
-    """One image: recap's latest counts and QC flags, manual counts (who, totals), corrected masks,
+    """One image: recap's latest counts and QC flags, whether its masks are approved, corrected masks,
     where its settings come from, and its last results."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
@@ -198,15 +206,8 @@ def image_summary(ctx: RunContext[Deps], image: str) -> dict:
             {k: r.get(k) for k in ("run_id", "n_nuclei", "n_icp8_pos", "n_nuclei_low", "n_nuclei_high", "qc_flags")}
             for r in info["results"][-3:]
         ],
-        "manual_counts": [
-            {
-                "by": c.get("counted_by"),
-                "nuclei": c.get("nuclei"),
-                "icp8_pos": c.get("icp8_pos"),
-                "when": c.get("counted_at"),
-            }
-            for c in info["counts"]
-        ],
+        "masks": row.get("review"),  # approved (corrected) | approved (automatic) | not reviewed | None
+        "approved_counts": row.get("approved_counts"),
         "corrected_masks": len(info["masks"]),
         "settings_from": res.sources if hasattr(res, "sources") else {},
         "own_settings_reason": getattr(res, "reason", None),
@@ -249,7 +250,7 @@ def run_images(ctx: RunContext[Deps], images: list[str] | None = None, method: s
         paths = [ws.image_path(r["sha256"]) for r in ws.status(method) if r["state"] in ("out of date", "not run")]
     if not paths:
         return {"counted": 0}
-    res = run_workspace(ws, images=paths, spot_check=False, method=method)
+    res = run_workspace(ws, images=paths, method=method)
     return {"counted": len(paths), "method": method or ws.active_method(), "status": getattr(res, "status", "done")}
 
 
@@ -556,10 +557,10 @@ def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
 # ---- recap's command line ----------------------------------------------------------------------------
 # Commands that only look (run without asking); every other one asks the person first.
 LOOK_ONLY = {("status",), ("validate",), ("modules", "list"), ("settings", "show"), ("batch", "list"),
-             ("models", "list"), ("fiji", "show"), ("ai", "drafts", "list"), ("ai", "model", "status"),
+             ("models", "list"), ("ai", "drafts", "list"), ("ai", "model", "status"),
              ("ai", "gpu", "status")}  # fmt: skip
 # Commands the assistant cannot run: they open windows or servers, sign in, or remove recap itself.
-NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "count", "template"}
+NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "template"}
 NOT_FOR_THE_AI_AI = {"login", "logout", "setup", "chat", "policy"}  # (recap ai ...: the person's own settings)
 COMMAND_TIMEOUT_S = 1800
 
@@ -580,7 +581,7 @@ def _command_kind(args: list[str]) -> str:
 def recap_command(ctx: RunContext[Deps], args: list[str]) -> dict:
     """Run one of recap's own commands on this workspace, as the person would in a terminal (in the
     workspace's folder): args are the words after `recap`, e.g. ["status"], ["modules", "list"],
-    ["modules", "lock", "--update", "quantify"], ["run", "--out-of-date"], ["report"],
+    ["modules", "lock", "--update", "quantify"], ["run", "--out-of-date"],
     ["modules", "run", "quantify", "icp8_signal", "--param", "channel=icp8"]. ["COMMAND", "--help"]
     shows a command's options. Commands that only look run at once; others ask the person first
     (say what it will do). Not available: gui, notebook, mcp, count, uninstall, desktop-icon, and the

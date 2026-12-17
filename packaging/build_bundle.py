@@ -40,7 +40,7 @@ cellpose-models/. The bundle's installer installs it too when its zip is unpacke
 bundle (into <install folder>/cellpose); or its own installer adds it to an installed recap. recap
 finds it there (recap.stardist_worker.cellpose_python).
 
-Everything except Fiji. Linux and Mac bundles can be built from any system; the Windows bundle
+Linux and Mac bundles can be built from any system; the Windows bundle
 is built on Windows (it ships the Windows pixi-unpack.exe). Each installs only on its own system.
 """
 

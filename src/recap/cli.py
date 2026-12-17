@@ -3,7 +3,6 @@ done by the library modules (see docs/architecture.md)."""
 
 from __future__ import annotations
 
-import datetime as dt
 import os
 import sys
 from pathlib import Path
@@ -13,9 +12,9 @@ import typer
 import yaml
 from pydantic import ValidationError
 
-from recap import __version__, fiji
+from recap import __version__
 from recap.config import TEMPLATE, deprecation_notes, load_config
-from recap.errors import Cancelled, ConfigError, RecapError
+from recap.errors import ConfigError, RecapError
 
 app = typer.Typer(
     add_completion=False,
@@ -49,7 +48,7 @@ def _main(
         typer.Option(
             "--log-level",
             envvar="RECAP_LOG_LEVEL",
-            help="Messages in the terminal: DEBUG, INFO, WARNING (default: INFO for gui, run, tune, train).",
+            help="Messages in the terminal: DEBUG, INFO, WARNING (default: INFO for gui, run, train).",
         ),
     ] = None,
 ) -> None:
@@ -286,7 +285,7 @@ def delete(
     \b
     Each image's raw file and its folder under processed/ (outputs, corrected masks, earlier runs)
     move to recap-data/deleted/<date_time>/, with deleted.json recording its batch, own settings,
-    manual counts, masks and results. The images then leave the database and recap.yaml.
+    masks and results. The images then leave the database and recap.yaml.
     To leave an image out but keep everything in place, use `recap ignore` instead.
     Example:
       recap delete raw/unbatched/day79_03.tif
@@ -299,9 +298,8 @@ def delete(
     rows = {r["sha256"]: r for r in ws.status()}
     for sha in shas:
         r = rows.get(sha, {})
-        extra = [f"{r['manual_counts']} manual count(s)" if r.get("manual_counts") else "",
-                 f"{r['edited_masks']} corrected mask(s)" if r.get("edited_masks") else ""]  # fmt: skip
-        typer.echo(f"  {r.get('path', sha[:12])}" + (f"  ({', '.join(e for e in extra if e)})" if any(extra) else ""))
+        extra = f"  ({r['edited_masks']} corrected mask(s))" if r.get("edited_masks") else ""
+        typer.echo(f"  {r.get('path', sha[:12])}{extra}")
     if not yes and not typer.confirm(f"Delete these {len(shas)} image(s) from the workspace?"):
         raise typer.Exit(1)
     try:
@@ -399,14 +397,6 @@ def validate(target: WsArg = Path(".")) -> None:
     typer.echo(f"OK: {len(paths)} image(s) found" + (f", {n_ignored} ignored (.recapignore)." if n_ignored else "."))
 
 
-def _terminal_decide(text: str) -> str:
-    typer.echo("\n" + text + "\n")
-    choice = ""
-    while choice not in ("r", "s", "c"):
-        choice = typer.prompt("[r]un all / [s]ave counts / [c]ancel").strip().lower()[:1]
-    return {"r": "run_all", "s": "save", "c": "cancel"}[choice]
-
-
 @app.command()
 def run(
     target: WsArg = Path("."),
@@ -420,7 +410,6 @@ def run(
             "--out-of-date", help="Only images not run yet, or whose settings or counting module changed since."
         ),
     ] = False,
-    no_spot_check: Annotated[bool, typer.Option("--no-spot-check", help="Skip the manual spot check.")] = False,
     settings: Annotated[
         Path | None,
         typer.Option(
@@ -446,9 +435,8 @@ def run(
     """Run recap on a workspace: every image with its own settings (recap.yaml → batch → image).
 
     \b
-    Steps: optional manual spot check (validation.enabled: counts already in the workspace are
-    reused, more images are counted in Fiji up to sample_size), then every image: segment,
-    measure, filter, call ICP8+. Each image's tables, label images and QC overlay go to its folder,
+    Every image: segment, measure, filter, call ICP8+ and find the VRC. Each image's tables, label
+    images and QC overlay go to its folder,
     processed/batches/<batch>/<image>/ (or processed/unbatched/<image>/); the run's summary with QC
     flags and count ranges, run log and final config go to processed/runs/<date>/. The results are
     recorded in the workspace. See docs/output_columns.md for every column. Images in the
@@ -463,10 +451,9 @@ def run(
     \b
     Comparing settings: recap run FOLDER --settings other.yaml runs the same images (with their batch
     and image settings) using other.yaml instead of recap.yaml's own sections, into
-    processed/comparisons/<other.yaml's output.directory>/, without the spot check and without
-    replacing the images' results. Then recap report FOLDER compares it with the workspace's results.
+    processed/comparisons/<other.yaml's output.directory>/, without replacing the images' results
+    (recap compare shows two label images side by side).
     """
-    from recap.fijicount import FijiCounter, FijiSession
     from recap.io import file_sha256
     from recap.runner import run_workspace
 
@@ -476,15 +463,6 @@ def run(
               f"  recap run FOLDER")  # fmt: skip
     ws = _ws(target)
     cfg = ws.settings()
-    loc = None
-    if cfg.validation.enabled and not no_spot_check:  # Fiji is needed only for the spot check
-        try:
-            loc = ws.fiji()
-        except RecapError as e:
-            _fail(f"Invalid configuration:\n{e}")
-    session = FijiSession(loc.folder if loc else None,
-                          ws.folder("fiji") / f"session_{dt.datetime.now():%Y%m%d_%H%M%S}")  # fmt: skip
-    counter = FijiCounter(session, cfg.validation.count_infected, ask_import=lambda q: typer.confirm(q, default=True))
     from recap.modules.manager import ModuleManager
 
     try:
@@ -505,20 +483,13 @@ def run(
                     typer.echo(f"Every image is up to date{label}.")
                     continue
                 typer.echo(f"{len(images)} image(s) not run yet or out of date{label}.")
-            full = not images  # the spot check samples the whole workspace, as Run all in the app
-            result = run_workspace(ws, images or None, _terminal_decide, counter=counter,
-                                   spot_check=full and not no_spot_check, settings_file=settings, method=m,
-                                   jobs=jobs)  # fmt: skip
+            result = run_workspace(ws, images or None, settings_file=settings, method=m, jobs=jobs)
             if result.status == "cancelled":
                 break
     except ConfigError as e:
         _fail(f"Invalid configuration:\n{e}")
-    except Cancelled as e:
-        _fail(f"Cancelled: {e}")
     except RecapError as e:
         _fail(f"ERROR: {e}")
-    finally:
-        session.close()
     if result is not None and result.status == "cancelled":
         raise typer.Exit(1)
 
@@ -532,10 +503,10 @@ def status(
 ) -> None:
     """List the images in a workspace and what has been done to each.
 
-    Scans the folder (images, `recap run` outputs, manual_counts CSVs) into recap-data/recap.db,
-    then prints one line per image for one counting method (default: the active one): batch, that
-    method's latest count, whether it is up to date with its settings, the latest manual count and
-    who made the counts, how many manual counts, corrected masks, own settings and QC flags.
+    Scans the folder (images and `recap run` outputs) into recap-data/recap.db, then prints one
+    line per image for one method (default: the active one): batch, that method's latest run,
+    whether it is up to date with its settings, the step it is at (channels, settings, masks,
+    approved), corrected masks, own settings and QC flags.
     """
     ws = _ws(target, settings=False)
     found = ws.scan()
@@ -547,236 +518,22 @@ def status(
         rows = ws.status(method)
     except RecapError as e:
         _fail(str(e))
-    typer.echo(f"{ws.root}  ({len(rows)} images; new or changed: {found['images']} images, {found['runs']} runs, "
-               f"{found['counts']} counts)")  # fmt: skip
+    typer.echo(f"{ws.root}  ({len(rows)} images; new or changed: {found['images']} images, {found['runs']} runs)")
     typer.echo(f"counting method: {method or ws.active_method()}")
     if not ws.has_settings:
         typer.echo(f"No recap.yaml yet: recap init {ws.root} --from <settings file>")
-    typer.echo(f"\n{'image':36} {'batch':14} {'program':>12} {'state':11} {'manual':>16} {'counts':>6} "
-               f"{'edited':>6} own  qc")  # fmt: skip
+    from recap import workflow
+
+    typer.echo(f"\n{'image':36} {'batch':14} {'run':>12} {'state':11} {'step':9} {'edited':>6} own  qc")
     for r in rows:
         prog = f"{r['n_nuclei']} / {r['n_icp8_pos']}+" if r["n_nuclei"] is not None else "-"
-        man = f"{r['manual_nuclei']} ({r['counted_by']})" if r["manual_counts"] else "-"
         typer.echo(
-            f"{r['name'][:36]:36} {(r['batch'] or '-')[:14]:14} {prog:>12} {r['state']:11} {man[:16]:>16} "
-            f"{r['manual_counts']:>6} {r['edited_masks'] or '-':>6} {'yes' if r['own_settings'] else '-':3}  "
-            f"{r['qc_flags'] or ''}"
+            f"{r['name'][:36]:36} {(r['batch'] or '-')[:14]:14} {prog:>12} {r['state']:11} {workflow.progress(r):9} "
+            f"{r['edited_masks'] or '-':>6} {'yes' if r['own_settings'] else '-':3}  {r['qc_flags'] or ''}"
         )
 
 
 # ---------------------------------------------------------------- counting
-@app.command()
-def count(
-    images: Annotated[list[Path], typer.Argument(dir_okay=False, help="Images to count.")],
-    by: Annotated[str | None, typer.Option("--by", help="Who is counting (default: the remembered name).")] = None,
-    remember: Annotated[bool, typer.Option("--remember", help="Remember --by for later counts.")] = False,
-    original: Annotated[
-        bool, typer.Option("--original", help="Show the image file as it is, not recap's adjusted view.")
-    ] = False,
-    no_infection: Annotated[bool, typer.Option("--no-infection", help="Count nuclei only, no ICP8+ marking.")] = False,
-) -> None:
-    """Count nuclei by hand in Fiji; the counts go into the images' workspace.
-
-    recap opens each image in Fiji with the Multi-point tool, in recap's adjusted view (DAPI blue,
-    ICP8 green, with the image's own settings) unless --original. Counter 0 = ICP8-, counter 1 =
-    ICP8+: double-click the Multi-point tool to switch. Click "Done counting": Fiji shows the totals
-    and asks whether to import them. If Fiji is closed first, recap asks here whether to keep the
-    points. The app's "Count in Fiji" does exactly the same.
-
-    \b
-    Example:
-      recap count data/img01.tif data/img02.tif --by ana --remember
-    """
-    from recap.counting import COUNTER_HELP, count_in_fiji, fiji_session
-    from recap.counts import default_counter_name, remember_counter_name
-
-    ws = _ws(images[0])
-    if remember and by:
-        remember_counter_name(by)
-    by = by or default_counter_name()
-    ws.scan()
-    typer.echo(COUNTER_HELP + f"\nCounting as {by}.\n")
-    try:
-        session = fiji_session(ws)
-    except RecapError as e:
-        _fail(f"ERROR: {e}")
-    added = 0
-    try:
-        for k, img in enumerate(images, 1):
-            out = count_in_fiji(ws, _sha(ws, img), session, by, lambda q: typer.confirm(q, default=True),
-                                original, not no_infection, f"image {k} of {len(images)}")  # fmt: skip
-            if out.status == "cancel":
-                typer.echo("Stopped.")
-                break
-            if out.status == "skip":
-                typer.echo(f"{img.name}: skipped")
-                continue
-            mc = out.count
-            added += 1
-            inf = f", {mc.icp8_pos} ICP8+" if mc.icp8_pos is not None else ""
-            typer.echo(f"{img.name}: {mc.nuclei} nuclei{inf}  -> {ws.db_path}")
-    except RecapError as e:
-        _fail(f"ERROR: {e}")
-    finally:
-        session.close()
-    typer.echo(f"{added} count(s) added.")
-
-
-def _types(text: str | None) -> list[int] | None:
-    if text is None:
-        return None
-    try:
-        return [int(t) for t in text.replace(" ", "").split(",") if t]
-    except ValueError:
-        _fail(f"Invalid type list {text!r}: use comma-separated numbers, e.g. 2,3")
-
-
-@app.command("import-counts")
-def import_counts_cmd(
-    image: Annotated[Path, typer.Argument(dir_okay=False, help="The image that was counted.")],
-    counts: Annotated[
-        Path | None, typer.Argument(exists=True, dir_okay=False, help="Cell Counter XML or points CSV.")
-    ] = None,
-    out: Annotated[
-        Path | None,
-        typer.Option("--out", "-o", help="Add to this manual_counts CSV instead (for images outside a workspace)."),
-    ] = None,
-    by: Annotated[str | None, typer.Option("--by", help="Who counted (default: the remembered name).")] = None,
-    fmt: Annotated[
-        str, typer.Option("--format", help="auto (.xml = Cell Counter, else CSV), cellcounter, csv.")
-    ] = "auto",
-    pixel_size: Annotated[
-        float | None, typer.Option(help="CSV coordinates are calibrated: units (e.g. um) per pixel.")
-    ] = None,
-    uninfected_types: Annotated[
-        str | None,
-        typer.Option(help="Marker types counted as ICP8-, comma-separated (default: Cell Counter 1, CSV counter 0)."),
-    ] = None,
-    infected_types: Annotated[
-        str | None, typer.Option(help="Marker types counted as ICP8+ (default: Cell Counter 2, CSV counter 1).")
-    ] = None,
-    no_infection: Annotated[bool, typer.Option("--no-infection", help="Infection was not marked.")] = False,
-    nuclei: Annotated[int | None, typer.Option(min=0, help="Typed total instead of a file.")] = None,
-    icp8_pos: Annotated[
-        int | None,
-        typer.Option(
-            "--icp8-pos", "--vrc-pos", min=0, help="Typed ICP8+ total (with --nuclei; --vrc-pos: its name before 5.10)."
-        ),
-    ] = None,
-) -> None:
-    """Import counts made in plain Fiji into the image's workspace (the app: More > Import counts).
-
-    \b
-    Inputs: Cell Counter "Save Markers" XML (pixel coordinates), or the Results table of
-    Analyze > Measure on a Multi-point selection saved as CSV (X, Y, Counter), or typed totals
-    (--nuclei, --icp8-pos). Counts with points let `recap report` find missed, merged and extra
-    nuclei, not just compare totals. Images outside a workspace: use --out to write a CSV.
-
-    \b
-    Examples:
-      recap import-counts img01.tif img01_markers.xml --by ana
-      recap import-counts img01.tif img01_points.csv --pixel-size 0.203 --by ana
-      recap import-counts img01.tif --nuclei 472 --icp8-pos 240 --by ben
-    """
-    from recap.importers import add_to_counts_file, import_counts
-    from recap.workspace import workspace_root
-
-    if fmt not in ("auto", "cellcounter", "csv"):
-        _fail("--format must be auto, cellcounter or csv")
-    options = dict(
-        fmt=fmt, pixel_size=pixel_size, uninfected_types=_types(uninfected_types),
-        infected_types=_types(infected_types), no_infection=no_infection, nuclei=nuclei, icp8_pos=icp8_pos,
-    )  # fmt: skip
-    try:
-        if out is None and workspace_root(image) is not None:
-            ws = _ws(image, settings=False)
-            ws.scan()
-            mc, notes, added = ws.import_count(image, counts, by, **options)
-            replaced, out, verb = not added, ws.db_path, "Already there"
-        elif out is None:
-            _fail(f"{image} is in no workspace: give --out manual_counts.csv, or make its folder one (recap init).")
-        else:
-            res = import_counts(image, counts, fmt, pixel_size, options["uninfected_types"],
-                                options["infected_types"], no_infection, nuclei, icp8_pos, by)  # fmt: skip
-            mc, notes = res.count, res.notes
-            replaced, verb = add_to_counts_file(out, mc), "Replaced"
-    except RecapError as e:
-        _fail(f"ERROR: {e}")
-    for n in notes:
-        typer.echo(f"note: {n}")
-    inf = "ICP8+ not recorded" if mc.icp8_pos is None else f"{mc.icp8_pos} ICP8+, {mc.nuclei - mc.icp8_pos} ICP8-"
-    typer.echo(
-        f"{verb if replaced else 'Added'}: {mc.image_name}: {mc.nuclei} nuclei ({inf})"
-        f"{', ' + str(len(mc.points)) + ' points' if mc.points else ''}"
-        f"{', counted by ' + mc.counted_by if mc.counted_by else ''}  ->  {out}"
-    )
-
-
-@app.command()
-def report(
-    paths: Annotated[
-        list[Path] | None,
-        typer.Argument(
-            exists=True,
-            file_okay=False,
-            metavar="[WORKSPACE | RUN_DIR...]",
-            help="A workspace (default: the current folder's), or recap output folders.",
-        ),
-    ] = None,  # fmt: skip
-    name: Annotated[
-        list[str] | None,
-        typer.Option("--name", "-n", metavar="NAME", help="Method name per run folder, in order."),
-    ] = None,
-    manual: Annotated[
-        list[Path] | None,
-        typer.Option(
-            "--manual",
-            "-m",
-            exists=True,
-            dir_okay=False,
-            metavar="FILE",
-            help="With run folders: manual_counts CSV or recap.db (repeatable).",
-        ),
-    ] = None,  # fmt: skip
-    out: Annotated[
-        Path | None, typer.Option("--out", "-o", help="Report folder (default: processed/reports/<date>).")
-    ] = None,
-    iou: Annotated[float, typer.Option(min=0.05, max=1.0, help="Min overlap to match nuclei.")] = 0.5,
-) -> None:
-    """Compare recap's counts with the manual counts across all images.
-
-    \b
-    For a workspace: its results (each image's latest run of each counting method) and each
-    comparison run against every manual count in it (the app: More > Report).
-    For run folders: recap report processed/runs/DATE processed/comparisons/NAME -m recap-data/recap.db
-    Writes program_counts.csv, vs_manual.csv (per image, method and counter), method_agreement.csv,
-    inter_rater.csv, summary.csv (bias, limits of agreement, ICP8+ agreement, missed/merged/extra),
-    plots, and report.md. Manual counts match images by file content, not name.
-    """
-    from recap.report import build_report
-
-    paths = list(paths or [Path(".")])
-    try:
-        from recap.workspace import workspace_root
-
-        single = paths[0] if len(paths) == 1 else None
-        if single is not None and not manual and not list(single.glob("run_log_*.yaml")) and workspace_root(single):
-            res = _ws(paths[0], settings=False).report(out, iou)
-        else:
-            names = list(name or [])
-            if names and len(names) != len(paths):
-                _fail(f"--name given {len(names)} time(s) for {len(paths)} run folder(s)")
-            res = build_report(list(zip(names or [r.name for r in paths], paths)), list(manual or []),
-                               out or Path("report"), iou)  # fmt: skip
-    except RecapError as e:
-        _fail(f"ERROR: {e}")
-    if res.summary is not None and len(res.summary):
-        wanted = ("method", "n_images", "manual_total", "program_total", "total_pct_difference", "mean_difference",
-                  "loa_low", "loa_high", "infection_agreement")  # fmt: skip
-        cols = [c for c in wanted if c in res.summary]
-        typer.echo(res.summary[cols].to_string(index=False))
-        typer.echo("")
-    typer.echo(f"Report written to {res.out}/ (start with report.md)")
 
 
 # ---------------------------------------------------------------- compare
@@ -796,7 +553,7 @@ def compare(
     comparison run (processed/comparisons/NAME); each image's files are found through the run log.
     Per image: counts and ICP8+ calls of both runs, nuclei found by both (matched by overlap),
     nuclei found by only one, infection agreement on matched nuclei, and an overlay PNG
-    (run A magenta, run B green). For many images and manual counts, use `recap report`.
+    (run A magenta, run B green).
     """
     from recap.compare import compare_runs
 
@@ -913,7 +670,7 @@ def uninstall(
         bool,
         typer.Option(
             "--remove-settings",
-            help="Also your recap settings (Fiji location, name, logs, saved sign-ins, downloaded modules).",
+            help="Also your recap settings (name, logs, saved sign-ins, downloaded modules).",
         ),
     ] = False,
     remove_model: Annotated[
@@ -1325,57 +1082,6 @@ def settings_show(image: Annotated[Path, typer.Argument(dir_okay=False)]) -> Non
 
 
 # ---------------------------------------------------------------- tuning and training
-@app.command()
-def tune(
-    target: WsArg = Path("."),
-    trials: Annotated[int, typer.Option(min=1, help="Settings combinations to try (the first is yours).")] = 30,
-    seed: Annotated[int | None, typer.Option(help="Random seed, for a repeatable search.")] = None,
-    apply_to: Annotated[
-        str | None,
-        typer.Option("--apply-to", help="Use the best values right away: 'workspace' or 'batch:NAME'."),
-    ] = None,
-    method: Annotated[
-        str | None, typer.Option("--method", "-m", help="Counting method to tune (default: the active one).")
-    ] = None,
-) -> None:
-    """Find better settings for recap's first masks by comparing its counts with your manual counts.
-
-    Tries combinations of the settings of the unsupervised steps (ICP8 weight; StarDist's or the
-    classical method's thresholds; fragment merging; focus, roundness and border filters; and, if
-    your counts recorded ICP8+, the infection call) on the workspace's images that were counted
-    by hand. Each is scored by how far recap's counts are from yours: nuclei (as a % of your
-    count) plus % ICP8+ (in percentage points). All trials are kept in the workspace. --apply-to
-    writes the best values into recap.yaml or a batch (the app: Tuning > Apply). Corrected masks
-    are for `recap train`, the next step. A module's counting method (--method) tries the option
-    values its module lists instead.
-    """
-    from recap.tune import apply_tuned, describe
-    from recap.tune import tune as run_tune
-
-    ws = _ws(target)
-    try:
-        res = run_tune(ws, trials, seed,
-                       progress=lambda i, n, r: typer.echo(f"  {i}/{n}: nuclei off by {r['count_error']:.1%}"
-                                                           + (f", % ICP8+ by {r['icp8_error']:.1f} pts"
-                                                              if r.get("icp8_error") is not None else "")),
-                       method=method)  # fmt: skip
-    except RecapError as e:
-        _fail(f"ERROR: {e}")
-    typer.echo(f"\nOn {len(res.references)} image(s) counted by hand:")
-    typer.echo(f"Your settings:  {describe(res.baseline)}")
-    typer.echo(f"Best found:     {describe(res.best_scores)}")
-    for k, v in res.best_params.items():
-        typer.echo(f"  {k}: {v}")
-    typer.echo(f"\nAll trials: {res.best_config.parent / 'trials.csv'}")
-    if apply_to:
-        level, _, batch = apply_to.partition(":")
-        try:
-            stored = apply_tuned(ws, res.best_params, level, batch or None)
-        except (ValueError, RecapError, ConfigError) as e:
-            _fail(f"ERROR: {e}")
-        typer.echo(f"Applied to {apply_to}: {stored or 'nothing changed'}. Rerun: recap run --out-of-date")
-    else:
-        typer.echo("To use them: recap tune --apply-to workspace (or batch:NAME), or Apply in the app.")
 
 
 @app.command()
@@ -1572,9 +1278,6 @@ def models_import(
         typer.echo("Every image is now out of date: recap run --out-of-date")
 
 
-# ---------------------------------------------------------------- fiji
-fiji_app = typer.Typer(rich_markup_mode=None)
-app.add_typer(fiji_app, name="fiji")
 from recap.cli_modules import modules_app  # noqa: E402
 
 app.add_typer(modules_app, name="modules", help="Modules: what a workspace counts and analyses with, pinned, shared.")
@@ -1586,35 +1289,72 @@ app.add_typer(ai_app, name="ai", help="The assistant: chat about a workspace, si
 @app.command("mcp")
 def mcp_cmd(
     workspace: Annotated[
-        Path | None, typer.Argument(help="The workspace to serve (default: none; the client opens one).")
+        Path | None, typer.Argument(help="The workspace to serve (default: none; the AI app opens one).")
     ] = None,
     read_only: Annotated[
-        bool, typer.Option("--read-only", help="Leave out the tools that change settings or count images.")
+        bool, typer.Option("--read-only", help="Leave out the tools that change settings or run images.")
     ] = False,
     config: Annotated[
-        bool, typer.Option("--config", help="Print what to give Claude Desktop, Claude Code or VS Code, and stop.")
+        bool,
+        typer.Option("--config", help="Print what to give Claude Desktop, OpenCode, Claude Code or VS Code, and stop."),
     ] = False,
+    connect: Annotated[
+        str | None,
+        typer.Option(
+            "--connect", metavar="APP", help="Write recap into an AI app's settings: claude-desktop, opencode."
+        ),
+    ] = None,
+    disconnect: Annotated[
+        str | None, typer.Option("--disconnect", metavar="APP", help="Take recap out of that app's settings.")
+    ] = None,
+    opencode_format: Annotated[
+        str | None,
+        typer.Option(
+            "--opencode-format", help="v1 or v2 settings (default: what the file or OpenCode's version says)."
+        ),
+    ] = None,
 ) -> None:
-    """Let AI assistants work with a workspace: an MCP server (Claude Desktop, Claude Code, VS Code...).
+    """Let AI apps work with a workspace: recap as an MCP server (Claude Desktop, OpenCode, Claude Code...).
 
-    The client starts it (stdio) and asks you before each tool call that changes something; your
-    data policy (`recap ai policy`) decides whether image previews may be sent. Same tools as
-    recap's own assistant, plus recap's skills as resources."""
-    import json
+    \b
+    recap mcp --connect claude-desktop      Claude Desktop finds recap after its next start
+    recap mcp --connect opencode            OpenCode, with whichever model you use there
+    recap mcp WORKSPACE --connect APP       ... and opens that workspace straight away
+    recap mcp --config                      print the entries instead, to paste yourself
 
+    The app starts recap on this computer (stdio; recap does not listen on the network) and asks you
+    before each tool call that changes something; your data policy (`recap ai policy`) decides
+    whether image previews may be sent. Same tools as recap's own assistant, plus recap's skills as
+    resources."""
     from recap import mcp_server
 
     if workspace is not None and not (Path(workspace) / "recap.yaml").is_file():
         _fail(f"{workspace} is not a recap workspace (no recap.yaml): `recap init {workspace}` makes one")
-    if config:
-        c = mcp_server.client_config(workspace, read_only=read_only)
-        quoted = " ".join([json.dumps(c["command"])] + [json.dumps(a) for a in c["args"]])
-        typer.echo("Claude Desktop (Settings > Developer > Edit Config), in mcpServers:")
-        typer.echo(json.dumps({"recap": c}, indent=2))
-        typer.echo("\nClaude Code:\n  claude mcp add recap -- " + quoted)
-        typer.echo("\nVS Code (.vscode/mcp.json), in servers:")
-        typer.echo(json.dumps({"recap": {"type": "stdio"} | c}, indent=2))
-        return
+    if opencode_format not in (None, "v1", "v2"):
+        _fail("--opencode-format is v1 or v2")
+    try:
+        if disconnect:
+            changed = mcp_server.disconnect(disconnect)
+            name = mcp_server.CLIENTS[disconnect]
+            typer.echo("\n".join(f"recap taken out of {f}" for f in changed) or f"{name} did not have recap.")
+            return
+        if connect:
+            files = mcp_server.connect(connect, workspace, read_only=read_only, fmt=opencode_format)
+            name = mcp_server.CLIENTS[connect]
+            for f in files:
+                typer.echo(f"recap added to {f}")
+            typer.echo(f"Quit {name} completely and start it again: recap's tools are then in its list.")
+            if not workspace:
+                typer.echo('No workspace was named: ask it to open one ("open the recap workspace in D:/lab/exp1").')
+            return
+        if config:
+            for client in mcp_server.CLIENTS:
+                fmt = opencode_format if client == "opencode" else None
+                typer.echo(mcp_server.client_text(client, workspace, read_only, fmt) + "\n")
+            typer.echo("Or let recap write it: recap mcp --connect claude-desktop   (or opencode)")
+            return
+    except RecapError as e:
+        _fail(str(e))
     mcp_server.serve(workspace, read_only=read_only)
 
 
@@ -1655,108 +1395,6 @@ def notebook_cmd(
     except RecapError as e:
         _fail(str(e))
     raise typer.Exit(code or 0)
-
-
-def _fiji_location(workspace: Path | None):
-    from recap.workspace import workspace_root
-
-    root = workspace_root(workspace or Path("."))
-    try:
-        if root is not None:
-            ws = _ws(root, settings=False)
-            setting = ws.settings().validation.fiji if ws.has_settings else None
-            return setting, ws.fiji()
-        return None, fiji.resolve_fiji(None)
-    except (RecapError, ValueError) as e:
-        _fail(f"ERROR: {e}")
-
-
-def _print_checks(results: list[tuple[str, str]]) -> None:
-    for st, msg in results:
-        typer.echo(f"  [{st.upper():4}] {msg}")
-
-
-@fiji_app.callback(invoke_without_command=True)
-def _fiji(ctx: typer.Context) -> None:
-    """Show, set and check the Fiji recap opens for counting (the app: More > Fiji location).
-
-    recap starts Fiji as its own program for counting and the spot check. Fiji brings its own
-    Java. Search order: validation.fiji in the workspace's recap.yaml, $RECAP_FIJI / $FIJI_HOME,
-    the default saved with `recap fiji set`, a Fiji launcher on PATH, common install folders.
-    Shell aliases are invisible to programs: pass your alias target to `recap fiji set`.
-    """
-    if ctx.invoked_subcommand is None:
-        fiji_show(None)
-
-
-@fiji_app.command("show")
-def fiji_show(workspace: WorkspaceOpt = None) -> None:
-    """Which Fiji would be used, and how it was found."""
-    setting, loc = _fiji_location(workspace)
-    typer.echo(f"validation.fiji setting: {setting if setting else '(not set: automatic search)'}")
-    if loc.folder is None:
-        typer.echo("Fiji:  not found")
-        typer.echo("looked in:\n  " + "\n  ".join(loc.checked))
-        typer.echo("\n" + fiji.NOT_FOUND_HINT)
-        raise typer.Exit(1)
-    typer.echo(f"Fiji:  {loc.folder}\nfound: {loc.source}")
-    exe = fiji.launcher(loc.folder)
-    typer.echo(f"starts with: {exe if exe else '(no launcher for this system!)'}")
-
-
-@fiji_app.command("set")
-def fiji_set(
-    path: Annotated[str, typer.Argument(help="Fiji folder, or a launcher inside it (e.g. your alias target).")],
-    force: Annotated[bool, typer.Option("--force", help="Save even if checks fail.")] = False,
-) -> None:
-    """Check a Fiji installation and save it as your default.
-
-    Accepts the Fiji folder or a launcher inside it. Runs the same checks as `recap fiji check`
-    and saves only if none fail (unless --force). Saved in ~/.config/recap/settings.yaml
-    (Windows: %APPDATA%\\recap\\settings.yaml). On Windows, forward slashes work in the path.
-    """
-    try:
-        d, results, saved = fiji.set_default(path, force)
-    except ValueError as e:
-        _fail(f"ERROR: {e}")
-    _print_checks(results)
-    if not saved:
-        _fail("\nNot saved: fix the failures above, or use --force.")
-    typer.echo(f"\nSaved: Fiji = {d}\n       in {fiji.settings_path()}")
-    loc = fiji.resolve_fiji(None)
-    if loc.folder != d:
-        typer.echo(f"Note: {loc.source} currently takes precedence ({loc.folder}).")
-
-
-@fiji_app.command("unset")
-def fiji_unset() -> None:
-    """Forget the saved default Fiji."""
-    settings = fiji.load_settings()
-    if "fiji" not in settings:
-        typer.echo("No saved Fiji setting.")
-        return
-    old = settings.pop("fiji")
-    settings.pop("fiji_set_at", None)
-    fiji.save_settings(settings)
-    typer.echo(f"Removed saved Fiji setting ({old}).")
-
-
-@fiji_app.command("check")
-def fiji_check(workspace: WorkspaceOpt = None) -> None:
-    """Validate the Fiji that would be used (exit status 1 on failure).
-
-    Checks the folder layout, ImageJ version, the launcher for this system and Fiji's bundled Java.
-    """
-    _, loc = _fiji_location(workspace)
-    if loc.folder is None:
-        _fail("Fiji: not found\n" + fiji.NOT_FOUND_HINT)
-    typer.echo(f"Fiji:  {loc.folder}\nfound: {loc.source}\n")
-    results = fiji.check_fiji(loc.folder)
-    _print_checks(results)
-    failed = any(st == "fail" for st, _ in results)
-    typer.echo("\nResult: " + ("FAILED" if failed else "OK"))
-    if failed:
-        raise typer.Exit(1)
 
 
 if __name__ == "__main__":

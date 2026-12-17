@@ -81,7 +81,7 @@ where the ICP8 is, and add analyses of my own, all from recap.*
 **In the app:** top bar > **Results**. The workspace's notebooks open in a window of their own
 (Edge or Chrome as an app window; otherwise your browser), starting with **analysis**:
 
-- **Images**: counts and % ICP8+ by batch, recap against your manual counts.
+- **Images**: counts and % ICP8+ by batch, the automatic masks against your approved corrected masks.
 - **Nuclei, infected nuclei and ICP8 across the images**: one row per image (nuclei, ICP8+,
   % ICP8+, ICP8 total and mean, ICP8+ area, the share of ICP8 in nuclei and in ICP8+ nuclei, mean
   ICP8 of ICP8+ and ICP8- nuclei), plotted by batch; **Measure ICP8 on the images that have no ICP8
@@ -118,13 +118,16 @@ brings back the version that goes with your recap.
 
 ## US-51 Use recap from Claude Desktop, Claude Code or VS Code
 
+> Since 5.11 recap can write itself into Claude Desktop's or OpenCode's settings (`recap mcp --connect`,
+> or **Menu > Connect AI apps...**): see [page 13](13-connect-ai-apps.md).
+
 *As a lab member who uses an AI app, I ask it about a workspace, or have it measure images,
 and it uses recap's own functions rather than guessing.*
 
 **Set it up once:**
 
 ```bash
-recap mcp WORKSPACE --config            # prints what to paste for Claude Desktop, Claude Code and VS Code
+recap mcp WORKSPACE --config            # prints what to paste for Claude Desktop, OpenCode, Claude Code and VS Code
 ```
 
 - **Claude Desktop:** Settings > Developer > Edit Config, and paste the `recap` entry into
@@ -179,7 +182,7 @@ tests pass, and once enabled its method or analysis runs like recap's own.
 
 **Watch out for:** the built-in model (offline, small) manages small notebooks and changes; for a
 new pipeline or a long notebook, use Claude (in the Assistant or through `recap mcp`). Check a new
-counting method against your manual counts (`recap report`) before using its numbers.
+method against your corrected masks (step 5, Results) before using its numbers.
 
 ## US-56 Count ICP8+ and ICP8- NPCs and neurons
 

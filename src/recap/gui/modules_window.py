@@ -22,10 +22,10 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
 )
 
-from recap.counts import default_counter_name
 from recap.errors import RecapError
 from recap.gui import common as C
 from recap.gui import messages
+from recap.usersettings import default_counter_name
 
 
 class ReviewDialog(QDialog):
