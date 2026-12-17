@@ -248,6 +248,9 @@ def test_cellpose_runs_in_the_cellpose_environment(tmp_path, monkeypatch):
         assert lab.max() == 2 and lab.dtype == np.int32
         assert sw.worker("cellpose").call("ping")["python"] == sys.executable
         assert sw.worker("cellpose").log_path.name == "recap_cellpose_worker.log"
+        from recap.logs import log_dir
+
+        assert sw.worker("cellpose").log_path.parent == log_dir()  # (next to recap.log, where people look)
         # `recap cellpose`: the versions come back as plain text, which this process (no PyTorch)
         # can read; PyTorch's own version string is a torch class (the 5.7.0 bundles failed on it)
         v = sw.worker("cellpose").call("versions")

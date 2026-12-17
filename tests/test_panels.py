@@ -137,11 +137,12 @@ def test_questions_from_a_background_thread(app, monkeypatch):
     assert asker.yesno("same thread") is True  # no deadlock when asked from the window's thread
 
 
-def test_connect_dialog_writes_recap_into_an_ai_apps_settings_and_lists_the_assistants_servers(
+def test_connect_dialog_adds_recap_to_an_ai_app_in_one_step_and_lists_the_assistants_servers(
     app, ws, tmp_path, monkeypatch
 ):
     import json
     import sys
+    import zipfile
     from pathlib import Path
 
     from recap import mcp_server
@@ -158,25 +159,55 @@ def test_connect_dialog_writes_recap_into_an_ai_apps_settings_and_lists_the_assi
     w = Workspace(ws)
     common.STATE.workspace = w
     changed = []
-    d = connect.ConnectDialog(None, lambda: changed.append(1))
+    opened = []
+    d = connect.ConnectDialog(None, lambda: changed.append(1), opener=lambda path: opened.append(path) or True)
     a = d.apps
-    assert a.app.currentData() == "claude-desktop" and a.with_ws.isChecked() and a.connect_btn.isEnabled()
-    assert '"mcpServers"' in a.text.toPlainText() and "Not connected" in a.state.text()
+    # Claude Desktop first, one button, and the entry itself out of sight until asked for
+    assert a.app.currentData() == "claude-desktop" and a.with_ws.isChecked()
+    assert a.connect_btn.text() == "Add recap to Claude Desktop" and "Nothing to edit or paste" in a.state.text()
+    assert a.details.isHidden() and not a.more_btn.isChecked()
     a.read_only.setChecked(True)
     a.connect()
+    (ext,) = opened  # the extension file, handed to Claude Desktop: no settings file was touched
     file = tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
+    assert ext.name == "recap-for-claude-desktop.mcpb" and not file.exists()
+    with zipfile.ZipFile(ext) as z:
+        manifest = json.loads(z.read("manifest.json"))
+    assert manifest["user_config"]["workspace"]["default"] == str(Path(ws).resolve())
+    assert manifest["user_config"]["read_only"]["default"] is True
+    assert "press <b>Install</b>" in a.state.text() and said == []
+    # nothing opens the file (no Claude Desktop): said, with the other ways shown
+    d2 = connect.ConnectDialog(None, opener=lambda path: False)
+    d2.apps.connect()
+    assert (
+        "Is Claude Desktop" in d2.apps.state.text() and d2.apps.more_btn.isChecked() and not d2.apps.details.isHidden()
+    )
+    # the other way for Claude Desktop: its settings file, and out of it again
+    a.more_btn.setChecked(True)
+    assert not a.details.isHidden() and '"mcpServers"' in a.text.toPlainText() and not a.settings_btn.isHidden()
+    a.write_settings()
     entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["recap"]
     assert entry["args"][-3:] == ["mcp", str(Path(ws).resolve()), "--read-only"]
-    assert "start it again" in said[-1] and a.state.text().startswith("Connected:")
-    assert a.connect_btn.text() == "Connect again" and a.disconnect_btn.isEnabled()
+    assert "start it again" in a.state.text() and a.disconnect_btn.isEnabled()
     a.disconnect()
     assert (
-        "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"] and "Not connected" in a.state.text()
+        "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"] and not a.disconnect_btn.isEnabled()
     )
+    # OpenCode: one button writes its file; Claude Code and VS Code: one button copies
     a.app.setCurrentIndex(a.app.findData("opencode"))
-    assert "opencode.json" in a.text.toPlainText() and '"type": "local"' in a.text.toPlainText()
+    assert a.connect_btn.text() == "Add recap to OpenCode" and a.settings_btn.isHidden()
+    a.connect()
+    oc = json.loads((tmp_path / "cfg" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
+    assert oc["mcp"]["servers"]["recap"]["type"] == "local" and "start it again" in a.state.text()
+    a.app.setCurrentIndex(a.app.findData("claude-code"))
+    assert a.connect_btn.text() == "Copy the command" and a.disconnect_btn.isHidden()
+    a.connect()
+    assert (
+        QtWidgets.QApplication.clipboard().text().startswith("claude mcp add recap -- ") and "Copied" in a.state.text()
+    )
     a.app.setCurrentIndex(a.app.findData("vscode"))
-    assert not a.connect_btn.isEnabled() and "copy the text above" in a.state.text()
+    a.connect()
+    assert '"type": "stdio"' in QtWidgets.QApplication.clipboard().text()
     # the assistant's own servers
     t = d.tools
     assert t.table.rowCount() == 0 and "None yet" in t.note.text()

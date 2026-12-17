@@ -79,7 +79,8 @@ button calls the same library function as the command beside it, on the same `re
 | Images: More > Edit settings file | edit `recap.yaml` | |
 | Images: More > Export / Import settings file... (with the model: a .zip) | `recap settings export FILE [--with-model] / import FILE` | `transfer.export_settings`, `import_settings` |
 | Images: Summary | `recap status` (one image) | `Workspace.image` |
-| Menu > Connect AI apps... (or Assistant > Connect...): Connect / Disconnect / Copy | `recap mcp --connect claude-desktop / opencode`, `--disconnect APP`, `--config` | `mcp_server.connect`, `disconnect`, `client_text` |
+| Menu > Connect AI apps... (or Assistant > Connect..., Use Claude Desktop): Add recap to Claude Desktop / OpenCode, Copy; by hand: Write its settings file, Remove | `recap mcp --connect default / opencode`, `--how settings`, `--disconnect APP`, `--config` | `mcp_server.add_to_claude_desktop` (`write_extension`, `open_file`), `connect`, `disconnect`, `client_text` |
+| Menu > Logs folder | (the folder: `recap --log-level DEBUG ...` prints it) | `logs.log_dir` |
 | Connect AI apps... > Tools for recap's assistant: Add, Remove, On / off, Check, Import | `recap ai mcp add NAME -- COMMAND`, `remove`, `enable / disable`, `check`, `import FILE` | `ai.mcp_clients.add`, `tools_of`, `toolsets` |
 | Images: More > Uninstall recap... | `recap uninstall [--all-versions] [--remove-settings] [--remove-model]` | `uninstall.plan`, `uninstall.uninstall` |
 | (start-up details and messages in the terminal; log file) | `recap --log-level DEBUG COMMAND`, `RECAP_LOG_LEVEL` | `logs.configure`, `logs.log_startup` |
@@ -173,7 +174,7 @@ so tests use napari's ViewerModel without a canvas); napari is pinned to 0.10.x,
 
 **TensorFlow stays out of the app's process.** StarDist runs in a helper process
 (`src/recap/stardist_worker.py`, started on first use, restarted if it stops, ended when the app
-closes; its log is `recap_stardist_worker.log` in the temp folder). The app sends it the combined
+closes; its log is `recap_stardist_worker.log` next to `recap.log`: **Menu > Logs folder**). The app sends it the combined
 image and gets the outlines back; training from the Training tab runs there too. So the window's
 process never loads TensorFlow: Mesa's fast llvmpipe renderer works on Linux without a GPU
 (about 50 ms per redraw; it crashed next to TensorFlow, so recap used to force softpipe at several

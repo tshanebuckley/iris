@@ -6,8 +6,11 @@ colocalization, localization...), and read recap's skills.
     recap mcp [WORKSPACE]            serve over stdio (what a client starts)
     recap mcp --read-only            no tool that changes settings or runs images
     recap mcp --config [APP]         print what to give an AI app (claude-desktop, opencode, ...)
-    recap mcp --connect APP          write it into Claude Desktop's or OpenCode's own settings
-    recap mcp --disconnect APP       take it out again
+    recap mcp --connect [APP]        add recap to an AI app. Claude Desktop (the default): recap
+                                     writes an extension file and opens it, Claude Desktop shows
+                                     Install. OpenCode: recap writes its settings file.
+    recap mcp --connect claude-desktop --how settings    write Claude Desktop's settings file instead
+    recap mcp --disconnect APP       take it out of the app's settings file again
 
 stdio only: the AI app starts recap on this computer and talks to it directly. recap does not
 listen on the network (no HTTP), so nothing else can reach a workspace through it.
@@ -284,6 +287,7 @@ CLIENTS = {
     "vscode": "VS Code",
 }
 CONNECT = ("claude-desktop", "opencode")  # recap writes these apps' files (`recap mcp --connect`)
+DEFAULT_CLIENT = "claude-desktop"  # the AI app recap offers first, everywhere
 OPENCODE_SCHEMA = "https://opencode.ai/config.json"
 
 
@@ -409,8 +413,8 @@ def client_text(client: str, root: Path | None, read_only: bool = False, fmt: st
     if _client(client) == "claude-desktop":
         where = " or ".join(str(f) for f in client_files(client))
         return (
-            f"Claude Desktop: quit it, merge this into {where} (Settings > Developer > Edit Config), start it "
-            f"again:\n{block}"
+            "Claude Desktop, by hand (recap can do this for you: recap mcp --connect default). Quit it, put this "
+            f"entry into {where} (Settings > Developer > Edit Config), start it again:\n{block}"
         )
     if client == "opencode":
         return (
@@ -421,6 +425,122 @@ def client_text(client: str, root: Path | None, read_only: bool = False, fmt: st
     if client == "claude-code":
         return f"Claude Code:\n  claude mcp add recap -- {quoted}"
     return f"VS Code (.vscode/mcp.json):\n{block}"
+
+
+# ---- a Claude Desktop extension -------------------------------------------------------------------
+# Claude Desktop installs a local MCP server from one file (.mcpb: a zip with a manifest.json) through
+# its own window: the person sees what it is, presses Install, and can change its settings or remove
+# it under Settings > Extensions. Nobody edits a settings file, and it does not matter where Claude
+# Desktop keeps its files. recap writes that file for this computer (it names this recap's launcher)
+# and opens it.
+EXTENSION_NAME = "recap-for-claude-desktop.mcpb"
+READ_ONLY_ENV = "RECAP_MCP_READ_ONLY"  # "true": as --read-only (set by the extension's own setting)
+
+
+def extension_manifest(root: Path | None = None, read_only: bool = False) -> dict:
+    """The extension's manifest.json (MCPB manifest 0.3). The workspace and "only look" are settings
+    of the extension in Claude Desktop, with what was chosen here as their defaults. The command is
+    this recap's launcher by its full path: nothing inside the extension has to be found again."""
+    import sys
+
+    c = client_config(None)
+    workspace = {
+        "type": "directory",
+        "title": "Workspace",
+        "description": "The recap workspace to open (the folder with recap.yaml). Empty: ask Claude to open one.",
+        "required": False,
+    }
+    if root is not None:
+        workspace["default"] = str(Path(root).resolve())
+    return {
+        "manifest_version": "0.3",
+        "name": "recap",
+        "display_name": "recap",
+        "version": __version__,
+        "description": "Work with a recap workspace: its images, masks, results, settings, runs and analyses.",
+        "author": {"name": "Shane Buckley"},
+        "icon": "icon.png",
+        "server": {
+            "type": "binary",
+            "entry_point": "server/recap-mcp.cmd" if _system() == "windows" else "server/recap-mcp.sh",
+            "mcp_config": {
+                "command": c["command"],
+                "args": [*c["args"], "${user_config.workspace}"],
+                "env": {READ_ONLY_ENV: "${user_config.read_only}"},
+            },
+        },
+        "user_config": {
+            "workspace": workspace,
+            "read_only": {
+                "type": "boolean",
+                "title": "Only look",
+                "description": "Leave out recap's tools that change settings, run images or write files.",
+                "default": bool(read_only),
+            },
+        },
+        "compatibility": {"platforms": [{"windows": "win32", "mac": "darwin"}.get(_system(), sys.platform)]},
+    }
+
+
+def write_extension(path: Path | None = None, root: Path | None = None, read_only: bool = False) -> Path:
+    """Write the extension file (default: in recap's settings folder). Returns its path."""
+    import json
+    import zipfile
+    from importlib import resources
+
+    from recap.usersettings import settings_path
+
+    path = Path(path) if path else settings_path().parent / EXTENSION_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    manifest = extension_manifest(root, read_only)
+    c = manifest["server"]["mcp_config"]
+    words = [c["command"], *c["args"][:-1]]
+    if _system() == "windows":  # (the same start as a script, for people and for the manifest's entry_point)
+        script = "@echo off\r\n" + " ".join(f'"{w}"' for w in words) + " %*\r\n"
+    else:
+        script = "#!/bin/sh\nexec " + " ".join("'" + w.replace("'", "'\\''") + "'" for w in words) + ' "$@"\n'
+    tmp = path.with_name(path.name + ".recap-tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
+        z.writestr("icon.png", (resources.files("recap") / "assets" / "recap.png").read_bytes())
+        info = zipfile.ZipInfo(manifest["server"]["entry_point"])
+        info.external_attr = 0o755 << 16
+        z.writestr(info, script)
+    tmp.replace(path)
+    return path
+
+
+def open_file(path: Path) -> bool:
+    """Open a file with the program this computer uses for it (an .mcpb: Claude Desktop). False when
+    nothing opens it."""
+    import os
+    import shutil
+    import subprocess
+
+    try:
+        if _system() == "windows":
+            os.startfile(str(path))  # noqa: S606  (the person's own file association)
+        elif _system() == "mac":
+            subprocess.run(["open", str(path)], check=True, timeout=30)
+        else:
+            if not shutil.which("xdg-open"):
+                return False
+            subprocess.run(["xdg-open", str(path)], check=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def claude_desktop_found() -> bool:
+    """Whether Claude Desktop looks installed for this user (one of its settings folders exists)."""
+    return any(f.parent.is_dir() for f in client_files("claude-desktop"))
+
+
+def add_to_claude_desktop(root: Path | None = None, read_only: bool = False, opener=None) -> tuple[Path, bool]:
+    """Write the extension and hand it to Claude Desktop (its install window opens). Returns the
+    file and whether something opened it."""
+    path = write_extension(None, root, read_only)
+    return path, bool((opener or open_file)(path))
 
 
 def connect(client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None) -> list[Path]:

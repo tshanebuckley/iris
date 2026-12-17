@@ -37,15 +37,26 @@ lock until the one before is submitted.
     notebook plots the automatic masks against the approved corrected ones.
   - Your name and recent workspaces moved from `recap.fiji` / `recap.counts` to
     `recap.usersettings` (the same file).
-- **Connect Claude Desktop or OpenCode to recap in one step.** `recap mcp --connect claude-desktop`
-  (or `opencode`) writes recap's MCP server into the app's own settings and keeps everything else
-  in the file (the file as it was: `<name>.before-recap`); `--disconnect` takes it out; `--config`
-  prints every app's entry (Claude Desktop, OpenCode, Claude Code, VS Code). In the app:
-  **Menu > Connect AI apps...** or **Assistant > Connect...**. recap knows where Claude Desktop from
-  the Microsoft Store keeps its settings on Windows, writes OpenCode's old or new settings shape
-  (what the file has, else `opencode --version`), and starts an installed recap through `cmd.exe`
-  where an AI app cannot run a batch file. The AI app can use any model. **stdio only**: recap has
-  no HTTP server and never listens on the network.
+- **Add recap to Claude Desktop or OpenCode with one button.** **Menu > Connect AI apps...** (or
+  **Assistant > Connect...**), Claude Desktop first: **Add recap to Claude Desktop** writes a small
+  extension file (`.mcpb`: recap's name, icon and how to start this computer's recap) and opens it;
+  Claude Desktop shows **Install**, and keeps recap's settings (the workspace, only look) under
+  Settings > Extensions. No settings file to edit, nothing to merge or paste. **Add recap to
+  OpenCode** writes recap into OpenCode's settings and keeps the rest (the file as it was:
+  `<name>.before-recap`). Claude Code and VS Code: one button copies the command or the entry. The
+  entry itself is shown only under *Show the other ways (by hand)*, where Claude Desktop's settings
+  file can be written instead. In a terminal: `recap mcp --connect default` (Claude Desktop),
+  `--connect opencode`, `--connect claude-desktop --how settings`, `--disconnect APP`, `--config`.
+  recap knows where Claude Desktop from the Microsoft Store keeps its settings on Windows, writes
+  OpenCode's old or new settings shape, and starts an installed recap through `cmd.exe` where an AI
+  app cannot run a batch file. The AI app can use any model. **stdio only**: recap has no HTTP
+  server and never listens on the network.
+- **Claude Desktop is the AI recap offers first.** With no AI set up inside recap (the installers
+  now leave the built-in model out), the Assistant window says so and offers **Use Claude
+  Desktop**; choosing an AI for the window itself works as before.
+- **The helpers' logs are where recap's log is.** `recap_stardist_worker.log` and
+  `recap_cellpose_worker.log` moved from the temp folder to recap's logs folder, **Menu > Logs
+  folder** opens it, and when a helper stops, the message carries its last lines.
 - **recap's assistant can use other programs' tools (MCP servers).** `recap ai mcp add NAME --
   COMMAND...`, `list`, `check`, `enable`, `disable`, `remove`, `import FILE` (another app's
   `mcpServers`); in the app, the same dialog's second tab. The servers are programs on this

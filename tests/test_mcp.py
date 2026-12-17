@@ -165,7 +165,7 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert claude == tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
     claude.parent.mkdir(parents=True)
     claude.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}), encoding="utf-8")
-    res = run_cli("mcp", root, "--connect", "claude-desktop", "--read-only")
+    res = run_cli("mcp", root, "--connect", "claude-desktop", "--how", "settings", "--read-only")
     assert res.exit_code == 0 and str(claude) in res.output and "start it again" in res.output
     data = json.loads(claude.read_text(encoding="utf-8"))
     entry = data["mcpServers"]["recap"]
@@ -197,12 +197,14 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     res = run_cli("mcp", "--disconnect", "opencode")
     assert res.exit_code == 0 and "recap" not in json.loads(oc.read_text(encoding="utf-8"))["mcp"]
     assert "did not have recap" in run_cli("mcp", "--disconnect", "opencode").output
+    assert "Settings > Extensions > recap" in run_cli("mcp", "--disconnect", "claude-desktop").output
     oc.write_text('{\n  // my servers\n  "mcp": {}\n}\n', encoding="utf-8")
     res = run_cli("mcp", "--connect", "opencode")
     assert res.exit_code == 1 and "leaves it alone" in res.output and "// my servers" in oc.read_text(encoding="utf-8")
     assert run_cli("mcp", "--connect", "vscode").exit_code == 1 and run_cli("mcp", "--connect", "nope").exit_code == 1
     out = run_cli("mcp", root, "--config").output
     assert "Claude Desktop" in out and "OpenCode" in out and "opencode mcp add recap --global --" in out
+    assert "recap mcp --connect default" in out
     assert "claude mcp add recap --" in out and '"type": "stdio"' in out
 
 
@@ -227,3 +229,58 @@ def test_claude_desktop_from_the_store_keeps_its_settings_elsewhere_on_windows(t
     assert len(mcp_server.connect("claude-desktop")) == 2
     entry = json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]["recap"]
     assert entry == {"command": "cmd.exe", "args": ["/c", str(launcher), "mcp"]}
+
+
+def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir, tmp_path, monkeypatch):
+    """The default way: one file (.mcpb) that Claude Desktop opens with an Install button. Its
+    settings there (the workspace, only look) reach recap as an argument and an environment variable."""
+    import zipfile
+
+    from recap import __version__, mcp_server
+
+    root = _workspace(synth_dir)
+    opened = []
+    monkeypatch.setattr(mcp_server, "open_file", lambda path: opened.append(path) or True)
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    res = run_cli("mcp", root, "--connect", "default")  # (default: Claude Desktop, as an extension)
+    assert res.exit_code == 0 and "press Install there" in res.output
+    (path,) = opened
+    assert path.name == "recap-for-claude-desktop.mcpb" and not list(
+        (tmp_path / "cfg").rglob("claude_desktop_config.json")
+    )
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        m = json.loads(z.read("manifest.json"))
+        script = z.read(m["server"]["entry_point"]).decode()
+        assert z.read("icon.png")[:4] == b"\x89PNG"
+    assert {"manifest.json", "icon.png", m["server"]["entry_point"]} == names
+    assert m["manifest_version"] == "0.3" and m["name"] == "recap" and m["version"] == __version__
+    assert m["author"]["name"] and m["description"] and m["server"]["type"] == "binary"
+    cfg = m["server"]["mcp_config"]
+    assert cfg["args"][-2:] == ["mcp", "${user_config.workspace}"] and "${__dirname}" not in json.dumps(cfg)
+    assert cfg["env"] == {"RECAP_MCP_READ_ONLY": "${user_config.read_only}"}
+    assert m["user_config"]["workspace"] == {
+        "type": "directory", "title": "Workspace", "required": False, "default": str(root.resolve()),
+        "description": m["user_config"]["workspace"]["description"],
+    }  # fmt: skip
+    assert m["user_config"]["read_only"]["type"] == "boolean" and m["user_config"]["read_only"]["default"] is False
+    assert cfg["command"] in script and "mcp" in script
+    # what Claude Desktop then starts: the command with the settings filled in. An empty workspace
+    # setting is no workspace; "true" for only look leaves out the changing tools.
+    from recap.ai.mcp_clients import MCPServerEntry, tools_of
+
+    def tools(workspace: str, only_look: str) -> list[str]:
+        args = [a.replace("${user_config.workspace}", workspace) for a in cfg["args"]]
+        entry = MCPServerEntry(command=cfg["command"], args=args, env={"RECAP_MCP_READ_ONLY": only_look})
+        return [n for n, _ in tools_of(entry, timeout=120)]
+
+    full = tools(str(root), "false")
+    assert "run_images" in full and "workspace_overview" in full
+    looking = tools("", "true")
+    assert "run_images" not in looking and "open_workspace" in looking
+    # nothing opens the file: said, with what to do, and the settings-file way named
+    monkeypatch.setattr(mcp_server, "open_file", lambda path: False)
+    res = run_cli("mcp", "--connect", "claude-desktop")
+    assert res.exit_code == 1 and "Nothing on this computer opens" in res.output and "--how settings" in res.output
+    assert run_cli("mcp", "--connect", "claude-desktop", "--how", "magic").exit_code == 1

@@ -719,6 +719,9 @@ class RecapWindow(QMainWindow):
         )
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
+        menu.addAction("Logs folder", self.open_logs).setToolTip(
+            "Open the folder of recap's log files (recap.log, the StarDist and Cellpose helpers' logs)"
+        )
         menu_btn.setMenu(menu)
         self.tools_menu = menu
         row.addWidget(menu_btn)
@@ -1038,6 +1041,16 @@ class RecapWindow(QMainWindow):
         messages.show(self._assistant)
         messages.bring_blocking_dialog_forward()  # (a question still waiting would grey it out)
         return self._assistant
+
+    def open_logs(self) -> None:
+        """The folder of recap's logs, in the file manager."""
+        from qtpy.QtCore import QUrl
+        from qtpy.QtGui import QDesktopServices
+
+        from recap.logs import log_dir
+
+        log_dir().mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir())))
 
     def show_connect(self):
         """Connect AI apps to recap, and other programs' tools to recap's assistant (recap.gui.connect)."""

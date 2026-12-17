@@ -22,7 +22,8 @@ installation offers both models, and the Settings tab chooses between them.
 Protocol: pickled frames on the worker's stdin / stdout, each a length (8 bytes) and the pickle. A
 request is {"op": ..., ...}; the worker answers {"progress": text} frames, then {"ok": result} or
 {"error": text, "traceback": text}. stdout is kept for the frames: everything printed (StarDist and
-TensorFlow print) goes to stderr, which is the log file recap_stardist_worker.log in the temp folder.
+TensorFlow print) goes to stderr, which is the log file recap_stardist_worker.log next to recap.log
+(recap.logs.log_dir).
 """
 
 from __future__ import annotations
@@ -33,7 +34,6 @@ import pickle
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -117,14 +117,18 @@ class Worker:
         self.python = python or sys.executable
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
-        self.log_path = Path(tempfile.gettempdir()) / (
-            LOG_NAME if family == "stardist" else f"recap_{family}_worker.log"
-        )
+        from recap.logs import log_dir
+
+        # next to recap.log (Menu > Logs folder), not in the temp folder, where nobody finds it
+        self.log_path = log_dir() / (LOG_NAME if family == "stardist" else f"recap_{family}_worker.log")
 
     def _start(self) -> subprocess.Popen:
         if self._proc is not None and self._proc.poll() is None:
             return self._proc
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.log_path.is_file() and self.log_path.stat().st_size > 2_000_000:  # (kept small)
+            self.log_path.write_bytes(self.log_path.read_bytes()[-200_000:])
         err = self.log_path.open("ab")
         env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         env.pop("GALLIUM_DRIVER", None)  # (the helper draws nothing)
@@ -154,11 +158,21 @@ class Worker:
                     break
             except (EOFError, OSError, pickle.UnpicklingError) as e:
                 self._kill()
-                raise WorkerError(f"{e} (details: {self.log_path}); it is started again on the next try") from e
+                raise WorkerError(
+                    f"{e}{self.last_lines()} (the whole log: {self.log_path}); it is started again on the next try"
+                ) from e
         if "error" in msg:
             log.debug("helper traceback:\n%s", msg.get("traceback"))
             raise WorkerError(msg["error"])
         return msg["ok"]
+
+    def last_lines(self, n: int = 6) -> str:
+        """The end of the helper's log, for an error message (what it printed before it stopped)."""
+        try:
+            lines = self.log_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-n:]
+        except OSError:
+            return ""
+        return (". Its last lines: " + " | ".join(ln.strip()[:200] for ln in lines if ln.strip())) if lines else ""
 
     def predict(self, img, model: str, scale: float, prob_thresh, nms_thresh):
         return self.call("predict", img=img, model=model, scale=scale, prob_thresh=prob_thresh,

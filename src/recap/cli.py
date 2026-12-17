@@ -1289,7 +1289,7 @@ app.add_typer(ai_app, name="ai", help="The assistant: chat about a workspace, si
 @app.command("mcp")
 def mcp_cmd(
     workspace: Annotated[
-        Path | None, typer.Argument(help="The workspace to serve (default: none; the AI app opens one).")
+        str | None, typer.Argument(help="The workspace to serve (default: none; the AI app opens one).")
     ] = None,
     read_only: Annotated[
         bool, typer.Option("--read-only", help="Leave out the tools that change settings or run images.")
@@ -1301,11 +1301,15 @@ def mcp_cmd(
     connect: Annotated[
         str | None,
         typer.Option(
-            "--connect", metavar="APP", help="Write recap into an AI app's settings: claude-desktop, opencode."
+            "--connect", metavar="APP", help="Add recap to an AI app: claude-desktop (or: default), opencode."
         ),
     ] = None,
+    how: Annotated[
+        str | None,
+        typer.Option("--how", help="For Claude Desktop: extension (default: its own Install window) or settings."),
+    ] = None,
     disconnect: Annotated[
-        str | None, typer.Option("--disconnect", metavar="APP", help="Take recap out of that app's settings.")
+        str | None, typer.Option("--disconnect", metavar="APP", help="Take recap out of that app's settings file.")
     ] = None,
     opencode_format: Annotated[
         str | None,
@@ -1317,7 +1321,7 @@ def mcp_cmd(
     """Let AI apps work with a workspace: recap as an MCP server (Claude Desktop, OpenCode, Claude Code...).
 
     \b
-    recap mcp --connect claude-desktop      Claude Desktop finds recap after its next start
+    recap mcp --connect default             Claude Desktop: its Install window opens; press Install
     recap mcp --connect opencode            OpenCode, with whichever model you use there
     recap mcp WORKSPACE --connect APP       ... and opens that workspace straight away
     recap mcp --config                      print the entries instead, to paste yourself
@@ -1326,36 +1330,62 @@ def mcp_cmd(
     before each tool call that changes something; your data policy (`recap ai policy`) decides
     whether image previews may be sent. Same tools as recap's own assistant, plus recap's skills as
     resources."""
+    import os
+
     from recap import mcp_server
 
-    if workspace is not None and not (Path(workspace) / "recap.yaml").is_file():
-        _fail(f"{workspace} is not a recap workspace (no recap.yaml): `recap init {workspace}` makes one")
+    root = Path(workspace) if workspace and workspace.strip() else None  # ("": an extension's empty setting)
+    if os.environ.get(mcp_server.READ_ONLY_ENV, "").strip().lower() in ("1", "true", "yes", "on"):
+        read_only = True
+    if root is not None and not (root / "recap.yaml").is_file():
+        _fail(f"{root} is not a recap workspace (no recap.yaml): `recap init {root}` makes one")
     if opencode_format not in (None, "v1", "v2"):
         _fail("--opencode-format is v1 or v2")
+    if how not in (None, "extension", "settings"):
+        _fail("--how is extension or settings")
+    if connect == "default":
+        connect = mcp_server.DEFAULT_CLIENT
     try:
         if disconnect:
             changed = mcp_server.disconnect(disconnect)
             name = mcp_server.CLIENTS[disconnect]
-            typer.echo("\n".join(f"recap taken out of {f}" for f in changed) or f"{name} did not have recap.")
+            typer.echo(
+                "\n".join(f"recap taken out of {f}" for f in changed) or f"{name}'s settings file did not have recap."
+            )
+            if disconnect == "claude-desktop":
+                typer.echo("Added as an extension? Remove it in Claude Desktop: Settings > Extensions > recap.")
+            return
+        if connect == "claude-desktop" and (how or "extension") == "extension":
+            path, opened = mcp_server.add_to_claude_desktop(root, read_only)
+            if opened:
+                typer.echo(f"Claude Desktop is opening recap's extension ({path}): press Install there.")
+                typer.echo(
+                    "Its settings (the workspace, Only look) are in Claude Desktop: Settings > Extensions > recap."
+                )
+            else:
+                typer.echo(f"Nothing on this computer opens {path}.")
+                typer.echo("With Claude Desktop installed: Settings > Extensions > Advanced settings > Install")
+                typer.echo("Extension..., and choose that file. Or: recap mcp --connect claude-desktop --how settings")
+                raise typer.Exit(1)
             return
         if connect:
-            files = mcp_server.connect(connect, workspace, read_only=read_only, fmt=opencode_format)
+            files = mcp_server.connect(connect, root, read_only=read_only, fmt=opencode_format)
             name = mcp_server.CLIENTS[connect]
             for f in files:
                 typer.echo(f"recap added to {f}")
             typer.echo(f"Quit {name} completely and start it again: recap's tools are then in its list.")
-            if not workspace:
+            if not root:
                 typer.echo('No workspace was named: ask it to open one ("open the recap workspace in D:/lab/exp1").')
             return
         if config:
             for client in mcp_server.CLIENTS:
                 fmt = opencode_format if client == "opencode" else None
-                typer.echo(mcp_server.client_text(client, workspace, read_only, fmt) + "\n")
-            typer.echo("Or let recap write it: recap mcp --connect claude-desktop   (or opencode)")
+                typer.echo(mcp_server.client_text(client, root, read_only, fmt) + "\n")
+            typer.echo("Or let recap do it: recap mcp --connect default   (Claude Desktop; or: opencode)")
             return
     except RecapError as e:
         _fail(str(e))
-    mcp_server.serve(workspace, read_only=read_only)
+    mcp_server.serve(root, read_only=read_only)
 
 
 @app.command("notebook")

@@ -672,15 +672,18 @@ overview, images, settings, nucleus and image statistics, modules and their anal
 settings and running images. recap's skill files are offered as resources (`recap://skills/...`).
 
 ```bash
-recap mcp WORKSPACE --connect claude-desktop   # writes recap into Claude Desktop's own settings; restart it
-recap mcp WORKSPACE --connect opencode         # the same for OpenCode (~/.config/opencode/opencode.json)
-recap mcp --disconnect claude-desktop          # takes it out again
+recap mcp WORKSPACE --connect default          # Claude Desktop: its Install window opens with recap; press Install
+recap mcp WORKSPACE --connect opencode         # OpenCode: recap adds itself to ~/.config/opencode/opencode.json
+recap mcp --connect claude-desktop --how settings   # Claude Desktop the other way: its settings file
 recap mcp WORKSPACE --config                   # prints every app's entry instead, to paste yourself
 claude mcp add recap -- recap mcp WORKSPACE --read-only   # e.g. Claude Code, read-only
 ```
 
-In the app: **Menu > Connect AI apps...** (or **Assistant > Connect...**). Connect keeps
-everything else in the app's settings file and keeps the file as it was as `<name>.before-recap`.
+In the app: **Menu > Connect AI apps...** (or **Assistant > Connect...**): one button per app,
+Claude Desktop first. For Claude Desktop recap writes a small extension file (`.mcpb`) and opens
+it; Claude Desktop installs it and keeps its settings (the workspace, only look) under Settings >
+Extensions. Where recap writes an app's settings file instead, it keeps everything else in it and
+the file as it was as `<name>.before-recap`. Nothing has to be merged or pasted by hand.
 The AI app starts recap on this computer and talks to it over stdio. recap has no HTTP server and
 does not listen on the network, so nothing else can reach a workspace through it.
 
@@ -801,8 +804,8 @@ and commands.
 - "ICP8+" means detectable replication compartments, not all infected cells.
 - The Cellpose method and Cellpose training have not been run on real data.
 - The VRC mask's rule (5.11) was set on one image and has not been judged by the lab.
-- Connecting to Claude Desktop and OpenCode was tested on their settings files and with an MCP
-  client, not with the apps themselves; the assistant's use of other MCP servers with a small
+- Connecting to Claude Desktop (its extension file, its settings file) and OpenCode was tested on
+  the files and with an MCP client, not with the apps themselves; the assistant's use of other MCP servers with a small
   stand-in server.
 - Windows and macOS are covered by the test suite in CI, not by a real-image run; the app and
   desktop icons were checked on Linux.

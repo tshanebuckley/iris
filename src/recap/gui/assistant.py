@@ -382,6 +382,22 @@ class AssistantWindow(QDialog):
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color: gray")
         lay.addWidget(self.status)
+        # no AI inside recap yet: the quickest way to one is Claude Desktop, which uses recap's tools
+        self.first = QWidget()
+        fl = QHBoxLayout(self.first)
+        fl.setContentsMargins(0, 0, 0, 0)
+        note = QLabel(
+            "<b>No AI is set up inside recap yet.</b> The quickest way: add recap to Claude Desktop and ask "
+            "there. Or set one up for this window (AI, Settings..., Sign in... above)."
+        )
+        note.setWordWrap(True)
+        fl.addWidget(note, 1)
+        self.first_btn = QPushButton("Use Claude Desktop")
+        self.first_btn.setObjectName("primary")
+        self.first_btn.setToolTip("Add recap to Claude Desktop in one step, and ask about your workspace there")
+        self.first_btn.clicked.connect(self.connect_apps)
+        fl.addWidget(self.first_btn)
+        lay.addWidget(self.first)
         split = QSplitter(Qt.Orientation.Vertical)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
@@ -450,6 +466,13 @@ class AssistantWindow(QDialog):
             bits.append("text only: recap runs the tools it asks for")
         self.status.setText(" · ".join(bits))
         self.sign_btn.setText("Set up the model..." if p.login == "model" else "Sign in...")
+        self.first.setVisible(self.needs_setup())
+
+    @staticmethod
+    def needs_setup() -> bool:
+        """Nothing answers in this window yet: the built-in model is chosen (recap's default) and is not
+        installed (the installers leave it out unless asked)."""
+        return config.load().provider == "local" and not _local_model_installed()
 
     def edit_settings(self) -> None:
         s = config.load()
