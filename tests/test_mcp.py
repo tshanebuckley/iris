@@ -191,7 +191,8 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     cmd = data["mcp"]["recap"]["command"]
     from recap.ai.mcp_clients import MCPServerEntry, tools_of
 
-    names = [n for n, _ in tools_of(MCPServerEntry(command=cmd[0], args=cmd[1:]), timeout=120)]
+    args = ["-m", "recap", *cmd[cmd.index("mcp") :]]  # (this Python as the launcher, not pixi run)
+    names = [n for n, _ in tools_of(MCPServerEntry(command=sys.executable, args=args), timeout=120)]
     assert "workspace_overview" in names and "run_images" in names
     # taken out again; a file with comments is left alone, with what to paste instead
     res = run_cli("mcp", "--disconnect", "opencode")
@@ -272,7 +273,8 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
 
     def tools(workspace: str, only_look: str) -> list[str]:
         args = [a.replace("${user_config.workspace}", workspace) for a in cfg["args"]]
-        entry = MCPServerEntry(command=cfg["command"], args=args, env={"RECAP_MCP_READ_ONLY": only_look})
+        args = ["-m", "recap", *args[args.index("mcp") :]]  # (this Python as the launcher, not pixi run)
+        entry = MCPServerEntry(command=sys.executable, args=args, env={"RECAP_MCP_READ_ONLY": only_look})
         return [n for n, _ in tools_of(entry, timeout=120)]
 
     full = tools(str(root), "false")

@@ -13,6 +13,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40   # (a run takes 7 to 9; a test that hangs must not hold a runner for six hours)
     steps:
       - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.3
@@ -29,6 +30,8 @@ jobs:
       - name: Tests
         env:
           PYTHONFAULTHANDLER: "1"   # a crash prints where in Python it happened
-        run: pixi run test -rs   # (-rs: say why each skipped test was skipped)
+        # -rs: say why each skipped test was skipped. faulthandler_timeout: a test that runs longer than
+        # five minutes prints where every thread is, so a hang names itself in the log
+        run: pixi run test -rs -o faulthandler_timeout=300
       - name: Command works
         run: pixi run recap --version

@@ -137,6 +137,9 @@ def _transport(entry: MCPServerEntry):
         env=entry.env or None,
         cwd=entry.cwd or None,
         log_file=server_log(),  # (what the server prints: a file, since the app has no terminal to show it)
+        # each use starts the server and ends it: fastmcp's default keeps the process alive after the
+        # connection closes, tied to an event loop that is gone by then (recap runs one loop per call)
+        keep_alive=False,
     )
 
 
