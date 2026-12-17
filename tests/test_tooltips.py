@@ -38,3 +38,22 @@ def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
         if d is not None and missing(d):
             found[name] = missing(d)
     assert found == {}, "\n".join(f"{k}: {x}" for k, v in found.items() for x in v)
+
+
+def test_a_tables_corner_button_has_a_tooltip_too():
+    """The button in a table's top-left corner (it selects everything): Qt makes it, so it has no text
+    to look a tooltip up by, and on a Mac it counts as a control of the window."""
+    from qtpy import QtWidgets
+
+    from recap.gui import tips
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    box = QtWidgets.QWidget()
+    box.app = app
+    table = QtWidgets.QTableWidget(2, 2, box)
+    corner = [
+        b for b in table.findChildren(QtWidgets.QAbstractButton) if b.metaObject().className() == "QTableCornerButton"
+    ]
+    assert len(corner) == 1 and not corner[0].toolTip()
+    tips.apply(box)
+    assert corner[0].toolTip() == "Select every cell of the table" and missing(box) == []

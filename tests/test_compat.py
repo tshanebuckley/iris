@@ -36,8 +36,13 @@ def test_a_workspace_counted_before_5_10_reads_as_before(synth_dir):
                          ("icp8_pos", "infected")):  # fmt: skip
             text = text.replace(new, was)
         p.write_text(text, encoding="utf-8")
-    (synth_dir / "recap-data" / "recap.db").unlink()  # the database is rebuilt from the files
-    ws = Workspace(synth_dir)
+    # the database is rebuilt from the files: in a copy of the folder without it (on Windows the file
+    # cannot be deleted here, the run above still holds it open)
+    import shutil
+
+    old = synth_dir.with_name(synth_dir.name + "_as_before")
+    shutil.copytree(synth_dir, old, ignore=shutil.ignore_patterns("recap.db*", "user-settings"))
+    ws = Workspace(old)
     ws.scan()
     assert {r["name"]: (r["n_nuclei"], r["n_icp8_pos"], r["state"]) for r in ws.status()} == before
     table = image_context(ws, sha).table

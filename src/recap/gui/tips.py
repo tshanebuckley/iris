@@ -175,6 +175,8 @@ def tip_for(w: QWidget) -> str:
     """The tooltip the tables give a control (not looking at what it has)."""
     owner = type(w.parentWidget()).__name__ if w.parentWidget() is not None else ""
     if isinstance(w, QAbstractButton):
+        if w.metaObject().className() == "QTableCornerButton":  # (a table's top-left corner)
+            return "Select every cell of the table"
         if w.text().isdigit():  # (the object finder's channel boxes: 0, 1, 2)
             return f"Use channel {w.text()} when finding objects"
         return _starts(BUTTONS, w.text())

@@ -144,6 +144,8 @@ analysis in a window of its own, open images side by side, and metadata per imag
   valid five minutes), 0.1.1 or later, installed from its GitHub release, with `bleak` (Bluetooth) and `segno` (the
   QR picture). `recap.phone_link` (`Link`, `read`, `apply`), `recap.gui.phone`. Checked against a
   phone in memory; **not yet tried over real Bluetooth with a real phone.**
+- **A table's corner button has a tooltip** (*Select every cell of the table*): on a Mac it was the one
+  control of five windows without one.
 - **Metadata in the Images table.** A sortable column per field (instead of one combined
   column), a filter by value (*moi = 1*) beside the state filter, and **grouping** by batch,
   state or any field: each group has a heading with its images, nuclei and % VRC+ of the method
