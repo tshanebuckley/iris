@@ -74,10 +74,13 @@ def test_run_applies_levels_and_marks_them(write_config, synth_dir):
     three = [x for i in (1, 2, 3) for x in ("-i", img(synth_dir, f"img{i}.tif"))]
     assert run_cli("run", synth_dir, *three).exit_code == 0
     s = _summary(runs(synth_dir)[-1])
-    # img1 has no settings of its own yet: it starts from the ones last saved in its staining batch
-    # (img2's), which come before what recap.yaml says for the batch
-    assert s.loc["img1.tif", "n_nuclei"] == _summary(plain_run).loc["img1.tif", "n_nuclei"]
-    assert Workspace(synth_dir).resolve(Workspace(synth_dir).sha_of(img(synth_dir, "img1.tif"))).own == "previous"
+    # img1 was run before it had settings of its own: it keeps what recap.yaml says for its batch
+    assert s.loc["img1.tif", "n_nuclei"] == 0  # the batch's min_area removes everything
+    ws3 = Workspace(synth_dir)
+    assert ws3.resolve(ws3.sha_of(img(synth_dir, "img1.tif"))).own == "defaults"
+    # an image never run starts from the settings last saved in the workspace (img2's): no min_area
+    never = ws3.resolve(ws3.sha_of(img(synth_dir, "img4.tif")))
+    assert never.own == "previous" and never.cfg.filters.min_area is None
     assert s.loc["img2.tif", "n_nuclei"] == _summary(plain_run).loc["img2.tif", "n_nuclei"]  # image undoes it
     assert s.loc["img1.tif", "settings"] == "workspace + batch:stain A"
     assert s.loc["img3.tif", "settings"] == "workspace"

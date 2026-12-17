@@ -1580,6 +1580,10 @@ class Workspace:
             mine = self.image_settings(sha, method)
             if mine is not None:
                 r.own, r.own_from = "image", "this image"
+            elif any(self.method_folder(sha, method).glob("*_labels.tif")):
+                # run before 5.14 (or in a run of many images): what recap.yaml, its batch and its own
+                # entry say, which is what it was run with; they become its own when it is run again
+                r.own, r.own_from = "defaults", "recap.yaml (as it was run)"
             else:
                 mine, r.own_from = self.starting_settings(sha, method)
                 r.own = "previous" if mine else "defaults"
