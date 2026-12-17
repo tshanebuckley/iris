@@ -87,3 +87,22 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "slow" in item.keywords:
             item.add_marker(skip)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """End the Qt side in order while the application still exists: let background work finish,
+    deliver what is queued, and free the windows the tests left behind. Without this the
+    interpreter frees them in whatever order it likes as it exits, after every test has passed,
+    and that can crash the process (seen once on Linux: exit code 139 after `289 passed`)."""
+    import gc
+
+    widgets = sys.modules.get("qtpy.QtWidgets")
+    app = widgets.QApplication.instance() if widgets is not None else None
+    if app is None:
+        return
+    from qtpy.QtCore import QThreadPool
+
+    QThreadPool.globalInstance().waitForDone(10_000)
+    for _ in range(3):
+        app.processEvents()
+        gc.collect()

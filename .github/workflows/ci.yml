@@ -27,6 +27,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: pixi run lint
       - name: Tests
+        env:
+          PYTHONFAULTHANDLER: "1"   # a crash prints where in Python it happened
         run: pixi run test
       - name: Command works
         run: pixi run recap --version
