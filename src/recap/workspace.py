@@ -842,13 +842,17 @@ class Workspace:
         vrc: dict | None = None,
         approve: bool = True,
         vrc_labels: np.ndarray | None = None,
+        under: np.ndarray | None = None,
+        marker: np.ndarray | None = None,
     ) -> Path:
         """Save a hand-edited mask as a new file (earlier versions are kept) and record it, with the
         person's ICP8 marks ({label: True for ICP8+, False for ICP8-}; unmarked nuclei: recap's call).
         approve=False saves a draft: kept and shown in the editor, but statistics, analyses and
         training go on using the last approved masks until it is approved (approve()).
         vrc_labels: the VRC mask that goes with it (each VRC under its nucleus's label), saved beside
-        it; a nucleus is then VRC+ exactly when it has pixels there. None: recap finds the VRCs."""
+        it; a nucleus is then VRC+ exactly when it has pixels there. None: recap finds the VRCs.
+        under: the parts of nuclei hidden beneath others (recap.overlap), saved beside it when there
+        are any. marker: the marker mask (e.g. Vimentin) as corrected, saved beside it."""
         from recap.corrected import clean_marks
 
         name = Path(self.image(sha)["image"]["name"]).stem
@@ -863,9 +867,18 @@ class Workspace:
         vrc_file = None
         if vrc_labels is not None:
             vrc_file = path.with_name(path.stem + "_vrc.tif")
-            keep = np.where(np.asarray(vrc_labels) == np.asarray(labels), vrc_labels, 0)  # (inside its own nucleus)
+            own = np.asarray(vrc_labels) == np.asarray(labels)  # (inside its own nucleus, on top or under)
+            if under is not None and np.size(under):
+                own |= (np.asarray(under) == np.asarray(vrc_labels)[None]).any(0) & (np.asarray(vrc_labels) > 0)
+            keep = np.where(own, vrc_labels, 0)
             tifffile.imwrite(vrc_file, np.asarray(keep).astype(np.uint16))
-        n = int(len(np.unique(labels)) - (1 if (labels == 0).any() else 0))
+        from recap import overlap
+        from recap.corrected import marker_file
+
+        overlap.save(path, np.asarray(labels), under)
+        if marker is not None:
+            tifffile.imwrite(marker_file(path), (np.asarray(marker) > 0).astype(np.uint8))
+        n = overlap.n_nuclei(np.asarray(labels), under)
         with self.session() as s:
             by = edited_by or default_counter_name()
             marks = {str(k): v for k, v in clean_marks(vrc, labels).items()} or None

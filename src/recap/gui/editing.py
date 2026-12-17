@@ -17,27 +17,96 @@ UNDO_STEPS = 30
 class OutlineEdit:
     """Corrections to a label image (one integer per nucleus, 0 = background)."""
 
-    def __init__(self, labels: np.ndarray, marks: dict[int, bool] | None = None, vrc: np.ndarray | None = None):
+    def __init__(
+        self,
+        labels: np.ndarray,
+        marks: dict[int, bool] | None = None,
+        vrc: np.ndarray | None = None,
+        under: np.ndarray | None = None,
+        marker: np.ndarray | None = None,
+    ):
+        from recap import overlap
+
         self.labels = np.asarray(labels).astype(np.int32, copy=True)
+        # nuclei may overlap: `labels` is the view from above (where two overlap, the smaller is on
+        # top), `under` the parts hidden beneath (recap.overlap). A nucleus is all pixels of its label.
+        self.under = overlap.tidy(self.labels, under)
+        self.allow_overlap = True  # Draw keeps what lies over other nuclei (False: fills background only)
+        # the marker mask (e.g. Vimentin; bool), or None when the image has no marker channel
+        self.marker = None if marker is None else np.asarray(marker).astype(bool, copy=True)
         self.marks: dict[int, bool] = dict(marks or {})  # a person's ICP8+ (True) / ICP8- (False) per nucleus
         # the VRC mask: each nucleus's VRCs (one to a few) under the nucleus's label, 0 elsewhere
         self.vrc = np.zeros(self.labels.shape, np.int32) if vrc is None else np.asarray(vrc).astype(np.int32, copy=True)
-        self._undo: list[tuple[np.ndarray, dict[int, bool], np.ndarray]] = []
+        self._undo: list[tuple] = []
         self.changed = False
 
+    def _state(self) -> tuple:
+        marker = None if self.marker is None else self.marker.copy()
+        return (self.labels.copy(), dict(self.marks), self.vrc.copy(), self.under.copy(), marker)
+
     def _push(self) -> None:
-        self._undo = [*self._undo[-(UNDO_STEPS - 1) :], (self.labels.copy(), dict(self.marks), self.vrc.copy())]
+        self._undo = [*self._undo[-(UNDO_STEPS - 1) :], self._state()]
         self.changed = True
 
     def undo(self) -> bool:
         if not self._undo:
             return False
-        self.labels, self.marks, self.vrc = self._undo.pop()
+        self.labels, self.marks, self.vrc, self.under, self.marker = self._undo.pop()
         return True
 
     def tidy_vrc(self) -> None:
-        """A VRC lies inside its own nucleus: after nuclei were changed, what no longer does is dropped."""
-        self.vrc[self.vrc != self.labels] = 0
+        """A VRC lies inside its own nucleus (on top or under another): after nuclei were changed,
+        what no longer does is dropped. The hidden parts are put in order too."""
+        from recap import overlap
+
+        self.under = overlap.tidy(self.labels, self.under)
+        own = self.vrc == self.labels
+        if len(self.under):
+            own |= (self.under == self.vrc[None]).any(0)
+        self.vrc[~own] = 0
+
+    def full(self, lab: int) -> np.ndarray:
+        """Every pixel of a nucleus, on top or under another."""
+        from recap import overlap
+
+        return overlap.full_mask(self.labels, self.under, lab)
+
+    def n_overlapping(self) -> int:
+        """Nuclei that share pixels with another."""
+        if not len(self.under):
+            return 0
+        shared = (self.under > 0).any(0)
+        return len(set(np.unique(self.labels[shared]).tolist()) | set(np.unique(self.under).tolist()) - {0})
+
+    def draw_marker(self, path: np.ndarray) -> bool:
+        """Add what a closed freehand outline encloses to the marker mask."""
+        inside = self._inside(path)
+        if inside is None or self.marker is None or (inside & ~self.marker).sum() == 0:
+            return False
+        self._push()
+        self.marker |= inside
+        return True
+
+    def erase_marker(self, path: np.ndarray) -> bool:
+        """Take what a closed freehand outline encloses out of the marker mask."""
+        inside = self._inside(path)
+        if inside is None or self.marker is None or not (inside & self.marker).any():
+            return False
+        self._push()
+        self.marker &= ~inside
+        return True
+
+    def delete_marker(self, y: float, x: float) -> bool:
+        """Take the connected piece of the marker mask at a point away."""
+        r, c = int(round(y)), int(round(x))
+        if self.marker is None or not (0 <= r < self.marker.shape[0] and 0 <= c < self.marker.shape[1]):
+            return False
+        if not self.marker[r, c]:
+            return False
+        self._push()
+        pieces = measure.label(self.marker)
+        self.marker[pieces == pieces[r, c]] = False
+        return True
 
     def n_vrc(self) -> int:
         """Nuclei that hold at least one VRC."""
@@ -116,33 +185,71 @@ class OutlineEdit:
         return 0
 
     def next_id(self) -> int:
-        return int(self.labels.max()) + 1
+        return int(max(self.labels.max(), self.under.max() if self.under.size else 0)) + 1
 
     @property
     def n_nuclei(self) -> int:
-        return int(len(np.unique(self.labels)) - (1 if (self.labels == 0).any() else 0))
+        from recap import overlap
 
-    def draw(self, path: np.ndarray) -> int | None:
-        """A new nucleus inside a closed freehand outline [(y, x), ...]. Only background is filled,
-        so neighbouring nuclei are not overwritten. Returns its label, or None if nothing was filled."""
-        path = np.asarray(path, float)
-        if len(path) < 3:
+        return overlap.n_nuclei(self.labels, self.under)
+
+    def draw(self, path: np.ndarray, sliver: float = 0.08) -> int | None:
+        """A new nucleus inside a closed freehand outline [(y, x), ...]: everything the outline
+        encloses, also where it crosses or lies inside another nucleus (the two then overlap, the
+        smaller on top). A crossing that is nowhere three pixels thick, or less than `sliver` of the
+        outline's area and 10 pixels, is a line drawn a little too far, not an overlap: those pixels
+        stay the neighbour's.
+        With allow_overlap off only background is filled. Returns the new label, or None if nothing
+        was filled."""
+        from recap import overlap
+
+        inside = self._inside(path)
+        if inside is None:
             return None
-        rr, cc = draw.polygon(path[:, 0], path[:, 1], self.labels.shape)
-        free = self.labels[rr, cc] == 0
-        if free.sum() < 3:
+        free = inside & (self.labels == 0)
+        over = {}
+        if self.allow_overlap:
+            hit, n = np.unique(self.labels[inside], return_counts=True)
+            least = max(10, sliver * int(inside.sum()))
+            over = {
+                int(v): int(k)
+                for v, k in zip(hit, n, strict=True)
+                # (at least three pixels thick somewhere: a line drawn one or two pixels too far is not an overlap)
+                if v and k >= least and ndi.binary_erosion(inside & (self.labels == v), np.ones((3, 3), bool)).any()
+            }
+        if free.sum() + sum(over.values()) < 3:
             return None
         self._push()
         new = self.next_id()
-        self.labels[rr[free], cc[free]] = new
+        size = int(free.sum() + sum(over.values()))
+        self.labels[free] = new
+        for lab in over:
+            shared = inside & (self.labels == lab)
+            if size <= int(self.full(lab).sum()):  # the smaller one on top
+                self.under = overlap.put_under(self.under, shared, lab)
+                self.labels[shared] = new
+            else:
+                self.under = overlap.put_under(self.under, shared, new)
+        self.under = overlap.tidy(self.labels, self.under)
         return new
 
     def delete_at(self, y: float, x: float) -> int | None:
+        """Delete the nucleus at a point (the one on top); what was hidden under it shows again."""
+        from recap import overlap
+
         lab = self.label_at(y, x)
         if not lab:
             return None
         self._push()
-        self.labels[self.labels == lab] = 0
+        gone = self.labels == lab
+        self.labels[gone] = 0
+        if len(self.under):
+            self.under[self.under == lab] = 0
+            for k in range(len(self.under)):  # the nuclei hidden under it come to the top
+                up = gone & (self.labels == 0) & (self.under[k] > 0)
+                self.labels[up] = self.under[k][up]
+                self.under[k][up] = 0
+            self.under = overlap.tidy(self.labels, self.under)
         return lab
 
     def split(self, line: np.ndarray, width: int = 1) -> list[int]:
@@ -161,7 +268,7 @@ class OutlineEdit:
             cut = ndi.binary_dilation(cut, morphology.disk(width))
         crossed = [int(v) for v in np.unique(self.labels[cut]) if v]
         new_ids: list[int] = []
-        before = self.labels.copy()
+        before = self._state()
         for lab in crossed:
             obj = (self.labels == lab) & ~cut
             pieces = measure.label(obj, connectivity=1)
@@ -177,10 +284,10 @@ class OutlineEdit:
                     self.labels[pieces == k] = nid
                     new_ids.append(nid)
         if new_ids:
-            self._undo = [*self._undo[-(UNDO_STEPS - 1) :], (before, dict(self.marks), self.vrc.copy())]
+            self._undo = [*self._undo[-(UNDO_STEPS - 1) :], before]
             self.changed = True
         else:
-            self.labels = before
+            self.labels = before[0]
         return new_ids
 
     def split_lasso(self, path: np.ndarray, min_px: int = 5) -> list[int]:
@@ -204,7 +311,9 @@ class OutlineEdit:
                 pushed = True
             nid = self.next_id()
             self.labels[part] = nid
-            self.vrc[part & (self.vrc == lab)] = nid
+            if len(self.under):
+                self.under[(self.under == lab) & inside[None]] = nid
+            self.vrc[inside & (self.vrc == lab)] = nid
             if lab in self.marks:
                 self.marks[nid] = self.marks[lab]
             new_ids.append(nid)
@@ -231,12 +340,16 @@ class OutlineEdit:
         # (only what hangs together with the pieces: no islands)
         parts = measure.label(fill)
         fill = np.isin(parts, np.unique(parts[union[pad]]))
+        from recap import overlap
+
         for lab in labs:
             if lab != keep:
                 self.vrc[self.vrc == lab] = keep
+                self.under[self.under == lab] = keep
                 self.marks.pop(lab, None)
         self.labels[union] = keep
         self.labels[pad][fill] = keep
+        self.under = overlap.tidy(self.labels, self.under)
         return keep
 
     def merge(self, a: int, b: int, gap: int = 6) -> bool:

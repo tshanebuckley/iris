@@ -306,6 +306,35 @@ None of these papers gives the numeric cut-offs recap uses; those are recap's ow
 and Tomer 2019 were read through an automatic account of their full text, so check an exact
 number against the paper before reusing it.
 
+### Overlapping nuclei
+
+`recap.overlap` · `segmentation.allow_overlap` · step 4, *may overlap*
+
+A mask is a label image (one nucleus per pixel: the one on top) plus, where nuclei overlap, the
+labels hidden beneath it (`<name>_under.tif`). A nucleus is one mask: all pixels of its label, on
+top or under. Overlaps come from drawing in step 4 and, with `segmentation.allow_overlap`, from
+StarDist, whose predicted shapes may overlap. A widefield image is a projection: where k nuclei
+lie over each other a pixel holds the sum of all of them. recap gives each nucleus 1/k of a shared
+pixel's DAPI and ICP8 (`dapi_*`, `icp8_*`, the ICP8+ call, the puncta) and keeps the undivided
+values in the `*_raw` columns; `overlap_area` is the shared part of a nucleus. An equal share is
+an assumption: the nuclei need not be equally bright. Compare the two sets of columns where it
+matters.
+
+### Marker mask and cell types
+
+`measure.find_marker_mask`, `measure.cell_type_columns` · `input.neuron_channel`, `measurement.marker_*`
+
+Masks are made in order, each from the ones before: the nuclei, then inside each nucleus its VRCs
+and puncta, and from the marker channel a marker mask that names each nucleus's cell type. The
+marker channel is scaled to its 1st to 99.8th percentile and smoothed (`marker_sigma`); pixels
+above `marker_level` (or Otsu's threshold when it is null) are the mask, pieces under
+`marker_min_area` are dropped. A nucleus is marker-positive when at least `marker_min_fraction`
+(0.3) of it and of a ring `neuron_ring_px` wide around it lies in the mask: a filament stain such
+as Vimentin surrounds the nucleus more than it covers it. With Vimentin, marker-positive nuclei
+are NPCs and the others neurons (`marker_positive`, `marker_negative`). The mask is a starting
+point, corrected in step 4; the defaults have not been checked against a person's call. The
+summary counts the stages for each cell type.
+
 ## 7. Quality checks
 
 `qc.image_qc`, `qc.batch_qc` · `qc:`

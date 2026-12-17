@@ -193,6 +193,13 @@ NOT_IN_HASH = (
     "measurement.puncta_sigma",
     "measurement.puncta_contrast",
     "measurement.early_min_puncta",
+    # ... and of the marker mask (5.13): it too is a starting point a person corrects
+    "measurement.marker_level",
+    "measurement.marker_sigma",
+    "measurement.marker_min_area",
+    "measurement.marker_min_fraction",
+    "measurement.marker_positive",
+    "measurement.marker_negative",
 )
 NEW_DEFAULTS = dict.fromkeys(NOT_IN_HASH)  # (the name other code knows them by)
 

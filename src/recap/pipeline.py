@@ -62,6 +62,15 @@ def stage_counts(table) -> dict:
         "puncta_early_median": v.get("puncta_early_median"),
         "vrc_mid_mean": v.get("vrc_mid_mean"),
         "icp8_mean_median": v.get("icp8_mean_median"),
+        "n_marker_pos": v.get("marker_pos"),
+        "n_marker_neg": v.get("marker_neg"),
+        "pct_marker_pos": v.get("pct_marker_pos"),
+        **{
+            f"n_marker_{sign}_{k}": v.get(f"marker_{sign}_{k}")
+            for sign in ("pos", "neg")
+            for k in ("free", "early", "mid", "late")
+        },
+        "n_overlapping": v.get("overlapping"),
     }
 
 
@@ -77,13 +86,15 @@ class Result:
     n_excluded: dict[str, int] = field(default_factory=dict)
     merges: list = field(default_factory=list)  # keep last of those built positionally
     vrc_labels: np.ndarray | None = None  # each nucleus's VRC under the nucleus's label (measure.find_vrcs)
+    under: np.ndarray | None = None  # the parts of nuclei hidden beneath others (recap.overlap); None: no overlap
+    marker_mask: np.ndarray | None = None  # where the marker channel is positive (measure.find_marker_mask)
 
 
 # Settings that change the first (expensive) stage; tuning reruns it only when one of these changes.
 MODEL_STAGE_SETTINGS = ("normalization",) + tuple(
     f"segmentation.{k}"
     for k in ("method", "diameter", "sigma", "threshold_method", "close_radius", "min_area", "h",
-              "stardist_model", "stardist_scale", "prob_thresh", "nms_thresh", "cellpose_model")
+              "stardist_model", "stardist_scale", "prob_thresh", "nms_thresh", "cellpose_model", "allow_overlap")
 )  # fmt: skip
 
 
@@ -96,6 +107,7 @@ class Stage1:
     comb: np.ndarray
     smoothed: np.ndarray
     raw: np.ndarray
+    under: np.ndarray | None = None  # the hidden parts of the raw segmentation's nuclei (recap.overlap)
 
 
 def segment_stage(cfg: PipelineConfig, dapi, vrc) -> Stage1:
@@ -107,7 +119,8 @@ def segment_stage(cfg: PipelineConfig, dapi, vrc) -> Stage1:
         raw = watershed_split(mask, seg)
     else:
         sm = filters.gaussian(comb, seg.sigma) if seg.sigma > 0 else comb
-        raw = model_labels(comb, seg)
+        raw, under = model_labels(comb, seg, with_under=True)
+        return Stage1(dapi_n, vrc_n, comb, sm, raw, under)
     return Stage1(dapi_n, vrc_n, comb, sm, raw)
 
 
@@ -117,7 +130,12 @@ def finish_stage(cfg: PipelineConfig, s1: Stage1, dapi, vrc, neuron=None) -> Res
     labels, n_small, merges = finish_labels(
         s1.raw, s1.smoothed, seg, s1.vrc_n, cfg.fragments, cfg.measurement.vrc_threshold
     )
-    res = measure_and_filter(cfg, labels, s1.comb, dapi, vrc, s1.dapi_n, s1.vrc_n, neuron, n_small)
+    under = None
+    if s1.under is not None and len(s1.under):
+        from recap import overlap
+
+        under = overlap.remap(s1.under, s1.raw, labels)  # (the nuclei as clean-up renumbered and merged them)
+    res = measure_and_filter(cfg, labels, s1.comb, dapi, vrc, s1.dapi_n, s1.vrc_n, neuron, n_small, under=under)
     res.merges = merges
     return res
 
@@ -141,9 +159,16 @@ def measure_and_filter(
     neuron=None,
     n_small: int = 0,
     filters_cfg: FilterConfig | None = None,
+    under=None,
 ) -> Result:
     f = filters_cfg or cfg.filters
-    table = measure_nuclei(labels, dapi, vrc, vrc_n, cfg.measurement, neuron)
+    table = measure_nuclei(labels, dapi, vrc, vrc_n, cfg.measurement, neuron, under)
+    marker = None
+    if neuron is not None:  # nuclei first, then what is asked of each nucleus: the marker mask names its cell type
+        from recap.measure import cell_type_columns, find_marker_mask
+
+        marker = find_marker_mask(neuron, cfg.measurement)
+        table = cell_type_columns(table, labels, marker, cfg.measurement, under)
     feats = object_features(labels, comb, exclusion_mask(labels.shape, cfg.input.exclude_regions), f.border_px)
     if not table.empty:
         table = table.merge(feats, on="label", how="left")
@@ -155,6 +180,12 @@ def measure_and_filter(
         excl = vrc_columns(excl, find_vrcs(excl_lab, vrc_n, cfg.measurement), cfg.measurement)
     res = Result(kept_lab, vrc_columns(kept, vrc_lab, cfg.measurement), dapi_n, vrc_n, n_small, excl_lab, excl, counts)
     res.vrc_labels = vrc_lab
+    res.marker_mask = marker
+    if under is not None and len(under):
+        from recap import overlap
+
+        kept_under = overlap.remap(under, labels, kept_lab)  # (what the filters dropped is gone from it too)
+        res.under = kept_under if len(kept_under) else None
     return res
 
 
@@ -179,6 +210,11 @@ SUMMARY_COLUMNS = (
         "puncta_early_median",
         "vrc_mid_mean",
         "icp8_mean_median",
+        "n_marker_pos",
+        "n_marker_neg",
+        "pct_marker_pos",
+        *(f"n_marker_{sign}_{k}" for sign in ("pos", "neg") for k in ("free", "early", "mid", "late")),
+        "n_overlapping",
         "n_nuclei_low",
         "n_nuclei_high",
         "n_icp8_pos_low",
@@ -391,6 +427,15 @@ def run_batch(
             if res.vrc_labels is not None:  # (a module's pipeline finds none: found when first needed)
                 tifffile.imwrite(f"{stem}_vrc.tif", res.vrc_labels.astype(np.uint16))
                 outputs["vrc"] = f"{stem}_vrc.tif"
+            if getattr(res, "under", None) is not None:  # nuclei that overlap: their hidden parts
+                from recap import overlap
+
+                saved = overlap.save(f"{stem}_labels.tif", res.labels, res.under)
+                if saved is not None:
+                    outputs["under"] = str(saved)
+            if getattr(res, "marker_mask", None) is not None:
+                tifffile.imwrite(f"{stem}_marker.tif", (np.asarray(res.marker_mask) > 0).astype(np.uint8))
+                outputs["marker"] = f"{stem}_marker.tif"
             if res.excluded_labels is not None and res.excluded_labels.any():
                 tifffile.imwrite(f"{stem}_excluded_labels.tif", res.excluded_labels.astype(np.uint16))
                 outputs["excluded_labels"] = f"{stem}_excluded_labels.tif"

@@ -34,6 +34,9 @@ class ImageView:
     icp8_pos: list[int] | None = None  # the mask's ICP8+ / ICP8- nuclei (None: not known, e.g. invalid settings)
     icp8_neg: list[int] | None = None
     vrc: np.ndarray | None = None  # the VRC mask that goes with labels (each VRC under its nucleus's label)
+    under: np.ndarray | None = None  # the parts of nuclei hidden beneath others (recap.overlap)
+    marker: np.ndarray | None = None  # the marker mask (e.g. Vimentin), bool
+    marker_name: str = "marker"  # what the marker stain is called
 
 
 def project_root() -> Path:
@@ -100,6 +103,20 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
             view.vrc = vrc_mask(ws, sha, img, cfg, drafts=True)
         except (RecapError, ValueError, OSError, IndexError):
             view.vrc = None
+        from recap.corrected import mask_extras
+
+        try:
+            view.under, view.marker = mask_extras(ws, sha, img, cfg)
+        except (RecapError, ValueError, OSError, IndexError):
+            view.under, view.marker = None, None
+        for extra in ("under", "marker"):  # (of another size: not this mask's)
+            a = getattr(view, extra)
+            if a is not None and a.shape[-2:] != view.labels.shape:
+                setattr(view, extra, None)
+        n = cfg.input.neuron_channel
+        view.marker_name = (
+            next((k for k, c in cfg.input.stains.items() if c == n), "marker") if n is not None else "marker"
+        )
     return view
 
 

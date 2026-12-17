@@ -200,25 +200,53 @@ def stardist_model(name: str):
     return _MODELS[key]
 
 
-def stardist_labels(comb, seg: SegmentationConfig) -> np.ndarray:
+def stardist_labels(comb, seg: SegmentationConfig, with_under: bool = False):
+    """StarDist's label image. with_under: (labels, under), under being the parts of its shapes that
+    lie beneath another nucleus (recap.overlap) when segmentation.allow_overlap is on, else None.
+    StarDist predicts a whole star-convex shape per nucleus and shapes may overlap; its label image
+    gives each pixel to one of them only."""
     from recap.stardist_worker import worker
 
+    overlap_on = bool(with_under and seg.allow_overlap)
     remote = worker()
     if remote is not None:  # the app: StarDist runs in its helper process (recap.stardist_worker)
         found = model_path(seg.stardist_model)
-        return remote.predict(np.asarray(comb), str(found) if found else seg.stardist_model,
-                              seg.stardist_scale, seg.prob_thresh, seg.nms_thresh)  # fmt: skip
+        extra = {"overlap": True} if overlap_on else {}
+        out = np.asarray(remote.predict(np.asarray(comb), str(found) if found else seg.stardist_model,
+                                        seg.stardist_scale, seg.prob_thresh, seg.nms_thresh, **extra))  # fmt: skip
+        lab, under = (out[0], out[1:]) if out.ndim == 3 else (out, None)
+        return (lab, under if overlap_on else None) if with_under else lab
     from csbdeep.utils import normalize as csb_normalize
 
     model = stardist_model(seg.stardist_model)
-    lab, _ = model.predict_instances(
+    lab, details = model.predict_instances(
         csb_normalize(comb, 1, 99.8), scale=seg.stardist_scale, prob_thresh=seg.prob_thresh, nms_thresh=seg.nms_thresh
     )
-    return lab.astype(np.int32)
+    lab = lab.astype(np.int32)
+    if not with_under:
+        return lab
+    return lab, (stardist_under(lab, details) if overlap_on else None)
 
 
-def model_labels(comb, seg: SegmentationConfig) -> np.ndarray:
-    return stardist_labels(comb, seg) if seg.method == "stardist" else cellpose_labels(comb, seg)
+def stardist_under(lab: np.ndarray, details: dict) -> np.ndarray:
+    """The hidden parts of StarDist's shapes (recap.overlap.from_shapes): details["coord"] holds
+    each nucleus's polygon (rows, columns), in the order of the labels 1, 2, ..."""
+    from skimage import draw
+
+    from recap import overlap
+
+    shapes = {}
+    for i, c in enumerate(np.asarray(details.get("coord", []))):
+        shapes[i + 1] = draw.polygon(c[0], c[1], lab.shape)
+    return overlap.from_shapes(lab, shapes)
+
+
+def model_labels(comb, seg: SegmentationConfig, with_under: bool = False):
+    """The model's label image; with_under: (labels, hidden parts or None), see stardist_labels."""
+    if seg.method == "stardist":
+        return stardist_labels(comb, seg, with_under)
+    lab = cellpose_labels(comb, seg)
+    return (lab, None) if with_under else lab
 
 
 def split_small(labels: np.ndarray, min_area: int) -> tuple[np.ndarray, int]:

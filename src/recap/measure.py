@@ -166,7 +166,45 @@ def with_stage(table: pd.DataFrame | None, meas: MeasurementConfig | None = None
     return table.assign(stage=stages)
 
 
-def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None) -> pd.DataFrame:
+def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None, under=None) -> pd.DataFrame:
+    """The per-nucleus table of a mask. under: the parts of nuclei hidden beneath others
+    (recap.overlap), if nuclei overlap. Where k nuclei are projected onto a pixel its signal is the
+    sum of all of them: each nucleus is given 1/k of it (`dapi_*`, `icp8_*`, the ICP8+ call and the
+    puncta use that), and the undivided sums are kept in `*_raw`. A nucleus with a hidden part is
+    measured over its whole mask."""
+    from recap import overlap
+
+    labels = np.asarray(labels).astype(np.int32)
+    under = overlap.as_under(under, labels.shape)
+    if not len(under):
+        return _measure(labels, dapi, vrc, vrc_n, meas, neuron)
+    cov = np.maximum(overlap.coverage(labels, under), 1)
+    table = _measure(labels, dapi, vrc, vrc_n, meas, neuron, cov)
+    rows = []
+    pad = meas.neuron_ring_px + 2
+    for lab in overlap.hidden_labels(under):  # their whole mask, one at a time (in a window around it)
+        full = overlap.full_mask(labels, under, lab)
+        ys, xs = np.nonzero(full)
+        sl = (
+            slice(max(ys.min() - pad, 0), ys.max() + pad + 1),
+            slice(max(xs.min() - pad, 0), xs.max() + pad + 1),
+        )
+        one = np.where(full[sl], lab, 0).astype(np.int32)
+        row = _measure(one, dapi[sl], vrc[sl], vrc_n[sl], meas, None if neuron is None else neuron[sl], cov[sl])
+        row[["y", "x"]] += (sl[0].start, sl[1].start)
+        rows.append(row)
+    if rows:
+        redone = pd.concat(rows, ignore_index=True)
+        table = pd.concat([table[~table["label"].isin(redone["label"])], redone], ignore_index=True)
+        table = table.sort_values("label", ignore_index=True)
+    return table
+
+
+def _measure(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None, cov=None) -> pd.DataFrame:
+    """measure_nuclei for one label image; cov: how many nuclei are projected onto each pixel (None: one)."""
+    raw_dapi, raw_vrc = dapi, vrc
+    if cov is not None:
+        dapi, vrc, vrc_n = dapi / cov, vrc / cov, vrc_n / cov
     ring_means: dict[int, float] = {}
     if neuron is not None:
         ring = expand_labels(labels, meas.neuron_ring_px)
@@ -197,6 +235,11 @@ def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=Non
             dapi_mean=float(d.mean()),
             icp8_integrated=float(v.sum()),
             icp8_mean=float(v.mean()),
+            dapi_integrated_raw=float(raw_dapi[sl][m].sum()),
+            dapi_mean_raw=float(raw_dapi[sl][m].mean()),
+            icp8_integrated_raw=float(raw_vrc[sl][m].sum()),
+            icp8_mean_raw=float(raw_vrc[sl][m].mean()),
+            overlap_area=int((cov[sl][m] > 1).sum()) if cov is not None else 0,
             icp8_area_fraction=vrc_frac,
             icp8_puncta=n_puncta,
             dapi_rim_ratio=rim_ratio,
@@ -208,6 +251,52 @@ def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=Non
             row["neuron_ring_mean"] = float(ring_means.get(r.label, np.nan))
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def find_marker_mask(marker: np.ndarray, meas: MeasurementConfig) -> np.ndarray:
+    """The marker mask (bool): where the marker channel (e.g. Vimentin) is positive. The channel is
+    scaled to its 1st..99.8th percentile and smoothed (marker_sigma); a pixel is positive above
+    marker_level, or, with marker_level null, above Otsu's threshold of the image. Pieces smaller
+    than marker_min_area are dropped."""
+    m = np.asarray(marker, float)
+    lo, hi = np.percentile(m, (1, 99.8))
+    m = np.clip((m - lo) / (hi - lo), 0, 1) if hi > lo else np.zeros(m.shape)
+    if meas.marker_sigma > 0:
+        m = filters.gaussian(m, meas.marker_sigma, preserve_range=True)
+    if meas.marker_level is not None:
+        level = float(meas.marker_level)
+    else:
+        level = float(filters.threshold_otsu(m)) if m.max() > m.min() else 1.0
+    return drop_small(measure.label(m > level), meas.marker_min_area) > 0
+
+
+def cell_type_columns(table: pd.DataFrame, labels, marker_mask, meas: MeasurementConfig, under=None) -> pd.DataFrame:
+    """A per-nucleus table with what a marker mask says: `marker_fraction` (the share of the nucleus
+    and of a ring neuron_ring_px wide around it that lies in the mask; a filament stain such as
+    Vimentin surrounds the nucleus more than it covers it), `marker_pos` (at least
+    marker_min_fraction) and `cell_type` (marker_positive / marker_negative, e.g. NPC / neuron)."""
+    if marker_mask is None or "label" not in table.columns:
+        return table
+    from recap import overlap
+
+    labels = np.asarray(labels).astype(np.int32)
+    mask = np.asarray(marker_mask) > 0
+    if mask.shape != labels.shape:
+        return table
+    zone = expand_labels(labels, meas.neuron_ring_px)
+    labs = table["label"].astype(int).to_numpy()
+    frac = np.asarray(ndi.mean(mask.astype(float), zone, labs), float) if len(labs) else np.array([])
+    for lab in overlap.hidden_labels(under):  # (a nucleus partly under another: its whole mask and its ring)
+        full = overlap.full_mask(labels, under, lab)
+        around = ndi.binary_dilation(full, iterations=meas.neuron_ring_px)
+        frac[labs == lab] = float(mask[around].mean())
+    frac = np.nan_to_num(frac)
+    pos = frac >= meas.marker_min_fraction
+    return table.assign(
+        marker_fraction=np.round(frac, 4),
+        marker_pos=pos,
+        cell_type=np.where(pos, meas.marker_positive, meas.marker_negative),
+    )
 
 
 def object_features(labels: np.ndarray, comb: np.ndarray, excluded: np.ndarray, border_px: int) -> pd.DataFrame:

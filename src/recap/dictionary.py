@@ -55,7 +55,33 @@ NUCLEI: dict[str, Col] = {
         "(measurement.puncta_sigma), measurement.puncta_contrast or more above their surroundings. Counted only.",
         "count",
     ),
-    "icp8_mean": Col("ICP8 intensity", "Mean raw ICP8 over the nucleus's pixels.", "intensity"),
+    "icp8_mean": Col(
+        "ICP8 intensity",
+        "Mean ICP8 over the nucleus's pixels; where nuclei overlap, each gets an equal share of the signal there.",
+        "intensity",
+    ),
+    "dapi_integrated_raw": Col(
+        "DAPI sum, undivided", "Sum of DAPI in the nucleus, overlaps counted in full.", "intensity"
+    ),
+    "dapi_mean_raw": Col("DAPI mean, undivided", "Mean DAPI in the nucleus, overlaps counted in full.", "intensity"),
+    "icp8_integrated_raw": Col(
+        "ICP8 sum, undivided", "Sum of ICP8 in the nucleus, overlaps counted in full.", "intensity"
+    ),
+    "icp8_mean_raw": Col("ICP8 mean, undivided", "Mean ICP8 in the nucleus, overlaps counted in full.", "intensity"),
+    "overlap_area": Col("overlap area", "Pixels of the nucleus that it shares with another nucleus (0: none).", "px2"),
+    "marker_fraction": Col(
+        "marker share",
+        "Share of the nucleus and of a ring measurement.neuron_ring_px wide around it that lies in the marker mask.",
+        "fraction",
+    ),
+    "marker_pos": Col(
+        "marker-positive", "True if marker_fraction is at least measurement.marker_min_fraction (Vimentin: an NPC)."
+    ),
+    "cell_type": Col(
+        "cell type",
+        "measurement.marker_positive for a marker-positive nucleus (default NPC), else measurement.marker_negative "
+        "(default neuron).",
+    ),
     "dapi_rim_ratio": Col(
         "DAPI rim / core",
         "Mean DAPI in the nucleus's outer band over mean DAPI in its core: above 1 when chromatin is pushed to "
@@ -123,6 +149,15 @@ SUMMARY: dict[str, Col] = {
     "puncta_early_median": Col("puncta per early nucleus", "Median ICP8 puncta in an early nucleus.", "count"),
     "vrc_mid_mean": Col("VRCs per mid nucleus", "Mean number of VRCs in a mid nucleus.", "count"),
     "icp8_mean_median": Col("ICP8 intensity per nucleus", "Median over nuclei of mean raw ICP8.", "intensity"),
+    "n_marker_pos": Col("marker-positive nuclei", "Nuclei in the marker mask (Vimentin: NPCs).", "count"),
+    "n_marker_neg": Col("marker-negative nuclei", "Nuclei outside the marker mask (Vimentin: neurons).", "count"),
+    "pct_marker_pos": Col("% marker-positive", "Marker-positive nuclei as a percentage of all nuclei.", "%"),
+    **{
+        f"n_marker_{sign}_{k}": Col(f"marker-{word}, {name}", f"Marker-{word} nuclei that are {name}.", "count")
+        for sign, word in (("pos", "positive"), ("neg", "negative"))
+        for k, name in (("free", "ICP8 free"), ("early", "early"), ("mid", "mid"), ("late", "late"))
+    },
+    "n_overlapping": Col("overlapping nuclei", "Nuclei that share pixels with another nucleus.", "count"),
     "n_nuclei_low": Col("nuclei, low", "The lowest nuclei count " + _RANGE, "count"),
     "n_nuclei_high": Col("nuclei, high", "The highest nuclei count " + _RANGE, "count"),
     "n_icp8_pos_low": Col("ICP8+, low", "The lowest ICP8+ count " + _RANGE, "count"),

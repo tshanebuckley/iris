@@ -1,5 +1,31 @@
 # Changelog
 
+## 5.13.0 — 2026-12-17
+Masks built from masks: nuclei first, then what is asked of each nucleus.
+
+- **Nuclei may overlap.** In step 4, Draw keeps what lies over or inside another nucleus: the two
+  overlap and each stays one whole mask (the smaller one on top, so a nucleus inside another can be
+  seen and clicked). A line drawn one or two pixels too far is not an overlap. The **may overlap**
+  box next to the nucleus tools turns this off (Draw then fills empty space only, as before).
+- **Signal in an overlap is shared.** Where k nuclei are projected onto a pixel, each gets 1/k of
+  its DAPI and ICP8; the ICP8+ call and the puncta use the shared values. The undivided values are
+  kept: `dapi_integrated_raw`, `dapi_mean_raw`, `icp8_integrated_raw`, `icp8_mean_raw`, and
+  `overlap_area` says how much of a nucleus is shared. `area` is the whole nucleus.
+- **StarDist can keep overlapping shapes**: step 3, *StarDist: nuclei may overlap*
+  (`segmentation.allow_overlap`, off by default). Cellpose and the classical method cannot overlap.
+- **Marker mask and cell types.** With a marker channel (e.g. Vimentin), recap makes a marker mask
+  by threshold (Otsu, or `measurement.marker_level`) and calls a nucleus marker-positive when at
+  least `measurement.marker_min_fraction` of it and the ring around it lies in the mask. New
+  columns `marker_fraction`, `marker_pos`, `cell_type` (default names NPC / neuron:
+  `measurement.marker_positive` / `marker_negative`). The mask is corrected in step 4 (Add, Erase,
+  Delete) and saved with the corrected masks. Step 5 and the summary count the **stages per cell
+  type**.
+- The hidden parts of overlapping nuclei are saved beside a mask as `<name>_under.tif`, the marker
+  mask as `<name>_marker.tif`. A mask file alone is still a valid mask (the view from above), so
+  modules, training and older recap read it as before.
+- Limits: a VRC in an overlap belongs to the nucleus on top; the automatic VRC mask looks at the
+  visible part of a nucleus only. Split and Merge work on the visible parts.
+
 ## 5.12.0 — 2026-12-17
 Stages of infection, and the masks and tools of step 4 put right.
 

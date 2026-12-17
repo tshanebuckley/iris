@@ -31,7 +31,9 @@ def test_outline_edit_draw_delete_split_merge_undo():
     circle = [(50 + 6 * np.sin(t), 10 + 6 * np.cos(t)) for t in np.linspace(0, 2 * np.pi, 24)]
     new = e.draw(np.array(circle))
     assert new == 5 and (e.labels == 5).sum() > 80 and e.n_nuclei == 5
+    e.allow_overlap = False  # (Draw fills empty space only)
     assert e.draw(np.array([(6, 6), (6, 18), (18, 18), (18, 6)])) is None  # only inside nucleus 1: nothing free
+    e.allow_overlap = True
     assert e.delete_at(10, 10) == 1 and e.n_nuclei == 4 and not (e.labels == 1).any()
     pieces = e.split(np.array([(25, 40), (45, 40)]))
     assert len(pieces) == 1 and e.n_nuclei == 5
@@ -610,3 +612,57 @@ def test_masks_lie_over_the_image_the_lasso_shows_and_arrow_keys_move_it(win):
     w.pan_by_key(Qt.Key.Key_Right, fast=True)
     assert cam.center[-1] - c0[-1] > 5 * step and not w.pan_by_key(Qt.Key.Key_A)
     w.view.lock.setChecked(False)
+
+
+def test_nuclei_may_overlap_each_one_whole_and_the_overlap_is_shared():
+    """A nucleus can be drawn inside or across another. Each stays one whole mask; in the overlap
+    the signal is divided by the number of nuclei there, and the undivided values are kept."""
+    from recap import overlap
+    from recap.config import MeasurementConfig
+    from recap.measure import measure_nuclei
+
+    box = lambda y0, x0, y1, x1: np.array([(y0, x0), (y0, x1), (y1, x1), (y1, x0)], float)  # noqa: E731
+    lab = np.zeros((60, 80), np.int32)
+    lab[10:40, 10:50] = 1  # 1200 px
+    e = OutlineEdit(lab)
+    inner = e.draw(box(15, 15, 25, 25))  # inside nucleus 1: on top, nucleus 1 whole beneath it
+    assert inner == 2 and e.n_nuclei == 2 and e.label_at(20, 20) == 2
+    assert e.full(1).sum() == 1200 and e.full(2).sum() == 121 and len(e.under) == 1
+    across = e.draw(box(30, 40, 55, 70))  # across its corner
+    assert e.full(across).sum() == 26 * 31 and e.full(1).sum() == 1200 and e.n_overlapping() == 3
+    touch = e.draw(box(38, 10, 47, 30))  # two rows too far: a sliver, not an overlap
+    assert (e.labels == touch).sum() == e.full(touch).sum() < 10 * 21 and e.full(1).sum() == 1200
+    cov = overlap.coverage(e.labels, e.under)
+    assert cov.max() == 2 and (cov == 2).sum() == 121 + 10 * 10
+    dapi = np.zeros(lab.shape)
+    for k in (1, inner, across, touch):
+        dapi += 100.0 * e.full(k)  # each nucleus adds 100: 200 where two are projected onto a pixel
+    t = measure_nuclei(e.labels, dapi, dapi, dapi / 400, MeasurementConfig(), under=e.under).set_index("label")
+    assert t.area.to_dict() == {1: 1200, inner: 121, across: 806, touch: int(e.full(touch).sum())}
+    assert np.allclose(t.dapi_mean, 100) and np.allclose(t.dapi_integrated, 100 * t.area)  # shared in the overlap
+    assert t.dapi_mean_raw[inner] == 200 and t.dapi_mean_raw[1] > 100 and t.dapi_mean_raw[touch] == 100
+    assert t.overlap_area.to_dict() == {1: 221, inner: 121, across: 100, touch: 0}
+    assert t.icp8_integrated_raw[1] == t.dapi_integrated_raw[1] == 100 * 1200 + 100 * 221
+    # saved beside the mask and read back; a mask without overlap has no such file
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "m.tif"
+        assert overlap.save(f, e.labels, e.under) == overlap.sidecar(f) and overlap.sidecar(f).name == "m_under.tif"
+        assert np.array_equal(overlap.load(f, lab.shape), e.under) and overlap.load(Path(d) / "other.tif") is None
+        assert overlap.save(Path(d) / "flat.tif", lab, None) is None
+    # deleting the one on top brings what was under it back; undo restores everything
+    assert e.delete_at(20, 20) == inner and e.label_at(20, 20) == 1 and e.n_nuclei == 3
+    while e.undo():
+        pass
+    assert np.array_equal(e.labels, lab) and len(e.under) == 0
+    # renumbering and dropping nuclei (clean-up, filters) carries the hidden parts along
+    raw = np.zeros((20, 40), np.int32)
+    raw[2:18, 2:20], raw[2:18, 20:38] = 5, 9
+    under = overlap.from_shapes(raw, {5: np.nonzero(np.pad(np.ones((16, 22), bool), ((2, 2), (2, 16))))})
+    assert (under == 5).sum() == 16 * 4
+    after = np.where(raw == 5, 1, np.where(raw == 9, 2, 0))
+    assert (overlap.remap(under, raw, after) == 1).sum() == 64
+    assert len(overlap.remap(under, raw, np.where(raw == 9, 1, 0))) == 0  # nucleus 5 was dropped
+    assert len(overlap.remap(under, raw, np.where(raw == 5, 1, 0))) == 0  # nothing hides under background

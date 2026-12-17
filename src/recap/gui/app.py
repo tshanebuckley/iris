@@ -30,6 +30,9 @@ NO_OPENGL = (
 # Masks lie over the stains and over each other without hiding them: napari's default blending for
 # labels tests depth, and all layers of a flat image have the same depth (gui.window.over_the_image).
 OVER = {"blending": "translucent_no_depth"}
+MARKER_LAYER = "marker mask"  # where the marker stain (e.g. Vimentin) is positive
+MARKER_COLOUR = "gold"
+UNDER_PREFIX = "overlap "  # + 1, 2, ...: the parts of nuclei hidden beneath other nuclei (recap.overlap)
 
 
 def add_layers(viewer, view: ImageView) -> None:
@@ -45,6 +48,12 @@ def add_layers(viewer, view: ImageView) -> None:
             viewer.add_labels(view.excluded, name="excluded nuclei", opacity=0.5, visible=False, **OVER), EXCLUDED
         )
     if view.labels is not None:
+        if view.marker is not None and view.marker.shape == view.labels.shape:
+            # the marker mask (e.g. Vimentin): nuclei in it are marker-positive; hidden until asked for
+            m = viewer.add_labels(view.marker.astype(np.int32), name=MARKER_LAYER, opacity=1.0, visible=False, **OVER)
+            m.contour = 2
+            m.metadata["stain"] = view.marker_name
+            one_colour(m, MARKER_COLOUR)
         if view.vrc is not None and view.vrc.shape == view.labels.shape:
             from recap.gui.channelview import one_colour
 
@@ -55,6 +64,11 @@ def add_layers(viewer, view: ImageView) -> None:
         layer.contour = 2  # outlines, so the nuclei underneath stay visible
         if view.icp8_pos is not None:
             colour_by_class(layer, view.icp8_pos, view.icp8_neg)  # ICP8+ magenta, ICP8- cyan
+        for k, plane in enumerate(view.under if view.under is not None else ()):
+            # nuclei that overlap: the parts hidden beneath others, drawn like the nuclei themselves
+            u = viewer.add_labels(plane, name=f"{UNDER_PREFIX}{k + 1}", opacity=0.5, **OVER)
+            u.contour = 2
+            u.colormap = layer.colormap
         viewer.layers.selection.active = layer
 
 

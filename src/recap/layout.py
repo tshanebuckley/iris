@@ -48,6 +48,8 @@ PREVIOUS = "previous"  # in an image's folder: the outputs of the run before the
 PREVIOUS_RUNS = "previous_runs"  # in an image's folder: <date_time>.zip of each earlier run
 OUTPUT_SUFFIXES = (
     "_labels.tif",
+    "_labels_under.tif",
+    "_marker.tif",
     "_vrc.tif",
     "_excluded_labels.tif",
     "_nuclei.csv",

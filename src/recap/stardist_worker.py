@@ -230,9 +230,11 @@ class Worker:
             return ""
         return (". Its last lines: " + " | ".join(ln.strip()[:200] for ln in lines if ln.strip())) if lines else ""
 
-    def predict(self, img, model: str, scale: float, prob_thresh, nms_thresh):
+    def predict(self, img, model: str, scale: float, prob_thresh, nms_thresh, overlap: bool = False):
+        """The label image; overlap: a stack, the label image first and under it the hidden parts of
+        the shapes (recap.overlap), planes of labels."""
         return self.call("predict", img=img, model=model, scale=scale, prob_thresh=prob_thresh,
-                         nms_thresh=nms_thresh)  # fmt: skip
+                         nms_thresh=nms_thresh, overlap=overlap)  # fmt: skip
 
     def _kill(self) -> None:
         if self._proc is not None:
@@ -338,11 +340,16 @@ def _predict(req: dict) -> Any:
 
     model = stardist_model(req["model"])
     _say("segmenting")
-    lab, _ = model.predict_instances(normalize(req["img"], 1, 99.8), scale=req["scale"],
-                                     prob_thresh=req["prob_thresh"], nms_thresh=req["nms_thresh"])  # fmt: skip
+    lab, details = model.predict_instances(normalize(req["img"], 1, 99.8), scale=req["scale"],
+                                           prob_thresh=req["prob_thresh"], nms_thresh=req["nms_thresh"])  # fmt: skip
     import numpy as np
 
-    return lab.astype(np.int32)
+    lab = lab.astype(np.int32)
+    if req.get("overlap"):
+        from recap.segment import stardist_under
+
+        return np.concatenate([lab[None], stardist_under(lab, details)])
+    return lab
 
 
 def _versions() -> dict:

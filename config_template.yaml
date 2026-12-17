@@ -27,6 +27,7 @@ segmentation:
   stardist_scale: 1.0     # <1 if nuclei are larger than ~25 px across
   prob_thresh: null       # null = model default
   nms_thresh: null        # null = model default
+  allow_overlap: false    # StarDist: keep each nucleus's whole shape where nuclei overlap
 
 measurement:
   vrc_threshold: 0.3
@@ -42,6 +43,12 @@ measurement:
   puncta_contrast: 0.06   # a punctum stands at least this much (normalised ICP8) above its surroundings
   early_min_puncta: 5     # a nucleus with at least this many puncta is ICP8+ (early stage)
   neuron_ring_px: 6
+  marker_level: null      # marker mask (input.neuron_channel): scaled marker above this is positive; null = Otsu
+  marker_sigma: 1.0       # px; smoothing before thresholding
+  marker_min_area: 50     # px; smaller pieces of the marker mask are dropped
+  marker_min_fraction: 0.3  # a nucleus is marker-positive when this share of it and its ring is in the mask
+  marker_positive: NPC    # what marker-positive nuclei are called (Vimentin: NPC) ...
+  marker_negative: neuron # ... and the others
   min_fragment_area: 10
 
 fragments:                # thresholds for segmentation.fragment_merge

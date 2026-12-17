@@ -29,6 +29,15 @@ MEASURES = (  # (key, label, what it is)
     ("vrc_mid_mean", "VRCs per mid nucleus, mean", "Separate VRCs in a nucleus of the mid stage."),
     ("icp8_mean_median", "ICP8 intensity per nucleus, median", "Median over nuclei of the mean raw ICP8 in a nucleus."),
     ("icp8_mean_median_pos", "... in ICP8+ nuclei", "The same, over the ICP8+ nuclei only."),
+    ("marker_pos", "marker-positive nuclei", "Nuclei in the marker mask (with Vimentin: NPCs)."),
+    ("marker_neg", "marker-negative nuclei", "Nuclei outside the marker mask (with Vimentin: neurons)."),
+    ("pct_marker_pos", "% marker-positive", "Marker-positive nuclei as a percentage of all nuclei."),
+    *(
+        (f"marker_{sign}_{stage}", f"marker-{word}: {name}", f"Marker-{word} nuclei that are {name}.")
+        for sign, word in (("pos", "positive"), ("neg", "negative"))
+        for stage, name in (("free", "ICP8 free"), ("early", "early"), ("mid", "mid"), ("late", "late"))
+    ),
+    ("overlapping", "overlapping nuclei", "Nuclei that share pixels with another nucleus."),
     ("vrc", "VRC+ nuclei", "Nuclei that hold at least one VRC (replication compartment)."),
     ("pct_vrc", "% VRC+", "Nuclei with a VRC as a percentage of all nuclei."),
     ("pct_vrc_of_icp8", "% VRC+ of ICP8+", "Of the ICP8+ nuclei, the share that hold a VRC."),
@@ -42,6 +51,19 @@ MEASURES = (  # (key, label, what it is)
     ),
     ("icp8_fraction_mean_pos", "... in ICP8+ nuclei", "The same, over the ICP8+ nuclei only."),
 )
+
+
+def named(label: str, sources: list[dict]) -> str:
+    """A measure's label with the cell types' own names for "marker-positive" / "marker-negative"
+    (measurement.marker_positive / marker_negative, e.g. NPC / neuron), when the sources know them."""
+    names = next((s["values"]["marker_names"] for s in sources if s["values"].get("marker_names")), None)
+    if not names:
+        return label
+    for word, name in zip(("marker-positive", "marker-negative"), names, strict=True):
+        if name:
+            label = label.replace(f"% {word}", f"% {name}").replace(f"{word} nuclei", f"{name} nuclei")
+            label = label.replace(f"{word}:", f"{name}:")
+    return label
 
 
 def of_table(table: pd.DataFrame | None) -> dict[str, Any]:
@@ -97,6 +119,21 @@ def of_stages(table: pd.DataFrame) -> dict[str, Any]:
         out["icp8_mean_median"] = round(float(table["icp8_mean"].median()), 2)
         if (st != FREE).any():
             out["icp8_mean_median_pos"] = round(float(table.loc[st != FREE, "icp8_mean"].median()), 2)
+    if "marker_pos" in table.columns:  # the stages of each cell type (marker-positive: e.g. NPC)
+        pos = table["marker_pos"].astype(bool)
+        out |= {"marker_pos": int(pos.sum()), "marker_neg": int(n - pos.sum()),
+                "pct_marker_pos": round(100 * float(pos.mean()), 2) if n else None}  # fmt: skip
+        for sign, sel in (("pos", pos), ("neg", ~pos)):
+            for k, s in (("free", FREE), ("early", EARLY), ("mid", MID), ("late", LATE)):
+                out[f"marker_{sign}_{k}"] = int(((st == s) & sel).sum())
+        if "cell_type" in table.columns and n:
+            names = table["cell_type"].astype(str)
+            out["marker_names"] = (
+                next(iter(names[pos]), None) if pos.any() else None,
+                next(iter(names[~pos]), None) if (~pos).any() else None,
+            )
+    if "overlap_area" in table.columns:
+        out["overlapping"] = int((table["overlap_area"].astype(float) > 0).sum())
     return out
 
 
@@ -108,7 +145,18 @@ def _corrected(ws, sha: str, m: dict, channels, cfg) -> dict[str, Any]:
     labels = tifffile.imread(ws.abs(m["path"]))
     if cfg is None:
         return {"nuclei": int(len(np.unique(labels)) - (1 if (labels == 0).any() else 0))}
-    table = measure_mask(labels, channels, cfg, clean_marks(m.get("vrc")))
+    from recap import overlap
+    from recap.corrected import saved_marker
+
+    path = ws.abs(m["path"])
+    table = measure_mask(
+        labels,
+        channels,
+        cfg,
+        clean_marks(m.get("vrc")),
+        overlap.load(path, labels.shape),
+        saved_marker(path, labels.shape),
+    )
     drawn = ws.abs(m.get("vrc_path"))
     if drawn is not None and drawn.is_file():
         from recap.measure import vrc_columns
@@ -194,5 +242,7 @@ def table(ws, sha: str, method: str | None = None) -> pd.DataFrame:
     rows = []
     for key, label, _ in MEASURES:
         if any(key in s["values"] for s in st["sources"]):
-            rows.append({"measure": label} | {s["label"]: s["values"].get(key) for s in st["sources"]})
+            rows.append(
+                {"measure": named(label, st["sources"])} | {s["label"]: s["values"].get(key) for s in st["sources"]}
+            )
     return pd.DataFrame(rows, columns=["measure", *(s["label"] for s in st["sources"])])

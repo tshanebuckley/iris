@@ -75,6 +75,18 @@ Every nucleus gets a stage (since 5.12), shown in step 5 and written to the tabl
 the VRCs per mid nucleus and the ICP8 intensity per nucleus. Puncta are counted, not drawn: only
 nuclei and VRCs have masks. Details and settings: [pipeline](../pipeline.md#stages-of-infection).
 
+## Overlapping nuclei and the marker mask
+
+Since 5.13, Draw in step 4 keeps what lies over or inside another nucleus: both nuclei stay whole
+and overlap (untick **may overlap** to fill empty space only). The signal of the shared pixels is
+split between them; the `*_raw` columns hold the undivided values. StarDist can keep overlapping
+shapes too (step 3, *StarDist: nuclei may overlap*).
+
+With a marker channel such as Vimentin, step 4 has a third mask: the marker mask (tick its box
+under the image to see it; **Add**, **Erase** and **Delete** correct it). Nuclei that lie in it are
+NPCs, the others neurons, and step 5 counts the stages for each. Details:
+[pipeline](../pipeline.md#marker-mask-and-cell-types).
+
 ## What moved
 
 | Before 5.11 | Now |

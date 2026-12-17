@@ -159,6 +159,11 @@ class SegmentationConfig(StrictModel):
     stardist_scale: float = Field(1.0, gt=0, le=4, description="Image rescale before prediction.")
     prob_thresh: float | None = Field(None, gt=0, lt=1, description="None = model default.")
     nms_thresh: float | None = Field(None, gt=0, lt=1, description="None = model default.")
+    allow_overlap: bool = Field(
+        False,
+        description="StarDist: keep the whole predicted shape of each nucleus where shapes overlap "
+        "(recap.overlap); off: each pixel belongs to one nucleus.",
+    )
 
     def resolved(self) -> SegmentationConfig:
         """Fill derived defaults so the log shows the numbers actually used."""
@@ -206,6 +211,19 @@ class MeasurementConfig(StrictModel):
         5, ge=1, description="A nucleus with at least this many ICP8 puncta is ICP8+ (early), whatever its ICP8+ area."
     )
     neuron_ring_px: int = Field(6, ge=1)
+    # The marker mask (input.neuron_channel, e.g. Vimentin): where the marker is positive; a nucleus
+    # that lies in it (with a ring neuron_ring_px wide) is marker-positive. With Vimentin: an NPC,
+    # the others neurons. The mask is a starting point a person corrects (Masks step).
+    marker_level: float | None = Field(
+        None, ge=0, le=1, description="Marker (scaled 0 to 1) above which a pixel is positive; null: Otsu's threshold."
+    )
+    marker_sigma: float = Field(1.0, ge=0, le=10, description="px; smoothing of the marker before thresholding.")
+    marker_min_area: int = Field(50, ge=1, description="px; smaller pieces of the marker mask are dropped.")
+    marker_min_fraction: float = Field(
+        0.3, ge=0, le=1, description="A nucleus is marker-positive when this share of it and its ring is in the mask."
+    )
+    marker_positive: str = Field("NPC", description="What a marker-positive nucleus is called (Vimentin: NPC).")
+    marker_negative: str = Field("neuron", description="What a marker-negative nucleus is called.")
     min_fragment_area: int = Field(10, ge=1)
 
 
@@ -406,6 +424,7 @@ segmentation:
   stardist_scale: 1.0     # <1 if nuclei are larger than ~25 px across
   prob_thresh: null       # null = model default
   nms_thresh: null        # null = model default
+  allow_overlap: false    # StarDist: keep each nucleus's whole shape where nuclei overlap
 
 measurement:
   vrc_threshold: 0.3
@@ -421,6 +440,12 @@ measurement:
   puncta_contrast: 0.06   # a punctum stands at least this much (normalised ICP8) above its surroundings
   early_min_puncta: 5     # a nucleus with at least this many puncta is ICP8+ (early stage)
   neuron_ring_px: 6
+  marker_level: null      # marker mask (input.neuron_channel): scaled marker above this is positive; null = Otsu
+  marker_sigma: 1.0       # px; smoothing before thresholding
+  marker_min_area: 50     # px; smaller pieces of the marker mask are dropped
+  marker_min_fraction: 0.3  # a nucleus is marker-positive when this share of it and its ring is in the mask
+  marker_positive: NPC    # what marker-positive nuclei are called (Vimentin: NPC) ...
+  marker_negative: neuron # ... and the others
   min_fragment_area: 10
 
 fragments:                # thresholds for segmentation.fragment_merge

@@ -69,6 +69,7 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("segmentation.method", "Model", "choice", choices=("stardist", "cellpose", "classical")),
         Param("segmentation.prob_thresh", "StarDist threshold", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.nms_thresh", "StarDist overlap", "float", 0.05, 0.95, 0.025, nullable=True),
+        Param("segmentation.allow_overlap", "StarDist: nuclei may overlap", "bool"),
         Param("segmentation.diameter", "Nucleus diameter (px)", "float", 5, 200, 1),
     ]),
     ("Fragments", [
@@ -90,6 +91,10 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("measurement.vrc_level", "VRC brightness", "float", 0.0, 1.0, 0.025),
         Param("measurement.vrc_sigma", "VRC smoothing (px)", "float", 0.0, 10.0, 0.5),
         Param("measurement.vrc_min_fraction", "VRC min share of nucleus", "float", 0.0, 1.0, 0.01),
+    ]),
+    ("Marker mask", [
+        Param("measurement.marker_level", "Marker brightness", "float", 0.0, 1.0, 0.025, nullable=True),
+        Param("measurement.marker_min_fraction", "Marker min share of nucleus", "float", 0.0, 1.0, 0.05),
     ]),
 ]  # fmt: skip
 HELP = {  # tooltips: what each setting does, in plain words
@@ -114,6 +119,17 @@ HELP = {  # tooltips: what each setting does, in plain words
     ),
     "segmentation.nms_thresh": (
         "How much two nuclei may overlap. Raise it for crowded tissue where touching nuclei are merged."
+    ),
+    "segmentation.allow_overlap": (
+        "Keep each nucleus's whole predicted shape where two nuclei overlap, instead of giving every pixel to "
+        "one of them. Signal in the overlap is shared between the nuclei. StarDist only."
+    ),
+    "measurement.marker_level": (
+        "Marker brightness (0 to 1) above which a pixel is in the marker mask. Empty: chosen automatically (Otsu)."
+    ),
+    "measurement.marker_min_fraction": (
+        "How much of a nucleus and the ring around it must lie in the marker mask for the nucleus to be "
+        "marker-positive (with Vimentin: an NPC; the others are neurons)."
     ),
     "segmentation.diameter": ("Typical nucleus width in pixels."),
     "segmentation.fragment_merge": ("Rejoin nuclei the model split in pieces: by shape, or by shape and ICP8."),

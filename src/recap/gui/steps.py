@@ -26,6 +26,11 @@ COUNTS = (  # how many
     "stage_late",
     "active",
     "pct_active",
+    "marker_pos",
+    "marker_neg",
+    "pct_marker_pos",
+    *(f"marker_{sign}_{k}" for sign in ("pos", "neg") for k in ("free", "early", "mid", "late")),
+    "overlapping",
     "vrc",
     "pct_vrc",
     "pct_vrc_of_icp8",
@@ -250,13 +255,14 @@ class ResultsPage(QWidget):
         for title, keep in (("Counts", lambda k: k in COUNTS), ("Measurements", lambda k: k not in COUNTS)):
             have = [(k, label) for k, label, _ in stats.MEASURES if keep(k) and any(k in s["values"] for s in sources)]
             body = [
-                [label, *("" if s["values"].get(k) is None else s["values"][k] for s in sources)] for k, label in have
+                [stats.named(label, sources), *("" if s["values"].get(k) is None else s["values"][k] for s in sources)]
+                for k, label in have
             ]
             if body:
                 bold.append(len(rows))
                 rows += [[title] + [""] * len(sources), *body]
         C.fill(self.table, rows, sortable=False)
-        tips = {label: tip for _, label, tip in stats.MEASURES}
+        tips = {stats.named(label, sources): tip for _, label, tip in stats.MEASURES}
         for i in range(self.table.rowCount()):
             item = self.table.item(i, 0)
             item.setToolTip(tips.get(item.text(), ""))

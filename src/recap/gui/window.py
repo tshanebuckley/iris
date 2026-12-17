@@ -54,6 +54,7 @@ from recap import workflow
 from recap.errors import RecapError
 from recap.gui import common as C
 from recap.gui import messages
+from recap.gui.app import MARKER_COLOUR, MARKER_LAYER, UNDER_PREFIX
 from recap.gui.channelview import PAGES, VRC_NEG, VRC_POS, ChannelPage, swatch
 from recap.gui.editing import OutlineEdit
 from recap.gui.guided import PREVIEW_LAYERS, PREVIEW_VRC, GuidedPage
@@ -78,6 +79,7 @@ STEP_TAB = {k: k for k in TABS}  # (workflow step -> its page)
 EXTRAS = {  # layers without a layer list: a checkbox each, offered only on these pages
     "nuclei": ("masks", "results"),  # the nucleus mask's outlines
     "VRC": ("masks", "results"),  # the VRC mask (filled)
+    "marker mask": ("masks", "results"),  # where the marker stain is positive (only with a marker channel)
     "excluded nuclei": ("masks",),
     "recovered (DAPI + ICP8)": ("settings",),
     "preview: excluded": ("settings",),
@@ -86,12 +88,13 @@ EXTRA_LABELS = {"excluded nuclei": "excluded", "recovered (DAPI + ICP8)": "recov
 EXTRA_TIPS = {
     "nuclei": "The nucleus mask: ICP8+ (infected) magenta, ICP8- (ICP8 free) cyan",
     "VRC": "The VRC mask: the replication compartments inside the nuclei, orange",
+    "marker mask": "The marker mask (e.g. Vimentin), gold: nuclei that lie in it are marker-positive (NPCs)",
     "excluded nuclei": "The nuclei the filters dropped (filled grey)",
     "recovered (DAPI + ICP8)": "The combined DAPI + ICP8 image the model sees",
     "preview: excluded": "The nuclei these settings' filters would drop",
 }
 DRAW_LAYER = "drawing"
-FILL_OPACITY = {"nuclei": 0.35, "VRC": 0.5}  # a filled mask is see-through
+FILL_OPACITY = {"nuclei": 0.35, "VRC": 0.5, "marker mask": 0.3}  # a filled mask is see-through
 ARROWS = {  # key: (rows, columns) the view moves by, in steps
     Qt.Key.Key_Left: (0, -1),
     Qt.Key.Key_Right: (0, 1),
@@ -176,8 +179,15 @@ class OutlinesTab(QWidget):
             "Drag around a compartment inside a nucleus: it becomes a VRC of that nucleus (it can hold several).",
         ),
         "delete_vrc": ("Delete", "Click a VRC to take it away (click the nucleus beside its VRCs: all of them)."),
+        "draw_marker": ("Add", "Drag around an area: it is added to the marker mask."),
+        "erase_marker": ("Erase", "Drag around an area: it is taken out of the marker mask."),
+        "delete_marker": ("Delete", "Click a piece of the marker mask to take the whole piece away."),
     }
-    GROUPS = (("Nuclei", ("draw", "delete", "split", "merge", "vrc")), ("VRC", ("draw_vrc", "delete_vrc")))
+    GROUPS = (
+        ("Nuclei", ("draw", "delete", "split", "merge", "vrc")),
+        ("VRC", ("draw_vrc", "delete_vrc")),
+        ("Marker", ("draw_marker", "erase_marker", "delete_marker")),  # (only with a marker channel)
+    )
 
     def __init__(self, win: RecapWindow):
         super().__init__()
@@ -190,11 +200,16 @@ class OutlinesTab(QWidget):
         self.group = QButtonGroup(self)
         self.buttons = {}
         keys = list(self.TOOLS)
+        self.rows: dict[str, QWidget] = {}
+        self.heads: dict[str, QLabel] = {}
         for title, tools in self.GROUPS:
-            row = QHBoxLayout()
-            head = QLabel(title)
-            head.setFixedWidth(46)
+            holder = QWidget(self)
+            row = QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            head = QLabel(title, holder)
+            head.setMinimumWidth(46)
             row.addWidget(head)
+            self.rows[title], self.heads[title] = holder, head
             for tool in tools:
                 label, tip = self.TOOLS[tool]
                 b = QPushButton(label)
@@ -203,8 +218,18 @@ class OutlinesTab(QWidget):
                 self.group.addButton(b, keys.index(tool))
                 self.buttons[tool] = b
                 row.addWidget(b)
+            if title == "Nuclei":
+                self.overlap_box = QCheckBox("may overlap", holder)
+                self.overlap_box.setChecked(True)
+                self.overlap_box.setToolTip(
+                    "Draw keeps what lies over or inside another nucleus: the two then overlap, each one whole "
+                    "(signal in the overlap is shared between them). Off: Draw fills empty space only."
+                )
+                self.overlap_box.toggled.connect(self._overlap_toggled)
+                row.addWidget(self.overlap_box)
             row.addStretch()
-            lay.addLayout(row)
+            lay.addWidget(holder)
+        self.rows["Marker"].hide()
         self.buttons["draw"].setChecked(True)
         self.group.idClicked.connect(lambda k: self.set_tool(keys[k]))
         self.how = QLabel()
@@ -247,6 +272,35 @@ class OutlinesTab(QWidget):
     def vrc_layer(self):
         return next((ly for ly in self.viewer.layers if ly.name == VRC_LAYER), None)
 
+    def marker_layer(self):
+        return next((ly for ly in self.viewer.layers if ly.name == MARKER_LAYER), None)
+
+    def under_layers(self) -> list:
+        return sorted((ly for ly in self.viewer.layers if ly.name.startswith(UNDER_PREFIX)), key=lambda ly: ly.name)
+
+    def _overlap_toggled(self, on: bool) -> None:
+        if self.edit is not None:
+            self.edit.allow_overlap = on
+
+    def _show_under(self) -> None:
+        """The layers that show the hidden parts of overlapping nuclei, as the edit has them now."""
+        planes = self.edit.under if self.edit is not None else ()
+        have = self.under_layers()
+        top = self.mask_layer()
+        for k, plane in enumerate(planes):
+            if k < len(have):
+                have[k].data = plane
+            else:
+                ly = self.viewer.add_labels(plane.copy(), name=f"{UNDER_PREFIX}{k + 1}", opacity=1.0)
+                ly.mode = "pan_zoom"
+                if top is not None:
+                    ly.colormap = top.colormap
+        for ly in have[len(planes) :]:
+            self.viewer.layers.remove(ly)
+        if len(planes) != len(have):
+            self.win.style_masks()
+            self.win._apply_tab()
+
     def image_opened(self, sha: str) -> None:
         layer = self.mask_layer()
         self.saved_labels = np.array(layer.data, copy=True) if layer is not None else None
@@ -257,7 +311,23 @@ class OutlinesTab(QWidget):
         self.saved_marks = dict(info["vrc"]) if info and layer is not None and _is_edited(layer.name) else {}
         vrc = self.vrc_layer()
         self.saved_vrc = np.array(vrc.data, copy=True) if vrc is not None and layer is not None else None
-        self.edit = OutlineEdit(layer.data, self.saved_marks, self.saved_vrc) if layer is not None else None
+        under = [np.asarray(ly.data) for ly in self.under_layers()]
+        self.saved_under = np.stack(under).astype(np.int32) if under and layer is not None else None
+        marker = self.marker_layer()
+        self.saved_marker = np.asarray(marker.data) > 0 if marker is not None and layer is not None else None
+        self.edit = (
+            OutlineEdit(layer.data, self.saved_marks, self.saved_vrc, self.saved_under, self.saved_marker)
+            if layer is not None
+            else None
+        )
+        if self.edit is not None:
+            self.edit.allow_overlap = self.overlap_box.isChecked()
+            self.saved_under = self.edit.under.copy()
+        self.rows["Marker"].setVisible(marker is not None)
+        if marker is not None:
+            self.heads["Marker"].setText(str(marker.metadata.get("stain", "Marker")).capitalize())
+        if self.tool.endswith("_marker") and marker is None:
+            self.set_tool("draw")
         self._first = None
         self.show_state()
         self.show_marks()
@@ -296,6 +366,8 @@ class OutlinesTab(QWidget):
             or self.edit.current_marks() != getattr(self, "saved_marks", {})
             or (getattr(self, "saved_vrc", None) is not None and not np.array_equal(self.edit.vrc, self.saved_vrc))
             or (getattr(self, "saved_vrc", None) is None and bool(self.edit.vrc.any()))
+            or not np.array_equal(self.edit.under, getattr(self, "saved_under", None))
+            or (self.edit.marker is not None and not np.array_equal(self.edit.marker, self.saved_marker))
         )
 
     def set_tool(self, tool: str) -> None:
@@ -306,7 +378,7 @@ class OutlinesTab(QWidget):
 
     def drags(self) -> bool:
         """The tool uses dragging (so dragging must not pan the image)."""
-        return self.tool in ("draw", "split", "merge", "draw_vrc")
+        return self.tool in ("draw", "split", "merge", "draw_vrc", "draw_marker", "erase_marker")
 
     def show_state(self) -> None:
         if self.edit is None:
@@ -314,6 +386,8 @@ class OutlinesTab(QWidget):
         else:
             m = self.edit.current_marks()
             marked = f" · marked ICP8+ {sum(m.values())}, ICP8- {len(m) - sum(m.values())}" if m else ""
+            if self.edit.n_overlapping():
+                marked = f" · {self.edit.n_overlapping()} overlapping" + marked
             self.state.setText(
                 f"<b>{self.edit.n_nuclei} nuclei</b>, {self.edit.n_vrc()} with VRCs{marked}"
                 + (" · <span style='color:#e8a33d'>unsaved</span>" if self.unsaved() else "")
@@ -334,6 +408,10 @@ class OutlinesTab(QWidget):
                 one_colour(self.viewer.add_labels(self.edit.vrc, name=VRC_LAYER, opacity=0.45), "orange")
                 self.win.style_masks()
                 self.win._apply_tab()
+            self._show_under()
+            marker = self.marker_layer()
+            if marker is not None and self.edit.marker is not None:
+                marker.data = self.edit.marker.astype(np.int32)
         self.show_state()
         self.show_marks()
 
@@ -391,6 +469,13 @@ class OutlinesTab(QWidget):
                 self.win.say("Click a nucleus that has a VRC.")
             else:
                 self.win.say("VRC removed.")
+        elif self.tool in ("draw_marker", "erase_marker") and moved:
+            done = (self.edit.draw_marker if self.tool == "draw_marker" else self.edit.erase_marker)(np.asarray(path))
+            if done and not self.win.view.on(MARKER_LAYER):
+                self.win.view.extra_boxes[MARKER_LAYER].setChecked(True)  # (what was changed is shown)
+            self.win.say("Marker mask changed." if done else "Nothing changed: drag around an area.")
+        elif self.tool == "delete_marker" and not moved:
+            self.win.say("Piece removed." if self.edit.delete_marker(y, x) else "Click a piece of the marker mask.")
         elif self.tool == "vrc" and not moved:
             vrc = None if button == 2 else ("Shift" not in modifiers)
             lab = self.edit.mark(y, x, vrc)
@@ -419,7 +504,14 @@ class OutlinesTab(QWidget):
         """Back to the mask as it was saved (or as recap made it)."""
         if self.saved_labels is None:
             return
-        self.edit = OutlineEdit(self.saved_labels, getattr(self, "saved_marks", {}), getattr(self, "saved_vrc", None))
+        self.edit = OutlineEdit(
+            self.saved_labels,
+            getattr(self, "saved_marks", {}),
+            getattr(self, "saved_vrc", None),
+            getattr(self, "saved_under", None),
+            getattr(self, "saved_marker", None),
+        )
+        self.edit.allow_overlap = self.overlap_box.isChecked()
         self._first = None
         self._update()
         self.show_path([])
@@ -473,8 +565,11 @@ class OutlinesTab(QWidget):
         marks = self.edit.current_marks()
         self.edit.tidy_vrc()
         C.STATE.workspace.save_mask(C.STATE.sha, self.edit.labels, edited_by=name, vrc=marks, approve=approve,
-                                    vrc_labels=self.edit.vrc)  # fmt: skip
+                                    vrc_labels=self.edit.vrc, under=self.edit.under,
+                                    marker=self.edit.marker)  # fmt: skip
         self.saved_labels = self.edit.labels.copy()
+        self.saved_under = self.edit.under.copy()
+        self.saved_marker = None if self.edit.marker is None else self.edit.marker.copy()
         self.saved_vrc = self.edit.vrc.copy()
         self.saved_marks = marks
         self.edit.changed = False
@@ -496,7 +591,7 @@ class ViewBar(QWidget):
     panning and zooming, the arrow keys' step). Every widget is made with this bar as its parent: a
     widget shown before it has a parent becomes a window of its own."""
 
-    FILLED_BY_DEFAULT = {"nuclei": False, "VRC": True}  # (the masks that can be filled or outlined)
+    FILLED_BY_DEFAULT = {"nuclei": False, "VRC": True, "marker mask": False}  # (filled or outlined)
     STEPS = (("Small steps", 0.05), ("Medium steps", 0.15), ("Large steps", 0.4))  # share of the view per press
 
     def __init__(self, win: RecapWindow):
@@ -624,8 +719,12 @@ class ViewBar(QWidget):
             self.sliders[layer.name] = slider
             self._slider_actions.append(action)
         self._all.setVisible(len(self.sliders) > 1)
+        marker = next((ly for ly in self.win.viewer.layers if ly.name == MARKER_LAYER), None)
+        self.absent = set() if marker is not None else {MARKER_LAYER}  # (no marker channel: no box for its mask)
+        stain = str(marker.metadata.get("stain", "marker")) if marker is not None else "marker"
         for name in EXTRAS:
-            box = QCheckBox(EXTRA_LABELS.get(name, name), self)
+            text = f"{stain} mask" if name == MARKER_LAYER else EXTRA_LABELS.get(name, name)
+            box = QCheckBox(text, self)
             box.setChecked(self.on(name))
             box.setToolTip(EXTRA_TIPS[name])
             box.toggled.connect(lambda on, n=name: (self.extra_on.__setitem__(n, on), self.win._apply_tab()))
@@ -648,9 +747,10 @@ class ViewBar(QWidget):
     def show_for(self, tab: str) -> None:
         """Only what belongs to this page is offered; the Channels page has its own channel controls."""
         for name, box in self.extra_boxes.items():
-            box.setVisible(tab in EXTRAS[name])
+            offered = tab in EXTRAS[name] and name not in getattr(self, "absent", ())
+            box.setVisible(offered)
             if name in self.fill_btns:
-                self.fill_btns[name].setVisible(tab in EXTRAS[name])
+                self.fill_btns[name].setVisible(offered)
         for b in self.boxes:
             if b not in self.extra_boxes.values():
                 b.setVisible(tab != "channels")
@@ -1339,7 +1439,13 @@ class RecapWindow(QMainWindow):
         """The nucleus mask and the VRC mask as the View bar says: filled (see-through, so the stains
         and the other mask show through) or outlines only (full strength: thin lines must be seen)."""
         for layer in self.viewer.layers:
-            which = "nuclei" if _is_mask(layer.name) else "VRC" if layer.name == VRC_LAYER else None
+            which = (
+                "nuclei"
+                if _is_mask(layer.name) or layer.name.startswith(UNDER_PREFIX)
+                else layer.name
+                if layer.name in (VRC_LAYER, MARKER_LAYER)
+                else None
+            )
             if which is None:
                 continue
             over_the_image(layer)
@@ -1464,7 +1570,7 @@ class RecapWindow(QMainWindow):
                 continue  # (the Channels page's own)
             if layer in self.channel_layers():
                 layer.visible = tab != "channels" and self.view.checked(name)
-            elif _is_mask(name):
+            elif _is_mask(name) or name.startswith(UNDER_PREFIX):
                 layer.visible = saved or (tab in EXTRAS["nuclei"] and self.view.on("nuclei"))
             elif name == VRC_LAYER:
                 layer.visible = saved or (tab in EXTRAS["VRC"] and self.view.on("VRC"))
@@ -1492,6 +1598,7 @@ class RecapWindow(QMainWindow):
                 swatch(VRC_NEG, "ICP8- (ICP8 free)"),
                 swatch(VRC_POS, "ICP8+ (infected)"),
                 swatch(VRC_COLOUR, "VRC (active replication)"),
+                *((swatch(MARKER_COLOUR, "marker mask"),) if MARKER_LAYER in self.viewer.layers else ()),
             )
         )
 

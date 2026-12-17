@@ -12,6 +12,7 @@ match: one row per nucleus of that mask, with recap's measurements and the ICP8 
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -30,10 +31,14 @@ def clean_marks(marks: dict | None, labels: np.ndarray | None = None) -> dict[in
     return out
 
 
-def measure_mask(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig, marks: dict | None = None) -> pd.DataFrame:
+def measure_mask(
+    labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig, marks: dict | None = None, under=None, marker=None
+) -> pd.DataFrame:
     """The table of a corrected mask: recap's measurements of each nucleus (measure_nuclei, with the
     image's settings), `icp8_call` (recap's call), `icp8_marked` (a person's mark, or empty) and
-    `icp8_pos`: the mark where there is one, else recap's call."""
+    `icp8_pos`: the mark where there is one, else recap's call. under: the hidden parts of nuclei
+    that overlap (recap.overlap). marker: the marker mask to name cell types by (None: found now,
+    when the image has a marker channel)."""
     from recap.measure import measure_nuclei
     from recap.pipeline import check_channels
     from recap.segment import combine
@@ -42,7 +47,13 @@ def measure_mask(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig, marks
     dapi, vrc = img[cfg.input.dapi_channel], img[cfg.input.vrc_channel]
     neuron = img[cfg.input.neuron_channel] if cfg.input.neuron_channel is not None else None
     _, vrc_n, _ = combine(dapi, vrc, cfg.normalization)
-    df = measure_nuclei(np.asarray(labels).astype(np.int32), dapi, vrc, vrc_n, cfg.measurement, neuron)
+    df = measure_nuclei(np.asarray(labels).astype(np.int32), dapi, vrc, vrc_n, cfg.measurement, neuron, under)
+    if neuron is not None:
+        from recap.measure import cell_type_columns, find_marker_mask
+
+        if marker is None:
+            marker = find_marker_mask(neuron, cfg.measurement)
+        df = cell_type_columns(df, labels, marker, cfg.measurement, under)
     marks = clean_marks(marks)
     if not len(df):
         return df.assign(icp8_call=pd.Series(dtype=bool), icp8_marked=pd.Series(dtype=object))
@@ -91,7 +102,10 @@ def mask_and_table(
     corrected = ws.corrected_mask(sha) if source in ("auto", "corrected") else None
     if corrected is not None and Path(corrected["path"]).is_file():
         labels = tifffile.imread(corrected["path"])
-        table = measure_mask(labels, channels, cfg, corrected["vrc"]) if cfg is not None else None
+        from recap import overlap
+
+        under, marker = overlap.load(corrected["path"], labels.shape), saved_marker(corrected["path"], labels.shape)
+        table = measure_mask(labels, channels, cfg, corrected["vrc"], under, marker) if cfg is not None else None
         drawn = ws.abs(corrected.get("vrc_path"))
         if table is not None and drawn is not None and Path(drawn).is_file():
             from recap.measure import vrc_columns
@@ -135,6 +149,46 @@ def find_vrc_mask(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig) -> n
     check_channels(cfg, len(img))
     _, vrc_n, _ = combine(img[cfg.input.dapi_channel], img[cfg.input.vrc_channel], cfg.normalization)
     return find_vrcs(np.asarray(labels).astype(np.int32), vrc_n, cfg.measurement)
+
+
+def marker_file(mask_path) -> Path:
+    """Where the marker mask that goes with a mask file is saved (a run's <name>_labels.tif:
+    <name>_marker.tif; a corrected mask: <its name>_marker.tif)."""
+    p = Path(mask_path)
+    stem = p.stem[: -len("_labels")] if p.stem.endswith("_labels") else p.stem
+    return p.with_name(stem + "_marker.tif")
+
+
+def saved_marker(mask_path, shape=None) -> np.ndarray | None:
+    """The marker mask saved with a mask file (bool), or None."""
+    import tifffile
+
+    f = marker_file(mask_path) if mask_path is not None else None
+    if f is None or not f.is_file():
+        return None
+    m = np.asarray(tifffile.imread(f)) > 0
+    return m if shape is None or m.shape == tuple(shape) else None
+
+
+def mask_extras(ws, sha: str, channels, cfg: PipelineConfig | None, drafts: bool = True) -> tuple:
+    """(under, marker mask) that go with the image's mask as the editor shows it (the latest
+    corrected mask, a draft too, else the active method's run): the hidden parts of overlapping
+    nuclei (or None) and the marker mask (saved, else found now when there is a marker channel)."""
+    from recap import overlap
+
+    edited, program, _ = ws.latest_masks(sha)
+    corrected = ws.corrected_mask(sha, drafts=drafts)
+    path = Path(corrected["path"]) if corrected is not None and Path(corrected["path"]).is_file() else program
+    if path is None or not Path(path).is_file():
+        return None, None
+    under = overlap.load(path)
+    marker = saved_marker(path)
+    if marker is None and cfg is not None and cfg.input.neuron_channel is not None:
+        from recap.measure import find_marker_mask
+
+        if cfg.input.neuron_channel < len(channels):
+            marker = find_marker_mask(channels[cfg.input.neuron_channel], cfg.measurement)
+    return under, marker
 
 
 def vrc_mask(ws, sha: str, channels: np.ndarray, cfg: PipelineConfig | None, method: str | None = None,

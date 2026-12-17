@@ -44,7 +44,12 @@ One row per counted nucleus (kept by all filters). Written by `recap run`.
 | `dapi_integrated` | Sum of raw DAPI in the nucleus. |
 | `dapi_mean` | Mean raw DAPI in the nucleus. |
 | `icp8_integrated` | Sum of raw ICP8 in the nucleus. |
-| `icp8_mean` | Mean raw ICP8 over the nucleus's pixels: the ICP8 intensity of the nucleus. |
+| `icp8_mean` | Mean ICP8 over the nucleus's pixels: the ICP8 intensity of the nucleus. Where nuclei overlap, the signal of a shared pixel is divided by the number of nuclei there (so are `dapi_*`, `icp8_integrated`, the ICP8+ call and the puncta). |
+| `dapi_integrated_raw` | Sum of raw DAPI with shared pixels counted in full (undivided). The `_raw` columns equal the ones without `_raw` for a nucleus that overlaps no other. |
+| `dapi_mean_raw` | Mean raw DAPI, undivided. |
+| `icp8_integrated_raw` | Sum of raw ICP8, undivided. |
+| `icp8_mean_raw` | Mean raw ICP8, undivided. |
+| `overlap_area` | Pixels of the nucleus shared with another nucleus (0: none). `area` is the whole nucleus, shared pixels included. |
 | `icp8_area_fraction` | Fraction of nucleus pixels with normalised ICP8 above `measurement.vrc_threshold`. |
 | `icp8_puncta` | ICP8 puncta in the nucleus (prereplicative sites): local maxima of band-passed ICP8 (`measurement.puncta_sigma`) at least `measurement.puncta_contrast` above their surroundings, on ICP8+ pixels. Counted, not masked. |
 | `dapi_rim_ratio` | Mean DAPI in the nucleus's outer band over mean DAPI in its core; above 1 when chromatin is pushed to the edge, as late replication compartments do. |
@@ -56,6 +61,9 @@ One row per counted nucleus (kept by all filters). Written by `recap run`.
 | `vrc_fraction` | The VRCs' area as a share of the nucleus's area. |
 | `stage` | `ICP8 free` (ICP8−); `early` (ICP8+ without a VRC: infected, not yet replicating; typically many puncta); `mid` (one to a few VRCs); `late` (the largest VRC covers at least `measurement.late_fraction` of the nucleus). Mid and late are active replication. See [pipeline](pipeline.md#stages-of-infection). |
 | `neuron_ring_mean` | *(optional: `input.neuron_channel`)* Mean of that channel in a ring `neuron_ring_px` wide around the nucleus. |
+| `marker_fraction` | *(optional: `input.neuron_channel`)* Share of the nucleus and of a ring `neuron_ring_px` wide around it that lies in the marker mask (the marker channel above `measurement.marker_level`, or Otsu's threshold; corrected by hand in step 4). |
+| `marker_pos` | *(optional)* True if `marker_fraction` >= `measurement.marker_min_fraction`. |
+| `cell_type` | *(optional)* `measurement.marker_positive` (default `NPC`) for a marker-positive nucleus, else `measurement.marker_negative` (default `neuron`). |
 | `circularity` | 4π·area / perimeter² (1 = circle). Filter: `filters.min_circularity`. |
 | `focus_edge` | Mean intensity gradient along the nucleus edge in the combined image (absolute; higher = sharper). |
 | `focus_detail` | Fine internal detail (band-passed signal) inside the nucleus (absolute). |
@@ -124,6 +132,18 @@ One row per image. Written by `recap run`.
 | `puncta_early_median` | Median number of ICP8 puncta in an early nucleus. |
 | `vrc_mid_mean` | Mean number of VRCs in a mid nucleus. |
 | `icp8_mean_median` | Median over nuclei of the mean raw ICP8 in a nucleus. |
+| `n_marker_pos` | *(with a marker channel)* Marker-positive nuclei (Vimentin: NPCs). |
+| `n_marker_neg` | Marker-negative nuclei (Vimentin: neurons). |
+| `pct_marker_pos` | Marker-positive nuclei as % of counted nuclei. |
+| `n_marker_pos_free` | Marker-positive nuclei that are ICP8 free. |
+| `n_marker_pos_early` | Marker-positive nuclei that are early. |
+| `n_marker_pos_mid` | Marker-positive nuclei that are mid. |
+| `n_marker_pos_late` | Marker-positive nuclei that are late. |
+| `n_marker_neg_free` | Marker-negative nuclei that are ICP8 free. |
+| `n_marker_neg_early` | Marker-negative nuclei that are early. |
+| `n_marker_neg_mid` | Marker-negative nuclei that are mid. |
+| `n_marker_neg_late` | Marker-negative nuclei that are late. |
+| `n_overlapping` | Nuclei that share pixels with another nucleus. |
 | `n_nuclei_low` | Lowest count when each filter cutoff is moved down/up by the `qc` deltas (one at a time). |
 | `n_nuclei_high` | Highest count over the same variations. |
 | `n_icp8_pos_low` | Lowest ICP8+ count over the variations (including `infected_fraction` ÷/× `qc.infected_fraction_factor`). |
