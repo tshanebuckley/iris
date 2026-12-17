@@ -28,7 +28,7 @@
 | **approved mask** | An image's masks after a person looked at them in step 4 and pressed Approve: as recap made them, or corrected. Results and training use approved masks. |
 | **F1** | The score of model versions (training, `recap models compare`), 0 to 1: high when recap finds the real nuclei of the corrected masks and adds few extra ones. |
 | **telemetry** | recap's log messages and timings sent to an OpenTelemetry server the lab names (`OTEL_EXPORTER_OTLP_ENDPOINT`); off unless set. |
-| **model version** | A StarDist (or Cellpose) model trained on the workspace's corrected masks: `v1`, `v2`, ... |
+| **model version** | A StarDist model trained on the workspace's corrected masks: `v1`, `v2`, ... |
 | **Raw image / Masks tabs** | Looking at an image in the app: every channel of the file (with thresholding), or the saved mask over the stains with ICP8+ and ICP8− apart. |
 | **the five steps** | How the app takes one image from file to numbers: Image, Channels, Settings, Masks, Results; a step opens when the one before is done ([page 12](12-one-image-five-steps.md)). |
 | **QC flags** | Warnings per image (saturation, blur, few nuclei...) in the last column of the table and the image summary. |

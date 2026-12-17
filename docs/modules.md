@@ -53,7 +53,7 @@ api: 1                         # the module API it is written for (see Module AP
 recap: ">=5.6"                 # recap versions it works with
 entry: module.py
 requires: {}                   # other modules it needs, e.g. {hsv1-nuclei: ">=1.0"}
-python: []                     # Python packages it imports that recap does not install, e.g. [cellpose]
+python: []                     # Python packages it imports that recap does not install, e.g. [scikit-learn]
 skills: skills
 tests: tests
 authors: [Shane Buckley]

@@ -7,16 +7,15 @@ with the kit to a flash drive, so other computers install with no internet.
 The kit is the folder `recap-kit/` next to the app:
 
     recap-kit/kit.json                 what is in it: the release, each file's size and SHA-256
-    recap-kit/<system>/                recap's bundle and the Cellpose add-on (zips from the release),
-                                       and the setup app for that system
-    recap-kit/common/                  what every system shares: Cellpose-SAM's weights and, when
-                                       chosen, the assistant's built-in AI model (two parts)
+    recap-kit/<system>/                recap's bundle (a zip from the release) and the setup app
+                                       for that system
+    recap-kit/common/                  what every system shares: when chosen, the assistant's
+                                       built-in AI model (two parts)
 
 Online, Setup downloads the parts that are missing (each checked against its SHA-256, resumed if
-interrupted) from the GitHub release of recap (the repository named in REPO, or --repo) and from
-Cellpose's own site. Offline, it installs from the kit alone. Installing runs the
-bundle's own installer (install.ps1 / install.sh: recap, its StarDist model, and the Cellpose
-add-on when it is there), then Cellpose's weights.
+interrupted) from the GitHub release of recap (the repository named in REPO, or --repo). Offline, it installs
+from the kit alone. Installing runs the bundle's own installer (install.ps1 / install.sh: recap
+and its StarDist model). (Cellpose and its add-on were removed in 5.14.)
 
 The assistant's built-in AI model (3 GB) and its graphics-card build are not installed unless they
 are ticked (--with ...,ai-model,ai-gpu): the assistant works with a model of your own choice (a
@@ -48,7 +47,6 @@ SETUP_VERSION = "1.1.0"
 REPO = "@REPO@"  # owner/repo of recap's releases (filled in when the app is built; or --repo)
 API = "https://api.github.com"
 SYSTEMS = {"win-64": "Windows", "osx-arm64": "Mac (Apple silicon)", "linux-64": "Linux"}
-CELLPOSE_WEIGHTS = "https://huggingface.co/mouseland/cellpose-sam/resolve/main/cpsam"
 SETUP_ASSET = {"win-64": "recap-setup-windows.exe", "osx-arm64": "recap-setup-macos.zip",
                "linux-64": "recap-setup-linux"}  # fmt: skip
 GPU_ASSET = {
@@ -58,17 +56,10 @@ GPU_ASSET = {
 }  # fmt: skip  (llama-<build><this>: llama.cpp's)
 COMPONENTS = {  # name: (label, what it is)
     "recap": ("recap", "the app, Python, StarDist (with its model), napari: required"),
-    "cellpose": ("Cellpose", "a second way to find nuclei (PyTorch, Cellpose-SAM; about 3 GB installed)"),
-    "cellpose-weights": ("Cellpose-SAM weights", "so Cellpose works offline (1.2 GB)"),
-    "cellpose-gpu": (
-        "Cellpose on an NVIDIA graphics card",
-        "optional: seconds per image instead of minutes (Windows, Linux; a 3 to 4 GB download in place of "
-        "Cellpose's; without a card it runs on the processor)",
-    ),
     "ai-model": ("Built-in AI model", "optional: the assistant's offline model (Qwen3.5-4B, 3 GB)"),
     "ai-gpu": ("AI on the graphics card", "optional: llama.cpp's GPU build for the built-in AI (about 30 MB)"),
 }
-DEFAULT = ("recap", "cellpose", "cellpose-weights")  # what is ticked at first, and --with's default
+DEFAULT = ("recap",)  # what is ticked at first, and --with's default
 CHUNK = 1 << 20
 
 
@@ -224,14 +215,6 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
 
     for system in systems:
         asset("recap", system, f"recap-{v}-{system}.zip")
-        # Cellpose for NVIDIA cards replaces the standard add-on where the release has it (Windows,
-        # Linux; a Mac's standard add-on uses its own graphics card): whole, or in parts
-        gpu_addon = sorted(n for n in release.assets if n.startswith(f"recap-{v}-{system}-cellpose-gpu.zip"))
-        if "cellpose-gpu" in components and gpu_addon:
-            for n in gpu_addon:
-                asset("cellpose-gpu", system, n)
-        elif "cellpose" in components or "cellpose-gpu" in components:
-            asset("cellpose", system, f"recap-{v}-{system}-cellpose.zip")
         gpu = [n for n in release.assets if n.startswith("llama-") and n.endswith(GPU_ASSET[system])]
         if "ai-gpu" in components and gpu:  # (releases before 5.7.1 have none: recap runs on the CPU)
             asset("ai-gpu", system, gpu[0])
@@ -243,8 +226,6 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
             raise SetupError(f"the release {release.tag} has no AI model parts (*.gguf.part1of2, ...)")
         for n in names:
             asset("ai-model", "common", n)
-    if "cellpose-weights" in components:
-        parts.append(Part("cellpose-weights", "common", "cpsam", CELLPOSE_WEIGHTS))
     return parts
 
 
@@ -284,7 +265,7 @@ class Kit:
         self.meta_path.write_text(json.dumps(self.meta, indent=2), encoding="utf-8")
 
     def find(self, component: str, system: str) -> list[Part]:
-        sysname = "common" if component in ("ai-model", "cellpose-weights") else system
+        sysname = "common" if component == "ai-model" else system
         return [p for p in self.parts() if p.component == component and p.system == sysname and self.has(p)]
 
     def available(self, system: str) -> dict[str, bool]:
@@ -403,16 +384,6 @@ def install(kit: Kit, target: Path, components: list[str], system: str | None = 
     try:
         say(f"Unpacking recap {kit.version}...")
         bundle = unzip(kit.path(kit.find("recap", system)[0]), tmp)
-        gpu_addon = kit.find("cellpose-gpu", system) if "cellpose-gpu" in components else []
-        if gpu_addon:
-            say("Unpacking the Cellpose add-on for NVIDIA graphics cards (installed with recap; several GB)...")
-            unzip(joined(sorted(kit.path(p) for p in gpu_addon), tmp / "cellpose-gpu.zip"), tmp)
-            (tmp / "cellpose-gpu.zip").unlink(missing_ok=True)
-        elif ("cellpose" in components or "cellpose-gpu" in components) and kit.find("cellpose", system):
-            if "cellpose-gpu" in components and system != "osx-arm64":
-                say("This kit has no Cellpose add-on for graphics cards: installing the standard one.")
-            say("Unpacking the Cellpose add-on (installed with recap)...")
-            unzip(kit.path(kit.find("cellpose", system)[0]), tmp)
         env = {**os.environ, "RECAP_NO_ICON": os.environ.get("RECAP_NO_ICON", "")}
         if system == "win-64":
             argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(bundle / "install.ps1"),
@@ -433,14 +404,6 @@ def install(kit: Kit, target: Path, components: list[str], system: str | None = 
         say("Installing llama.cpp's GPU build, so the built-in AI runs on the graphics card...")
         if run([str(rec), "ai", "gpu", "install", str(kit.path(kit.find("ai-gpu", system)[0]))], say) != 0:
             say("The GPU build was not installed (see above); the built-in AI runs on the processor.")
-    if "cellpose-weights" in components and kit.find("cellpose-weights", system):
-        dest = Path.home() / ".cellpose" / "models"
-        dest.mkdir(parents=True, exist_ok=True)
-        if (dest / "cpsam").exists():
-            say(f"Cellpose-SAM weights already in {dest} (kept)")
-        else:
-            say("Copying Cellpose-SAM's weights (1.2 GB)...")
-            shutil.copy2(kit.path(kit.find("cellpose-weights", system)[0]), dest / "cpsam")
     say(f"recap {kit.version} is installed in {target}.")
 
 

@@ -2,9 +2,6 @@ name: Offline bundles
 
 # Builds the offline install bundle for each system (packaging/build_bundle.py), installs it on
 # that system as a test, and on a version tag (v4.3.0, v4.3.0-rc.1, ...) attaches it to the GitHub Release.
-# Each system also gets the Cellpose add-on (recap-<v>-<system>-cellpose.zip: PyTorch, Cellpose), a
-# second zip because PyTorch would take the bundle over GitHub's 2 GiB limit; the test unpacks it next
-# to the bundle, so the installer installs it too, and checks it runs (`recap cellpose`).
 # And llama.cpp's GPU build for that system (the file recap.ai.gpu pins), which the test installs and
 # runs (`recap ai gpu install/status`); recap Setup installs it from the release.
 # Bundles are about 1.4 GiB each: under the 2 GiB limit per release file, but far over the free
@@ -89,23 +86,6 @@ jobs:
       - name: Build the bundle
         run: pixi run bundle ${{ matrix.platform }}
 
-      - name: "Build the Cellpose add-on (a second zip: PyTorch would take the bundle over 2 GiB)"
-        run: pixi run bundle cellpose ${{ matrix.platform }}
-
-      # PyTorch with CUDA is 3 to 4 GB: over GitHub's 2 GiB a release file, so the script splits the zip
-      # into parts (recap Setup joins them). It replaces the add-on above on computers with an NVIDIA
-      # card and runs on the processor elsewhere. Not for the Mac, whose standard add-on uses its GPU.
-      # A failure here does not hold back the release: the standard add-on is the one tested below.
-      - name: "Build the Cellpose add-on for NVIDIA graphics cards (Windows, Linux; in parts)"
-        if: matrix.platform != 'osx-arm64'
-        continue-on-error: true
-        shell: bash
-        run: |
-          rm -rf ~/.cache/rattler/cache/pkgs || true  # (room: the packed environment is several GB)
-          pixi run bundle cellpose ${{ matrix.platform }} --gpu
-          rm -rf dist/recap-*-${{ matrix.platform }}-cellpose-gpu  # (the folder; its zip or parts stay)
-          ls -l dist
-
       - name: "llama.cpp's GPU build for this system (attached; recap Setup installs it)"
         run: pixi run bundle llama-gpu ${{ matrix.platform }}
 
@@ -116,10 +96,7 @@ jobs:
           RECAP_NO_ICON: "1"
         run: |
           cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE"/dist/recap-*-${{ matrix.platform }}.zip
-          unzip -q "$GITHUB_WORKSPACE"/dist/recap-*-${{ matrix.platform }}-cellpose.zip  # (next to it: installed too)
           ./recap-*-${{ matrix.platform }}/install.sh "$RUNNER_TEMP/recap" | tee install.log
-          grep -q "Cellpose is installed" install.log  # (Cellpose and PyTorch import in the add-on's environment)
-          "$RUNNER_TEMP/recap/recap" cellpose
           "$RUNNER_TEMP/recap/recap" --version
           "$RUNNER_TEMP/recap/recap" ai model check  # llama-server runs here (no model in this test)
           "$RUNNER_TEMP/recap/recap" ai gpu install "$GITHUB_WORKSPACE"/dist/llama-*-bin-*.tar.gz
@@ -138,15 +115,11 @@ jobs:
         run: |
           $zip = Get-ChildItem dist -Filter "recap-*-win-64.zip" | Select-Object -First 1
           Expand-Archive $zip.FullName -DestinationPath $env:RUNNER_TEMP
-          $cpzip = Get-ChildItem dist -Filter "recap-*-win-64-cellpose.zip" | Select-Object -First 1
-          Expand-Archive $cpzip.FullName -DestinationPath $env:RUNNER_TEMP  # (next to it: installed too)
           $dir = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "recap-*-win-64" | Select-Object -First 1
           $exe = Get-Item (Join-Path $dir.FullName "Install recap.exe")
           if ($exe.VersionInfo.CompanyName -ne "Shane Buckley") { throw "installer publisher: $($exe.VersionInfo.CompanyName)" }
           & (Join-Path $dir.FullName "install.ps1") "$env:RUNNER_TEMP\recap"
           & "$env:RUNNER_TEMP\recap\recap.bat" --version
-          & "$env:RUNNER_TEMP\recap\recap.bat" cellpose  # (Cellpose and PyTorch import in the add-on's environment)
-          if ($LASTEXITCODE -ne 0) { throw "Cellpose does not run on Windows" }
           & "$env:RUNNER_TEMP\recap\recap.bat" ai model check  # llama-server runs here (no model in this test)
           if ($LASTEXITCODE -ne 0) { throw "llama-server does not run on Windows" }
           $gpuzip = Get-ChildItem dist -Filter "llama-*-bin-win-vulkan-x64.zip" | Select-Object -First 1
@@ -177,8 +150,6 @@ jobs:
         with:
           files: |
             dist/recap-*-${{ matrix.platform }}.zip
-            dist/recap-*-${{ matrix.platform }}-cellpose.zip
-            dist/recap-*-${{ matrix.platform }}-cellpose-gpu.zip*
             dist/llama-*-bin-*
 
       - name: Keep as a run artifact
@@ -188,13 +159,12 @@ jobs:
           name: recap-${{ matrix.platform }}
           path: |
             dist/recap-*-${{ matrix.platform }}.zip
-            dist/recap-*-${{ matrix.platform }}-cellpose.zip
           compression-level: 0 # already compressed
           retention-days: 3
 
   setup:
     # recap Setup (packaging/setup): the installer app for each system; it downloads this release's
-    # files (and Cellpose's weights) into a kit next to itself and installs from it offline.
+    # files into a kit next to itself and installs from it offline.
     # It is built and tested whatever the other jobs do, but attached to the release only when they
     # attached theirs: a release with Setup and no bundles (v5.7.0) leaves Setup with nothing to
     # install, and it stops with "has no recap-<version>-<system>.zip".

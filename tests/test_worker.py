@@ -198,88 +198,14 @@ def test_no_opengl_gives_a_message_not_a_traceback(monkeypatch):
     assert "hardware.graphics.enable" in app.NO_OPENGL
 
 
-FAKE_CELLPOSE = """
-import numpy as np
-
-
-class CellposeModel:
-    def __init__(self, gpu=False, pretrained_model=None):
-        self.name = pretrained_model or "cpsam"
-
-    def eval(self, img, diameter=None):
-        from scipy import ndimage as ndi
-
-        lab, _ = ndi.label(np.asarray(img) > np.asarray(img).mean())
-        return lab, None, None
-"""
-
-
-def test_cellpose_runs_in_the_cellpose_environment(tmp_path, monkeypatch):
-    """This environment has no Cellpose (TensorFlow and PyTorch live apart): Cellpose runs in a
-    helper process with the cellpose environment's Python (here: a stand-in cellpose package)."""
-    import sys
-
-    import numpy as np
-
-    from recap import stardist_worker as sw
-    from recap.config import SegmentationConfig
-    from recap.errors import RecapError
-    from recap.segment import cellpose_labels
-
-    pkg = tmp_path / "fake" / "cellpose"
-    pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text('__version__ = "4.0"\n')
-    (pkg / "models.py").write_text(FAKE_CELLPOSE)
-    torch = tmp_path / "fake" / "torch"  # (only the helper sees it, as only the add-on has PyTorch)
-    torch.mkdir()
-    (torch / "__init__.py").write_text(
-        "class TorchVersion(str):\n    pass\n\n\n__version__ = TorchVersion('9.9.0')\n\n\n"
-        "class cuda:\n    @staticmethod\n    def is_available():\n        return False\n"
-    )
-    img = np.zeros((40, 40))
-    img[5:15, 5:15] = img[25:35, 20:30] = 1.0
-    seg = SegmentationConfig(method="cellpose", diameter=10)
-    try:
-        monkeypatch.delenv("RECAP_CELLPOSE_PYTHON", raising=False)
-        monkeypatch.setattr(sw.sys, "prefix", str(tmp_path / "nowhere"))
-        with pytest.raises(RecapError, match="pixi install -e cellpose"):
-            cellpose_labels(img, seg)
-        monkeypatch.setenv("RECAP_CELLPOSE_PYTHON", sys.executable)
-        monkeypatch.setenv("PYTHONPATH", str(tmp_path / "fake") + os.pathsep + os.environ.get("PYTHONPATH", ""))
-        lab = cellpose_labels(img, seg)
-        assert lab.max() == 2 and lab.dtype == np.int32
-        assert sw.worker("cellpose").call("ping")["python"] == sys.executable
-        assert sw.worker("cellpose").log_path.name == "recap_cellpose_worker.log"
-        from recap.logs import log_dir
-
-        assert sw.worker("cellpose").log_path.parent == log_dir()  # (next to recap.log, where people look)
-        # `recap cellpose`: the versions come back as plain text, which this process (no PyTorch)
-        # can read; PyTorch's own version string is a torch class (the 5.7.0 bundles failed on it)
-        v = sw.worker("cellpose").call("versions")
-        assert v["torch"] == "9.9.0" and type(v["torch"]) is str and v["cellpose"] == "4.0"
-        assert v["gpu"] is False and v["device"].startswith("the processor")
-    finally:
-        sw.use_worker(False)
-    assert sw._CELLPOSE is None
-
-
 def test_another_environments_python_gets_its_own_folders_first(tmp_path, monkeypatch):
     from recap import stardist_worker as sw
 
     monkeypatch.setattr(sw.sys, "platform", "win32")
-    env = sw.environment_of(str(tmp_path / "envs" / "cellpose" / "python.exe"), {"PATH": "default-bin"})
+    env = sw.environment_of(str(tmp_path / "envs" / "other" / "python.exe"), {"PATH": "default-bin"})
     parts = env["PATH"].split(os.pathsep)
-    assert parts[0].endswith("cellpose") and parts[3].endswith(os.path.join("Library", "bin"))
-    assert parts[-1] == "default-bin" and env["CONDA_PREFIX"].endswith("cellpose")
-
-
-def test_recap_cellpose_says_how_to_install_it(monkeypatch):
-    from helpers import run_cli
-    from recap import stardist_worker as sw
-
-    monkeypatch.setattr(sw, "cellpose_python", lambda: None)
-    res = run_cli("cellpose")
-    assert res.exit_code == 1 and "Cellpose add-on" in res.output and "pixi install -e cellpose" in res.output
+    assert parts[0].endswith("other") and parts[3].endswith(os.path.join("Library", "bin"))
+    assert parts[-1] == "default-bin" and env["CONDA_PREFIX"].endswith("other")
 
 
 def test_the_wait_says_what_the_helper_is_doing(tmp_path):
@@ -298,110 +224,20 @@ def test_the_wait_says_what_the_helper_is_doing(tmp_path):
     assert sw.explain('worker Downloading: "https://huggingface.co/x" to C:\\y').startswith("downloading its model")
     assert sw.explain("recap-stage: segmenting a 300 x 200 image") == "segmenting a 300 x 200 image"
     assert sw.explain("UserWarning: Sparse invariant checks are implicitly disabled.") is None
-    w = sw.Worker("cellpose", "python")
-    w.log_path = tmp_path / "recap_cellpose_worker.log"
+    w = sw.Worker("stardist", "python")
+    w.log_path = tmp_path / "recap_stardist_worker.log"
     w.log_path.write_text("an earlier request: >>>> loading model\n", encoding="utf-8")
     assert w.stage() is None  # (idle)
-    w._busy = ("start:cellpose", time.monotonic() - 75, w.log_path.stat().st_size)
-    assert w.stage() == "Cellpose: starting (PyTorch loads; the first start can take a minute or two) · 1:15"
+    w._busy = ("start:stardist", time.monotonic() - 75, w.log_path.stat().st_size)
+    assert w.stage() == "StarDist: starting (TensorFlow loads; up to a minute) · 1:15"
     with w.log_path.open("a", encoding="utf-8") as f:
         f.write(
             "worker >>>> using CPU\n  0%|          | 0.00/1.15G [00:00<?, ?B/s]\r"
             " 50%|#####     | 591M/1.15G [00:09<00:07, 84MB/s]"
         )
-    assert w.stage() == "Cellpose: downloading its model (once), 50% of 1.15G, 00:07 left · 1:15"
+    assert w.stage() == "StarDist: downloading its model (once), 50% of 1.15G, 00:07 left · 1:15"
     with w.log_path.open("a", encoding="utf-8") as f:
         f.write("\nworker >>>> loading model\nUserWarning: something\n")
-    assert w.stage().startswith("Cellpose: loading its model")
+    assert w.stage().startswith("StarDist: loading its model")
     w._busy = None
     assert w.stage() is None and sw.stage() is None
-
-
-def test_cellpose_uses_the_graphics_card_and_falls_back_to_the_processor(monkeypatch):
-    """A card PyTorch can use (NVIDIA, Apple) is used; if it fails on an image, that image is done
-    again on the processor and the card is left alone afterwards; RECAP_CELLPOSE_DEVICE=cpu never
-    tries it; PyTorch for processors says so."""
-    import sys
-    import types
-
-    import numpy as np
-
-    from recap import segment
-
-    made, state = [], {"cuda": True, "built": True, "fail": True}
-
-    class Model:
-        def __init__(self, gpu=False, pretrained_model=None):
-            self.gpu = gpu
-            made.append(gpu)
-
-        def eval(self, img, diameter=None):
-            if self.gpu and state["fail"]:
-                raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB\nmore lines")
-            return np.full(np.asarray(img).shape, 2 if self.gpu else 1), None, None
-
-    torch = types.ModuleType("torch")
-    torch.cuda = types.SimpleNamespace(
-        is_available=lambda: state["cuda"], get_device_name=lambda i: "Fake RTX 4070", empty_cache=lambda: None
-    )
-    torch.backends = types.SimpleNamespace(
-        mps=types.SimpleNamespace(is_available=lambda: False),
-        cuda=types.SimpleNamespace(is_built=lambda: state["built"]),
-    )
-    cellpose = types.ModuleType("cellpose")
-    cellpose.models = types.SimpleNamespace(CellposeModel=Model)
-    monkeypatch.setitem(sys.modules, "torch", torch)
-    monkeypatch.setitem(sys.modules, "cellpose", cellpose)
-    monkeypatch.setitem(sys.modules, "cellpose.models", cellpose.models)
-    monkeypatch.setattr(segment, "_MODELS", {})
-    monkeypatch.setattr(segment, "_CELLPOSE_GPU_OFF", None)
-    monkeypatch.delenv("RECAP_CELLPOSE_DEVICE", raising=False)
-    img, said = np.zeros((20, 30)), []
-    assert segment.cellpose_device() == (True, "the graphics card (Fake RTX 4070)")
-    state["fail"] = False
-    assert segment.cellpose_eval(None, img, 10, said.append).max() == 2 and made == [True]  # on the card
-    assert said == ["segmenting a 30 x 20 image on the graphics card (Fake RTX 4070) (seconds; no progress to show)"]
-    state["fail"] = True  # the card fails on the next image: done again on the processor
-    said.clear()
-    out = segment.cellpose_eval(None, img, 10, said.append)
-    assert out.max() == 1 and out.dtype == np.int32 and made == [True, False]
-    assert "the graphics card failed (RuntimeError: CUDA out of memory. Tried to allocate 2.00 GiB)" in said[-1]
-    gpu, what = segment.cellpose_device()  # ... and not tried again in this process
-    assert not gpu and "the graphics card failed" in what
-    said.clear()
-    assert segment.cellpose_eval(None, img, 10, said.append).max() == 1 and made == [True, False]
-    assert "on the processor" in said[0] and "(minutes;" in said[0] and len(said) == 1
-    monkeypatch.setattr(segment, "_CELLPOSE_GPU_OFF", None)
-    monkeypatch.setenv("RECAP_CELLPOSE_DEVICE", "cpu")
-    assert segment.cellpose_device() == (False, "the processor (RECAP_CELLPOSE_DEVICE=cpu)")
-    monkeypatch.delenv("RECAP_CELLPOSE_DEVICE")
-    state["cuda"] = False
-    assert segment.cellpose_device() == (False, "the processor (no NVIDIA graphics card or driver found)")
-    state["built"] = False
-    assert segment.cellpose_device() == (False, "the processor (this PyTorch is for processors only)")
-    torch.backends.mps.is_available = lambda: True
-    assert segment.cellpose_device() == (True, "the graphics card (Apple GPU)")
-
-
-def test_a_folder_named_cellpose_is_not_cellpose(tmp_path, monkeypatch):
-    """An installed recap keeps the Cellpose add-on in <install>/cellpose. Started in the install
-    folder, Python offers that folder as an empty package; recap must not take it for Cellpose (it
-    did, and ran Cellpose in its own Python: 'cannot import name models from cellpose')."""
-    import sys
-
-    from recap import stardist_worker as sw
-
-    (tmp_path / "cellpose" / "env").mkdir(parents=True)  # the add-on's folder: no package in it
-    monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.delitem(sys.modules, "cellpose", raising=False)
-    import importlib
-
-    importlib.invalidate_caches()
-    assert importlib.util.find_spec("cellpose") is not None  # (what misled recap)
-    assert not sw.has_cellpose()
-    monkeypatch.delenv("RECAP_CELLPOSE_PYTHON", raising=False)
-    monkeypatch.setattr(sw.sys, "prefix", str(tmp_path / "nowhere" / "env"))
-    assert sw.cellpose_python() is None  # (not this Python)
-    (tmp_path / "cellpose" / "__init__.py").write_text("", encoding="utf-8")  # a real package of that name
-    importlib.invalidate_caches()
-    assert sw.has_cellpose() and sw.cellpose_python() == sys.executable

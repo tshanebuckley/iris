@@ -20,7 +20,7 @@ version counted the images. `recap run --jobs N` counts N images at once in work
 ```mermaid
 flowchart TD
     L["0. Load<br/>channels, blank excluded regions"] --> R["1. Recovery<br/>combined = max(DAPI, w × ICP8)"]
-    R --> S["2. Segmentation<br/>StarDist / Cellpose / classical"]
+    R --> S["2. Segmentation<br/>StarDist / classical"]
     S --> F["3. Clean-up and fragments<br/>merge, fill, rejoin, drop small"]
     F --> M["4. Measure<br/>each nucleus, on the raw channels"]
     M --> X["5. Filters<br/>border, size, roundness, focus"]
@@ -184,7 +184,6 @@ Finds the outline of every nucleus in the combined image. `segmentation.method`:
   and `nms_thresh` (how much two nuclei may overlap; raise for crowded tissue) default to the
   model's own values. In the app, StarDist runs in a separate helper process; the result is the
   same.
-- **`cellpose`**: Cellpose-SAM, or a model trained with `recap train --method cellpose`.
 - **`classical`**: smoothing (`sigma`), a threshold (`otsu`, `li`, `triangle`), closing, hole
   filling, then a watershed on the distance map to split touching nuclei (`h`). No model needed;
   useful for testing.

@@ -15,7 +15,6 @@ from qtpy.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -246,30 +245,20 @@ class MethodSettingsPage(QWidget):
     def save(self) -> bool:
         if self.sha is None or not self.editors:
             return False
-        ws, level = C.STATE.workspace, self.level.currentData()
-        reason = None
-        if level == "image":
-            reason, ok = QInputDialog.getText(
-                self, "Settings for this image", "Why does this image need its own settings?"
-            )
-            if not ok or not reason.strip():
-                self.readout.setText("Not saved: an image's own settings need a reason.")
-                return False
+        ws = C.STATE.workspace
         from recap import levels
         from recap.config import PipelineConfig
 
-        d = ws.resolve(self.sha).cfg.model_dump(mode="json")
+        d = ws.resolve(self.sha, method=self.method).cfg.model_dump(mode="json")
         for k, v in self.values().items():
             levels.set_path(d, k, v)
         try:
-            held, _ = ws.save_effective(level, self.sha, PipelineConfig.model_validate(d), list(self.editors), reason)
-        except (RecapError, ValueError) as e:
+            ws.save_image_settings(self.sha, PipelineConfig.model_validate(d), self.method)  # the image's own
+        except (RecapError, ValueError, OSError) as e:
             self.readout.setText(f"Not saved: {e}")
             return False
         self.load(self.sha, self.method, force=True)
-        self.saved.emit(
-            self.sha, f"{self.method}'s settings kept as the default ({self.level.currentText()}): {len(held)} value(s)"
-        )
+        self.saved.emit(self.sha, f"{self.method}'s settings saved for this image.")
         return True
 
     def save_default(self) -> bool:

@@ -92,7 +92,7 @@ COMBOS = {
     "hsv1-nuclei": "The module whose analysis to run",
     "the open image": "Which images to run the analysis on: the open one, the selected ones, or every image with "
     "results",  # fmt: skip
-    "stardist": "The kind of model to train: StarDist or Cellpose",
+    "stardist": "The kind of model to train: StarDist",
     "Built-in model": "The AI the assistant uses: the built-in model on this computer, or an online one you sign "
     "in to",  # fmt: skip
     "Automatic (the graphics card": "What runs the built-in model: the graphics card when it can, the graphics card, "

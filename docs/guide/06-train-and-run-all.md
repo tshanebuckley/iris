@@ -36,10 +36,14 @@ minutes to an hour).
 
 **Watch out for:** train on at least 5 corrected images from several batches. Each image is
 prepared with its own batch and image settings before training, which is what makes the model
-hold up on images of varying staining quality. Cellpose training (`--method cellpose`) has not
-been run yet: report what happens.
+hold up on images of varying staining quality.
 
-## US-19 Run all images with the chosen model and settings
+## US-19 Run an image with its own settings
+
+> Since 5.14 recap runs one image at a time, each with its own settings (step 3 of the image, or
+> `recap run FOLDER -i IMAGE`). What this page says about running all images, batch settings and
+> results going out of date describes recap before 5.14. See
+> [One image, five steps](12-one-image-five-steps.md#settings-belong-to-the-image).
 
 *As a lab member, I run all images with the chosen model and each batch's and image's settings.*
 
@@ -55,16 +59,6 @@ and `recap report` with it. To see how far the automatic masks are from yours: s
 shows the automatic and the corrected masks' numbers side by side for an image
 ([page 12](12-one-image-five-steps.md)), the Results notebook does it for every image with an
 approved corrected mask, and `recap models compare` scores model versions on the corrected masks.
-
-### Comparing two methods
-
-To compare StarDist with Cellpose on the same images without changing the workspace's results:
-
-```bash
-pixi run recap run examples --settings examples/other_settings/cellpose.yaml
-#   -> examples/processed/comparisons/results_cellpose/
-recap compare examples/processed/runs/<date> examples/processed/comparisons/results_cellpose   # overlays
-```
 
 `--settings` makes a comparison run: the workspace's images (not the ignored ones), with their
 batch and image settings, but that file's settings in place of recap.yaml's own sections, into

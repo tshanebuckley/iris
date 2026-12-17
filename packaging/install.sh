@@ -52,11 +52,6 @@ EOS
 chmod +x "$TARGET/recap"
 "$TARGET/recap" --version
 
-# the Cellpose add-on, if its zip was unpacked next to this bundle (recap-@VERSION@-<system>-cellpose)
-CP="$(find "$(dirname "$HERE")" -maxdepth 3 -name install-cellpose.sh 2>/dev/null | head -n 1)"
-if [ -n "$CP" ]; then
-  "$CP" "$TARGET" || echo "Cellpose was not installed (see above); recap works with StarDist. Its installer: $CP"
-fi
 if [ -n "$AIPART" ]; then
   if [ -n "$("$TARGET/recap" ai model status | grep '^file: /')" ]; then echo "AI model already installed (kept)"
   else echo "Installing the AI model from $(dirname "$AIPART") (about 3 GB)..."

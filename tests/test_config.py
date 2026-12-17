@@ -65,3 +65,11 @@ def test_config_template_file_matches_recap_template():
     assert (root / "config_template.yaml").read_text(encoding="utf-8") == config.TEMPLATE, (
         "config_template.yaml is out of date: pixi run recap template config_template.yaml --force"
     )
+
+
+def test_settings_written_when_recap_had_cellpose_still_load():
+    """Cellpose was removed in 5.14: a settings file that names it loads, with StarDist in its place."""
+    from recap.config import SegmentationConfig
+
+    seg = SegmentationConfig.model_validate({"method": "cellpose", "cellpose_model": "models/cp_v1"})
+    assert seg.method == "stardist"

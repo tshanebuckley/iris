@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.14.0 — 2026-12-17
+One image at a time, each with its own settings.
+
+- **Settings belong to the image.** What an image is run with is saved beside its results
+  (`settings.yaml`) and used for it from then on. An image not run yet starts from the settings last
+  run in its staining batch, else in the workspace, else recap.yaml. Step 3's **Run** saves for this
+  image only; nothing is saved for a batch or the workspace any more, and no reason is asked for.
+- **Nothing goes out of date.** A result belongs to the settings (and the counting module) it was
+  made with. The "out of date" state and `recap run --out-of-date` are gone.
+- **Approved masks keep their exact settings** (`<mask>_settings.yaml`, or `approved_settings.yaml`
+  for approved automatic masks). Step 3 offers **Approved masks' settings** when the image's
+  settings have been changed since.
+- **One image per run**, in the app and the terminal: `recap run FOLDER -i IMAGE`. `recap settings
+  set --image IMAGE KEY=VALUE` changes an image's own settings. Staining batches stay as the record
+  of which images were stained together (Home, folders, channels); recap.yaml's own sections are
+  only what an image starts from when nothing has been run yet.
+- **Cellpose removed**: the model, its add-ons and installers, `recap cellpose`, Cellpose training,
+  the pixi environments. It was slow and cannot keep overlapping nuclei. Settings that name it load
+  with StarDist. An installed Cellpose add-on folder can be deleted.
+- **Phone link (lablink) is where you look for it**: a **Phone link** button on Home, **Phone link
+  (lablink)...** in step 1 and in the Menu (it was a right-click entry called "Metadata from a
+  phone").
+- Still there underneath, for workspaces made before 5.14: batch and image entries in recap.yaml
+  are read as starting values, and a hidden `recap run --all` remains for recap's own tests.
+
 ## 5.13.0 — 2026-12-17
 Masks built from masks: nuclei first, then what is asked of each nucleus.
 

@@ -52,9 +52,9 @@ def test_an_image_must_be_counted_and_have_the_channels_first(synth_dir):
 
     res = run_cli("settings", "set", "filters.min_focus=0.5", "-w", synth_dir)  # the counts are now old
     assert res.exit_code == 0, res.output
-    checks = mm.readiness(ws, "quantify", "icp8_signal", _shas(ws))  # still ready, with a warning
-    assert all(c.ready and c.fix == "count" and "out of date" in c.warnings[0] for c in checks)
-    assert "out of date" in nd.not_ready(ws, "quantify", "icp8_signal")
+    checks = mm.readiness(ws, "quantify", "icp8_signal", _shas(ws))  # (5.14: results keep their own settings)
+    assert all(c.ready and not c.warnings for c in checks)
+    assert nd.not_ready(ws, "quantify", "icp8_signal") == ""
 
 
 def test_images_that_are_not_ready_are_skipped_with_the_reason(synth_dir):

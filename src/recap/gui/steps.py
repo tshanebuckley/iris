@@ -96,8 +96,11 @@ class ImagePage(QWidget):
         edit = QPushButton("Edit metadata...")
         edit.setToolTip("Record what is known about this image: viral strain, MOI, organoid age, any field")
         edit.clicked.connect(lambda: win.for_open(win.images.set_metadata))
-        phone = QPushButton("From a phone...")
-        phone.setToolTip("Show a QR code: the phone app sends the slide's metadata over Bluetooth")
+        phone = QPushButton("Phone link (lablink)...")
+        phone.setToolTip(
+            "lablink: show a QR code; the lablink phone app scans it and sends the slide's metadata over Bluetooth. "
+            "Nothing is saved before you accept it."
+        )
         phone.clicked.connect(lambda: win.for_open(win.images.metadata_from_phone))
         self.next_btn = QPushButton("Next")
         self.next_btn.setToolTip("Go on to the channels of this image")
@@ -127,9 +130,9 @@ class ImagePage(QWidget):
 class SettingsStep(QWidget):
     """Step 3: the method and its settings for this image, with a preview, and Run.
 
-    Settings are a starting point: what is run here is kept as the default for the images stained
-    like this one (its batch, or the whole workspace when it is in none), so the next image starts
-    from it. Images already run keep their results."""
+    Settings belong to the image: what it is run with here is saved with its results and used for
+    it from then on. An image not run yet starts from the settings last run in its staining batch
+    (else in the workspace). Nothing done to one image changes another."""
 
     def __init__(self, win, tab):
         super().__init__()
@@ -153,10 +156,16 @@ class SettingsStep(QWidget):
         self.undo_btn.setToolTip("Back to the settings as they were saved")
         self.undo_btn.clicked.connect(self.undo)
         self.run_btn = QPushButton("Run")
-        self.run_btn.setToolTip("Keep these settings as the default and segment this image with them: the masks "
+        self.run_btn.setToolTip("Segment this image with these settings and keep them as its own: the masks "
                                 "to check come next")  # fmt: skip
         self.run_btn.clicked.connect(self.run)
-        lay.addLayout(footer(self.undo_btn, self.scope, submit=self.run_btn))
+        self.approved_btn = QPushButton("Approved masks' settings")
+        self.approved_btn.setToolTip(
+            "These settings differ from the ones this image's approved masks were made with: load those exactly"
+        )
+        self.approved_btn.clicked.connect(self.use_approved)
+        self.approved_btn.hide()
+        lay.addLayout(footer(self.undo_btn, self.approved_btn, self.scope, submit=self.run_btn))
 
     def refresh(self, row: dict | None) -> None:
         ws = C.STATE.workspace
@@ -164,19 +173,44 @@ class SettingsStep(QWidget):
         self.undo_btn.setEnabled(bool(self.tab.unsaved()))
         if row is None or ws is None:
             return self.scope.setText("")
-        self.scope.setText(f"default for batch {row['batch']}" if row.get("batch") else "default for this workspace")
+        try:
+            r = ws.resolve(row["sha256"])
+            said = {
+                "image": "this image's own settings",
+                "previous": f"starting from {r.own_from}",
+                "defaults": "starting from recap's defaults",
+            }[r.own]
+        except (RecapError, ValueError, KeyError):
+            said = ""
+        self.scope.setText(said)
+        try:
+            was = ws.approved_settings(row["sha256"])
+            now = ws.image_settings(row["sha256"]) or {}
+            self.approved_btn.setVisible(bool(was) and any(now.get(k) != v for k, v in was.items()))
+        except (RecapError, ValueError, KeyError, OSError):
+            self.approved_btn.hide()
         self.run_btn.setText("Run again" if row.get("n_nuclei") is not None else "Run")
 
     def undo(self) -> None:
         self.tab.discard()
         self.refresh(self.win.open_row())
 
+    def use_approved(self) -> None:
+        """Load the exact settings the approved masks were made with as this image's settings."""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return
+        if ws.use_approved_settings(sha):
+            self.tab.load(sha, force=True)
+            self.win.say("The approved masks' settings are this image's settings again.")
+        self.refresh(self.win.open_row())
+
     def run(self) -> None:
-        """Save what was changed as the default, then segment the open image."""
+        """Save the settings as this image's own, then segment it."""
         win = self.win
         if C.STATE.sha is None:
             return win.say("Open an image first.")
-        if self.tab.unsaved() and not self.tab.save_default():
+        if self.tab.unsaved() and not self.tab.save():
             return  # (the page says why it was not saved)
         win.images.run_images("current")
         if win.images.running:  # while it runs: what the segmentation is doing, once a second

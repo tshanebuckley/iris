@@ -94,7 +94,7 @@ class Result:
 MODEL_STAGE_SETTINGS = ("normalization",) + tuple(
     f"segmentation.{k}"
     for k in ("method", "diameter", "sigma", "threshold_method", "close_radius", "min_area", "h",
-              "stardist_model", "stardist_scale", "prob_thresh", "nms_thresh", "cellpose_model", "allow_overlap")
+              "stardist_model", "stardist_scale", "prob_thresh", "nms_thresh", "allow_overlap")
 )  # fmt: skip
 
 
@@ -111,7 +111,7 @@ class Stage1:
 
 
 def segment_stage(cfg: PipelineConfig, dapi, vrc) -> Stage1:
-    """Normalise, combine and segment (StarDist / Cellpose / classical): the slow part."""
+    """Normalise, combine and segment (StarDist / classical): the slow part."""
     seg = cfg.segmentation.resolved()
     dapi_n, vrc_n, comb = combine(dapi, vrc, cfg.normalization)
     if seg.method == "classical":

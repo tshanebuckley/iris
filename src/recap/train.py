@@ -10,8 +10,7 @@ in vN/recap-model.yaml. compare_models() scores all versions on the same images.
 The model sees exactly what the pipeline gives it: the combined DAPI/ICP8 channel, normalised and
 rescaled the same way (segmentation.stardist_scale).
 
-StarDist training is tested. Cellpose training follows the Cellpose 4 API but has not been run
-here (its weights could not be downloaded in the development environment).
+StarDist is the model recap trains (Cellpose was removed in 5.14).
 """
 
 from __future__ import annotations
@@ -117,12 +116,8 @@ def train(
         _train_stardist(cfg, start_model, out, data_trn, data_val, epochs, steps_per_epoch)
         new_cfg = _with_model(cfg, "stardist", out)
         start_cfg = cfg if start is None else _with_model(cfg, "stardist", Path(start_model))
-    elif family == "cellpose":
-        model_file = _train_cellpose(start_model, out, data_trn, data_val, epochs)
-        new_cfg = _with_model(cfg, "cellpose", model_file)
-        start_cfg = cfg if start is None else _with_model(cfg, "cellpose", Path(start_model))
     else:
-        raise RecapError(f"unknown model family {family!r} (stardist or cellpose)")
+        raise RecapError(f"unknown model family {family!r} (recap trains StarDist; Cellpose was removed in 5.14)")
     val_refs = val if len(refs) > 1 else []
     metrics = {
         "validation_images": len(val_refs) or "bottom half of the only image",
@@ -218,32 +213,6 @@ def _train_stardist(cfg, start_model: str, out: Path, data_trn, data_val, epochs
     model.train(x_trn, y_trn, validation_data=(x_val, y_val), augmenter=_augment, epochs=epochs,
                 steps_per_epoch=steps)  # fmt: skip
     model.optimize_thresholds(x_val, y_val)  # writes thresholds.json next to the weights
-
-
-# ---- Cellpose (not run in development; see module docstring) ----------------------------------
-def _train_cellpose(start_model: str, out: Path, data_trn, data_val, epochs: int) -> Path:
-    from cellpose import models
-    from cellpose import train as cp_train
-
-    kw = {"pretrained_model": start_model} if start_model else {}  # default: Cellpose-SAM
-    from recap.segment import cellpose_device
-
-    model = models.CellposeModel(gpu=cellpose_device()[0], **kw)
-    out.mkdir(parents=True, exist_ok=True)
-    path, *_ = cp_train.train_seg(
-        model.net,
-        train_data=[x for x, _ in data_trn],
-        train_labels=[y for _, y in data_trn],
-        test_data=[x for x, _ in data_val],
-        test_labels=[y for _, y in data_val],
-        n_epochs=epochs,
-        learning_rate=1e-5,
-        weight_decay=0.1,
-        batch_size=1,
-        save_path=str(out),
-        model_name=out.name,
-    )
-    return Path(path)
 
 
 # ---- comparing versions -------------------------------------------------------------------------
@@ -343,7 +312,7 @@ def train_method(
     _, cfg, _ = load_config(ws.settings_path)
     m = ModuleManager(ws.root).method(method)
     if m.builtin:
-        raise RecapError("recap's own method trains StarDist or Cellpose: recap train --family stardist")
+        raise RecapError("recap's own method trains StarDist: recap train --family stardist")
     if not m.can_train:
         raise RecapError(f"the method {m.id} cannot be trained (its module has no @MODULE.train)")
     refs = references(ws, cfg)

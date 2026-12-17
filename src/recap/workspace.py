@@ -728,8 +728,6 @@ class Workspace:
             if set(e or {}) - {"metadata", "reason", "by", "date"}
         }
         ignored = self.ignored_shas()
-        current = self.current_hashes([im.sha256 for im in images if im.sha256 not in ignored], method)
-        counting_now = self._counting_module_pin(method)
         stains = self.stains([im.sha256 for im in images if im.sha256 not in ignored])
         meta = self.metadata([im.sha256 for im in images if im.sha256 not in ignored])
         confirmed = self.channels_confirmed([im.sha256 for im in images if im.sha256 not in ignored])
@@ -741,13 +739,9 @@ class Workspace:
                 state = "ignored"  # in .recapignore: not run, counted, tuned or trained on
             elif res is None:
                 state = "not run"
-            elif current.get(im.sha256) is None:
-                state = "unknown"  # no valid recap.yaml to compare with
-            elif res.settings_hash != current[im.sha256]:
-                state, why = "out of date", "its settings changed since it was run"  # (before 4.3: no fingerprint)
-            elif change := _counting_changed(run, counting_now):
-                state, why = "out of date", f"the counting module changed since it was run ({change})"
             else:
+                # (5.14: an image's results belong to the settings it was run with, which are its own;
+                # nothing another image or recap.yaml does makes them out of date)
                 state = "up to date"
             rows.append(
                 {
@@ -756,7 +750,7 @@ class Workspace:
                     "sha256": im.sha256,
                     "size": f"{im.width}x{im.height}x{im.channels}",
                     "segmented": run.stamp if run else None,
-                    "method": run.method if run else None,  # (the segmentation: stardist, cellpose, classical)
+                    "method": run.method if run else None,  # (the segmentation: stardist, classical)
                     "counting_method": method,
                     "n_nuclei": res.n_nuclei if res else None,  # (of the method's latest run)
                     "n_icp8_pos": res.n_icp8_pos if res else None,
@@ -766,7 +760,8 @@ class Workspace:
                     "qc_flags": res.qc_flags if res else None,
                     "edited_masks": masks.get(im.sha256, 0),
                     "batch": batches.get(im.sha256),
-                    "own_settings": im.path in own,
+                    # its processing settings are its own (it was run or saved by itself: settings.yaml)
+                    "own_settings": im.path in own or self.image_settings_file(im.sha256, method).is_file(),
                     "stains": stains.get(im.sha256),  # e.g. "dapi, icp8, vimentin" (its settings' channels)
                     "metadata": meta.get(im.sha256, {}),  # e.g. {"viral_strain": "KOS", "moi": 1}
                     # the masks its numbers are made from (review()): approved (corrected) | approved (automatic)
@@ -783,7 +778,7 @@ class Workspace:
                     "review_draft": bool(approvals.get(im.sha256)) and not approvals[im.sha256][-1],
                     # a person checked its channels (or it was counted with them: results from before 5.10)
                     "channels_ok": bool(confirmed.get(im.sha256)) or res is not None,
-                    "state": state,  # up to date | out of date (settings changed since) | not run | unknown | ignored
+                    "state": state,  # up to date (run) | not run | ignored
                     "why": why,  # why it is out of date: its settings, or the counting module, changed
                 }
             )
@@ -876,6 +871,7 @@ class Workspace:
         from recap.corrected import marker_file
 
         overlap.save(path, np.asarray(labels), under)
+        self._keep_settings_with(sha, self.mask_settings_file(path))  # the exact settings these masks were made with
         if marker is not None:
             tifffile.imwrite(marker_file(path), (np.asarray(marker) > 0).astype(np.uint8))
         n = overlap.n_nuclei(np.asarray(labels), under)
@@ -998,6 +994,7 @@ class Workspace:
             row.run_id, row.approved_by, row.approved_at = runs[-1].get("run_id"), by, now()
             s.add(row)
             s.commit()
+        self._keep_settings_with(sha, self.method_folder(sha, method) / self.APPROVED_SETTINGS, method)
         return f"{name}: the automatic masks of {method} approved"
 
     def withdraw_approval(self, sha: str, method: str | None = None) -> str:
@@ -1295,6 +1292,17 @@ class Workspace:
         stored = {k: v for k, v in self.level_settings(level, target).items() if k not in remove}
         stored.update(values)
         self.set_level_settings(level, target, stored, reason, by)
+        if level == "image":  # (an image that has settings of its own: they follow, for every method that has them)
+            from recap.levels import MODULES, SECTIONS
+
+            mine = {k: v for k, v in values.items() if k.split(".", 1)[0] in (*SECTIONS, MODULES)}
+            folder = self.image_folder(target)
+            files = [folder / "settings.yaml", *folder.glob("methods/*/settings.yaml")] if mine else []
+            for f in files:
+                doc = yaml.safe_load(f.read_text(encoding="utf-8")) if f.is_file() else None
+                if isinstance(doc, dict) and isinstance(doc.get("settings"), dict):
+                    doc["settings"].update(mine)
+                    f.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
         return stored
 
     def check_module_values(self, values: dict[str, Any]) -> None:
@@ -1407,9 +1415,154 @@ class Workspace:
             said.append("other channels still chosen by their batch's or their own settings: " + ", ".join(other))
         return said
 
-    def resolve(self, sha: str, base=None):
-        """An image's effective settings: recap.yaml (or base) → its batch → itself."""
-        from recap.levels import resolve
+    # ---- settings are an image's own (5.14) --------------------------------------------------------
+    # Once an image is run with a method, the settings it was run with are its own: saved beside its
+    # outputs (settings.yaml) and used for it from then on, whatever other images or recap.yaml say.
+    # An image not run yet starts from the settings last used with that method on an image of its
+    # staining batch, else anywhere in the workspace, else recap.yaml. Which channel holds which
+    # stain, the regions to blank and the metadata are not part of this (they say what the image
+    # is, not how it is processed): they stay in recap.yaml (workspace, staining batch, image).
+    LAST_SETTINGS = "last_settings.json"
+
+    def image_settings_file(self, sha: str, method: str | None = None) -> Path:
+        return self.method_folder(sha, method) / "settings.yaml"
+
+    @staticmethod
+    def _own_keys(cfg, method: str) -> dict[str, Any]:
+        """The processing settings of a configuration, flat: every value of levels.SECTIONS, and the
+        method's own module settings."""
+        from recap.levels import MODULES, SECTIONS
+
+        d = cfg.model_dump(mode="json")
+        out = {f"{sec}.{k}": v for sec in SECTIONS for k, v in (d.get(sec) or {}).items()}
+        module = method.split(":", 1)[0]
+        for k, v in ((d.get(MODULES) or {}).get(module) or {}).items():
+            out[f"{MODULES}.{module}.{k}"] = v
+        return out
+
+    def image_settings(self, sha: str, method: str | None = None) -> dict[str, Any] | None:
+        """The image's own processing settings for a method ({key: value}, flat), or None: not run
+        and not saved yet."""
+        return self._read_settings(self.image_settings_file(sha, method))
+
+    @staticmethod
+    def _read_settings(f: Path) -> dict[str, Any] | None:
+        if not f.is_file():
+            return None
+        try:
+            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            return None
+        values = doc.get("settings") if isinstance(doc, dict) else None
+        return dict(values) if isinstance(values, dict) else None
+
+    def save_image_settings(self, sha: str, cfg, method: str | None = None, by: str | None = None) -> Path:
+        """Make cfg's processing settings the image's own for a method, and the ones the next image
+        of its staining batch (and of the workspace) starts from."""
+        import json
+
+        method = method or self.active_method()
+        f = self.image_settings_file(sha, method)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        doc = {
+            "image": self.image(sha)["image"]["name"],
+            "method": method,
+            "saved": now(),
+            "by": by or default_counter_name(),
+            "recap": __import__("recap").__version__,
+            "settings": self._own_keys(cfg, method),
+        }
+        f.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        index = self._last_settings()
+        mine = index.setdefault(method, {})
+        mine["*"] = self.rel(f)
+        batch = self.image_batches().get(sha)
+        if batch:
+            mine[f"batch:{batch}"] = self.rel(f)
+        (self.data / self.LAST_SETTINGS).write_text(json.dumps(index, indent=1), encoding="utf-8")
+        return f
+
+    def clear_image_settings(self, sha: str, method: str | None = None) -> bool:
+        """Forget the image's own settings for a method (it starts from the previous ones again)."""
+        f = self.image_settings_file(sha, method)
+        if not f.is_file():
+            return False
+        f.rename(f.with_name(f"settings.{now().replace(':', '').replace(' ', '_')}.yaml"))  # (kept, not used)
+        return True
+
+    def _last_settings(self) -> dict:
+        import json
+
+        try:
+            d = json.loads((self.data / self.LAST_SETTINGS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    def starting_settings(self, sha: str, method: str | None = None) -> tuple[dict[str, Any], str]:
+        """What an image not run yet starts from: (processing settings, where from). The settings last
+        used with the method on an image of its staining batch, else on any image of the workspace,
+        else ({}, "recap.yaml")."""
+        method = method or self.active_method()
+        mine = self._last_settings().get(method) or {}
+        batch = self.image_batches().get(sha)
+        for key, said in ((f"batch:{batch}" if batch else None, f"the last image run in batch {batch}"),
+                          ("*", "the last image run in this workspace")):  # fmt: skip
+            f = self.abs(mine.get(key)) if key else None
+            values = self._read_settings(f) if f is not None else None
+            if values:
+                return values, said
+        return {}, "recap.yaml"
+
+    APPROVED_SETTINGS = "approved_settings.yaml"  # in a method's folder: the settings of its approved automatic masks
+
+    def _keep_settings_with(self, sha: str, dest: Path, method: str | None = None) -> None:
+        """Copy the image's settings as they are now to dest (beside masks that are being approved)."""
+        try:
+            f = self.image_settings_file(sha, method)
+            if not f.is_file():  # (run before 5.14, or by a run of many images: what it resolves to now)
+                f = self.save_image_settings(sha, self.resolve(sha, method=method).cfg, method)
+            dest.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        except (RecapError, OSError, ValueError) as e:
+            log.warning("The settings could not be kept with the approved masks: %s", e)
+
+    def approved_settings(self, sha: str, method: str | None = None) -> dict[str, Any] | None:
+        """The exact processing settings the image's approved masks were made with ({key: value}),
+        or None: no approved masks, or approved before 5.14."""
+        corrected = self.corrected_mask(sha)
+        if corrected is not None:
+            return self._read_settings(self.mask_settings_file(corrected["path"]))
+        r = self.review(sha, method) or {}
+        if r.get("state") == "approved" and r.get("basis") == "automatic":
+            return self._read_settings(self.method_folder(sha, method) / self.APPROVED_SETTINGS)
+        return None
+
+    def use_approved_settings(self, sha: str, method: str | None = None) -> bool:
+        """Make the approved masks' settings the image's own again; False if there are none."""
+        values = self.approved_settings(sha, method)
+        if not values:
+            return False
+        from recap.config import PipelineConfig
+        from recap.levels import set_path
+
+        d = self.resolve(sha, method=method).cfg.model_dump(mode="json")
+        for k, v in values.items():
+            set_path(d, k, v)
+        self.save_image_settings(sha, PipelineConfig.model_validate(d), method)
+        return True
+
+    def mask_settings_file(self, mask_path) -> Path:
+        """Where the settings an approved or corrected mask was made with are kept (beside it)."""
+        p = Path(mask_path)
+        return p.with_name(p.stem + "_settings.yaml")
+
+    def resolve(self, sha: str, base=None, method: str | None = None, own: bool = True):
+        """An image's settings. What the image is (channels, regions to blank, metadata): recap.yaml
+        (or base) → its staining batch → itself. How it is processed: its own settings once it has
+        been run or saved with the method (default: the active one), else the starting settings
+        (starting_settings). Resolved.own says which: "image" | "previous" | "defaults".
+        own=False: base's processing settings as they are (a comparison run with another file)."""
+        from recap.levels import resolve, set_path
 
         base = base or self.settings()
         batch = self.image_batches().get(sha)
@@ -1419,6 +1572,33 @@ class Workspace:
         levels.append(("image", self.level_settings("image", sha)))
         r = resolve(base, levels)
         r.batch, r.reason = batch, self.level_reason(sha)
+        r.own, r.own_from = "defaults", "recap.yaml"
+        if not own:
+            return r
+        try:
+            method = method or self.active_method()
+            mine = self.image_settings(sha, method)
+            if mine is not None:
+                r.own, r.own_from = "image", "this image"
+            else:
+                mine, r.own_from = self.starting_settings(sha, method)
+                r.own = "previous" if mine else "defaults"
+        except (RecapError, OSError, KeyError):
+            mine = None
+        if mine:
+            from recap.config import PipelineConfig
+
+            d = r.cfg.model_dump(mode="json")
+            for k, v in mine.items():
+                try:
+                    set_path(d, k, v)
+                except (KeyError, TypeError):
+                    continue  # (a setting this recap no longer has)
+            try:
+                r.cfg = PipelineConfig.model_validate(d)
+                r.sources.update(dict.fromkeys(mine, r.own_from))
+            except ValueError:
+                pass  # (settings saved by another recap that no longer fit: the levels' own)
         return r
 
     def stains(self, shas: list[str]) -> dict[str, str | None]:

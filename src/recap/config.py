@@ -129,7 +129,14 @@ class NormalizationConfig(StrictModel):
 
 
 class SegmentationConfig(StrictModel):
-    method: Literal["classical", "stardist", "cellpose"] = "classical"
+    method: Literal["classical", "stardist"] = "classical"
+
+    @field_validator("method", mode="before")
+    @classmethod
+    def _cellpose_is_gone(cls, v):
+        """Settings written when recap had Cellpose (before 5.14) load with StarDist in its place."""
+        return "stardist" if v == "cellpose" else v
+
     diameter: float = Field(40.0, gt=0, description="Typical nuclear diameter, px.")
     sigma: float = Field(2.0, ge=0)
     threshold_method: Literal["otsu", "li", "triangle"] = "otsu"
@@ -154,7 +161,7 @@ class SegmentationConfig(StrictModel):
         description="Pretrained name, or a model folder (e.g. recap-data/models/stardist/v2 from `recap train`).",
     )
     cellpose_model: str | None = Field(
-        None, description="None = Cellpose-SAM (cpsam); or a model file from `recap train --method cellpose`."
+        None, description="Unused since 5.14 (Cellpose was removed); kept so older settings files load."
     )
     stardist_scale: float = Field(1.0, gt=0, le=4, description="Image rescale before prediction.")
     prob_thresh: float | None = Field(None, gt=0, lt=1, description="None = model default.")
@@ -409,18 +416,17 @@ normalization:
   vrc_weight: 1.0
 
 segmentation:
-  method: classical       # classical | stardist | cellpose  (stardist for dense tissue)
+  method: classical       # classical | stardist  (stardist for dense tissue)
   diameter: 40            # typical nuclear diameter, px
   sigma: 2.0
   threshold_method: otsu  # otsu | li | triangle
   close_radius: null      # null = diameter/8
   min_area: null          # null = area of a disk of diameter/2
   h: null                 # h-maxima height, null = diameter/8
-  merge: true             # set false for stardist / cellpose
+  merge: true             # set false for stardist
   fragment_merge: "off"   # "off" | shape | shape_vrc : rejoin pieces of split nuclei
   merge_ratio: 0.8        # higher = fewer merges
   stardist_model: 2D_versatile_fluo   # or a trained version: recap-data/models/stardist/v2
-  cellpose_model: null    # null = Cellpose-SAM; or a trained model file
   stardist_scale: 1.0     # <1 if nuclei are larger than ~25 px across
   prob_thresh: null       # null = model default
   nms_thresh: null        # null = model default

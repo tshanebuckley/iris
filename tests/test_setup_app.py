@@ -1,5 +1,5 @@
 """recap Setup (packaging/setup/recap_setup.py): a release served from this computer (a stand-in
-for GitHub, Fiji's and Cellpose's sites, with resumable downloads), the kit, installing from it
+for GitHub, with resumable downloads), the kit, installing from it
 with no server, and copying it to another folder (a flash drive)."""
 
 import hashlib
@@ -129,11 +129,10 @@ def server(tmp_path):
 def rs(server, monkeypatch):
     mod = _setup()
     monkeypatch.setattr(mod, "API", server["base"] + "/api")
-    monkeypatch.setattr(mod, "CELLPOSE_WEIGHTS", server["base"] + "/dl/cpsam")
     return mod
 
 
-ALL = ["recap", "cellpose", "cellpose-weights", "ai-model", "ai-gpu"]
+ALL = ["recap", "ai-model", "ai-gpu"]
 
 
 def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
@@ -143,8 +142,7 @@ def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
     names = {p.rel for p in parts}
     assert {
         "linux-64/recap-9.9.9-linux-64.zip",
-        "win-64/recap-9.9.9-win-64-cellpose.zip",
-        "common/cpsam",
+        "win-64/recap-9.9.9-win-64.zip",
         "common/Qwen.gguf.part2of2",
         "linux-64/recap-setup-linux",
         "linux-64/llama-b1-bin-ubuntu-vulkan-x64.tar.gz",
@@ -182,11 +180,11 @@ def test_it_installs_from_the_kit_with_no_internet(rs, server, tmp_path, monkeyp
     rs.install(rs.Kit(kit.folder), target, ALL, "linux-64", said.append)
     installed = tmp_path / "apps" / "recap-9.9.9"
     calls = (installed / "calls.txt").read_text().splitlines()
-    assert "Cellpose is installed" in said and f"recap installed in {installed}" in said
+    assert "Cellpose is installed" not in said and f"recap installed in {installed}" in said  # (removed in 5.14)
     assert calls[0] == f"ai model install {kit.folder / 'common' / 'Qwen.gguf.part1of2'}"
     assert calls[1] == f"ai gpu install {kit.folder / 'linux-64' / 'llama-b1-bin-ubuntu-vulkan-x64.tar.gz'}"
     assert len(calls) == 2 and not (tmp_path / "home" / "Fiji").exists()  # (no Fiji since 5.11)
-    assert (tmp_path / "home" / ".cellpose" / "models" / "cpsam").read_bytes() == server["extra"]["cpsam"]
+    assert not (tmp_path / "home" / ".cellpose").exists()
     with pytest.raises(rs.SetupError, match="no recap for Mac"):
         rs.install(rs.Kit(kit.folder), target, ALL, "osx-arm64", said.append)
 
@@ -244,45 +242,17 @@ def test_a_release_whose_bundles_were_not_built_falls_back_to_the_newest_one_tha
 
 def test_the_built_in_model_is_not_installed_unless_asked(rs, server, tmp_path, monkeypatch):
     """The default choice leaves out the assistant's built-in model and its GPU build (and Fiji is gone)."""
-    assert rs.DEFAULT == ("recap", "cellpose", "cellpose-weights") and "fiji" not in rs.COMPONENTS
+    assert rs.DEFAULT == ("recap",) and not {"fiji", "cellpose", "cellpose-gpu"} & set(rs.COMPONENTS)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(rs, "this_system", lambda: "linux-64")
     kit, target = tmp_path / "kit", tmp_path / "r"
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download"]) == 0  # (no --with: the default)
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--install", str(target)]) == 0
     names = {p["name"] for p in json.loads((kit / "kit.json").read_text())["parts"]}
-    assert "cpsam" in names and not any(".gguf" in n or n.startswith("llama-") for n in names)
+    assert (
+        "cpsam" not in names
+        and not any(n.endswith("cellpose.zip") for n in names)
+        and not any(".gguf" in n or n.startswith("llama-") for n in names)
+    )
     calls = target / "calls.txt"
     assert not calls.exists() or "ai model install" not in calls.read_text()
-
-
-def test_cellpose_for_nvidia_cards_replaces_the_standard_add_on_where_the_release_has_it(
-    rs, server, tmp_path, monkeypatch
-):
-    """Not ticked by default. Chosen: its parts are downloaded in place of the standard add-on, joined
-    and installed; a system whose release has none (here Windows; always a Mac) gets the standard one."""
-    assert "cellpose-gpu" in rs.COMPONENTS and "cellpose-gpu" not in rs.DEFAULT
-    rel = rs.find_release("o/recap")
-    want = ["recap", "cellpose", "cellpose-gpu"]
-    names = {p.rel for p in rs.plan(rel, ["linux-64", "win-64"], want)}
-    assert {
-        "linux-64/recap-9.9.9-linux-64-cellpose-gpu.zip.part1of2",
-        "linux-64/recap-9.9.9-linux-64-cellpose-gpu.zip.part2of2",
-        "win-64/recap-9.9.9-win-64-cellpose.zip",
-    } <= names and "linux-64/recap-9.9.9-linux-64-cellpose.zip" not in names
-    assert not any("cellpose-gpu" in n for n in (p.rel for p in rs.plan(rel, ["linux-64"], ["recap", "cellpose"])))
-    kit = rs.Kit(tmp_path / "recap-kit")
-    rs.fill(kit, rel, rs.plan(rel, ["linux-64"], want), lambda t: None)
-    assert kit.available("linux-64")["cellpose-gpu"] and not kit.available("linux-64")["cellpose"]
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    said = []
-    rs.install(rs.Kit(kit.folder), tmp_path / "r", want, "linux-64", said.append)
-    assert "Cellpose for graphics cards is installed" in said and "Cellpose is installed" not in said
-    # a kit with the standard add-on only: that one is installed, and said
-    kit2 = rs.Kit(tmp_path / "kit2")
-    rs.fill(kit2, rel, rs.plan(rel, ["linux-64"], ["recap", "cellpose"]), lambda t: None)
-    said.clear()
-    rs.install(rs.Kit(kit2.folder), tmp_path / "r2", want, "linux-64", said.append)
-    assert "Cellpose is installed" in said and any("no Cellpose add-on for graphics cards" in t for t in said)
-    whole = rs.joined([tmp_path / "g.zip"], tmp_path / "x.zip")
-    assert whole == tmp_path / "g.zip"  # (a whole file is used as it is)

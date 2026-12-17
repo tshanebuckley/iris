@@ -14,10 +14,6 @@ installer installs the model too (a folder named ai-models here works as well). 
 recap works the same; the assistant can install the model later from those files, or download it
 once. At the end the installer checks that the built-in AI works on this computer.
 
-Cellpose (a second way to find nuclei, next to StarDist) is a separate download from the same
-release, recap-@VERSION@-<system>-cellpose.zip: unzip it next to this folder before installing and
-the installer adds it too (or later, with its own installer: see its README-cellpose.txt).
-
 Windows 10/11:      double-click "Install recap.exe" (publisher: @PUBLISHER@)
 Mac (Apple silicon, macOS 13.3 or later): double-click "Install recap.command" (if macOS blocks it:
                     right-click > Open)

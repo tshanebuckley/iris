@@ -50,13 +50,15 @@ def test_methods_and_analyses_open_in_their_own_windows(win):  # noqa: F811
     assert "6 of 6 image(s) have its stains" in about and "1 run, 5 not run yet" in about
     assert "dapi, icp8" in about and "recap itself" in about
     keys = {mw.settings_table.item(i, 0).text(): i for i in range(mw.settings_table.rowCount())}
-    assert "filters.min_focus" in keys and mw.settings_table.item(keys["filters.min_focus"], 2).text() == "workspace"
+    assert "filters.min_focus" in keys and mw.settings_table.item(keys["filters.min_focus"], 2).text() == "this image"
     sha = common.STATE.sha
-    ws.update_level("image", sha, {"filters.min_focus": 0.33}, reason="test")
+    own = ws.resolve(sha).cfg.model_copy(deep=True)
+    own.filters.min_focus = 0.33
+    ws.save_image_settings(sha, own)  # (settings are the image's own: 5.14)
     common.STATE.changed()
     mw.refresh()
     i = keys["filters.min_focus"]
-    assert (mw.settings_table.item(i, 1).text(), mw.settings_table.item(i, 2).text()) == ("0.33", "image")
+    assert (mw.settings_table.item(i, 1).text(), mw.settings_table.item(i, 2).text()) == ("0.33", "this image")
     assert mw.training.method_id == "hsv1-nuclei" and not hasattr(mw, "tuning")
     mw.edit_settings()
     assert w.current_tab() == "settings"

@@ -391,7 +391,7 @@ class RecapPanel(QWidget):
             (f"Set batch...{n}", self.set_batch, True),
             (f"Set channels...{n}", self.set_channels, True),
             (f"Set metadata...{n}", self.set_metadata, True),
-            (f"Metadata from a phone...{n}", self.metadata_from_phone, True),
+            (f"Phone link (lablink): metadata from a phone...{n}", self.metadata_from_phone, True),
             ("Stop ignoring" if ignored else "Ignore", lambda: self.set_ignored(not ignored), True),
             None,
             ("Summary", self.show_summary, one),
@@ -470,7 +470,9 @@ class RecapPanel(QWidget):
 
         shas = self.selected_shas()
         if not shas:
-            return self.say("Select images in the table first.")
+            return self.say(
+                "Phone link (lablink): select the image(s) the metadata is for in the table first, then press it again."
+            )
         try:
             d = PhoneLinkDialog(C.STATE.workspace, shas, self)
         except (RecapError, ValueError, OSError) as e:

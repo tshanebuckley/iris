@@ -428,11 +428,19 @@ def run(
             "Default: the workspace's active method (recap modules list).",
         ),  # fmt: skip
     ] = None,
-    jobs: Annotated[
-        int, typer.Option("--jobs", "-j", min=1, help="Count this many images at once (worker processes).")
-    ] = 1,
+    jobs: Annotated[int, typer.Option("--jobs", "-j", min=1, hidden=True, help="Count this many images at once.")] = 1,
+    every: Annotated[
+        bool,
+        typer.Option("--all", hidden=True, help="Every image in one run (recap's own tests; not for analysis)."),
+    ] = False,
 ) -> None:
-    """Run recap on a workspace: every image with its own settings (recap.yaml → batch → image).
+    """Run recap on one image of a workspace, with that image's own settings: recap run FOLDER -i IMAGE.
+
+    \b
+    Settings belong to the image. The first time, it starts from the settings last run in its
+    staining batch (else in the workspace, else recap.yaml); what it is run with is saved beside
+    its results (settings.yaml) and used for it from then on. Change them with
+    recap settings set KEY=VALUE --image IMAGE, then run it again.
 
     \b
     Every image: segment, measure, filter, call ICP8+ and find the VRC. Each image's tables, label
@@ -465,6 +473,10 @@ def run(
     cfg = ws.settings()
     from recap.modules.manager import ModuleManager
 
+    if not every and not settings and len(image or []) != 1:
+        _fail("recap runs one image at a time, each with its own settings:\n"
+              "  recap run FOLDER -i IMAGE\n"
+              "(recap status FOLDER lists the images and which are not run yet.)")  # fmt: skip
     try:
         methods = [None]
         if method:
@@ -549,7 +561,7 @@ def compare(
 
     Reports counts, matched nuclei and ICP8+ agreement.
 
-    Typical use: StarDist vs Cellpose, i.e. a run of the workspace (processed/runs/DATE) and a
+    Typical use: StarDist vs classical, i.e. a run of the workspace (processed/runs/DATE) and a
     comparison run (processed/comparisons/NAME); each image's files are found through the run log.
     Per image: counts and ICP8+ calls of both runs, nuclei found by both (matched by overlap),
     nuclei found by only one, infection agreement on matched nuclei, and an overlay PNG
@@ -558,35 +570,6 @@ def compare(
     from recap.compare import compare_runs
 
     compare_runs(run_a, run_b, names, iou, out)
-
-
-@app.command("cellpose")
-def cellpose_check() -> None:
-    """Check that Cellpose runs here: where it is, its versions, its weights.
-
-    Cellpose (PyTorch) runs in a helper process with its own Python: an installed recap's Cellpose
-    add-on, pixi's `cellpose-gpu` or `cellpose` environment, or $RECAP_CELLPOSE_PYTHON. This starts it
-    once and asks it which versions it runs and on what: a graphics card when PyTorch can use one (an
-    NVIDIA card, an Apple GPU), else the processor. RECAP_CELLPOSE_DEVICE=cpu keeps it on the processor.
-    """
-    from recap.stardist_worker import NO_CELLPOSE, Worker, WorkerError, cellpose_python
-
-    python = cellpose_python()
-    if python is None:
-        _fail(NO_CELLPOSE)
-    helper = Worker("cellpose", python)
-    try:
-        info = helper.call("versions")
-    except WorkerError as e:
-        _fail(f"Cellpose does not run with {python}: {e}")
-    finally:
-        helper.stop()
-    typer.echo(f"Cellpose {info['cellpose']} (PyTorch {info['torch']}) runs: {python}")
-    typer.echo(f"It runs on {info.get('device') or ('a graphics card' if info['gpu'] else 'the processor')}.")
-    if not info["gpu"]:
-        typer.echo("On the processor Cellpose takes minutes per image. For an NVIDIA card: the Cellpose add-on for "
-                   "graphics cards (recap Setup), or `pixi install -e cellpose-gpu`.")  # fmt: skip
-    typer.echo(f"Cellpose-SAM weights: {info['weights'] or 'not here yet (downloaded once, on first use)'}")
 
 
 # ---------------------------------------------------------------- desktop app
@@ -945,28 +928,52 @@ def settings_set(
     pairs: Annotated[list[str], typer.Argument(help="key=value, e.g. filters.min_focus=0.6")],
     batch: Annotated[str | None, typer.Option(help="Set for this staining batch.")] = None,
     image: Annotated[Path | None, typer.Option(dir_okay=False, help="Set for this image.")] = None,
-    reason: Annotated[str | None, typer.Option(help="Required for an image: why it needs its own settings.")] = None,
+    reason: Annotated[str | None, typer.Option(help="A note on why (optional).")] = None,
     workspace: WorkspaceOpt = None,
 ) -> None:
-    """Set values for the workspace, a batch or an image: all written into recap.yaml.
+    """Set an image's settings: recap settings set --image IMAGE KEY=VALUE ...
 
     Values are YAML: normalization.vrc_range=[5,30], filters.min_focus=0.6, filters.min_circularity=null.
-    Other values of that level stay. The workspace's go into recap.yaml's own sections, a batch's
-    under batches: NAME, an image's under images: PATH. The app's Settings tab saves the same way.
+    How an image is processed (normalization, segmentation, fragments, measurement, filters) is the
+    image's own: saved beside its results and used for it from then on (the app's step 3 saves the
+    same way). Run it again to apply: recap run FOLDER -i IMAGE.
+
+    \b
+    Without --image the values go into recap.yaml: what an image starts from when nothing has been
+    run yet in its staining batch or workspace. Images that were run keep their own settings.
+    Which channel holds which stain (input.*) may be set for the workspace, a batch or an image.
 
     \b
     Examples:
-      recap settings set filters.min_focus=0.6
-      recap settings set --batch "stain 2026-11-03" normalization.vrc_range=[5,30]
-      recap settings set --image img07.tif measurement.vrc_threshold=0.25 --reason "weak ICP8 staining"
+      recap settings set --image img07.tif measurement.vrc_threshold=0.25
+      recap settings set --batch "stain 2026-11-03" input.neuron_channel=0
     """
+    from recap.levels import MODULES, SECTIONS, set_path
+
     ws = _ws(image or workspace or Path("."))
     level, target, what = _level(ws, batch, image)
+    values = _parse_pairs(pairs)
     try:
-        ws.update_level(level, target, _parse_pairs(pairs), reason=reason)
-    except (RecapError, ConfigError) as e:
+        own = (
+            {k: v for k, v in values.items() if k.split(".", 1)[0] in (*SECTIONS, MODULES)} if level == "image" else {}
+        )
+        rest = {k: v for k, v in values.items() if k not in own}
+        if own:
+            from recap.config import PipelineConfig
+
+            d = ws.resolve(target).cfg.model_dump(mode="json")
+            for k, v in own.items():
+                set_path(d, k, v)
+            ws.save_image_settings(target, PipelineConfig.model_validate(d))
+        if rest:
+            ws.update_level(
+                level, target, rest, reason=reason or ("set from the terminal" if level == "image" else None)
+            )
+    except (RecapError, ConfigError, ValueError) as e:
         _fail(f"ERROR: {e}")
-    typer.echo(f"Saved for {what}: {_parse_pairs(pairs)}")
+    typer.echo(f"Saved for {what}: {values}")
+    if level != "image" and any(k.split(".", 1)[0] in SECTIONS for k in values):
+        typer.echo("(What an image starts from; images already run keep their own settings.)")
 
 
 @settings_app.command("unset")
@@ -1092,9 +1099,7 @@ def train(
     target: WsArg = Path("."),
     method: Annotated[
         str,
-        typer.Option(
-            help="stardist or cellpose (recap's own method; cellpose: untested), or a module's counting method."
-        ),
+        typer.Option(help="stardist (recap's own method), or a module's counting method."),
     ] = "stardist",
     start: Annotated[
         str | None,
@@ -1116,13 +1121,13 @@ def train(
 
     A module's counting method that can learn (recap modules list: "training") trains with its
     own code on the same corrected masks, with each nucleus's ICP8+ / ICP8- (your marks, else
-    recap's call); --start, --epochs and --steps are for StarDist and Cellpose only.
+    recap's call); --start, --epochs and --steps are for StarDist only.
     """
     from recap.train import train as run_train
     from recap.train import train_method, use_method_model
 
     ws = _ws(target)
-    own = method in ("stardist", "cellpose")
+    own = method == "stardist"
     try:
         if own:
             res = run_train(ws, method, start, epochs, steps, val_fraction, note=note, progress=typer.echo)
@@ -1151,7 +1156,7 @@ def models_list(target: WsArg = Path(".")) -> None:
     rows = ws.models()
     if not rows:
         typer.echo("No trained models yet (recap train).")
-    in_use = {f: ws.model_in_use(f) for f in ("stardist", "cellpose")} if ws.has_settings else {}
+    in_use = {f: ws.model_in_use(f) for f in ("stardist",)} if ws.has_settings else {}
     if ws.has_settings:
         from recap.modules.manager import ModuleManager
         from recap.train import method_model_in_use
@@ -1175,7 +1180,7 @@ def models_list(target: WsArg = Path(".")) -> None:
 @models_app.command("compare")
 def models_compare(
     target: WsArg = Path("."),
-    method: Annotated[str, typer.Option(help="stardist or cellpose, or a module's counting method.")] = "stardist",
+    method: Annotated[str, typer.Option(help="stardist, or a module's counting method.")] = "stardist",
 ) -> None:
     """Score the model in use and every saved version on all images with corrected masks.
 
@@ -1188,7 +1193,7 @@ def models_compare(
 
     ws = _ws(target)
     try:
-        if method in ("stardist", "cellpose"):
+        if method == "stardist":
             rows = compare_models(ws, method, progress=typer.echo)
         else:
             rows = compare_method_models(ws, method, progress=typer.echo)
@@ -1204,7 +1209,7 @@ def models_compare(
 def models_use(
     version: Annotated[str, typer.Argument(help="A version (v2) or 'standard' for the model recap ships with.")],
     target: WsArg = Path("."),
-    method: Annotated[str, typer.Option(help="stardist or cellpose, or a module's counting method.")] = "stardist",
+    method: Annotated[str, typer.Option(help="stardist, or a module's counting method.")] = "stardist",
 ) -> None:
     """Segment the whole workspace with this model version (written into recap.yaml).
 
@@ -1216,7 +1221,7 @@ def models_use(
     if v is not None and not v.isdigit():
         _fail("Give a version such as v2, or 'standard'.")
     try:
-        if method not in ("stardist", "cellpose"):
+        if method != "stardist":
             value = use_method_model(ws, method, int(v) if v else None)
             typer.echo(f"recap.yaml: {method} uses {value or 'no trained version'}.\nIts images are now out of "
                        "date: recap run --out-of-date --method " + method)  # fmt: skip

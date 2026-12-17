@@ -1,4 +1,4 @@
-# recap 5.13.0
+# recap 5.14.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -92,9 +92,9 @@ the command for every button in the app. **New to recap? Start with the
 | `docs/gui.md` | The desktop app: running it, code layout, next steps, useful napari plugins |
 | `src/recap/notebooks/` | marimo notebooks (`recap notebook`): workspace results, measuring one image, a starter |
 | `pyproject.toml` | Package definition; installs the `recap` command; lint settings |
-| `pixi.toml` | pixi project: `default` environment (StarDist) and `cellpose` environment |
+| `pixi.toml` | pixi project: `default` environment (StarDist) |
 | `config_template.yaml` | Every setting, with comments and defaults (same as `recap template`) |
-| `examples/` | The example workspace for the day-79 organoid image (`recap.yaml`: StarDist, 472 nuclei, 248 ICP8+) and a Cellpose settings file to compare with |
+| `examples/` | The example workspace for the day-79 organoid image (`recap.yaml`: StarDist, 472 nuclei, 248 ICP8+) |
 | `requirements.txt`, `environment.yml` | pip / conda alternatives to pixi |
 | `packaging/` | Offline install bundles: build script, installers (`pixi run bundle <platform>`) |
 | `tests/` | Tests (no StarDist model needed) |
@@ -111,14 +111,13 @@ the command for every button in the app. **New to recap? Start with the
 | Windows 10/11 (x64), native | Supported (pixi or pip). StarDist/TensorFlow come from PyPI on Windows |
 | Windows via WSL2 | Supported: it is Linux. Keep images in the Linux filesystem (`~/data`), not `/mnt/c` |
 | Mac with Apple silicon (M1 or later), macOS 13.3 or later | Supported |
-| Intel Mac, Windows on ARM | Not supported (no TensorFlow 2.21 builds); Cellpose alone may work |
+| Intel Mac, Windows on ARM | Not supported (no TensorFlow 2.21 builds) |
 
 Windows and macOS are tested by CI only; the real-image validation was done on Linux.
 
 ### pixi (recommended, all systems)
 
-pixi installs Python, TensorFlow, PyTorch and napari, keeps StarDist and Cellpose in separate
-environments, and installs recap in **editable** mode, so the `recap` command is available in
+pixi installs Python, TensorFlow and napari, and installs recap in **editable** mode, so the `recap` command is available in
 every environment. Tested with pixi 0.84.2 (Python 3.12). Install pixi first:
 
 - Linux, Mac, WSL2: `curl -fsSL https://pixi.sh/install.sh | sh`
@@ -130,16 +129,10 @@ Then, in a terminal (on Windows: PowerShell or Windows Terminal) in the unpacked
 cd recap                     # the unpacked folder (recap-<version> from a release zip)
 pixi install                 # default environment: StarDist + desktop app + recap
 pixi run test                # tests, under a minute
-pixi install -e cellpose     # Cellpose (PyTorch for the processor; on a Mac it uses the Apple GPU)
-pixi install -e cellpose-gpu # instead, with an NVIDIA graphics card (Windows, Linux; about 8 GB): seconds per image, not minutes
 ```
 
-Use `pixi run recap ...`, or `pixi shell` and then plain `recap ...`. TensorFlow (StarDist)
-and PyTorch (Cellpose) stay in separate environments, but recap in the default environment
-uses both: Cellpose runs in a helper process with the `cellpose` environment's Python
-(`RECAP_CELLPOSE_PYTHON` names another), so the app's Settings tab (2. Segmentation > Model) and
-`segmentation.method: cellpose` work from the default environment once `pixi install -e cellpose`
-has run. Commit the `pixi.lock` that the first install writes: it covers all three systems,
+Use `pixi run recap ...`, or `pixi shell` and then plain `recap ...`.
+Commit the `pixi.lock` that the first install writes: it covers all three systems,
 so every machine gets the same packages.
 
 **Windows notes.** Keep the project in a short path such as `C:\Users\you\recap`: TensorFlow
@@ -162,29 +155,26 @@ Allow it once per clone:
 direnv allow
 ```
 
-(Install direnv and its shell hook first: https://direnv.net. For the Cellpose environment,
-use `pixi shell -e cellpose` or `pixi run -e cellpose ...` as above. On Windows, use
+(Install direnv and its shell hook first: https://direnv.net. On Windows, use
 `pixi shell` instead.)
 
 ### recap Setup (the easiest; online or from a flash drive)
 
 Each GitHub Release has a small installer app per system: `recap-setup-windows.exe`,
 `recap-setup-macos.zip` (*recap Setup.app*) and `recap-setup-linux`. Run it, tick what you want
-(recap, Cellpose and its weights are ticked; the assistant's built-in AI model, 3 GB, and its
+(recap is ticked; the assistant's built-in AI model, 3 GB, and its
 graphics-card build are optional and not ticked) and press **Install**. It downloads what is missing into a **kit**, the folder `recap-kit/`
 next to itself (each file checked against its SHA-256, interrupted downloads resumed), runs
-recap's own installer and installs Cellpose's weights (and, when ticked, the AI model and
-llama.cpp's GPU build).
+recap's own installer (and, when ticked, installs the AI model and llama.cpp's GPU build).
 
 **For computers without internet:** tick the systems under *Download for offline use* (Windows,
 Mac, Linux), press **Download for offline use**, then **Copy to a flash drive...**: it copies the
 kit and the Setup app for each of those systems. On the other computer, run Setup from the drive:
 it installs from the kit, with no internet. The kit for one system with everything is about
-4 GB (recap 1.4, Cellpose 1.5, its weights 1.2); with the built-in AI model, 3 GB more.
+1.4 GB; with the built-in AI model, 3 GB more.
 
 From a terminal: `recap-setup --download --system win-64 --system osx-arm64`, `--install
-[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,cellpose-weights,cellpose-gpu,ai-model,ai-gpu` to choose; without `--with`: recap,
-Cellpose and its weights). The
+[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,ai-model,ai-gpu` to choose; without `--with`: recap). The
 app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, right-click *recap
 Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
 built with PyInstaller by `packaging/setup/build.py`).
@@ -207,25 +197,9 @@ and takes a few minutes. It needs about 12 GB free while installing (7 GB once i
 `linux-64`; any system can build any of them) and the model's parts with `pixi run bundle
 ai-model`, into `dist/`.
 
-**Cellpose** comes as a second zip per system, `recap-<version>-<system>-cellpose.zip` (PyTorch
-and Cellpose-SAM; together with recap's bundle it would be over 2 GiB). Unzip it next to the
-bundle before installing and the installer adds it (into the install folder's `cellpose/`); or add
-it later with its own **Install Cellpose.bat** / `install-cellpose.sh`. `recap cellpose` checks
-that it runs. Cellpose-SAM's weights (about 1.1 GB) download once on first use, unless the add-on
-was built with them (`pixi run bundle cellpose win-64 --with-weights`, for flash drives). Build the
-add-on with `pixi run bundle cellpose <system>`.
 
-**Cellpose on a graphics card.** Cellpose uses a graphics card when PyTorch can use one, and the
-processor otherwise, or when the card fails on an image (that image is done again on the processor,
-and the card is left alone until recap restarts). On a Mac the standard add-on uses the Apple GPU.
-For an **NVIDIA** card (Windows, Linux) install the add-on for graphics cards instead of the
-standard one: tick *Cellpose on an NVIDIA graphics card* in recap Setup, or get
-`recap-<version>-<system>-cellpose-gpu.zip` from the release (3 to 4 GB, so in parts
-`.zip.part1of2`, ...; Setup joins them; about 8 GB installed) and install it like the standard one.
-It needs a current NVIDIA driver, nothing else; without a card it runs on the processor. `recap
-cellpose` says what Cellpose runs on; `RECAP_CELLPOSE_DEVICE=cpu` keeps it on the processor. A card
-and the processor can differ in the last digits, so a count may differ by a nucleus between them.
-Build it with `pixi run bundle cellpose <system> --gpu`.
+
+
 
 ### pip + venv (tested with Python 3.13 on Linux)
 
@@ -237,8 +211,7 @@ pytest -q
 ```
 
 `requirements.txt` picks `tensorflow-cpu` on Linux/Windows and `tensorflow` on Mac (no
-`tensorflow-cpu` for Mac). Add `pip install -e ".[cellpose]"` for Cellpose (pulls PyTorch from
-PyPI; large), and `pip install -e ".[gui]"` for the desktop app (napari, Qt).
+`tensorflow-cpu` for Mac). Add `pip install -e ".[gui]"` for the desktop app (napari, Qt).
 
 ### conda
 
@@ -265,8 +238,7 @@ file of its own is a starting point for one (`recap init FOLDER --from FILE`). C
 (channel, y, x); for RGB exports red = 0, green = 1, blue = 2. Z-stacks are max-projected.
 
 **First StarDist run:** the model (about 5 MB) downloads from GitHub and is cached in
-`~/.keras/models/StarDist2D/`. Cellpose 4 caches its weights in `~/.cellpose/models/` and needs
-minutes per image on a CPU.
+`~/.keras/models/StarDist2D/`.
 
 ## Checking recap's masks
 
@@ -277,10 +249,7 @@ shows counts and measurements, the automatic masks beside your corrected ones
 ([docs/guide/12](docs/guide/12-one-image-five-steps.md)). To compare two methods on the same images:
 
 ```bash
-pixi run recap run examples                 # -> examples/processed/runs/<date>/ and processed/.../<image>/
-pixi run recap run examples --settings examples/other_settings/cellpose.yaml
-                                            # -> examples/processed/comparisons/results_cellpose/
-recap compare examples/processed/runs/<date> examples/processed/comparisons/results_cellpose
+pixi run recap run examples -i IMAGE        # one image, with its own settings -> processed/.../<image>/
 ```
 
 Counting by hand (in Fiji or by clicking) and the report against those counts were removed in 5.11:
@@ -294,7 +263,7 @@ See `config_template.yaml` (or `recap template`) for every key with comments.
 |---|---|
 | `input` | channel indices, `exclude_regions` (blank burned-in timestamps / scale bars); which images: every image in the workspace except `.recapignore` |
 | `normalization` | `vrc_range`: fix it per imaging session from an infected control |
-| `segmentation` | `method` (`stardist` recommended; `classical`; `cellpose`), `diameter`, `merge` (false for StarDist), `fragment_merge` |
+| `segmentation` | `method` (`stardist` recommended; `classical`), `diameter`, `merge` (false for StarDist), `fragment_merge` |
 | `fragments` | thresholds for `fragment_merge` |
 | `measurement` | infection call: `vrc_threshold`, `infected_fraction` |
 | `filters` | `min_focus`, `min_circularity`, `min_area` / `max_area`, `exclude_border` + `border_max_missing` |
@@ -448,8 +417,7 @@ recap models use v2                           # segment the workspace with v2 (t
 Training fine-tunes on the corrected masks and saves a new version; versions are never overwritten,
 and each records what it was trained on and its validation score. `recap models use` writes the
 chosen version into recap.yaml, which makes every result out of date until the images are run
-again. Cellpose training (`--method cellpose`) is written
-against the Cellpose 4 API but has not been run yet. Tuning (settings scored against counts made
+again. Tuning (settings scored against counts made
 by hand) was removed in 5.11.
 
 ### Sharing settings and models
@@ -820,7 +788,6 @@ and commands.
   needed before relying on the cutoffs (focus 0.65, circularity 0.65, border clipping 15%,
   infection 5%), which were set by eye on that image.
 - "ICP8+" means detectable replication compartments, not all infected cells.
-- The Cellpose method and Cellpose training have not been run on real data.
 - The VRC mask's rule (5.11) was set on one image and has not been judged by the lab.
 - Connecting to Claude Desktop (its extension file, its settings file) and OpenCode was tested on
   the files and with an MCP client, not with the apps themselves; the assistant's use of other MCP servers with a small

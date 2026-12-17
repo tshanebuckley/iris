@@ -52,7 +52,7 @@ exports red = 0, green = 1, blue = 2.
 
 **Watch out for:**
 - One folder = one workspace = one recap.yaml. Do not keep several settings files for the same
-  images; to compare a different method, see [stage 6](06-train-and-run-all.md#comparing-two-methods).
+  images.
 - A folder used with recap 4.2 opens the same way (New... and copy its old settings file);
   its workspace-wide settings move into recap.yaml. See US-23.
 - Keep workspaces on a local disk. Synced folders (OneDrive, network drives) may lock the

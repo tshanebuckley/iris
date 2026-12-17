@@ -55,43 +55,48 @@ def test_run_applies_levels_and_marks_them(write_config, synth_dir):
     assert run_cli("batch", "assign", "stain A", img(synth_dir, "img1.tif"), img(synth_dir, "img2.tif")).exit_code == 0
     assert run_cli("settings", "set", "--batch", "stain A", "filters.min_area=100000", "-w", synth_dir).exit_code == 0
     res = run_cli("settings", "set", "--image", img(synth_dir, "img2.tif"), "filters.min_area=null")
-    assert res.exit_code == 1 and "reason" in res.output  # an image needs a reason
-    res = run_cli(
-        "settings", "set", "--image", img(synth_dir, "img2.tif"), "filters.min_area=null", "--reason", "weak DAPI"
-    )
-    assert res.exit_code == 0
+    assert res.exit_code == 0  # (5.14: how an image is processed is its own; no reason is asked for)
     import yaml
 
-    doc = yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))  # every level is in recap.yaml
-    assert doc["batches"] == {"stain A": {"filters": {"min_area": 100000}}}
-    key = "raw/batches/stain A/img2.tif"  # the image moved with its batch: its entry follows it
+    from recap.workspace import Workspace
+
+    doc = yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))
+    assert doc["batches"] == {"stain A": {"filters": {"min_area": 100000}}} and not doc.get("images")
+    key = "raw/batches/stain A/img2.tif"  # the image moved with its batch
     assert img(synth_dir, "img2.tif") == synth_dir / key
-    assert doc["images"][key]["reason"] == "weak DAPI"
-    assert doc["images"][key]["filters"] == {"min_area": None}
+    ws2 = Workspace(synth_dir)
+    sha2 = ws2.sha_of(img(synth_dir, "img2.tif"))
+    own = ws2.image_settings(sha2)  # beside its results: every processing setting, as it will be run
+    assert own["filters.min_area"] is None and "segmentation.method" in own and ws2.resolve(sha2).own == "image"
+    assert ws2.image_settings_file(sha2).name == "settings.yaml"
     out = run_cli("settings", "show", img(synth_dir, "img2.tif"))
-    assert "batch: stain A" in out.output and "weak DAPI" in out.output and "set by image" in out.output
+    assert "batch: stain A" in out.output
     three = [x for i in (1, 2, 3) for x in ("-i", img(synth_dir, f"img{i}.tif"))]
     assert run_cli("run", synth_dir, *three).exit_code == 0
     s = _summary(runs(synth_dir)[-1])
-    assert s.loc["img1.tif", "n_nuclei"] == 0  # the batch's min_area removes everything
+    # img1 has no settings of its own yet: it starts from the ones last saved in its staining batch
+    # (img2's), which come before what recap.yaml says for the batch
+    assert s.loc["img1.tif", "n_nuclei"] == _summary(plain_run).loc["img1.tif", "n_nuclei"]
+    assert Workspace(synth_dir).resolve(Workspace(synth_dir).sha_of(img(synth_dir, "img1.tif"))).own == "previous"
     assert s.loc["img2.tif", "n_nuclei"] == _summary(plain_run).loc["img2.tif", "n_nuclei"]  # image undoes it
     assert s.loc["img1.tif", "settings"] == "workspace + batch:stain A"
-    assert s.loc["img2.tif", "settings"] == "workspace + batch:stain A + image"
-    assert s.loc["img2.tif", "settings_reason"] == "weak DAPI" and s.loc["img2.tif", "overridden"] == "filters.min_area"
     assert s.loc["img3.tif", "settings"] == "workspace"
     ws = Workspace(synth_dir)
     rows = {r["name"]: r for r in ws.status()}
     assert rows["img1.tif"]["batch"] == "stain A" and rows["img2.tif"]["own_settings"]
     assert rows["img1.tif"]["state"] == "up to date" and rows["img4.tif"]["state"] == "not run"
     assert "stain A: 2 image(s)" in run_cli("batch", "list", synth_dir).output
-    # changing a batch's settings makes exactly its images out of date
-    assert run_cli("settings", "set", "--batch", "stain A", "filters.min_focus=0.5", "-w", synth_dir).exit_code == 0
+    # (5.14) changing what recap.yaml says for a batch makes nothing out of date: results keep their settings
+    res = run_cli("settings", "set", "--batch", "stain A", "filters.min_focus=0.5", "-w", synth_dir)
+    assert res.exit_code == 0 and "images already run keep their own settings" in res.output
     rows = {r["name"]: r for r in ws.status()}
-    assert [rows[f"img{i}.tif"]["state"] for i in (1, 2, 3)] == ["out of date", "out of date", "up to date"]
-    res = run_cli("run", synth_dir, "--out-of-date")
-    assert res.exit_code == 0 and "5 image(s) not run yet or out of date" in res.output
-    assert {r["state"] for r in ws.status()} == {"up to date"}
-    assert "Every image is up to date" in run_cli("run", synth_dir, "--out-of-date").output
+    assert [rows[f"img{i}.tif"]["state"] for i in (1, 2, 3)] == ["up to date"] * 3
+    # one image at a time: a run names its image
+    from helpers import runner as _runner
+    from recap import cli as _cli
+
+    res = _runner.invoke(_cli.app, ["run", str(synth_dir)])
+    assert res.exit_code == 1 and "one image at a time" in res.output
     # removing the batch's and the image's entries from recap.yaml: no levels any more
     ws.set_level_settings("batch", "stain A", {})
     ws.set_level_settings("image", rows["img2.tif"]["sha256"], {})

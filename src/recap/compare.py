@@ -1,6 +1,6 @@
-"""Compare two recap runs on the same images (e.g. StarDist vs Cellpose).
+"""Compare two recap runs on the same images (e.g. StarDist vs classical).
 
-    recap compare RUN_A_DIR RUN_B_DIR [--names stardist cellpose] [--out compare]
+    recap compare RUN_A_DIR RUN_B_DIR [--names stardist classical] [--out compare]
 
 For each image present in both runs it reports counts, ICP8+ calls, and object-level agreement:
 nuclei are matched one-to-one when their overlap (IoU) is at least --iou (default 0.5).

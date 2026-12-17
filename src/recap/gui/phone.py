@@ -43,10 +43,10 @@ class PhoneLinkDialog(QDialog):
         self.pending = None  # (Received, answer) waiting for Apply or Refuse
         names = [ws.image(s)["image"]["name"] for s in shas]
         self.target = names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "")
-        self.setWindowTitle("recap: metadata from a phone")
+        self.setWindowTitle("recap: phone link (lablink)")
         self.resize(640, 560)
         lay = QVBoxLayout(self)
-        head = QLabel(f"For <b>{self.target}</b>. Scan this code with the phone app, then scan a slide's label "
+        head = QLabel(f"For <b>{self.target}</b>. Scan this code with the lablink phone app, then scan a slide's label "
                       "with the phone: what it sends is shown here first, and saved only on Apply.")  # fmt: skip
         head.setWordWrap(True)
         lay.addWidget(head)

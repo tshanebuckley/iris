@@ -46,7 +46,7 @@ LEVELS = ("workspace", "batch", "image")
 SECTIONS = ("normalization", "segmentation", "fragments", "measurement", "filters")
 INPUT_KEYS = ("exclude_regions", "dapi_channel", "vrc_channel", "neuron_channel", "stains")
 CHANNEL_KEYS = ("input.dapi_channel", "input.vrc_channel", "input.neuron_channel")
-FIXED = ("segmentation.method", "segmentation.stardist_model", "segmentation.cellpose_model")
+FIXED = ("segmentation.method", "segmentation.stardist_model")
 
 
 MODULES = "modules"  # modules.<module>.<option>: settings of counting methods from modules
@@ -143,6 +143,10 @@ class Resolved:
     batch: str | None = None
     reason: str | None = None  # why the image has its own settings
     applied: list[str] = field(default_factory=list)  # levels with settings for this image, in order
+    # how it is processed (Workspace.resolve): "image" (its own settings, from its run), "previous" (not
+    # run yet: the last settings used in its staining batch or workspace) or "defaults" (recap.yaml)
+    own: str = "defaults"
+    own_from: str = "recap.yaml"
 
     @property
     def label(self) -> str:

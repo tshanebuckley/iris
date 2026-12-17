@@ -1,6 +1,6 @@
 """Live preview for guided mode (no Qt): rerun only what a settings change needs.
 
-The slow stage (normalise, combine, StarDist / Cellpose) reruns only when a setting it depends on
+The slow stage (normalise, combine, StarDist) reruns only when a setting it depends on
 changes (pipeline.MODEL_STAGE_SETTINGS); fragment merging, filters and the infection call rerun
 on its saved result in a fraction of a second.
 """

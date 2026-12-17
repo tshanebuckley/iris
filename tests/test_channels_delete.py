@@ -33,9 +33,9 @@ def test_an_image_can_have_its_own_channels(synth_dir):
     assert before["swapped.tif"] != before["img1.tif"]  # DAPI read from the ICP8 channel: wrong
     ws.update_level("image", swapped, {"input.dapi_channel": 1, "input.vrc_channel": 0}, reason="exported swapped")
     state = {r["name"]: r["state"] for r in ws.status()}
-    assert state["swapped.tif"] == "out of date" and state["img1.tif"] == "up to date"
+    assert state["swapped.tif"] == "up to date" and state["img1.tif"] == "up to date"  # (5.14: no "out of date")
     assert ws.resolve(swapped).sources["input.dapi_channel"] == "image"
-    run_cli("run", synth_dir, "--out-of-date")
+    run_cli("run", synth_dir, "-i", img(synth_dir, "swapped.tif"))  # (run again: one image at a time)
     after = _counts(ws)
     assert after["swapped.tif"] == after["img1.tif"]  # now the same image as its twin
 

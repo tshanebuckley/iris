@@ -44,7 +44,6 @@ PACKAGES = [
     "typer",
     "pyyaml",
     "napari",
-    "cellpose",
     "stardist",
     "tensorflow",
     "tensorflow-cpu",
@@ -195,6 +194,16 @@ def run_workspace(
         return result
     ws.record_run(out_dir / f"run_log_{stamp}.yaml")
     ws.scan()
+    if images is not None and len(paths) == 1 and result.status != "cancelled":
+        # one image, run on purpose: the settings it was run with are its own from now on, and what
+        # the next image of its staining batch starts from (Workspace.save_image_settings)
+        from recap.io import file_sha256
+
+        try:
+            one = file_sha256(ws.current_path(paths[0]))
+            ws.save_image_settings(one, ws.resolve(one, method=m.id).cfg, m.id)
+        except (RecapError, OSError) as e:
+            log.warning("The image's settings could not be saved beside its results: %s", e)
     return result
 
 
@@ -222,7 +231,7 @@ def _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, progress, 
             "background in fields without infected cells. Set a fixed range."
         )
 
-    settings_for = workspace_settings(final, ws)
+    settings_for = workspace_settings(final, ws, _counting_method(), own=not comparison)
     cache: dict[Path, Result] = {}
     status, files = "completed", {"log": str(log_file)}
     images_log = run_batch(final, paths, out_dir, stamp, cache, progress, cancel, settings_for, image_dir, jobs=jobs,
@@ -298,8 +307,9 @@ def _counting_method() -> str:
     return _PIPELINE["method"]
 
 
-def workspace_settings(cfg: PipelineConfig, ws):
-    """settings_for(path) giving an image's settings with its batch and image levels."""
+def workspace_settings(cfg: PipelineConfig, ws, method: str | None = None, own: bool = True):
+    """settings_for(path) giving an image's settings (Workspace.resolve): its own once it has been
+    run with the method, else the ones it starts from. own=False: cfg's (a comparison run)."""
     if ws is None:
         return None
     from recap.io import file_sha256
@@ -311,7 +321,7 @@ def workspace_settings(cfg: PipelineConfig, ws):
 
     def settings_for(p: Path):
         if p not in done:
-            done[p] = ws.resolve(file_sha256(p), cfg)
+            done[p] = ws.resolve(file_sha256(p), cfg, method=method, own=own)
         return done[p]
 
     return settings_for

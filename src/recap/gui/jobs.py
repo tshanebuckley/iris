@@ -119,7 +119,7 @@ class TrainingPanel(_JobPanel):
     def __init__(self, napari_viewer, method: str | None = None):
         super().__init__(napari_viewer, "Training: new model versions from the corrected masks", method)
         self.method = QComboBox()
-        self.method.addItems(["stardist", "cellpose"])
+        self.method.addItems(["stardist"])
         self.method.currentIndexChanged.connect(self.show_versions)
         self.for_method = None  # (the counting method the model list is for)
         C.STATE.on_changed.append(self.show_versions)  # (another counting method chosen)
@@ -229,7 +229,7 @@ class TrainingPanel(_JobPanel):
             self.show_versions()
 
     def _sync_method(self, ws) -> None:
-        """StarDist / Cellpose for recap's own method; a module's method trains its own model."""
+        """StarDist for recap's own method; a module's method trains its own model."""
         m = self.method_of(ws)
         own = m is None or m.builtin
         key = None if own else m.id
@@ -239,7 +239,7 @@ class TrainingPanel(_JobPanel):
         self.method.blockSignals(True)
         self.method.clear()
         if own:
-            self.method.addItems(["stardist", "cellpose"])
+            self.method.addItems(["stardist"])
         else:
             self.method.addItem(f"{m.id}'s model" if m.can_train else f"{m.id}: cannot be trained", m.id)
         self.method.blockSignals(False)

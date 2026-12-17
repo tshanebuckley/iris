@@ -972,10 +972,13 @@ class RecapWindow(QMainWindow):
             "Which assistant the Assistant button opens, adding recap to it, the AI of recap's own chat, and what "
             "an AI may see"
         )
+        menu.addAction("Phone link (lablink)...", lambda: self.for_open(self.images.metadata_from_phone)).setToolTip(
+            "Metadata for the open image from the lablink phone app: scan the QR code, check what arrived, accept"
+        )
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
         menu.addAction("Logs folder", self.open_logs).setToolTip(
-            "Open the folder of recap's log files (recap.log, the StarDist and Cellpose helpers' logs)"
+            "Open the folder of recap's log files (recap.log, the StarDist helper's log)"
         )
         menu_btn.setMenu(menu)
         self.tools_menu = menu

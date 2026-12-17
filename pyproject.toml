@@ -51,7 +51,6 @@ dependencies = [
 
 [project.optional-dependencies]
 stardist = ["stardist>=0.9", "tensorflow>=2.15"]
-cellpose = ["cellpose>=4.2,<5"]
 gui = ["napari[pyqt6]>=0.10,<0.11"]  # recap gui (desktop app)
 test = ["pytest>=8"]
 # metadata from a phone (recap.phone_link); lablink itself comes from its GitHub release (see pixi.toml)

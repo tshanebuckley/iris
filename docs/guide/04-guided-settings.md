@@ -16,7 +16,7 @@ preview shows ICP8+ nuclei in magenta and ICP8− in cyan, with the counts below
 |---|---|---|
 | 0. Channels | DAPI channel, ICP8 channel, marker channel | Which channel of the file holds each stain; changing one re-segments the preview at once. For several images or a batch, right-click > **Set channels...** shows every channel side by side (US-33). |
 | 1. Recovery | ICP8 weight, ICP8 range | How the DAPI and ICP8 channels are combined into the image the model sees. Raise the weight when infected nuclei have weak DAPI. Fix the range per staining batch. [How recovery works](../pipeline.md#1-recovery). |
-| 2. Segmentation | Model (stardist, cellpose, classical), StarDist threshold, StarDist overlap, nucleus diameter | Which model finds the nuclei (Cellpose: often better on irregular or touching nuclei; slower on a CPU; needs `pixi install -e cellpose`); how sure StarDist must be, how much nuclei may overlap. |
+| 2. Segmentation | Model (stardist, classical), StarDist threshold, StarDist overlap, nucleus diameter | Which model finds the nuclei; how sure StarDist must be, how much nuclei may overlap. |
 | 3. Fragments | Merge fragments | Rejoin nuclei the model split into pieces. |
 | 4. Filters | Min focus, min roundness, min / max area, border | Which outlines count as real, whole, in-focus nuclei. |
 | 5. Infection call | ICP8+ pixel threshold, ICP8+ area fraction | When a nucleus counts as ICP8+. |

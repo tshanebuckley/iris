@@ -75,6 +75,27 @@ Every nucleus gets a stage (since 5.12), shown in step 5 and written to the tabl
 the VRCs per mid nucleus and the ICP8 intensity per nucleus. Puncta are counted, not drawn: only
 nuclei and VRCs have masks. Details and settings: [pipeline](../pipeline.md#stages-of-infection).
 
+## Settings belong to the image
+
+Since 5.14 how an image is processed is the image's own. Step 3 shows its settings; **Run** saves
+them beside its results (`settings.yaml` in the image's folder) and uses them for that image from
+then on. An image that has not been run starts from the settings last run in its staining batch
+(else anywhere in the workspace, else recap's defaults); the grey line next to Run says which.
+Nothing done to one image changes another, and results never go "out of date".
+
+Approved masks keep the exact settings they were made with. If the image's settings were changed
+afterwards, step 3 shows **Approved masks' settings**, which loads them again.
+
+Staining batches still group the images that were stained together, on Home and in the folders,
+and may hold which channel is which stain; they no longer hold processing settings in the app.
+recap runs one image at a time, in the app and in the terminal (`recap run FOLDER -i IMAGE`).
+Cellpose was removed in 5.14: StarDist (which can keep overlapping nuclei) and the classical
+method remain; settings that named Cellpose load with StarDist.
+
+**Phone link (lablink).** The lablink phone app sends a slide's metadata to recap over Bluetooth:
+Home > **Phone link** (select the images first), step 1 > **Phone link (lablink)...**, or Menu >
+**Phone link (lablink)...**. Scan the QR code, check what arrived, accept.
+
 ## Overlapping nuclei and the marker mask
 
 Since 5.13, Draw in step 4 keeps what lies over or inside another nucleus: both nuclei stay whole

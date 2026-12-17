@@ -57,7 +57,7 @@ def test_settings_schema_for_gui_forms(write_config):
 
     schema = PipelineConfig.model_json_schema()
     seg = schema["$defs"]["SegmentationConfig"]["properties"]
-    assert seg["method"]["enum"] == ["classical", "stardist", "cellpose"]
+    assert seg["method"]["enum"] == ["classical", "stardist"]
     assert "description" in seg["diameter"] and seg["diameter"]["exclusiveMinimum"] == 0
     _, cfg, _ = load_config(write_config(BASE))
     again = PipelineConfig.model_validate(cfg.model_dump(mode="json"))  # form values -> same validation

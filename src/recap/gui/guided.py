@@ -19,7 +19,6 @@ from qtpy.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -66,7 +65,7 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("normalization.vrc_range", "ICP8 range (min, max)", "range", 0, 65535, 1, nullable=True),
     ]),
     ("Segmentation", [
-        Param("segmentation.method", "Model", "choice", choices=("stardist", "cellpose", "classical")),
+        Param("segmentation.method", "Model", "choice", choices=("stardist", "classical")),
         Param("segmentation.prob_thresh", "StarDist threshold", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.nms_thresh", "StarDist overlap", "float", 0.05, 0.95, 0.025, nullable=True),
         Param("segmentation.allow_overlap", "StarDist: nuclei may overlap", "bool"),
@@ -110,9 +109,8 @@ HELP = {  # tooltips: what each setting does, in plain words
         "ICP8 values mapped to dark and bright. Fix it per imaging session from an infected control; off = per image."
     ),
     "segmentation.method": (
-        "What finds the nuclei: StarDist (recap's default for dense tissue), Cellpose (Cellpose-SAM, often better "
-        "on irregular or touching nuclei; slower without a GPU) or classical thresholding. Thresholds and overlap "
-        "below are StarDist's; the diameter is used by Cellpose and classical."
+        "What finds the nuclei: StarDist (recap's default for dense tissue; can keep overlapping nuclei) or "
+        "classical thresholding. Thresholds and overlap below are StarDist's; the diameter is used by classical."
     ),
     "segmentation.prob_thresh": (
         "How sure the model must be that something is a nucleus. Lower finds more (and more false ones)."
@@ -355,7 +353,7 @@ class GuidedPage(QWidget):
             self.rows[key].edit.setMaximum(last)  # (the image's own channels: 0 to last)
         d = cfg.model_dump(mode="json")
         for key, row in self.rows.items():
-            row.set(get_path(d, key), self.resolved.sources.get(key, "workspace"))
+            row.set(get_path(d, key), self.resolved.sources.get(key, "recap.yaml"))
         batch = self.resolved.batch
         self.level.blockSignals(True)
         self.level.clear()
@@ -453,9 +451,9 @@ class GuidedPage(QWidget):
         slow = self.session.needs_segmentation(cfg)
         self.busy = True
         model = cfg.segmentation.method
-        wait = {"stardist": "Segmenting... (the first time loads the model: up to a minute)",
-                "cellpose": "Segmenting with Cellpose... (minutes without a GPU; its first use downloads the "
-                            "model, about 1.2 GB)"}.get(model, "Segmenting...")  # fmt: skip
+        wait = {"stardist": "Segmenting... (the first time loads the model: up to a minute)"}.get(
+            model, "Segmenting..."
+        )
         self.readout.setText(wait if slow else "Updating...")
         self._waiting = wait if slow else None
         if slow:
@@ -527,27 +525,22 @@ class GuidedPage(QWidget):
 
     # ---- saving -------------------------------------------------------------------------------------
     def save(self) -> bool:
-        """Save the changed settings at the chosen level; False if nothing was saved."""
+        """Save the settings as this image's own (Workspace.save_image_settings): they are used for
+        it from now on, and the next image of its staining batch starts from them. False if nothing
+        was saved."""
         if self.session is None:
             return False
-        ws, level = C.STATE.workspace, self.level.currentData()
-        reason = None
-        if level == "image":
-            reason, ok = QInputDialog.getText(
-                self, "Settings for this image", "Why does this image need its own settings?",
-                text=self.resolved.reason or "",
-            )  # fmt: skip
-            if not ok or not reason.strip():
-                self.readout.setText("Not saved: an image's own settings need a reason.")
-                return False
+        ws = C.STATE.workspace
         try:
-            held, shadowed = ws.save_effective(level, self.sha, self.current(), GUIDED_KEYS, reason)
-        except (RecapError, ValueError) as e:
+            cfg = self.current()
+            channels = [k for k in self.unsaved() if k.startswith("input.")]
+            if channels:  # (which channel holds which stain says what the image is: kept with the image, not here)
+                ws.save_effective("image", self.sha, cfg, channels, "set in the app")
+            ws.save_image_settings(self.sha, cfg)
+        except (RecapError, ValueError, OSError) as e:
             self.readout.setText(f"Not saved: {e}")
             return False
-        msg = f"Settings kept as the default ({self.level.currentText()}): {len(held)} value(s)."
-        if shadowed:
-            msg += f" This image's own settings still set {', '.join(shadowed)}."
+        msg = "Settings saved for this image."
         before = self.resolved.cfg.input
         self.load(self.sha, force=True)
         self.saved.emit(self.sha, msg)
@@ -559,10 +552,7 @@ class GuidedPage(QWidget):
         return True
 
     def save_default(self) -> bool:
-        """Save the changes as the default for the images stained like this one: its batch's settings,
-        or the workspace's when it is in no batch."""
-        i = self.level.findData("batch")
-        self.level.setCurrentIndex(i if i >= 0 else self.level.findData("workspace"))
+        """(the name before 5.14, when settings were saved for a batch or the workspace) save()."""
         return self.save()
 
     def clear_image(self) -> None:
@@ -571,6 +561,6 @@ class GuidedPage(QWidget):
             return
         if messages.question(self, "recap", "Remove this image's own settings?") != QMessageBox.StandardButton.Yes:
             return
-        ws.set_level_settings("image", self.sha, {})
+        ws.clear_image_settings(self.sha)
         self.load(self.sha, force=True)
-        self.saved.emit(self.sha, "This image's own settings were removed.")
+        self.saved.emit(self.sha, "This image starts from the previous settings again.")

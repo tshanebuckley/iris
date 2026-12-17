@@ -80,7 +80,7 @@ def test_changes_need_the_persons_approval(ws):
     assert s.send("raise min area") == "Changed."
     assert asked == [("change_settings", {"level": "workspace", "values": {"filters.min_area": 77}})]
     assert ws.settings().filters.min_area == 77
-    assert {r["state"] for r in ws.status()} == {"out of date"}
+    assert {r["state"] for r in ws.status()} == {"up to date"}  # (5.14: an image keeps its own settings and results)
 
 
 def test_the_data_policy_decides_whether_pixels_leave(ws):

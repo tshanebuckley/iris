@@ -133,7 +133,7 @@ def test_only_a_major_version_changes_results():
     assert code_change(a, dict(a)) is None
 
 
-def test_counts_are_out_of_date_when_the_counting_module_changed(synth_dir):
+def test_results_stay_when_the_counting_module_changed(synth_dir):
     from sqlmodel import Session, select
 
     from recap.db import RunRow
@@ -159,10 +159,5 @@ def test_counts_are_out_of_date_when_the_counting_module_changed(synth_dir):
     assert {r["state"] for r in ws.status()} == {"up to date"}
     counted_with(f"{major}.{minor + 1}.0")  # a minor apart: they stand too
     assert {r["state"] for r in ws.status()} == {"up to date"}
-    counted_with(f"{major + 1}.0.0")  # a major apart: out of date
-    rows = ws.status()
-    assert {r["state"] for r in rows} == {"out of date"}
-    assert "the counting module changed since it was run" in rows[0]["why"] and len(ws.out_of_date()) == 6
-    res = run_cli("run", synth_dir, "--out-of-date")
-    assert res.exit_code == 0
-    assert {r["state"] for r in ws.status()} == {"up to date"}
+    counted_with(f"{major + 1}.0.0")  # a major apart: (5.14) the results still belong to what made them
+    assert {r["state"] for r in ws.status()} == {"up to date"} and ws.out_of_date() == []

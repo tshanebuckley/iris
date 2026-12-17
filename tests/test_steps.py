@@ -115,15 +115,17 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     assert [e for _, e in _tabs(w)] == [True, True, True, True, False] and w.outlines.approve_btn.text() == "Approve"
 
 
-def test_settings_are_the_default_for_the_next_image_and_leave_run_images_alone(win):  # noqa: F811
+def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  # noqa: F811
     from recap.gui import common
 
     w = win
     ws = common.STATE.workspace
-    _open(w, "img1.tif")  # (run by the fixture: channels count as confirmed, the masks are to check)
+    sha1 = _open(w, "img1.tif")  # (run by the fixture: channels count as confirmed, the masks are to check)
     assert w.current_tab() == "masks"
     w.show_tab("settings")
-    assert not w.guided.previewing and w.settings_step.scope.text() == "default for this workspace"
+    # run by itself: the settings it was run with are its own, saved beside its results
+    assert not w.guided.previewing and w.settings_step.scope.text() == "this image's own settings"
+    assert ws.image_settings_file(sha1).is_file() and ws.resolve(sha1).own == "image"
     assert not w.settings_step.undo_btn.isEnabled() and w.settings_step.run_btn.text() == "Run again"
     w.guided.rows["measurement.infected_fraction"].edit.setValue(0.5)
     assert w.guided.unsaved() == ["measurement.infected_fraction"] and w.settings_step.undo_btn.isEnabled()
@@ -133,26 +135,43 @@ def test_settings_are_the_default_for_the_next_image_and_leave_run_images_alone(
     w.guided.refresh()  # (the preview, once something is changed)
     assert w.guided.previewing
     w.settings_step.run_btn.click()
-    assert ws.settings().measurement.infected_fraction == 0.5 and w.current_tab() == "masks"
-    assert ws.level_settings("image", common.STATE.sha) == {}  # (kept for the workspace, not for this image alone)
+    assert w.current_tab() == "masks" and ws.image_settings(sha1)["measurement.infected_fraction"] == 0.5
+    assert ws.settings().measurement.infected_fraction != 0.5  # recap.yaml is not touched: nothing for the workspace
+    assert ws.level_settings("image", sha1) == {} and not w.settings_step.approved_btn.isVisible()
     rows = {r["name"]: r for r in ws.status()}
-    assert rows["img1.tif"]["state"] == "up to date"
-    _open(w, "img2.tif")
+    assert rows["img1.tif"]["state"] == "up to date" and rows["img1.tif"]["own_settings"]
+    # approved masks keep the exact settings they were made with; changed since, they can be loaded again
+    w.outlines.approve()
+    assert ws.approved_settings(sha1)["measurement.infected_fraction"] == 0.5
+    changed = ws.resolve(sha1).cfg.model_copy(deep=True)
+    changed.measurement.infected_fraction = 0.9
+    ws.save_image_settings(sha1, changed)
+    w.show_tab("settings")
+    w.settings_step.refresh(w.open_row())
+    assert not w.settings_step.approved_btn.isHidden()
+    w.settings_step.approved_btn.click()
+    assert ws.image_settings(sha1)["measurement.infected_fraction"] == 0.5 and w.settings_step.approved_btn.isHidden()
+    # the next image starts from the settings last run (here: in the workspace; it is in no batch)
+    sha2 = _open(w, "img2.tif")
     w.image_page.next_btn.click()
     w.channels_ok_btn.click()
-    assert w.guided.rows["measurement.infected_fraction"].get() == 0.5  # the next image starts from it
-    # a batch's images share theirs
-    sha2 = common.STATE.sha
+    assert w.guided.rows["measurement.infected_fraction"].get() == 0.5 and ws.resolve(sha2).own == "previous"
+    assert w.settings_step.scope.text() == "starting from the last image run in this workspace"
+    # images stained together: the last one run in the batch comes first
     ws.assign_batch([sha2], "stain A")
     common.STATE.changed()
     w.settings.load(sha2, force=True)
     w.guided.rows["measurement.infected_fraction"].edit.setValue(0.2)
-    w.settings_step.refresh(w.open_row())
-    assert w.settings_step.scope.text() == "default for batch stain A"
     w.settings_step.run_btn.click()
-    assert ws.level_settings("batch", "stain A") == {"measurement.infected_fraction": 0.2}
-    assert ws.settings().measurement.infected_fraction == 0.5
-    # an image run before the default changed stays where it was in its steps
+    assert (
+        ws.image_settings(sha2)["measurement.infected_fraction"] == 0.2 and ws.level_settings("batch", "stain A") == {}
+    )
+    sha3 = next(r["sha256"] for r in ws.status() if r["name"] == "img3.tif")
+    assert ws.resolve(sha3).cfg.measurement.infected_fraction == 0.2  # (the last image run anywhere)
+    ws.assign_batch([sha3], "stain A")
+    assert ws.starting_settings(sha3)[1] == "the last image run in batch stain A"
+    # nothing done to one image changes another
+    assert ws.resolve(sha1).cfg.measurement.infected_fraction == 0.5
     row1 = next(r for r in ws.status() if r["name"] == "img1.tif")
     assert workflow.steps(row1)[2].state == "done"
 

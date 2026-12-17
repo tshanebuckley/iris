@@ -225,7 +225,7 @@ Install into a separate pixi environment (several bring PyTorch).
 |---|---|
 | micro-sam | Click-prompted segmentation; fastest way to draw or fix nuclei |
 | napari-nninteractive | Promptable 3D segmentation; heavy for 2D, best with a GPU |
-| cellpose-napari, stardist-napari | Run either model on the open image |
+| stardist-napari | Run the model on the open image |
 | napari-skimage-regionprops | Measurement tables for a mask |
 | napari-clusters-plotter | Plot nucleus features, select groups |
 | ndevio | Read CZI / LIF / ND2 directly |

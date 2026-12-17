@@ -422,9 +422,12 @@ def test_settings_choose_the_segmentation_model(win):
     _open(w, "img1.tif")
     w.tabs.setCurrentIndex(TABS.index("settings"))
     row = w.guided.rows["segmentation.method"]
-    assert [row.edit.itemText(i) for i in range(row.edit.count())] == ["stardist", "cellpose", "classical"]
+    assert [row.edit.itemText(i) for i in range(row.edit.count())] == [
+        "stardist",
+        "classical",
+    ]  # (Cellpose was removed in 5.14)
     before = row.get()
-    other = "cellpose" if before != "cellpose" else "stardist"
+    other = "classical" if before != "classical" else "stardist"
     row.edit.setCurrentText(other)
     assert w.guided.unsaved() == ["segmentation.method"] and row.get() == other
     row.edit.setCurrentText(before)
@@ -453,7 +456,7 @@ def test_metadata_from_a_phone(win, monkeypatch):
     ws = common.STATE.workspace
     sha = _open(w, "img1.tif")
     _select(panel, ["img1.tif"])
-    assert "Metadata from a phone..." in [a.text() for a in panel.table_menu().actions()]
+    assert "Phone link (lablink): metadata from a phone..." in [a.text() for a in panel.table_menu().actions()]
     ws.set_metadata([sha], "image", {"moi": 5})
 
     def wait(until):

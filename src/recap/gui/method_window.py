@@ -136,7 +136,7 @@ class MethodWindow(QWidget):
         n = {s: sum(r["state"] == s for r in fit) for s in ("up to date", "out of date", "not run")}
         if m.builtin:
             source, version = "recap itself", ""
-            what = ("Finds nuclei in the DAPI stain (StarDist, Cellpose or a classical threshold), measures ICP8 in "
+            what = ("Finds nuclei in the DAPI stain (StarDist or a classical threshold), measures ICP8 in "
                     "each and calls it ICP8+ or ICP8-.")  # fmt: skip
         else:
             man = m.module.manifest

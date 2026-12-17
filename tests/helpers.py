@@ -20,6 +20,10 @@ def make_ws(folder: Path, extra: str = "") -> Path:
 
 
 def run_cli(*args, input=None):
+    if args and str(args[0]) == "run" and "--all" not in map(str, args):  # (the tests run every image at once)
+        n = sum(1 for a in map(str, args) if a in ("-i", "--image"))
+        if n != 1 and "--settings" not in map(str, args):
+            args = (*args, "--all")
     res = runner.invoke(cli.app, list(map(str, args)), input=input)
     if res.exception and not isinstance(res.exception, SystemExit):
         raise res.exception

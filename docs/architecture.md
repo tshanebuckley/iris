@@ -32,7 +32,7 @@ errors: used everywhere
 |---|---|---|
 | `config` | Pydantic models for every YAML section; `TEMPLATE`; `load_config`. | Yes: settings forms (see below). |
 | `io` | Read images (TIFF, Fiji hyperstacks, RGB exports, Nikon ND2 through the `nd2` package: Z projected, several time points or positions refused), blank `exclude_regions`, file hashes. | Yes. |
-| `segment` | Channel combination; classical / StarDist / Cellpose segmentation; merging; small bodies. | Yes, for previews. |
+| `segment` | Channel combination; classical / StarDist segmentation; merging; small bodies. | Yes, for previews. |
 | `geometry` | Ellipse fitting, clipped-nucleus estimates, circularity. | Rarely. |
 | `measure` | Per-nucleus intensities, infection call, focus and clipping features. | Via `pipeline`. |
 | `filters` | Final filters and the kept/excluded split. | Via `pipeline`. |
@@ -50,7 +50,7 @@ errors: used everywhere
 | `evaluate` | Score a segmentation against edited masks (F1, precision, recall, count error); `mask_references` (the images training and model comparison use). | Yes. |
 | `logs` | Logging: structlog renders recap's messages in the terminal and `logs/recap.log`; Logfire's SDK sends them, with spans, to an OpenTelemetry server only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. | `recap.logs.configure()` in scripts. |
 | `uninstall` | Remove an installed copy (its folder after the process exits), its icons and its Settings > Apps entry; never workspaces. | Via the CLI and the app. |
-| `train` | Fine-tune StarDist / Cellpose on edited masks; versioned models; comparison. | Yes (Training panel). |
+| `train` | Fine-tune StarDist on edited masks; versioned models; comparison. | Yes (Training panel). |
 | `explore` | Looking at raw channels: `merge` (scaled channels, one weighted, the brightest kept), `threshold` (recap's classical method, Otsu and watershed, on any channel), `classify` (the ICP8+ call for any mask). | Yes (the Raw image and Masks tabs, `recap threshold`). |
 | `levels` | Settings per staining batch and image on top of the workspace's: allowed keys, merge, diff, `nest` / `flatten` (recap.yaml's layout), `settings_hash` (the out-of-date check). Stored in recap.yaml by `workspace`. | Yes: the run, tuning, training and guided mode use it. |
 | `gui` (package) | `recap gui`: Home (the image list, `gui/home.py`, `gui/main_panel.py`) and the image window with its five steps (`gui/window.py`, `gui/steps.py`: Image, Channels, Settings, Masks, Results; `workflow` says which are open); the analysis's window and opening notebooks (`gui/results.py`); every dialog through `gui/messages.py`; Training in its own window; `gui/connect.py`: connecting AI apps and the assistant's MCP servers; one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. `gui/home.py`: the main menu (workspace, contexts = images by stain combination, `Workspace.contexts`); `gui/method_window.py`: a method's own window (About, Settings, Training); `results.AnalysisWindow`: one analysis in its own window; `gui/lightview.py`: the tray of open images, `picture` (an image as RGB with outlines) and the Compare window, recap's own drawing (napari stays the one active view). |
@@ -124,11 +124,11 @@ res.n_small_bodies, res.n_excluded, res.merges
 ```
 
 `process_image` is pure: no files, no printing, no global state except a model cache
-(`segment._MODELS`) so StarDist / Cellpose load once per process. In the app, StarDist runs in
+(`segment._MODELS`) so StarDist loads once per process. In the app, StarDist runs in
 the helper process (`stardist_worker`), and its cache is there.
 
 For live previews, run `pipeline.segment_stage` once (the slow part: normalisation and
-StarDist / Cellpose) and `pipeline.finish_stage` for each change of the fast settings
+StarDist) and `pipeline.finish_stage` for each change of the fast settings
 (fragment merging, filters, infection call), as `evaluate.score_config` does.
 
 ### A batch

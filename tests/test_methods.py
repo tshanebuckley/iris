@@ -110,8 +110,8 @@ def test_every_pipeline_is_a_method_and_each_keeps_its_own_results(synth_dir):
     # a module setting changes only that method's state
     ws.update_level("workspace", "", {"modules.otsu-plus.min_area": 30})
     assert {r["state"] for r in ws.status()} == {"up to date"}
-    assert {r["state"] for r in ws.status("otsu-plus:otsu")} == {"out of date"}
-    assert {r["state"] for r in ws.status("otsu-plus:bright")} == {"out of date"}  # (same module, same settings)
+    assert {r["state"] for r in ws.status("otsu-plus:otsu")} == {"up to date"}  # (5.14: results keep their settings)
+    assert {r["state"] for r in ws.status("otsu-plus:bright")} == {"up to date"}
     with pytest.raises(RecapError, match="no setting nope"):
         ws.update_level("workspace", "", {"modules.otsu-plus.nope": 1})
     with pytest.raises(RecapError, match="invalid setting"):
@@ -169,7 +169,7 @@ def test_training_a_modules_method(synth_dir):
     assert {s["state"] for s in ws.status("otsu-plus:otsu")} == {"not run"}  # (never run with it yet)
     rows = compare_method_models(ws, "otsu-plus:otsu")
     assert [x["model"] for x in rows] == ["without a trained version", "v1"]
-    with pytest.raises(RecapError, match="trains StarDist or Cellpose"):
+    with pytest.raises(RecapError, match="trains StarDist"):
         train_method(ws, "hsv1-nuclei")
     res = run_cli("models", "list", synth_dir)
     assert "module-otsu-plus v1  [in use]" in res.output

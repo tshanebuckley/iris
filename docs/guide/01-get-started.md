@@ -8,7 +8,7 @@
 
 **With recap Setup (easiest):** on a computer with internet, download `recap-setup-windows.exe`
 from the release and run it (Windows may warn: **More info** > **Run anyway**). Tick what the lab
-PCs need (recap, Cellpose and its weights are ticked; the assistant's built-in AI model, 3 GB, and its
+PCs need (recap is ticked; the assistant's built-in AI model, 3 GB, and its
 graphics-card build are optional and not ticked: tick them only if the assistant should work
 offline with recap's own model), tick *Windows* (and *Mac*
 for the Mac) under *Download for offline use*, press **Download for offline use**, then **Copy to
@@ -20,11 +20,8 @@ drive and press **Install**: everything installs from the drive's kit, with no i
 1. Copy `recap-<version>-win-64.zip` from the GitHub release to a USB drive, and with it the
    assistant's built-in AI model, which the release carries as two files of 1.4 GB
    (`Qwen_Qwen3.5-4B-Q4_K_M.gguf.part1of2` and `.part2of2`), in the same folder as the zip.
-   For Cellpose (a second way to find nuclei, US-54), also `recap-<version>-win-64-cellpose.zip`.
 2. On the PC: copy them all into one folder, unzip the zip(s) there (right-click > *Extract
-   All...*), then double-click **Install recap.exe** in the unzipped recap folder. With the
-   Cellpose folder next to it, it installs Cellpose too and checks that it runs. To add Cellpose
-   later: **Install Cellpose.bat** in its folder.
+   All...*), then double-click **Install recap.exe** in the unzipped recap folder.
 3. When it finishes, a **recap** icon is on the desktop, and recap is listed in Settings > Apps
    (publisher: Shane Buckley). Nothing else needs the internet. The installer installs the AI
    model from the two parts and ends by checking that the built-in AI works on this PC (a minute
@@ -40,8 +37,7 @@ be added later (US-46).
   publisher*): the installer is not yet signed with a code-signing certificate. Click **More
   info** > **Run anyway** (or **Run**). Its Properties > Details show the publisher, Shane Buckley.
 - Disk space: recap needs about 12 GB free while installing (about 7 GB once installed), and
-  3 GB more for the AI model, about 3 GB more for Cellpose (plus 1.1 GB for its weights, which it
-  downloads the first time it runs unless the add-on carries them). Unzip to
+  3 GB more for the AI model. Unzip to
   a short path such as `C:\Users\you\recap`; very long paths can fail on Windows.
 
 ## US-02 Install on a Mac

@@ -6,16 +6,6 @@
                                                         dist/<model file>.part1of2, .part2of2
     pixi run bundle win-64 --with-ai-model [FILE]       a bundle with the whole model inside, for a
                                                         flash drive (over 2 GiB: not for a release)
-    pixi run bundle cellpose <platform> --gpu           the same with PyTorch for NVIDIA graphics cards
-                                                        (win-64, linux-64): ...-cellpose-gpu.zip, in
-                                                        parts when over GitHub's 2 GiB limit
-    pixi run bundle cellpose <platform> [--with-weights [FILE]]
-                                                        the Cellpose add-on (PyTorch, Cellpose-SAM):
-                                                        dist/recap-<version>-<platform>-cellpose.zip.
-                                                        --with-weights: Cellpose-SAM's weights inside
-                                                        (about 1.1 GB; FILE, or ~/.cellpose/models/cpsam,
-                                                        downloaded if needed), so the first Cellpose
-                                                        run needs no internet
     pixi run bundle llama-gpu <platform>                llama.cpp's GPU build for that system (the
                                                         file recap.ai.gpu pins, SHA-256 checked) in
                                                         dist/, for the release (recap Setup installs it)
@@ -36,13 +26,6 @@ Makes dist/recap-<version>-<platform>.zip holding:
     Install recap.exe              Windows: starts install.ps1; carries the publisher's name and recap's
                                    icon (packaging/installer.cs; "Install recap.bat" if no C# compiler)
     README.txt
-The Cellpose add-on (`cellpose`) is a second zip, because PyTorch would take the bundle over
-GitHub's 2 GiB limit: recap-cellpose-env.sh / .tar (the `cellpose-helper` environment: PyTorch,
-Cellpose and recap, no desktop app), install-cellpose script(s) and, with --with-weights,
-cellpose-models/. The bundle's installer installs it too when its zip is unpacked next to the
-bundle (into <install folder>/cellpose); or its own installer adds it to an installed recap. recap
-finds it there (recap.stardist_worker.cellpose_python).
-
 Linux and Mac bundles can be built from any system; the Windows bundle
 is built on Windows (it ships the Windows pixi-unpack.exe). Each installs only on its own system.
 """
@@ -160,20 +143,6 @@ def ai_model_parts(source: Path | None) -> None:
     shutil.rmtree(work, ignore_errors=True)
 
 
-CELLPOSE_WEIGHTS = Path.home() / ".cellpose" / "models" / "cpsam"
-
-
-def cellpose_weights(dest: Path, source: Path | None) -> None:
-    """Cellpose-SAM's weights (cellpose downloads them to ~/.cellpose/models/cpsam on first use)."""
-    if source is None:
-        if not CELLPOSE_WEIGHTS.is_file():
-            code = "from cellpose import models; models.CellposeModel(gpu=False)"
-            run(["pixi", "run", "-e", "cellpose-helper", "python", "-c", code], cwd=ROOT)
-        source = CELLPOSE_WEIGHTS
-    dest.mkdir(parents=True)
-    shutil.copy2(source, dest / source.name)
-
-
 def zip_folder(out: Path, name: str) -> Path:
     archive = out.parent / f"{name}.zip"
     archive.unlink(missing_ok=True)
@@ -227,57 +196,6 @@ def split_file(path: Path, limit: int = PART_BYTES) -> list[Path]:
     return parts
 
 
-def cellpose_bundle(platform: str, with_weights: bool, weights_file: Path | None, gpu: bool = False) -> list[Path]:
-    """dist/recap-<version>-<platform>-cellpose.zip: the Cellpose add-on (see the module's text).
-    gpu: the add-on with PyTorch for NVIDIA graphics cards (the `cellpose-gpu` environment; Windows and
-    Linux), dist/recap-<version>-<platform>-cellpose-gpu.zip, in parts when it is over the limit. It
-    installs like the other one and into the same place, and runs on the processor without a card."""
-    if gpu and platform == "osx-arm64":
-        raise SystemExit("a Mac uses its own graphics card with the standard Cellpose add-on: no --gpu build for it")
-    v = version()
-    name = f"recap-{v}-{platform}-cellpose" + ("-gpu" if gpu else "")
-    out = ROOT / "dist" / name
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    windows = platform == "win-64"
-    env_file = out / f"recap-cellpose-env.{PLATFORMS[platform]}"
-    if windows:
-        shutil.copy2(pixi_unpack_exe(), out / "pixi-unpack.exe")
-    pixi_pack = ["pixi", "exec", "--spec", f"pixi-pack=={PIXI_PACK}", "pixi-pack"]
-    whl = wheel()
-    os.environ.setdefault("CONDA_OVERRIDE_CUDA", "12")  # (packing needs no NVIDIA card on this computer)
-    run([*pixi_pack, "-e", "cellpose-gpu" if gpu else "cellpose-helper", "-p", platform,
-         *([] if windows else ["--create-executable"]),
-         "--ignore-pypi-non-wheel", "--inject", str(whl), "-o", str(env_file), str(ROOT / "pixi.toml")])  # fmt: skip
-    if with_weights:
-        cellpose_weights(out / "cellpose-models", weights_file)
-    files = ["README-cellpose.txt"] + (["install-cellpose.ps1", "Install Cellpose.bat"] if windows
-                                       else ["install-cellpose.sh"])  # fmt: skip
-    if platform == "osx-arm64":
-        files.append("Install Cellpose.command")
-    for f in files:
-        text = (HERE / f).read_text(encoding="utf-8").replace("@VERSION@", v).replace("@PUBLISHER@", publisher())
-        newline = "\r\n" if f.endswith((".bat", ".ps1")) else "\n"
-        if gpu and f == "README-cellpose.txt":
-            text = GPU_NOTE.replace("@VERSION@", v) + text
-        (out / f).write_text(text, encoding="utf-8", newline=newline)
-        if f.endswith((".sh", ".command")):
-            (out / f).chmod(0o755)
-    return split_file(zip_folder(out, name))
-
-
-GPU_NOTE = """\
-THIS IS THE ADD-ON FOR NVIDIA GRAPHICS CARDS (recap-@VERSION@-<system>-cellpose-gpu): PyTorch with
-CUDA, about 8 GB installed. With an NVIDIA card and a current driver, Cellpose takes seconds per
-image; without one it runs on the processor like the standard add-on. Install one of the two, not
-both. If this download came in parts (.zip.part1of2, .part2of2), recap Setup joins them; by hand:
-  Windows:  copy /b NAME.zip.part1of2 + NAME.zip.part2of2 NAME.zip
-  Linux:    cat NAME.zip.part* > NAME.zip
-`recap cellpose` says what Cellpose runs on.
-
-"""
-
-
 def main() -> None:
     args = sys.argv[1:]
     if args and args[0] == "ai-model":
@@ -291,21 +209,6 @@ def main() -> None:
         if platform not in PLATFORMS:
             raise SystemExit(f"platform must be one of {', '.join(PLATFORMS)}")
         print(gpu.fetch(platform, ROOT / "dist"))
-        return
-    if args and args[0] == "cellpose":
-        rest = args[1:]
-        gpu = "--gpu" in rest
-        rest = [a for a in rest if a != "--gpu"]
-        weights, weights_file = "--with-weights" in rest, None
-        if weights:
-            i = rest.index("--with-weights")
-            if i + 1 < len(rest) and not rest[i + 1].startswith("-") and rest[i + 1] not in PLATFORMS:
-                weights_file = Path(rest.pop(i + 1))
-            rest.pop(i)
-        platform = rest[0] if rest else "linux-64"
-        if platform not in PLATFORMS:
-            raise SystemExit(f"platform must be one of {', '.join(PLATFORMS)}")
-        cellpose_bundle(platform, weights, weights_file, gpu)
         return
     with_model = "--with-ai-model" in args
     model_file = None
