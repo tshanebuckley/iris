@@ -48,7 +48,7 @@ everything.** The dotted arrows are normal: you go back to correcting whenever t
 | 10. Measuring, notebooks and AI apps | [Spots, colocalization, localization and ICP8 across the image (analysis window); results and your own analyses as marimo notebooks; asking an AI for new pipelines and analyses; Claude Desktop, Claude Code or VS Code through MCP](10-measure-notebooks-and-ai-apps.md) | US-49 to US-53, US-56 to US-58 |
 | 11. Home, windows and metadata | [The main menu and images by staining, a window per counting method and per analysis, open images side by side, metadata per image](11-home-windows-and-metadata.md) | US-59 to US-63 |
 | 12. One image, five steps (5.11) | [Home lists the images; the image window takes one through Image, Channels, Settings, Masks, Results](12-one-image-five-steps.md) | US-66 |
-| 13. Connect AI apps and tools (5.11) | [Claude Desktop or OpenCode use recap; recap's assistant uses other programs' tools](13-connect-ai-apps.md) | US-67, US-68 |
+| 13. Connect AI apps and tools (5.11) | [Choose your assistant (Claude Desktop, OpenCode, Claude Code, recap's own chat); recap's chat uses other programs' tools](13-connect-ai-apps.md) | US-67, US-68 |
 | Handoff and testing | [Using the test plan, recap's logs, reporting problems](08-testing-and-handoff.md) | US-38, US-26, US-27 |
 | How recap counts | [The pipeline step by step, and the recovery step in detail](../pipeline.md) | |
 | Words used | [Glossary](glossary.md) | |

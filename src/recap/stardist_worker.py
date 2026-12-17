@@ -31,10 +31,12 @@ from __future__ import annotations
 import logging
 import os
 import pickle
+import re
 import struct
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -117,6 +119,7 @@ class Worker:
         self.python = python or sys.executable
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        self._busy: tuple[str, float, int] | None = None  # the request going on: (op, started, the log's size then)
         from recap.logs import log_dir
 
         # next to recap.log (Menu > Logs folder), not in the temp folder, where nobody finds it
@@ -146,7 +149,10 @@ class Worker:
     def call(self, op: str, progress: Callable[[str], None] | None = None, **kwargs) -> Any:
         """Run op in the helper process and return its result (raises WorkerError if it failed)."""
         with self._lock:
+            fresh = self._proc is None or self._proc.poll() is not None
             proc = self._start()
+            size = self.log_path.stat().st_size if self.log_path.is_file() else 0
+            self._busy = ("start:" + op if fresh else op, time.monotonic(), size)
             try:
                 _send(proc.stdin, {"op": op, **kwargs})
                 while True:
@@ -157,14 +163,49 @@ class Worker:
                         continue
                     break
             except (EOFError, OSError, pickle.UnpicklingError) as e:
+                self._busy = None
                 self._kill()
                 raise WorkerError(
                     f"{e}{self.last_lines()} (the whole log: {self.log_path}); it is started again on the next try"
                 ) from e
+            finally:
+                self._busy = None
         if "error" in msg:
             log.debug("helper traceback:\n%s", msg.get("traceback"))
             raise WorkerError(msg["error"])
         return msg["ok"]
+
+    def stage(self) -> str | None:
+        """What the helper is doing for the request going on, for people: read from what it has
+        written to its log since the request began (a download's progress, the model loading, the
+        processor or the graphics card), with the time so far. None when it is idle."""
+        busy = self._busy
+        if busy is None:
+            return None
+        op, started, size = busy
+        name = "StarDist" if self.family == "stardist" else self.family.capitalize()
+        said = None
+        try:
+            with self.log_path.open("rb") as f:
+                f.seek(size)
+                new = f.read()[-20_000:].decode("utf-8", errors="replace")
+            for line in reversed(new.replace("\r", "\n").splitlines()):
+                said = explain(line)
+                if said:
+                    break
+        except OSError:
+            pass
+        if said is None:
+            if op.startswith("start:"):
+                said = (
+                    "starting (PyTorch loads; the first start can take a minute or two)"
+                    if self.family == "cellpose"
+                    else "starting (TensorFlow loads; up to a minute)"
+                )
+            else:
+                said = "training" if op == "train" else "working"
+        secs = int(time.monotonic() - started)
+        return f"{name}: {said} · {secs // 60}:{secs % 60:02d}"
 
     def last_lines(self, n: int = 6) -> str:
         """The end of the helper's log, for an error message (what it printed before it stopped)."""
@@ -197,6 +238,40 @@ class Worker:
         except (OSError, subprocess.TimeoutExpired):
             self._kill()
         self._proc = None
+
+
+STAGE = "recap-stage: "  # a line the helper writes to its log to say what it starts now
+_TQDM = re.compile(r"(\d+)%\|[^|]*\|\s*([\d.]+\w*)/([\d.]+\w+)\s*\[[^<\]]*<([\d:?]+)")
+
+
+def explain(line: str) -> str | None:
+    """A line of a helper's log in words for the person waiting, or None if it says nothing to them."""
+    line = line.strip()
+    if STAGE in line:
+        return line.split(STAGE, 1)[1].strip() or None
+    m = _TQDM.search(line)
+    if m:
+        pct, done, total, left = m.groups()
+        return f"downloading its model (once), {pct}% of {total}" + (f", {left} left" if "?" not in left else "")
+    if "Downloading:" in line:
+        return "downloading its model (once, about 1.2 GB)"
+    if ">>>> using CPU" in line:
+        return "on the processor (no graphics card in use): minutes per image"
+    if ">>>> using GPU" in line or "using GPU" in line:
+        return "on the graphics card"
+    if "loading model" in line:
+        return "loading its model"
+    return None
+
+
+def stage() -> str | None:
+    """What a helper process is doing right now, if one is at work (the app shows it while it waits)."""
+    for w in (_CELLPOSE, _WORKER):
+        if w is not None:
+            text = w.stage()
+            if text:
+                return text
+    return None
 
 
 _WORKER: Worker | None = None  # StarDist's (the app)
@@ -243,11 +318,13 @@ def cellpose_worker() -> Worker | None:
 
 # ---- the helper process ---------------------------------------------------------------------------------
 def _predict(req: dict) -> Any:
+    _say("loading StarDist and its model")
     from csbdeep.utils import normalize
 
     from recap.segment import stardist_model
 
     model = stardist_model(req["model"])
+    _say("segmenting")
     lab, _ = model.predict_instances(normalize(req["img"], 1, 99.8), scale=req["scale"],
                                      prob_thresh=req["prob_thresh"], nms_thresh=req["nms_thresh"])  # fmt: skip
     import numpy as np
@@ -277,9 +354,20 @@ def _versions() -> dict:
 def _cellpose(req: dict) -> Any:
     import numpy as np
 
+    _say("loading Cellpose and PyTorch")
     from recap.segment import cellpose_model
 
-    return cellpose_model(req["model"]).eval(req["img"], diameter=req["diameter"])[0].astype(np.int32)
+    model = cellpose_model(req["model"])
+    h, w = req["img"].shape[-2:]
+    _say(f"segmenting a {w} x {h} image on the processor (minutes; no progress to show)")
+    out = model.eval(req["img"], diameter=req["diameter"])[0].astype(np.int32)
+    _say("done")
+    return out
+
+
+def _say(text: str) -> None:
+    """A line in the helper's log that the app shows to the person waiting (Worker.stage)."""
+    print(STAGE + text, file=sys.stderr, flush=True)
 
 
 def _train(req: dict, progress: Callable[[str], None]) -> Any:

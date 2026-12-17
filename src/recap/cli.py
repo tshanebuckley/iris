@@ -1301,7 +1301,9 @@ def mcp_cmd(
     connect: Annotated[
         str | None,
         typer.Option(
-            "--connect", metavar="APP", help="Add recap to an AI app: claude-desktop (or: default), opencode."
+            "--connect",
+            metavar="APP",
+            help="Add recap to an AI app: claude-desktop (or: default), opencode, claude-code.",
         ),
     ] = None,
     how: Annotated[
@@ -1355,9 +1357,15 @@ def mcp_cmd(
             if disconnect == "claude-desktop":
                 typer.echo("Added as an extension? Remove it in Claude Desktop: Settings > Extensions > recap.")
             return
+        from recap.ai import launch
+
+        if connect == "claude-code":
+            typer.echo(launch.add("claude-code", read_only))
+            return
         if connect == "claude-desktop" and (how or "extension") == "extension":
             path, opened = mcp_server.add_to_claude_desktop(root, read_only)
             if opened:
+                launch.mark_added("claude-desktop")
                 typer.echo(f"Claude Desktop is opening recap's extension ({path}): press Install there.")
                 typer.echo(
                     "Its settings (the workspace, Only look) are in Claude Desktop: Settings > Extensions > recap."
@@ -1370,12 +1378,15 @@ def mcp_cmd(
             return
         if connect:
             files = mcp_server.connect(connect, root, read_only=read_only, fmt=opencode_format)
+            launch.mark_added(connect)
             name = mcp_server.CLIENTS[connect]
             for f in files:
                 typer.echo(f"recap added to {f}")
             typer.echo(f"Quit {name} completely and start it again: recap's tools are then in its list.")
             if not root:
-                typer.echo('No workspace was named: ask it to open one ("open the recap workspace in D:/lab/exp1").')
+                typer.echo(
+                    "No workspace was named: it works on the folder it starts in, else on the one open in recap."
+                )
             return
         if config:
             for client in mcp_server.CLIENTS:

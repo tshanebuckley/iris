@@ -25,7 +25,7 @@ def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
         ("modules", w.show_modules),
         ("training", w.show_jobs),
         ("connect", w.show_connect),
-        ("assistant", w.show_assistant),
+        ("assistant", w.show_chat),
         ("model", lambda: assistant.ModelDialog(w)),
         ("channels", lambda: dialogs.ChannelsDialog(common.STATE.workspace, [sha], w)),
         ("metadata", lambda: dialogs.MetadataDialog(common.STATE.workspace, [sha], w)),

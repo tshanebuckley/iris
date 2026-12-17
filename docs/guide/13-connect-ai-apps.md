@@ -13,28 +13,41 @@ flowchart LR
 Both ways are programs started on this computer that talk over stdio. recap does not listen on
 the network: there is no HTTP server, so nothing else can reach a workspace through recap.
 
-## US-67 Use recap from Claude Desktop or OpenCode
+## US-67 Choose your assistant: Claude Desktop, OpenCode, Claude Code or recap's own chat
 
-*As a lab member who uses Claude Desktop, or OpenCode with another model, I connect recap once and
-then ask that app about my workspace; it uses recap's own tools.*
+*As a lab member, I choose the assistant I use once; from then on recap's **Assistant** button opens
+it, on the workspace I have open, and it uses recap's own tools.*
 
 | In the app | In a terminal |
 |---|---|
-| **Menu > Connect AI apps...** (or **Assistant > Connect...**, or **Use Claude Desktop** in the Assistant window) | |
-| **Claude Desktop** (chosen already): **Add recap to Claude Desktop**. Claude Desktop comes up with recap and an **Install** button: press it | `recap mcp WORKSPACE --connect default` |
-| **OpenCode**: **Add recap to OpenCode**, then start OpenCode again | `recap mcp WORKSPACE --connect opencode` |
-| **Claude Code**: **Copy the command**, paste it into a terminal | `recap mcp WORKSPACE --config` prints every app's entry |
-| **VS Code**: **Copy the entry**, paste it into `.vscode/mcp.json` | |
+| **AI setup** (Home, or **Menu > AI setup...**; the Assistant button brings you there until an assistant is ready), tab *Assistant* | `recap ai assistant` shows the choice |
+| *The Assistant button opens:* **Claude Desktop** (chosen already), OpenCode, Claude Code or recap's own chat | `recap ai assistant opencode` |
+| **Add recap to Claude Desktop**: Claude Desktop comes up with recap and an **Install** button; press it | `recap mcp --connect default` |
+| **Add recap to OpenCode** / **Add recap to Claude Code** | `recap mcp --connect opencode` / `claude-code` |
+| **Assistant** (Home, or Menu): opens the chosen assistant | |
 
-Tick *Open this workspace* to start on the open workspace, and *Only look* to leave out the tools
-that change things (`--read-only`). There is nothing to merge or paste for Claude Desktop and
-OpenCode. *Show the other ways (by hand)* shows the entry itself, for doing it yourself.
+What the button then does:
+
+| Assistant | The Assistant button |
+|---|---|
+| Claude Desktop | brings up Claude Desktop. recap works there on the workspace open in recap, and follows you when you open another |
+| OpenCode, Claude Code | opens a terminal in the workspace's folder and starts `opencode` / `claude` there; recap works on that folder |
+| recap's own chat | opens recap's chat window, with the AI chosen in AI setup's second tab |
+
+Tick *Only look* before adding to leave out recap's tools that change things. There is nothing to
+merge or paste. *Show the other ways (by hand)* shows the entry itself, for doing it yourself, and
+`recap mcp --config` prints every app's entry (VS Code too). **What it may see...**, at the bottom,
+is the data policy for every assistant (numbers only unless you choose more).
+
+The chat window itself no longer has the AI's settings: they are in **AI setup**, tab *recap's own
+chat* (which AI, Settings..., Sign in... or Set up the model...), and the window's **AI setup...**
+button opens it.
 
 **Claude Desktop.** recap writes one file, `recap-for-claude-desktop.mcpb` (an *extension*: recap's
 name and icon, and how to start this computer's recap), in its settings folder and opens it. Claude
 Desktop shows what it is and installs it when you press **Install**. Afterwards, in Claude Desktop
-under **Settings > Extensions > recap**, you can change the **Workspace** folder, switch **Only
-look** on or off, or remove recap. If no Install window comes up (Claude Desktop is not installed,
+under **Settings > Extensions > recap**, you can name a fixed **Workspace** folder (empty: the one
+open in recap), switch **Only look** on or off, or remove recap. If no Install window comes up (Claude Desktop is not installed,
 or does not open `.mcpb` files on this computer), the dialog says so: drag the file into Claude
 Desktop's window, or press **Write its settings file instead**
 (`recap mcp --connect claude-desktop --how settings`), which adds a `recap` entry to
@@ -43,6 +56,10 @@ Desktop completely and start it again after that. On Windows that file is in
 `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\` when Claude Desktop came from the
 Microsoft Store or its installer, and recap writes there.
 
+**Claude Code.** recap runs Claude Code's own command for you (`claude mcp add --scope user recap --
+...`), so recap is there in every folder. Without the `claude` command on this computer, the dialog
+says so and shows the command to copy.
+
 **OpenCode.** recap adds one entry named `recap` to `~/.config/opencode/opencode.json` (or the file
 named by `OPENCODE_CONFIG`) and leaves everything else in it alone; the file as it was is kept as
 `<name>.before-recap`. OpenCode has two settings shapes: servers under `mcp.servers` (OpenCode 2)
@@ -50,8 +67,8 @@ or directly under `mcp` (OpenCode 1). recap keeps the shape the file already has
 asks the installed `opencode --version`, and writes the newer shape when OpenCode is not found
 (`--opencode-format v1` or `v2` says which). `recap mcp --disconnect opencode` takes it out.
 
-**Using it:** in the AI app ask, for example, *"Open the recap workspace in D:/lab/exp1 and tell me
-which images are not approved yet"*. The app asks you before each tool that changes something
+**Using it:** press **Assistant** and ask, for example, *"Which images of this workspace are not
+approved yet?"*. The app asks you before each tool that changes something
 (settings, runs, notebooks). What it may see follows your data policy (`recap ai policy`): numbers
 only unless you chose more.
 
@@ -60,6 +77,9 @@ and its answer quotes numbers recap gave it.
 
 **Watch out for:**
 
+- Opening the assistant: recap looks for Claude Desktop in the Start menu (Windows) or Applications
+  (Mac), and for `opencode` / `claude` on the PATH. If it finds none, it says so and you open the app
+  yourself; recap is in its tools all the same.
 - An extension is made for this computer and this recap: after installing a new recap version, or
   on another computer, press **Add recap to Claude Desktop** again.
 - After the settings-file way, the AI app must be **quit completely** (also from the system tray)

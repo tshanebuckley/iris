@@ -441,7 +441,29 @@ class GuidedPage(QWidget):
                 "cellpose": "Segmenting with Cellpose... (minutes without a GPU; its first use downloads the "
                             "model, about 1.2 GB)"}.get(model, "Segmenting...")  # fmt: skip
         self.readout.setText(wait if slow else "Updating...")
+        self._waiting = wait if slow else None
+        if slow:
+            self._stage_timer().start()
         C.run_in_background(lambda: self.session.update(cfg), self.shown, self.failed)
+
+    def _stage_timer(self):
+        """While a segmentation runs: once a second, what the helper process is doing (a download's
+        progress, the model loading, how long so far), in place of a text that never changes."""
+        if getattr(self, "_stages", None) is None:
+            from qtpy.QtCore import QTimer
+
+            self._stages = QTimer(self)
+            self._stages.setInterval(1000)
+            self._stages.timeout.connect(self._show_stage)
+        return self._stages
+
+    def _show_stage(self) -> None:
+        from recap import stardist_worker
+
+        if not self.busy or not getattr(self, "_waiting", None):
+            self._stages.stop()
+            return
+        self.readout.setText(stardist_worker.stage() or self._waiting)
 
     def shown(self, pv) -> None:
         from napari.utils.colormaps import DirectLabelColormap

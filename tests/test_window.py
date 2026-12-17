@@ -247,7 +247,7 @@ def test_assistant_window_policy_first_then_chat_with_approval(win, monkeypatch)
             [("change_settings", {"level": "workspace", "values": {"filters.min_area": 60}}), "Done: min area 60."]
         ),
     )
-    a = w.show_assistant()
+    a = w.show_chat()
     a.threaded = False
     asked = []
     monkeypatch.setattr(assistant.PolicyDialog, "exec", lambda self: asked.append("policy") or True)
@@ -275,7 +275,7 @@ def test_assistant_window_runs_the_ai_in_a_thread_and_asks_from_it(win, monkeypa
             [("change_settings", {"level": "workspace", "values": {"filters.min_area": 61}}), "Declined, fine."]
         ),
     )
-    a = w.show_assistant()
+    a = w.show_chat()
     a.threaded = True
     monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.No)
     a.input.setPlainText("Set min area to 61")
@@ -310,9 +310,9 @@ def test_assistant_window_built_in_model_and_the_draft_question(win, monkeypatch
         local, "MODEL", dataclasses.replace(local.MODEL, sha256=hashlib.sha256(data).hexdigest(), size=9)
     )
     config.save(config.AISettings(policy="numbers"))
-    a = win.show_assistant()
+    a = win.show_chat()
     a.threaded = False
-    assert a.sign_btn.text() == "Set up the model..." and "not installed" in a.status.text()
+    assert "not installed" in a.status.text() and a.setup_btn.text() == "AI setup..."
     opened = []
 
     def setup(dialog):
@@ -372,7 +372,7 @@ def test_assistant_window_built_in_model_and_the_draft_question(win, monkeypatch
 def test_dialogs_block_only_their_own_window(win, monkeypatch):
     from qtpy.QtCore import QTimer
 
-    a = win.show_assistant()
+    a = win.show_chat()
     seen = {}
 
     def answer():
@@ -487,3 +487,40 @@ def test_metadata_from_a_phone(win, monkeypatch):
     wait(lambda: d.pending is not None)
     d.close()  # (closing with a message waiting refuses it)
     assert d.link is None and lablink.VERSION == 1
+
+
+def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypatch):
+    """Claude Desktop by default: until recap is added to it, the button leads to AI setup; afterwards it
+    opens the app. OpenCode and Claude Code open in a terminal in the workspace's folder; recap's own
+    chat opens its window, which has no setup of its own any more."""
+    from recap.ai import launch
+    from recap.gui import assistant, connect
+
+    w = win
+    started = []
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda argv, cwd=None, **k: started.append((argv, cwd)))
+    assert launch.chosen() == "claude-desktop"
+    d = w.show_assistant()  # (not added yet)
+    assert isinstance(d, connect.ConnectDialog) and "Add recap to Claude Desktop first" in d.apps.state.text()
+    assert started == []
+    launch.mark_added("claude-desktop")
+    monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["open", "-a", "Claude"])
+    assert w.show_assistant() is None and started == [(["open", "-a", "Claude"], None)]
+    monkeypatch.setattr(launch, "claude_desktop_command", lambda: None)  # (recap cannot find it)
+    d = w.show_assistant()
+    assert isinstance(d, connect.ConnectDialog) and "Open it yourself" in d.apps.state.text()
+    launch.choose("opencode")
+    launch.mark_added("opencode")
+    monkeypatch.setattr(launch, "_system", lambda: "windows")
+    monkeypatch.setattr(launch.shutil, "which", lambda name, *a, **k: f"C:/bin/{name}.exe")
+    assert w.show_assistant() is None
+    argv, cwd = started[-1]
+    root = str(common_ws().root)
+    assert argv == ["cmd.exe", "/c", "start", "", "/d", root, "cmd.exe", "/k", "opencode"] and cwd == root
+    launch.choose("claude-code")
+    launch.mark_added("claude-code")
+    assert w.show_assistant() is None and started[-1][0][-1] == "claude"
+    launch.choose("recap")
+    a = w.show_assistant()
+    assert isinstance(a, assistant.AssistantWindow) and a is w.show_chat()
+    assert not hasattr(a, "provider") and a.setup_btn.text() == "AI setup..." and "sees:" in a.status.text()

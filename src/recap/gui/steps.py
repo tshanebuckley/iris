@@ -160,6 +160,23 @@ class SettingsStep(QWidget):
         if self.tab.unsaved() and not self.tab.save_default():
             return  # (the page says why it was not saved)
         win.images.run_images("current")
+        if win.images.running:  # while it runs: what the segmentation is doing, once a second
+            if getattr(self, "_stages", None) is None:
+                from qtpy.QtCore import QTimer
+
+                self._stages = QTimer(self)
+                self._stages.setInterval(1000)
+                self._stages.timeout.connect(self._show_stage)
+            self._show_stage()
+            self._stages.start()
+
+    def _show_stage(self) -> None:
+        from recap import stardist_worker
+
+        if not self.win.images.running:
+            self._stages.stop()
+            return self.refresh(self.win.open_row())
+        self.scope.setText(stardist_worker.stage() or "Running...")
 
 
 class ResultsPage(QWidget):

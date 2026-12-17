@@ -674,13 +674,18 @@ settings and running images. recap's skill files are offered as resources (`reca
 ```bash
 recap mcp WORKSPACE --connect default          # Claude Desktop: its Install window opens with recap; press Install
 recap mcp WORKSPACE --connect opencode         # OpenCode: recap adds itself to ~/.config/opencode/opencode.json
+recap mcp --connect claude-code                # Claude Code: recap runs its `claude mcp add` for you
 recap mcp --connect claude-desktop --how settings   # Claude Desktop the other way: its settings file
+recap ai assistant [NAME]                      # what the Assistant button opens: claude-desktop | opencode | claude-code | recap
 recap mcp WORKSPACE --config                   # prints every app's entry instead, to paste yourself
 claude mcp add recap -- recap mcp WORKSPACE --read-only   # e.g. Claude Code, read-only
 ```
 
-In the app: **Menu > Connect AI apps...** (or **Assistant > Connect...**): one button per app,
-Claude Desktop first. For Claude Desktop recap writes a small extension file (`.mcpb`) and opens
+In the app: **AI setup** (Home, or Menu): choose what the **Assistant** button opens (Claude
+Desktop by default, OpenCode, Claude Code, or recap's own chat) and add recap to it with one
+button. The Assistant button then opens that assistant on the workspace you have open: recap,
+added without a workspace of its own, works on the folder it is started in (the terminal
+assistants) or on the workspace open in recap's app (Claude Desktop), and follows you. For Claude Desktop recap writes a small extension file (`.mcpb`) and opens
 it; Claude Desktop installs it and keeps its settings (the workspace, only look) under Settings >
 Extensions. Where recap writes an app's settings file instead, it keeps everything else in it and
 the file as it was as `<name>.before-recap`. Nothing has to be merged or pasted by hand.

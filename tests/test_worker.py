@@ -277,3 +277,37 @@ def test_recap_cellpose_says_how_to_install_it(monkeypatch):
     monkeypatch.setattr(sw, "cellpose_python", lambda: None)
     res = run_cli("cellpose")
     assert res.exit_code == 1 and "Cellpose add-on" in res.output and "pixi install -e cellpose" in res.output
+
+
+def test_the_wait_says_what_the_helper_is_doing(tmp_path):
+    """While a request runs, the app shows what the helper wrote to its log since it began: a
+    download's progress, the model loading, processor or graphics card, and the time so far."""
+    import time
+
+    from recap import stardist_worker as sw
+
+    assert sw.explain("2026-12-14 03:00:35,102 worker >>>> using CPU").startswith("on the processor")
+    assert sw.explain("2026-12-14 03:00:53,990 worker >>>> loading model C:\\x\\cpsam_v2") == "loading its model"
+    assert sw.explain(" 34%|###3      | 391M/1.15G [00:06<00:12, 65.6MB/s]") == (
+        "downloading its model (once), 34% of 1.15G, 00:12 left"
+    )
+    assert sw.explain('worker Downloading: "https://huggingface.co/x" to C:\\y').startswith("downloading its model")
+    assert sw.explain("recap-stage: segmenting a 300 x 200 image") == "segmenting a 300 x 200 image"
+    assert sw.explain("UserWarning: Sparse invariant checks are implicitly disabled.") is None
+    w = sw.Worker("cellpose", "python")
+    w.log_path = tmp_path / "recap_cellpose_worker.log"
+    w.log_path.write_text("an earlier request: >>>> loading model\n", encoding="utf-8")
+    assert w.stage() is None  # (idle)
+    w._busy = ("start:cellpose", time.monotonic() - 75, w.log_path.stat().st_size)
+    assert w.stage() == "Cellpose: starting (PyTorch loads; the first start can take a minute or two) · 1:15"
+    with w.log_path.open("a", encoding="utf-8") as f:
+        f.write(
+            "worker >>>> using CPU\n  0%|          | 0.00/1.15G [00:00<?, ?B/s]\r"
+            " 50%|#####     | 591M/1.15G [00:09<00:07, 84MB/s]"
+        )
+    assert w.stage() == "Cellpose: downloading its model (once), 50% of 1.15G, 00:07 left · 1:15"
+    with w.log_path.open("a", encoding="utf-8") as f:
+        f.write("\nworker >>>> loading model\nUserWarning: something\n")
+    assert w.stage().startswith("Cellpose: loading its model")
+    w._busy = None
+    assert w.stage() is None and sw.stage() is None

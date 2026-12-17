@@ -348,30 +348,68 @@ class _Worker(QThread):
             self.done.emit(e)
 
 
-class AssistantWindow(QDialog):
-    def __init__(self, parent=None, threaded: bool = True):
+def ask_policy(parent) -> bool:
+    """Ask what the AI may see (the data policy) and save it. False if the person cancelled."""
+    s = config.load()
+    d = PolicyDialog(s.policy, parent)
+    if not messages.run(d):
+        return False
+    s.policy = d.choice()
+    config.save(s)
+    return True
+
+
+def status_text() -> str:
+    """One line: the AI of recap's own chat, whether it is ready, and what it may see."""
+    from recap.ai.auth import signed_in
+    from recap.ai.providers import PROVIDERS
+
+    s = config.load()
+    p = PROVIDERS[s.provider]
+    try:
+        who = signed_in(s)
+    except RecapError:
+        who = None
+    bits = [
+        p.label,
+        f"model {s.model or p.default_model or '(choose one in AI setup)'}",
+        f"signed in: {who}" if who else "not signed in (AI setup...)",
+        "sees: " + (config.POLICY_TEXT[s.policy].lower() if s.policy else "not chosen yet"),
+    ]
+    if p.login == "model":
+        bits[2] = "on this computer: " + (who or "the model is not installed yet (AI setup...)")
+    if not p.tools:
+        bits.append("text only: recap runs the tools it asks for")
+    return " · ".join(bits)
+
+
+class OwnChatSetup(QWidget):
+    """The AI of recap's own chat window: which one, its settings and its sign-in (AI setup's second
+    tab; it used to sit at the top of the chat window)."""
+
+    def __init__(self, parent=None, changed=None):
         from recap.ai.providers import PROVIDERS
 
         super().__init__(parent)
-        self.setWindowTitle("recap: assistant")
-        self.threaded = threaded
-        self.session = None
+        self._changed = changed
         self.worker = None
         self.bridge = _Bridge(self)
         lay = QVBoxLayout(self)
+        intro = QLabel(
+            "recap has a chat window of its own. It works with the AI you choose here: one on this computer "
+            "(the built-in model, Ollama) or a provider's (Claude, OpenAI, Azure, Copilot, Gemini) with your key "
+            "or sign-in."
+        )
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
         top = QHBoxLayout()
         self.provider = QComboBox()
+        self.provider.setToolTip("The AI that answers in recap's own chat window")
         for p in PROVIDERS.values():
             self.provider.addItem(p.label, p.id)
-        self.provider.currentIndexChanged.connect(self._provider_changed)
         top.addWidget(QLabel("AI:"))
         top.addWidget(self.provider, 1)
-        for label, fn in (
-            ("Settings...", self.edit_settings),
-            ("Sign in...", self.sign_in),
-            ("What it may see...", self.edit_policy),
-            ("Connect...", self.connect_apps),
-        ):
+        for label, fn in (("Settings...", self.edit_settings), ("Sign in...", self.sign_in)):
             b = QPushButton(label)
             b.clicked.connect(fn)
             top.addWidget(b)
@@ -382,22 +420,146 @@ class AssistantWindow(QDialog):
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color: gray")
         lay.addWidget(self.status)
-        # no AI inside recap yet: the quickest way to one is Claude Desktop, which uses recap's tools
-        self.first = QWidget()
-        fl = QHBoxLayout(self.first)
-        fl.setContentsMargins(0, 0, 0, 0)
-        note = QLabel(
-            "<b>No AI is set up inside recap yet.</b> The quickest way: add recap to Claude Desktop and ask "
-            "there. Or set one up for this window (AI, Settings..., Sign in... above)."
+        lay.addStretch(1)
+        self.provider.setCurrentIndex(max(self.provider.findData(config.load().provider), 0))
+        self.provider.currentIndexChanged.connect(self._provider_changed)
+        self.show_status()
+
+    def changed(self) -> None:
+        if self._changed:
+            self._changed()
+
+    def _answer(self, kind: str, text: str, holder: dict) -> None:  # (the bridge's questions: none here)
+        holder["event"].set()
+
+    # ---- settings and sign-in ----------------------------------------------------------------------
+    def _provider_changed(self, *_) -> None:
+        s = config.load()
+        s.provider = self.provider.currentData()
+        s.model = ""
+        config.save(s)
+        self.changed()
+        self.show_status()
+
+    def show_status(self) -> None:
+        from recap.ai.auth import signed_in
+        from recap.ai.providers import PROVIDERS
+
+        s = config.load()
+        p = PROVIDERS[s.provider]
+        try:
+            who = signed_in(s)
+        except RecapError:
+            who = None
+        bits = [
+            f"model {s.model or p.default_model or '(choose one in Settings)'}",
+            f"signed in: {who}" if who else "not signed in (Sign in...)",
+            "sees: " + (config.POLICY_TEXT[s.policy].lower() if s.policy else "not chosen yet"),
+        ]
+        if p.login == "model":
+            bits[1] = "on this computer: " + (who or "the model is not installed yet (Set up the model...)")
+        if not p.tools:
+            bits.append("text only: recap runs the tools it asks for")
+        self.status.setText(" · ".join(bits))
+        self.sign_btn.setText("Set up the model..." if p.login == "model" else "Sign in...")
+
+    @staticmethod
+    def needs_setup() -> bool:
+        """Nothing answers in this window yet: the built-in model is chosen (recap's default) and is not
+        installed (the installers leave it out unless asked)."""
+        return config.load().provider == "local" and not _local_model_installed()
+
+    def edit_settings(self) -> None:
+        s = config.load()
+        d = SettingsDialog(s, self)
+        if messages.run(d):
+            d.apply(s)
+            config.save(s)
+            self.changed()
+            self.show_status()
+
+    def edit_policy(self) -> bool:
+        ok = ask_policy(self)
+        self.changed()
+        self.show_status()
+        return ok
+
+    def sign_in(self) -> None:
+        from recap.ai import auth
+        from recap.ai.providers import PROVIDERS
+
+        s = config.load()
+        p = PROVIDERS[s.provider]
+        if p.login == "model":
+            messages.run(ModelDialog(self))
+            self.changed()
+            self.show_status()
+            return
+        try:
+            if p.login == "microsoft" or (p.login == "api_key_or_microsoft" and self._ask_microsoft()):
+                self._microsoft(s)
+                return
+            if p.login in ("api_key", "api_key_or_microsoft"):
+                key, ok = QInputDialog.getText(self, "recap", f"{p.label}: API key", QLineEdit.EchoMode.Password)
+                if ok and key.strip():
+                    where = auth.save_api_key(s.provider, key)
+                    self._info(f"Key saved in {where}.")
+            else:
+                self._info(f"{p.label}: no sign-in needed.")
+        except RecapError as e:
+            self._info(str(e))
+        self.changed()
+        self.show_status()
+
+    def _ask_microsoft(self) -> bool:
+        b = messages.question(self, "recap", "Sign in with your Microsoft work account? (No: use an API key)")
+        return b == QMessageBox.StandardButton.Yes
+
+    def _microsoft(self, s) -> None:
+        from recap.ai import auth
+
+        self.worker = _Worker(lambda: auth.microsoft_login(s, self.bridge.message.emit))
+        self.worker.done.connect(
+            lambda r: (self._info(str(r) if isinstance(r, Exception) else f"Signed in as {r}."), self.show_status())
         )
-        note.setWordWrap(True)
-        fl.addWidget(note, 1)
-        self.first_btn = QPushButton("Use Claude Desktop")
-        self.first_btn.setObjectName("primary")
-        self.first_btn.setToolTip("Add recap to Claude Desktop in one step, and ask about your workspace there")
-        self.first_btn.clicked.connect(self.connect_apps)
-        fl.addWidget(self.first_btn)
-        lay.addWidget(self.first)
+        self.worker.start()
+
+    def _info(self, text: str) -> None:
+        if "https://" in text:  # the sign-in code: selectable, with a button to open the page
+            box = QMessageBox(self)
+            box.setText(text)
+            box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            url = next(w for w in text.split() if w.startswith("https://"))
+            box.addButton("Open the page", QMessageBox.ButtonRole.ActionRole).clicked.connect(
+                lambda: QDesktopServices.openUrl(url)
+            )
+            box.addButton(QMessageBox.StandardButton.Ok)
+            box.show()
+        else:
+            messages.information(self, "recap", text)
+
+
+class AssistantWindow(QDialog):
+    def __init__(self, parent=None, threaded: bool = True):
+
+        super().__init__(parent)
+        self.setWindowTitle("recap: assistant")
+        self.threaded = threaded
+        self.session = None
+        self.worker = None
+        self.bridge = _Bridge(self)
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("color: gray")
+        top.addWidget(self.status, 1)
+        self.setup_btn = QPushButton("AI setup...")
+        self.setup_btn.setToolTip("Which AI answers here, its sign-in, what it may see, and which assistant the "
+                                  "Assistant button opens")  # fmt: skip
+        self.setup_btn.clicked.connect(self.open_setup)
+        top.addWidget(self.setup_btn)
+        lay.addLayout(top)
         split = QSplitter(Qt.Orientation.Vertical)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
@@ -429,110 +591,28 @@ class AssistantWindow(QDialog):
         from qtpy.QtGui import QKeySequence, QShortcut
 
         QShortcut(QKeySequence("Ctrl+Return"), self.input, activated=self.send)
-        s = config.load()
-        self.provider.blockSignals(True)
-        self.provider.setCurrentIndex(max(self.provider.findData(s.provider), 0))
-        self.provider.blockSignals(False)
         self.resize(820, 760)
         self.show_status()
 
-    # ---- settings and sign-in ----------------------------------------------------------------------
-    def _provider_changed(self, *_) -> None:
-        s = config.load()
-        s.provider = self.provider.currentData()
-        s.model = ""
-        config.save(s)
-        self.session = None
-        self.show_status()
-
     def show_status(self) -> None:
-        from recap.ai.auth import signed_in
-        from recap.ai.providers import PROVIDERS
+        self.status.setText(status_text())
 
-        s = config.load()
-        p = PROVIDERS[s.provider]
-        try:
-            who = signed_in(s)
-        except RecapError:
-            who = None
-        bits = [
-            f"model {s.model or p.default_model or '(choose one in Settings)'}",
-            f"signed in: {who}" if who else "not signed in (Sign in...)",
-            "sees: " + (config.POLICY_TEXT[s.policy].lower() if s.policy else "not chosen yet"),
-        ]
-        if p.login == "model":
-            bits[1] = "on this computer: " + (who or "the model is not installed yet (Set up the model...)")
-        if not p.tools:
-            bits.append("text only: recap runs the tools it asks for")
-        self.status.setText(" · ".join(bits))
-        self.sign_btn.setText("Set up the model..." if p.login == "model" else "Sign in...")
-        self.first.setVisible(self.needs_setup())
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt name)
+        super().showEvent(event)
+        self.show_status()  # (the AI may have been changed in AI setup since)
 
-    @staticmethod
-    def needs_setup() -> bool:
-        """Nothing answers in this window yet: the built-in model is chosen (recap's default) and is not
-        installed (the installers leave it out unless asked)."""
-        return config.load().provider == "local" and not _local_model_installed()
+    def open_setup(self) -> None:
+        """AI setup (recap.gui.connect): the AI of this window, what it may see, other assistants."""
+        from recap.gui.connect import ConnectDialog
 
-    def edit_settings(self) -> None:
-        s = config.load()
-        d = SettingsDialog(s, self)
-        if messages.run(d):
-            d.apply(s)
-            config.save(s)
+        def changed():  # (the AI or its tools changed: the next message starts a session with them)
             self.session = None
             self.show_status()
 
-    def edit_policy(self) -> bool:
-        s = config.load()
-        d = PolicyDialog(s.policy, self)
-        if not messages.run(d):
-            return False
-        s.policy = d.choice()
-        config.save(s)
-        self.session = None
-        self.show_status()
-        return True
-
-    def sign_in(self) -> None:
-        from recap.ai import auth
-        from recap.ai.providers import PROVIDERS
-
-        s = config.load()
-        p = PROVIDERS[s.provider]
-        if p.login == "model":
-            messages.run(ModelDialog(self))
-            self.session = None
-            self.show_status()
-            return
-        try:
-            if p.login == "microsoft" or (p.login == "api_key_or_microsoft" and self._ask_microsoft()):
-                self._microsoft(s)
-                return
-            if p.login in ("api_key", "api_key_or_microsoft"):
-                key, ok = QInputDialog.getText(self, "recap", f"{p.label}: API key", QLineEdit.EchoMode.Password)
-                if ok and key.strip():
-                    where = auth.save_api_key(s.provider, key)
-                    self._info(f"Key saved in {where}.")
-            else:
-                self._info(f"{p.label}: no sign-in needed.")
-        except RecapError as e:
-            self._info(str(e))
-        self.session = None
-        self.show_status()
-
-    def _ask_microsoft(self) -> bool:
-        b = messages.question(self, "recap", "Sign in with your Microsoft work account? (No: use an API key)")
-        return b == QMessageBox.StandardButton.Yes
-
-    def _microsoft(self, s) -> None:
-        from recap.ai import auth
-
-        self.worker = _Worker(lambda: auth.microsoft_login(s, self.bridge.message.emit))
-        self.worker.done.connect(
-            lambda r: (self._info(str(r) if isinstance(r, Exception) else f"Signed in as {r}."), self.show_status())
-        )
-        self.worker.start()
+        d = ConnectDialog(self, changed)
+        d.tabs.setCurrentWidget(d.own)
+        messages.run(d)
+        changed()
 
     def _info(self, text: str) -> None:
         if "https://" in text:  # the sign-in code: selectable, with a button to open the page
@@ -560,7 +640,7 @@ class AssistantWindow(QDialog):
         if C.STATE.workspace is None:
             raise RecapError("Open a workspace first.")
         s = config.load()
-        if s.policy is None and not self.edit_policy():
+        if s.policy is None and not ask_policy(self):
             raise RecapError("Choose what the AI may see first.")
         if s.provider == "local" and not _local_model_installed():
             messages.run(ModelDialog(self))
@@ -576,15 +656,6 @@ class AssistantWindow(QDialog):
                 decide_draft=self._decide_draft,
             )
         return self.session
-
-    def connect_apps(self) -> None:
-        """Connect AI apps to recap, and other programs' tools to this assistant (recap.gui.connect)."""
-        from recap.gui.connect import ConnectDialog
-
-        def changed():  # (the assistant's tools changed: the next message starts a session with them)
-            self.session = None
-
-        messages.run(ConnectDialog(self, changed))
 
     def _decide_draft(self, name: str, title: str, what: str, revises: str | None) -> bool:
         from recap.ai.tools import describe_draft

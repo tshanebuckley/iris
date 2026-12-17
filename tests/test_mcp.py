@@ -284,3 +284,43 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     res = run_cli("mcp", "--connect", "claude-desktop")
     assert res.exit_code == 1 and "Nothing on this computer opens" in res.output and "--how settings" in res.output
     assert run_cli("mcp", "--connect", "claude-desktop", "--how", "magic").exit_code == 1
+
+
+def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_open_in_the_app(
+    synth_dir, tmp_path_factory, monkeypatch
+):
+    """An assistant app adds recap once, with no workspace: a terminal assistant starts it in the
+    project's folder; Claude Desktop gets the workspace open in recap's app, and follows it."""
+    import shutil
+
+    from recap.mcp_server import Session
+    from recap.usersettings import load_settings, save_settings
+
+    root = _workspace(synth_dir)
+    other = tmp_path_factory.mktemp("second") / "other"
+    shutil.copytree(root, other)
+    monkeypatch.chdir(tmp_path_factory.mktemp("elsewhere"))  # (no workspace here, none open in the app)
+    s = Session(None)
+    assert s.follow and s.root is None
+    with pytest.raises(Exception, match="open one in recap's app"):
+        _ = s.deps
+
+    def app_opens(folder):
+        d = load_settings()
+        d["recent_workspaces"] = [str(folder)] + [p for p in d.get("recent_workspaces", []) if p != str(folder)]
+        save_settings(d)
+
+    app_opens(root)
+    assert s.deps.ws.root == root.resolve()  # the workspace open in the app
+    app_opens(other)
+    assert s.deps.ws.root == other.resolve()  # ... and the next one the person opens there
+    s.follow = False  # (what open_workspace does: the person asked for one, stay on it)
+    app_opens(root)
+    assert s.deps.ws.root == other.resolve()
+    monkeypatch.chdir(root)  # started in a workspace's folder (OpenCode, Claude Code): that one, fixed
+    t = Session(None)
+    assert not t.follow and t.root == root.resolve()
+    assert run_cli("ai", "assistant").output.splitlines()[0].startswith(" * claude-desktop")
+    out = run_cli("ai", "assistant", "opencode").output
+    assert " * opencode" in out and "(recap not added yet)" in out
+    assert run_cli("ai", "assistant", "nope").exit_code == 1

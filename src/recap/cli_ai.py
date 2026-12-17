@@ -290,6 +290,27 @@ def drafts_discard(name: str, workspace: Annotated[Path, typer.Option("--workspa
     typer.echo(f"Draft {name} deleted.")
 
 
+@ai_app.command("assistant")
+def ai_assistant(
+    name: Annotated[
+        str | None, typer.Argument(help="claude-desktop, opencode, claude-code or recap (recap's own chat).")
+    ] = None,
+) -> None:
+    """Which assistant the app's Assistant button opens (no NAME: show it)."""
+    from recap.ai import launch
+
+    if name is not None:
+        try:
+            launch.choose(name)
+        except RecapError as e:
+            _fail(str(e))
+    for key, label in launch.ASSISTANTS.items():
+        mark = "*" if key == launch.chosen() else " "
+        added = "" if key == "recap" else ("  (recap added)" if launch.is_added(key) else "  (recap not added yet)")
+        typer.echo(f" {mark} {key:15} {label}{added}")
+    typer.echo("Add recap to one: recap mcp --connect NAME   (default: Claude Desktop)")
+
+
 mcp_app = typer.Typer(rich_markup_mode=None, no_args_is_help=True)
 ai_app.add_typer(
     mcp_app,

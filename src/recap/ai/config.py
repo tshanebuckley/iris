@@ -35,6 +35,8 @@ class AISettings(BaseModel):
     tenant: str = ""  # Microsoft sign-in: the organisation's tenant (e.g. upmc.edu or its ID)
     client_id: str = ""  # Microsoft sign-in: the app registration IT made for recap
     policy: Policy | None = None  # None: not chosen yet (asked on first use)
+    # what the app's Assistant button opens (recap.ai.launch): claude-desktop | opencode | claude-code | recap
+    assistant: str = "claude-desktop"
     extra: dict[str, str] = Field(default_factory=dict)
     # MCP servers the assistant may use, by name (recap.ai.mcp_clients; programs on this computer)
     mcp_servers: dict[str, MCPServerEntry] = Field(default_factory=dict)

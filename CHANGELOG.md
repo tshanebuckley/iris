@@ -51,9 +51,24 @@ lock until the one before is submitted.
   OpenCode's old or new settings shape, and starts an installed recap through `cmd.exe` where an AI
   app cannot run a batch file. The AI app can use any model. **stdio only**: recap has no HTTP
   server and never listens on the network.
-- **Claude Desktop is the AI recap offers first.** With no AI set up inside recap (the installers
-  now leave the built-in model out), the Assistant window says so and offers **Use Claude
-  Desktop**; choosing an AI for the window itself works as before.
+- **The Assistant button opens your assistant.** **AI setup** (Home, Menu) has one choice, *The
+  Assistant button opens:* **Claude Desktop** (the default), **OpenCode**, **Claude Code** or
+  **recap's own chat**, and one button that adds recap to the chosen app (Claude Code: recap runs
+  its `claude mcp add` for you). Until that is done the Assistant button leads to AI setup;
+  afterwards it brings up Claude Desktop, or opens a terminal in the workspace's folder running
+  `opencode` / `claude`, or shows recap's chat window. `recap ai assistant [NAME]` shows or sets it.
+- **The assistant is on the workspace you are looking at.** recap is added to an app without a
+  workspace of its own: started in a workspace's folder (the terminal assistants) it serves that
+  one; otherwise (Claude Desktop) it serves the workspace open in recap's app and follows you when
+  you open another. `open_workspace` still goes to any other folder, and stays there.
+- **AI setup moved out of the chat window.** The chat window is the conversation, a status line and
+  an **AI setup...** button. Which AI answers there, its settings and sign-in, the tools of other
+  programs it may use, and what any assistant may see are tabs of AI setup.
+- **The wait for a segmentation says what is happening.** While StarDist or Cellpose works, step 3
+  shows what its helper is doing, once a second, with the time so far: starting (PyTorch loading),
+  *downloading its model (once), 34% of 1.15G, 00:12 left*, loading its model, *on the processor:
+  minutes per image*, segmenting. Before, Cellpose's first use downloaded 1.15 GB and then worked
+  for minutes with one unchanging line on screen.
 - **The helpers' logs are where recap's log is.** `recap_stardist_worker.log` and
   `recap_cellpose_worker.log` moved from the temp folder to recap's logs folder, **Menu > Logs
   folder** opens it, and when a helper stops, the message carries its last lines.

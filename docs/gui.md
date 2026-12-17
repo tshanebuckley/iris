@@ -79,7 +79,8 @@ button calls the same library function as the command beside it, on the same `re
 | Images: More > Edit settings file | edit `recap.yaml` | |
 | Images: More > Export / Import settings file... (with the model: a .zip) | `recap settings export FILE [--with-model] / import FILE` | `transfer.export_settings`, `import_settings` |
 | Images: Summary | `recap status` (one image) | `Workspace.image` |
-| Menu > Connect AI apps... (or Assistant > Connect..., Use Claude Desktop): Add recap to Claude Desktop / OpenCode, Copy; by hand: Write its settings file, Remove | `recap mcp --connect default / opencode`, `--how settings`, `--disconnect APP`, `--config` | `mcp_server.add_to_claude_desktop` (`write_extension`, `open_file`), `connect`, `disconnect`, `client_text` |
+| Assistant (Home, Menu): opens the chosen assistant | `recap ai assistant [NAME]` | `ai.launch.chosen`, `open_app`; `RecapWindow.show_assistant`, `show_chat` |
+| AI setup (Home, Menu, the chat window): the assistant, Add recap to Claude Desktop / OpenCode / Claude Code; by hand: Write its settings file, Remove; recap's own chat: AI, Settings, Sign in; What it may see | `recap mcp --connect default / opencode`, `--how settings`, `--disconnect APP`, `--config` | `ai.launch.add`, `mcp_server.add_to_claude_desktop` (`write_extension`, `open_file`), `connect`, `disconnect`, `client_text`; `assistant.OwnChatSetup` |
 | Menu > Logs folder | (the folder: `recap --log-level DEBUG ...` prints it) | `logs.log_dir` |
 | Connect AI apps... > Tools for recap's assistant: Add, Remove, On / off, Check, Import | `recap ai mcp add NAME -- COMMAND`, `remove`, `enable / disable`, `check`, `import FILE` | `ai.mcp_clients.add`, `tools_of`, `toolsets` |
 | Images: More > Uninstall recap... | `recap uninstall [--all-versions] [--remove-settings] [--remove-model]` | `uninstall.plan`, `uninstall.uninstall` |
@@ -142,7 +143,7 @@ uses saved settings only.
 | `src/recap/gui/main_panel.py` | The recap panel (the Images tab): workspace, table and its right-click menu, runs, More; with `--napari` also the Manual / Guided switch and Manual mode |
 | `src/recap/gui/guided.py` | The Settings tab (Guided mode): the settings steps, preview layers, saving to a level |
 | `src/recap/gui/jobs.py` | Training (on approved corrected masks) |
-| `src/recap/gui/connect.py` | Connect AI apps to recap (Claude Desktop, OpenCode...) and other programs' tools to the assistant |
+| `src/recap/gui/connect.py` | AI setup: which assistant the Assistant button opens, adding recap to it, the AI of recap's own chat, its MCP tools |
 | `src/recap/gui/modules_window.py` | The Modules window: the workspace's modules, adding, versions and sharing, running analyses, the assistant's drafts |
 | `src/recap/gui/method_settings.py` | The Settings tab: recap's guided steps for its own method, a module method's settings form with a live preview for the others |
 | `src/recap/gui/assistant.py` | The Assistant window: the AI, sign-in, the data policy, the chat (in a background thread; approvals asked in the window) |

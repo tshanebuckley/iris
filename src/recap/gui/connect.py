@@ -1,17 +1,15 @@
-"""Connect AI apps and tools (Assistant window > Connect...; Menu > Connect AI apps...).
+"""AI setup (Menu > AI setup...; the chat window's AI setup...; the Assistant button until an assistant is ready).
 
-Two directions, one tab each:
+    Assistant                    what the Assistant button opens: Claude Desktop (the default), OpenCode,
+                                 Claude Code, or recap's own chat; and adding recap to the chosen app in
+                                 one step (recap.ai.launch.add). The entry itself only on request.
+    recap's own chat             the AI of recap's chat window: which one, its settings, its sign-in
+                                 (recap.gui.assistant.OwnChatSetup)
+    Tools for recap's own chat   programs on this computer whose tools that chat may use
+                                 (recap.ai.mcp_clients), asked before each call
 
-    Use recap from an AI app      One button per app. Claude Desktop (the default): recap writes an
-                                  extension file and opens it, Claude Desktop shows Install
-                                  (recap.mcp_server.add_to_claude_desktop). OpenCode: recap writes its
-                                  settings file (mcp_server.connect). Claude Code, VS Code: the command
-                                  or entry is copied. The entry itself is shown only on request.
-    Tools for recap's assistant   programs on this computer whose tools recap's own assistant may
-                                  use (recap.ai.mcp_clients), asked before each call.
-
-Both use the Model Context Protocol over stdio: programs started on this computer. recap does not
-listen on the network.
+Everything uses the Model Context Protocol over stdio: programs started on this computer. recap does
+not listen on the network.
 """
 
 from __future__ import annotations
@@ -39,7 +37,7 @@ from qtpy.QtWidgets import (
 )
 
 from recap import mcp_server
-from recap.ai import config, mcp_clients
+from recap.ai import config, launch, mcp_clients
 from recap.errors import RecapError
 from recap.gui import common as C
 from recap.gui import messages
@@ -52,62 +50,39 @@ def _button(text: str, tip: str, fn) -> QPushButton:
     return b
 
 
-PRIMARY = {  # the one button of each AI app: what it says, and what it does (its tooltip)
-    "claude-desktop": (
-        "Add recap to Claude Desktop",
-        "Claude Desktop opens its Install window for recap: press Install there",
-    ),
-    "opencode": (
-        "Add recap to OpenCode",
-        "Write recap into OpenCode's own settings file, keeping everything else in it",
-    ),
-    "claude-code": ("Copy the command", "Copy the command that adds recap to Claude Code, to run in a terminal"),
-    "vscode": ("Copy the entry", "Copy recap's entry, to paste into .vscode/mcp.json"),
-}
-BEFORE = {
-    "claude-desktop": "One step: Claude Desktop shows recap with an Install button. Nothing to edit or paste.",
-    "opencode": "One step: recap adds itself to OpenCode's settings and keeps the rest. Then start OpenCode again.",
-    "claude-code": "Claude Code adds servers with a command: recap copies it, you run it in a terminal.",
-    "vscode": "VS Code keeps servers per project: recap copies the entry, you paste it into .vscode/mcp.json.",
-}
+BY_HAND = {"claude-desktop": "claude-desktop", "opencode": "opencode", "claude-code": "claude-code"}
 
 
-class AppsTab(QWidget):
-    """recap as a tool of another AI app: one button per app; the entry itself only on request."""
+class AssistantTab(QWidget):
+    """Which assistant the Assistant button opens, and adding recap to it: one choice, one button."""
 
-    def __init__(self, parent=None, opener=None):
+    def __init__(self, parent=None, changed=None, opener=None, runner=None, starter=None, open_chat=None):
         super().__init__(parent)
-        self.opener = opener  # (opens the extension file; tests give their own)
+        self.changed, self.opener, self.runner, self.starter = changed, opener, runner, starter
+        self.open_chat = open_chat  # (shows recap's own chat window)
         lay = QVBoxLayout(self)
-        intro = QLabel(
-            "An AI app can work with your workspace through recap: look at images and results, change settings, "
-            "run images and analyses. It starts recap on this computer when it needs it and asks you before each "
-            "change. What it may see follows your data policy (numbers only unless you chose more)."
-        )
-        intro.setWordWrap(True)
-        lay.addWidget(intro)
         form = QFormLayout()
         self.app = QComboBox()
-        self.app.setToolTip("The AI app that should use recap")
-        for key, label in mcp_server.CLIENTS.items():
+        self.app.setToolTip("What the Assistant button opens")
+        for key, label in launch.ASSISTANTS.items():
             self.app.addItem(label, key)
-        self.app.setCurrentIndex(self.app.findData(mcp_server.DEFAULT_CLIENT))
-        form.addRow("AI app:", self.app)
-        ws = C.STATE.workspace
-        self.with_ws = QCheckBox(f"Open this workspace ({ws.root.name})" if ws is not None else "Open a workspace")
-        self.with_ws.setToolTip("Start recap on the open workspace; off: you tell the AI app which workspace to open")
-        self.with_ws.setChecked(ws is not None)
-        self.with_ws.setEnabled(ws is not None)
-        form.addRow("", self.with_ws)
-        self.read_only = QCheckBox("Only look (no settings changes, no runs)")
-        self.read_only.setToolTip("Leave out recap's tools that change the workspace")
-        form.addRow("", self.read_only)
+        self.app.setCurrentIndex(self.app.findData(launch.chosen()))
+        form.addRow("The Assistant button opens:", self.app)
         lay.addLayout(form)
+        self.about = QLabel("")
+        self.about.setWordWrap(True)
+        lay.addWidget(self.about)
+        self.read_only = QCheckBox("Only look (no settings changes, no runs)")
+        self.read_only.setToolTip("Leave out recap's tools that change the workspace when it is added")
+        lay.addWidget(self.read_only)
         row = QHBoxLayout()
         self.connect_btn = _button("", "", self.connect)
         self.connect_btn.setObjectName("primary")
         self.connect_btn.setMinimumHeight(34)
         row.addWidget(self.connect_btn)
+        self.open_btn = _button("", "Open this assistant now, as the Assistant button does", self.open_now)
+        self.open_btn.setMinimumHeight(34)
+        row.addWidget(self.open_btn)
         row.addStretch(1)
         lay.addLayout(row)
         self.state = QLabel("")
@@ -138,16 +113,31 @@ class AppsTab(QWidget):
         drow.addStretch(1)
         dl.addLayout(drow)
         lay.addWidget(self.details, 1)
-        lay.addStretch(0)
         self.details.setVisible(False)
         self.more_btn.toggled.connect(self.details.setVisible)
-        for w in (self.app.currentIndexChanged, self.with_ws.toggled, self.read_only.toggled):
-            w.connect(lambda *_: self.refresh())
+        lay.addStretch(0)
+        line = QHBoxLayout()
+        self.policy = QLabel("")
+        self.policy.setWordWrap(True)
+        self.policy.setStyleSheet("color: gray")
+        line.addWidget(self.policy, 1)
+        line.addWidget(
+            _button(
+                "What it may see...",
+                "What any assistant may see of your images: numbers only, previews, or anything",
+                self.edit_policy,
+            )  # fmt: skip
+        )
+        lay.addLayout(line)
+        self.app.currentIndexChanged.connect(self._chosen)
+        self.read_only.toggled.connect(lambda *_: self.refresh())
         self.refresh()
 
-    def _root(self) -> Path | None:
-        ws = C.STATE.workspace
-        return ws.root if ws is not None and self.with_ws.isChecked() else None
+    def _chosen(self, *_) -> None:
+        launch.choose(self.app.currentData())
+        self.refresh()
+        if self.changed:
+            self.changed()
 
     def _in_file(self, client: str) -> list:
         try:
@@ -156,85 +146,97 @@ class AppsTab(QWidget):
             return []
 
     def refresh(self, said: str | None = None) -> None:
-        client = self.app.currentData()
-        label, tip = PRIMARY[client]
-        has = self._in_file(client)
-        self.connect_btn.setText(label + (" again" if has and client == "opencode" else ""))
-        self.connect_btn.setToolTip(tip)
-        try:
-            self.text.setPlainText(mcp_server.client_text(client, self._root(), self.read_only.isChecked()))
-        except RecapError as e:
-            self.text.setPlainText(str(e))
-        self.settings_btn.setVisible(client == "claude-desktop")
-        self.disconnect_btn.setVisible(client in mcp_server.CONNECT)
-        self.disconnect_btn.setEnabled(bool(has))
+        name = self.app.currentData()
+        label = launch.ASSISTANTS[name]
+        own = name == "recap"
+        added = launch.is_added(name)
+        self.about.setText(launch.ABOUT[name])
+        self.read_only.setVisible(not own)
+        self.connect_btn.setVisible(not own)
+        self.connect_btn.setText(f"Add recap to {label}" + (" again" if added else ""))
+        self.connect_btn.setToolTip(
+            "Claude Desktop opens its Install window for recap: press Install there"
+            if name == "claude-desktop"
+            else f"Add recap to {label}'s own settings, keeping everything else in them"
+        )
+        self.open_btn.setText("Open the chat" if own else f"Open {label}")
+        self.more_btn.setVisible(not own)
+        self.details.setVisible(not own and self.more_btn.isChecked())
+        if not own:
+            try:
+                self.text.setPlainText(mcp_server.client_text(BY_HAND[name], None, self.read_only.isChecked()))
+            except RecapError as e:
+                self.text.setPlainText(str(e))
+            self.settings_btn.setVisible(name == "claude-desktop")
+            self.disconnect_btn.setVisible(name in mcp_server.CONNECT)
+            self.disconnect_btn.setEnabled(bool(self._in_file(name)))
         if said is None:
-            said = BEFORE[client]
-            if has:
-                said = "In its settings file already: " + "; ".join(str(f) for f, _ in has) + ". " + said
+            if own:
+                said = "Nothing to add. The AI that answers there is chosen in the next tab."
+            elif added:
+                said = f"recap was added to {label} from here. The Assistant button opens {label}."
+            else:
+                said = "One step: press the button. Until then the Assistant button brings you here."
         self.state.setText(said)
+        s = config.load()
+        self.policy.setText(
+            "What any assistant may see: "
+            + (config.POLICY_TEXT[s.policy].lower() if s.policy else "numbers only (not chosen yet)")
+        )
 
     def connect(self) -> None:
-        """The app's one button."""
-        client = self.app.currentData()
-        name = mcp_server.CLIENTS[client]
+        """Add recap to the chosen app."""
+        name = self.app.currentData()
         try:
-            if client == "claude-desktop":
-                path, opened = mcp_server.add_to_claude_desktop(self._root(), self.read_only.isChecked(), self.opener)
-                if opened:
-                    self.refresh(
-                        "Claude Desktop is opening recap: press <b>Install</b> there, then ask it about your "
-                        "workspace. To change the workspace or remove recap later: Claude Desktop > Settings > "
-                        "Extensions > recap."
-                    )
-                else:
-                    self.more_btn.setChecked(True)
-                    self.refresh(
-                        f"Nothing on this computer opened recap's extension file ({path}). Is Claude Desktop "
-                        "installed (claude.ai/download)? With it installed: drag that file into Claude Desktop's "
-                        "window, or press <b>Write its settings file instead</b> below."
-                    )
-            elif client == "opencode":
-                files = mcp_server.connect(client, self._root(), self.read_only.isChecked())
-                self.refresh(f"Done: recap is in {', '.join(str(f) for f in files)}. Quit OpenCode and start it again.")
-            else:
-                c = mcp_server.client_config(self._root(), self.read_only.isChecked())
-                if client == "claude-code":
-                    import json
-
-                    words = " ".join(json.dumps(a) for a in [c["command"], *c["args"]])
-                    QApplication.clipboard().setText(f"claude mcp add recap -- {words}")
-                    self.refresh("Copied. Paste it into a terminal and press Enter; Claude Code then has recap.")
-                else:
-                    import json
-
-                    entry = mcp_server.client_entry(client, self._root(), self.read_only.isChecked())
-                    QApplication.clipboard().setText(json.dumps(entry, indent=2))
-                    self.refresh(
-                        "Copied. Paste it into .vscode/mcp.json of your project (merge it with what is there)."
-                    )
+            said = launch.add(name, self.read_only.isChecked(), self.opener, self.runner)
         except RecapError as e:
-            messages.warning(self, "recap", str(e))
-            self.refresh(f"{name}: {e}")
+            self.more_btn.setChecked(True)
+            return self.refresh(str(e))
+        self.refresh(said)
+        if self.changed:
+            self.changed()
+
+    def open_now(self) -> None:
+        name = self.app.currentData()
+        if name == "recap":
+            if self.open_chat:
+                self.open_chat()
+            return
+        ws = C.STATE.workspace
+        try:
+            self.refresh(launch.open_app(name, ws.root if ws is not None else None, self.starter))
+        except RecapError as e:
+            self.refresh(str(e))
 
     def write_settings(self) -> None:
         """Claude Desktop the other way: its settings file."""
         try:
-            files = mcp_server.connect("claude-desktop", self._root(), self.read_only.isChecked())
+            files = mcp_server.connect("claude-desktop", None, self.read_only.isChecked())
         except RecapError as e:
             messages.warning(self, "recap", str(e))
             return
+        launch.mark_added("claude-desktop")
         self.refresh(
             f"recap is in Claude Desktop's settings ({', '.join(str(f) for f in files)}). Quit Claude Desktop "
             "completely (also from the system tray) and start it again."
         )
 
     def disconnect(self) -> None:
+        name = self.app.currentData()
         try:
-            mcp_server.disconnect(self.app.currentData())
+            mcp_server.disconnect(name)
         except RecapError as e:
             messages.warning(self, "recap", str(e))
+        launch.mark_added(name, False)
         self.refresh()
+
+    def edit_policy(self) -> None:
+        from recap.gui.assistant import ask_policy
+
+        ask_policy(self)
+        self.refresh()
+        if self.changed:
+            self.changed()
 
     def copy(self) -> None:
         QApplication.clipboard().setText(self.text.toPlainText())
@@ -396,19 +398,26 @@ class ToolsTab(QWidget):
 
 
 class ConnectDialog(QDialog):
-    def __init__(self, parent=None, changed=None, opener=None):
+    """AI setup: the assistant the Assistant button opens, the AI of recap's own chat, and its tools."""
+
+    def __init__(self, parent=None, changed=None, opener=None, runner=None, starter=None, open_chat=None):
+        from recap.gui.assistant import OwnChatSetup
+
         super().__init__(parent)
-        self.setWindowTitle("recap: connect AI apps and tools")
+        self.setWindowTitle("recap: AI setup")
         lay = QVBoxLayout(self)
         self.tabs = QTabWidget()
-        self.apps = AppsTab(self, opener)
+        self.apps = AssistantTab(self, changed, opener, runner, starter, open_chat)
+        self.own = OwnChatSetup(self, changed)
         self.tools = ToolsTab(self, changed)
-        self.tabs.addTab(self.apps, "Use recap from an AI app")
-        self.tabs.addTab(self.tools, "Tools for recap's assistant")
-        self.tabs.setTabToolTip(0, "Let Claude Desktop, OpenCode or another AI app work with your workspace")
-        self.tabs.setTabToolTip(1, "Let recap's own assistant use tools of other programs on this computer")
+        self.tabs.addTab(self.apps, "Assistant")
+        self.tabs.addTab(self.own, "recap's own chat")
+        self.tabs.addTab(self.tools, "Tools for recap's own chat")
+        self.tabs.setTabToolTip(0, "Which assistant the Assistant button opens, and adding recap to it")
+        self.tabs.setTabToolTip(1, "The AI that answers in recap's own chat window, and its sign-in")
+        self.tabs.setTabToolTip(2, "Let recap's own chat use tools of other programs on this computer (MCP servers)")
         lay.addWidget(self.tabs)
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         lay.addWidget(close)
-        self.resize(760, 560)
+        self.resize(760, 520)

@@ -713,9 +713,13 @@ class RecapWindow(QMainWindow):
         notebooks.addAction("Measure notebook", lambda: self.images.open_notebook("measure"))
         notebooks.addAction("All the workspace's notebooks", lambda: self.images.open_notebook(None))
         notebooks.addAction("Edit or write a notebook...", self.new_notebook)
-        menu.addAction("Assistant...", self.show_assistant).setToolTip("Ask an AI about this workspace")
-        menu.addAction("Connect AI apps...", self.show_connect).setToolTip(
-            "Let Claude Desktop, OpenCode or another AI app work with this workspace through recap"
+        menu.addAction("Assistant", self.show_assistant).setToolTip(
+            "Ask an AI about this workspace: opens the assistant chosen in AI setup (Claude Desktop, OpenCode, "
+            "Claude Code or recap's own chat)"
+        )
+        menu.addAction("AI setup...", self.show_connect).setToolTip(
+            "Which assistant the Assistant button opens, adding recap to it, the AI of recap's own chat, and what "
+            "an AI may see"
         )
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
@@ -1033,7 +1037,28 @@ class RecapWindow(QMainWindow):
         return self._modules
 
     def show_assistant(self):
-        """The Assistant window (recap.gui.assistant)."""
+        """The Assistant button: open the assistant the person chose (recap.ai.launch). An app that
+        recap was not added to yet: AI setup, where one button adds it."""
+        from recap.ai import launch
+
+        name = launch.chosen()
+        if name == "recap":
+            return self.show_chat()
+        if not launch.is_added(name):
+            d = self.show_connect()
+            d.apps.refresh(f"Add recap to {launch.ASSISTANTS[name]} first (one step), or choose another assistant.")
+            return d
+        ws = C.STATE.workspace
+        try:
+            self.say(launch.open_app(name, ws.root if ws is not None else None))
+        except RecapError as e:
+            d = self.show_connect()
+            d.apps.refresh(str(e))
+            return d
+        return None
+
+    def show_chat(self):
+        """recap's own chat window (recap.gui.assistant)."""
         from .assistant import AssistantWindow
 
         if getattr(self, "_assistant", None) is None:
@@ -1053,14 +1078,15 @@ class RecapWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir())))
 
     def show_connect(self):
-        """Connect AI apps to recap, and other programs' tools to recap's assistant (recap.gui.connect)."""
+        """AI setup (recap.gui.connect): the assistant, the AI of recap's own chat, its tools."""
         from .connect import ConnectDialog
 
-        def changed():  # (the assistant's tools changed: its next message starts with them)
+        def changed():  # (the AI or its tools changed: the chat's next message starts with them)
             if getattr(self, "_assistant", None) is not None:
                 self._assistant.session = None
+                self._assistant.show_status()
 
-        self._connect = ConnectDialog(self, changed)
+        self._connect = ConnectDialog(self, changed, open_chat=self.show_chat)
         messages.show(self._connect)
         return self._connect
 

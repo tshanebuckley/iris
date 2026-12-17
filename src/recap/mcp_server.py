@@ -41,6 +41,10 @@ recap counts and measures nuclei in fluorescence microscopy images (by default H
 nuclei: DAPI + ICP8). You are connected to one recap workspace: a folder of images with their
 settings, masks (automatic, and corrected and approved by a person) and results.
 
+The workspace: the one recap was started on; if none was named, the folder it was started in, else the
+workspace the person has open in recap's app (it follows them when they open another). workspace_overview
+says which. open_workspace changes to another folder.
+
 Typical work:
 1. workspace_overview, then list_images (state: 'not run', 'out of date', 'up to date').
 2. run_images counts images (asks the person first; can take minutes).
@@ -120,8 +124,25 @@ class Session:
     def __init__(self, root: Path | None):
         self.root: Path | None = None
         self._deps = None
+        # no workspace named: the folder recap was started in if it is one (a terminal assistant
+        # starts recap in the project's folder), else whichever workspace recap's app has open
+        self.follow = False
         if root is not None:
             self.open(root)
+        elif (Path.cwd() / "recap.yaml").is_file():
+            self.open(Path.cwd())
+        else:
+            self.follow = True
+            self._follow()
+
+    def _follow(self) -> None:
+        """Work on the workspace recap's app has open (or opened last), if that changed."""
+        root = app_workspace()
+        if root is not None and root != self.root:
+            try:
+                self.open(root)
+            except RecapError:
+                pass  # (keep the one in use)
 
     def open(self, root: Path) -> dict:
         from recap.ai import config, tools
@@ -141,9 +162,25 @@ class Session:
 
     @property
     def deps(self):
+        if self.follow:
+            self._follow()
         if self._deps is None:
-            raise RecapError("no workspace is open: call open_workspace with the folder of a recap workspace")
+            raise RecapError(
+                "no workspace is open: open one in recap's app, or call open_workspace with the folder of a recap "
+                "workspace"
+            )
         return self._deps
+
+
+def app_workspace() -> Path | None:
+    """The workspace recap's app has open, or opened last (the first of its recent workspaces)."""
+    from recap.usersettings import load_settings
+
+    for p in load_settings().get("recent_workspaces", [])[:1]:
+        root = Path(p)
+        if (root / "recap.yaml").is_file():
+            return root.resolve()
+    return None
 
 
 def _quiet(fn):
@@ -214,7 +251,9 @@ def build_server(root: Path | None = None, read_only: bool = False):
     @_quiet
     def open_workspace(folder: str) -> dict:
         """Work on another recap workspace (a folder with a recap.yaml). Returns its path and the
-        person's data policy."""
+        person's data policy. (Without it, recap works on the workspace it was started on, else on the
+        one open in recap's app.)"""
+        session.follow = False  # (the person asked for this one: stay on it)
         return session.open(Path(folder))
 
     _skill_resources(server, session)
