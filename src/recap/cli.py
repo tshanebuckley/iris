@@ -565,8 +565,9 @@ def cellpose_check() -> None:
     """Check that Cellpose runs here: where it is, its versions, its weights.
 
     Cellpose (PyTorch) runs in a helper process with its own Python: an installed recap's Cellpose
-    add-on, pixi's `cellpose` environment, or $RECAP_CELLPOSE_PYTHON. This starts it once and asks it
-    which versions it runs.
+    add-on, pixi's `cellpose-gpu` or `cellpose` environment, or $RECAP_CELLPOSE_PYTHON. This starts it
+    once and asks it which versions it runs and on what: a graphics card when PyTorch can use one (an
+    NVIDIA card, an Apple GPU), else the processor. RECAP_CELLPOSE_DEVICE=cpu keeps it on the processor.
     """
     from recap.stardist_worker import NO_CELLPOSE, Worker, WorkerError, cellpose_python
 
@@ -580,9 +581,11 @@ def cellpose_check() -> None:
         _fail(f"Cellpose does not run with {python}: {e}")
     finally:
         helper.stop()
-    typer.echo(
-        f"Cellpose {info['cellpose']} (PyTorch {info['torch']}, {'GPU' if info['gpu'] else 'CPU'}) runs: {python}"
-    )
+    typer.echo(f"Cellpose {info['cellpose']} (PyTorch {info['torch']}) runs: {python}")
+    typer.echo(f"It runs on {info.get('device') or ('a graphics card' if info['gpu'] else 'the processor')}.")
+    if not info["gpu"]:
+        typer.echo("On the processor Cellpose takes minutes per image. For an NVIDIA card: the Cellpose add-on for "
+                   "graphics cards (recap Setup), or `pixi install -e cellpose-gpu`.")  # fmt: skip
     typer.echo(f"Cellpose-SAM weights: {info['weights'] or 'not here yet (downloaded once, on first use)'}")
 
 

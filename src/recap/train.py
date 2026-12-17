@@ -226,7 +226,9 @@ def _train_cellpose(start_model: str, out: Path, data_trn, data_val, epochs: int
     from cellpose import train as cp_train
 
     kw = {"pretrained_model": start_model} if start_model else {}  # default: Cellpose-SAM
-    model = models.CellposeModel(gpu=False, **kw)
+    from recap.segment import cellpose_device
+
+    model = models.CellposeModel(gpu=cellpose_device()[0], **kw)
     out.mkdir(parents=True, exist_ok=True)
     path, *_ = cp_train.train_seg(
         model.net,

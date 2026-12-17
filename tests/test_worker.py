@@ -255,6 +255,7 @@ def test_cellpose_runs_in_the_cellpose_environment(tmp_path, monkeypatch):
         # can read; PyTorch's own version string is a torch class (the 5.7.0 bundles failed on it)
         v = sw.worker("cellpose").call("versions")
         assert v["torch"] == "9.9.0" and type(v["torch"]) is str and v["cellpose"] == "4.0"
+        assert v["gpu"] is False and v["device"].startswith("the processor")
     finally:
         sw.use_worker(False)
     assert sw._CELLPOSE is None
@@ -286,7 +287,8 @@ def test_the_wait_says_what_the_helper_is_doing(tmp_path):
 
     from recap import stardist_worker as sw
 
-    assert sw.explain("2026-12-14 03:00:35,102 worker >>>> using CPU").startswith("on the processor")
+    assert sw.explain("2026-12-14 03:00:35,102 worker >>>> using CPU") == "loading its model for the processor"
+    assert sw.explain("worker >>>> using GPU (CUDA)") == "loading its model for the graphics card"
     assert sw.explain("2026-12-14 03:00:53,990 worker >>>> loading model C:\\x\\cpsam_v2") == "loading its model"
     assert sw.explain(" 34%|###3      | 391M/1.15G [00:06<00:12, 65.6MB/s]") == (
         "downloading its model (once), 34% of 1.15G, 00:12 left"
@@ -311,3 +313,69 @@ def test_the_wait_says_what_the_helper_is_doing(tmp_path):
     assert w.stage().startswith("Cellpose: loading its model")
     w._busy = None
     assert w.stage() is None and sw.stage() is None
+
+
+def test_cellpose_uses_the_graphics_card_and_falls_back_to_the_processor(monkeypatch):
+    """A card PyTorch can use (NVIDIA, Apple) is used; if it fails on an image, that image is done
+    again on the processor and the card is left alone afterwards; RECAP_CELLPOSE_DEVICE=cpu never
+    tries it; PyTorch for processors says so."""
+    import sys
+    import types
+
+    import numpy as np
+
+    from recap import segment
+
+    made, state = [], {"cuda": True, "built": True, "fail": True}
+
+    class Model:
+        def __init__(self, gpu=False, pretrained_model=None):
+            self.gpu = gpu
+            made.append(gpu)
+
+        def eval(self, img, diameter=None):
+            if self.gpu and state["fail"]:
+                raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB\nmore lines")
+            return np.full(np.asarray(img).shape, 2 if self.gpu else 1), None, None
+
+    torch = types.ModuleType("torch")
+    torch.cuda = types.SimpleNamespace(
+        is_available=lambda: state["cuda"], get_device_name=lambda i: "Fake RTX 4070", empty_cache=lambda: None
+    )
+    torch.backends = types.SimpleNamespace(
+        mps=types.SimpleNamespace(is_available=lambda: False),
+        cuda=types.SimpleNamespace(is_built=lambda: state["built"]),
+    )
+    cellpose = types.ModuleType("cellpose")
+    cellpose.models = types.SimpleNamespace(CellposeModel=Model)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "cellpose", cellpose)
+    monkeypatch.setitem(sys.modules, "cellpose.models", cellpose.models)
+    monkeypatch.setattr(segment, "_MODELS", {})
+    monkeypatch.setattr(segment, "_CELLPOSE_GPU_OFF", None)
+    monkeypatch.delenv("RECAP_CELLPOSE_DEVICE", raising=False)
+    img, said = np.zeros((20, 30)), []
+    assert segment.cellpose_device() == (True, "the graphics card (Fake RTX 4070)")
+    state["fail"] = False
+    assert segment.cellpose_eval(None, img, 10, said.append).max() == 2 and made == [True]  # on the card
+    assert said == ["segmenting a 30 x 20 image on the graphics card (Fake RTX 4070) (seconds; no progress to show)"]
+    state["fail"] = True  # the card fails on the next image: done again on the processor
+    said.clear()
+    out = segment.cellpose_eval(None, img, 10, said.append)
+    assert out.max() == 1 and out.dtype == np.int32 and made == [True, False]
+    assert "the graphics card failed (RuntimeError: CUDA out of memory. Tried to allocate 2.00 GiB)" in said[-1]
+    gpu, what = segment.cellpose_device()  # ... and not tried again in this process
+    assert not gpu and "the graphics card failed" in what
+    said.clear()
+    assert segment.cellpose_eval(None, img, 10, said.append).max() == 1 and made == [True, False]
+    assert "on the processor" in said[0] and "(minutes;" in said[0] and len(said) == 1
+    monkeypatch.setattr(segment, "_CELLPOSE_GPU_OFF", None)
+    monkeypatch.setenv("RECAP_CELLPOSE_DEVICE", "cpu")
+    assert segment.cellpose_device() == (False, "the processor (RECAP_CELLPOSE_DEVICE=cpu)")
+    monkeypatch.delenv("RECAP_CELLPOSE_DEVICE")
+    state["cuda"] = False
+    assert segment.cellpose_device() == (False, "the processor (no NVIDIA graphics card or driver found)")
+    state["built"] = False
+    assert segment.cellpose_device() == (False, "the processor (this PyTorch is for processors only)")
+    torch.backends.mps.is_available = lambda: True
+    assert segment.cellpose_device() == (True, "the graphics card (Apple GPU)")

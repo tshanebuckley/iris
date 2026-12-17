@@ -92,6 +92,20 @@ jobs:
       - name: "Build the Cellpose add-on (a second zip: PyTorch would take the bundle over 2 GiB)"
         run: pixi run bundle cellpose ${{ matrix.platform }}
 
+      # PyTorch with CUDA is 3 to 4 GB: over GitHub's 2 GiB a release file, so the script splits the zip
+      # into parts (recap Setup joins them). It replaces the add-on above on computers with an NVIDIA
+      # card and runs on the processor elsewhere. Not for the Mac, whose standard add-on uses its GPU.
+      # A failure here does not hold back the release: the standard add-on is the one tested below.
+      - name: "Build the Cellpose add-on for NVIDIA graphics cards (Windows, Linux; in parts)"
+        if: matrix.platform != 'osx-arm64'
+        continue-on-error: true
+        shell: bash
+        run: |
+          rm -rf ~/.cache/rattler/cache/pkgs || true  # (room: the packed environment is several GB)
+          pixi run bundle cellpose ${{ matrix.platform }} --gpu
+          rm -rf dist/recap-*-${{ matrix.platform }}-cellpose-gpu  # (the folder; its zip or parts stay)
+          ls -l dist
+
       - name: "llama.cpp's GPU build for this system (attached; recap Setup installs it)"
         run: pixi run bundle llama-gpu ${{ matrix.platform }}
 
@@ -164,6 +178,7 @@ jobs:
           files: |
             dist/recap-*-${{ matrix.platform }}.zip
             dist/recap-*-${{ matrix.platform }}-cellpose.zip
+            dist/recap-*-${{ matrix.platform }}-cellpose-gpu.zip*
             dist/llama-*-bin-*
 
       - name: Keep as a run artifact

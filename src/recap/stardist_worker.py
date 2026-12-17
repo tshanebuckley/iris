@@ -83,7 +83,8 @@ def cellpose_python() -> str | None:
         here / "cellpose" / "env" / exe
     ]  # an installed recap: <install>/env and the add-on's <install>/cellpose/env
     if here.name == "envs":  # pixi: .pixi/envs/default next to .pixi/envs/cellpose
-        places += [here / "cellpose" / exe, here / "cellpose-helper" / exe]
+        # (cellpose-gpu first: PyTorch for NVIDIA cards, which also runs on the processor)
+        places += [here / "cellpose-gpu" / exe, here / "cellpose" / exe, here / "cellpose-helper" / exe]
     return next((str(p) for p in places if p.is_file()), None)
 
 
@@ -106,7 +107,8 @@ def environment_of(python: str, env: dict[str, str]) -> dict[str, str]:
 
 NO_CELLPOSE = (
     "Cellpose is not installed with this recap. An installed recap: run the Cellpose add-on's installer "
-    "(recap-<version>-<system>-cellpose.zip from the release). With pixi: `pixi install -e cellpose` (once). "
+    "(recap-<version>-<system>-cellpose.zip from the release, or -cellpose-gpu for NVIDIA graphics cards). With "
+    "pixi: `pixi install -e cellpose` (once; `-e cellpose-gpu` for an NVIDIA card). "
     "Or set RECAP_CELLPOSE_PYTHON to a Python that has cellpose and recap."
 )
 
@@ -256,9 +258,9 @@ def explain(line: str) -> str | None:
     if "Downloading:" in line:
         return "downloading its model (once, about 1.2 GB)"
     if ">>>> using CPU" in line:
-        return "on the processor (no graphics card in use): minutes per image"
-    if ">>>> using GPU" in line or "using GPU" in line:
-        return "on the graphics card"
+        return "loading its model for the processor"
+    if "using GPU" in line:
+        return "loading its model for the graphics card"
     if "loading model" in line:
         return "loading its model"
     return None
@@ -345,22 +347,20 @@ def _versions() -> dict:
         from importlib.metadata import version as _v
 
         version = _v("cellpose")
+    from recap.segment import cellpose_device
+
+    gpu, device = cellpose_device()
     # (plain strings only: torch.__version__ is a torch class, which the app, without PyTorch, cannot unpickle)
     return {"python": sys.executable, "recap": str(__version__), "cellpose": str(version),
-            "torch": str(torch.__version__), "gpu": bool(torch.cuda.is_available()),
+            "torch": str(torch.__version__), "gpu": bool(gpu), "device": str(device),
             "weights": str(weights) if weights.is_file() else None}  # fmt: skip
 
 
 def _cellpose(req: dict) -> Any:
-    import numpy as np
-
     _say("loading Cellpose and PyTorch")
-    from recap.segment import cellpose_model
+    from recap.segment import cellpose_eval
 
-    model = cellpose_model(req["model"])
-    h, w = req["img"].shape[-2:]
-    _say(f"segmenting a {w} x {h} image on the processor (minutes; no progress to show)")
-    out = model.eval(req["img"], diameter=req["diameter"])[0].astype(np.int32)
+    out = cellpose_eval(req["model"], req["img"], req["diameter"], _say)
     _say("done")
     return out
 

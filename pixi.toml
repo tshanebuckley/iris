@@ -95,12 +95,25 @@ tensorflow = ">=2.15"        # CPU build (Apple silicon)
 stardist = "==0.9.*"
 tensorflow = ">=2.15"        # CPU build; GPU TensorFlow on native Windows ended at 2.10
 
+# Cellpose runs on PyTorch. Two builds of PyTorch, one feature each, never both in an environment:
+#   torch-cpu    the processor only (every system; on a Mac this build also uses the Apple GPU, MPS)
+#   torch-cuda   NVIDIA graphics cards (Windows, Linux); the same build runs on the processor when
+#                the computer has no such card or driver, so it is the one the installers ship
 [feature.cellpose.dependencies]
-pytorch-cpu = ">=2.3"        # CPU-only PyTorch; for a GPU see the README section on pixi
 torchvision = "*"            # from conda-forge so PyPI does not pull its own (CUDA) torch
 
 [feature.cellpose.pypi-dependencies]
 cellpose = ">=4.2,<5"        # Cellpose-SAM; weights download on first use
+
+[feature.torch-cpu.dependencies]
+pytorch-cpu = ">=2.3"
+
+[feature.torch-cuda]
+platforms = ["linux-64", "win-64"]
+system-requirements = { cuda = "12" }   # (solving only: installing the bundle does not ask for a card)
+
+[feature.torch-cuda.dependencies]
+pytorch-gpu = ">=2.3"
 
 [feature.gui.dependencies]
 napari = ">=0.10,<0.11"      # desktop app (`recap gui`); napari changes between minor versions: upgrade on purpose
@@ -112,8 +125,11 @@ pyqt6 = ">=6.7"              # Qt 6 backend for napari
 # so both models can be chosen from the default environment: `pixi install --all` installs both.
 [environments]
 default = ["stardist", "gui"]
-cellpose = ["cellpose", "gui"]
-cellpose-helper = ["cellpose"]   # Cellpose without the desktop app: the installers' Cellpose add-on
+cellpose = ["cellpose", "torch-cpu", "gui"]
+cellpose-helper = ["cellpose", "torch-cpu"]   # Cellpose without the desktop app: the installers' Cellpose add-on (Mac)
+# the same with PyTorch for NVIDIA cards (Windows, Linux): the installers' Cellpose add-on there, and
+# in a checkout `pixi install -e cellpose-gpu` (recap's helper process prefers it to `cellpose`)
+cellpose-gpu = ["cellpose", "torch-cuda"]
 
 # ---------------------------------------------------------------- tasks
 # The `recap` command itself needs no task: `pixi run recap run examples`, or `pixi shell`

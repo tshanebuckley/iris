@@ -119,7 +119,11 @@ def test_the_installer_adds_the_cellpose_add_on_unpacked_next_to_it(tmp_path):
     out = res.stdout + res.stderr
     assert res.returncode == 0, out
     assert f"Installing Cellpose into {target}/cellpose" in out
-    assert "Cellpose 9.0 (PyTorch 9.1, CPU) runs" in out and (target / "cellpose" / "env" / "bin" / "python").is_file()
+    assert (
+        "Cellpose 9.0 (PyTorch 9.1) runs" in out
+        and "It runs on the processor" in out
+        and (target / "cellpose" / "env" / "bin" / "python").is_file()
+    )
     again = subprocess.run([str(addon / "install-cellpose.sh"), str(tmp_path / "elsewhere")], env=env,
                            capture_output=True, text=True, timeout=60)  # fmt: skip
     assert again.returncode != 0 and "install recap first" in again.stderr
@@ -142,3 +146,20 @@ def test_an_installed_recap_finds_its_cellpose_add_on(tmp_path, monkeypatch):
     q.parent.mkdir(parents=True)
     q.write_text("")
     assert sw.cellpose_python() == str(q)
+
+
+def test_a_file_over_the_release_limit_is_split_into_parts_that_join_again(tmp_path):
+    """The Cellpose add-on for NVIDIA cards is 3 to 4 GB: over GitHub's 2 GiB a file, so in parts."""
+    bb = _bundle_script()
+    data = os.urandom(2500)
+    small = tmp_path / "small.zip"
+    small.write_bytes(data)
+    assert bb.split_file(small, limit=5000) == [small] and small.read_bytes() == data  # (within the limit: left)
+    big = tmp_path / "recap-9.9.9-win-64-cellpose-gpu.zip"
+    big.write_bytes(data)
+    parts = bb.split_file(big, limit=1000)
+    assert [p.name for p in parts] == [f"{big.name}.part{i}of3" for i in (1, 2, 3)] and not big.exists()
+    assert [p.stat().st_size for p in parts] == [1000, 1000, 500]
+    assert b"".join(p.read_bytes() for p in sorted(parts)) == data
+    with pytest.raises(SystemExit, match="a Mac uses its own graphics card"):
+        bb.cellpose_bundle("osx-arm64", False, None, gpu=True)

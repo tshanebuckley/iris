@@ -71,17 +71,74 @@ def watershed_split(mask, seg: SegmentationConfig) -> np.ndarray:
 _MODELS: dict[str, Any] = {}
 
 
-def cellpose_model(path: str | None):
+_CELLPOSE_GPU_OFF: str | None = None  # why the graphics card is no longer tried in this process
+
+
+def cellpose_device() -> tuple[bool, str]:
+    """(run Cellpose on a graphics card?, what it runs on, in words). A card is used when PyTorch can
+    use one here: an NVIDIA card (CUDA; needs the add-on's or environment's PyTorch for NVIDIA cards
+    and a driver) or an Apple GPU (MPS). Otherwise the processor: also after the card failed once in
+    this process, and with RECAP_CELLPOSE_DEVICE=cpu."""
+    import os
+
+    if os.environ.get("RECAP_CELLPOSE_DEVICE", "auto").strip().lower() == "cpu":
+        return False, "the processor (RECAP_CELLPOSE_DEVICE=cpu)"
+    if _CELLPOSE_GPU_OFF:
+        return False, f"the processor (the graphics card failed: {_CELLPOSE_GPU_OFF})"
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return True, f"the graphics card ({torch.cuda.get_device_name(0)})"
+        backends = getattr(torch, "backends", None)
+        mps = getattr(backends, "mps", None)
+        if mps is not None and mps.is_available():
+            return True, "the graphics card (Apple GPU)"
+        built = bool(getattr(getattr(backends, "cuda", None), "is_built", lambda: False)())
+    except Exception as e:  # noqa: BLE001  (a broken driver or build must not stop Cellpose: the processor works)
+        return False, f"the processor (the graphics card cannot be used: {type(e).__name__}: {str(e)[:120]})"
+    if built:
+        return False, "the processor (no NVIDIA graphics card or driver found)"
+    return False, "the processor (this PyTorch is for processors only)"
+
+
+def cellpose_model(path: str | None, gpu: bool = False):
     found = model_path(path)
     path = str(found) if found else path
-    key = f"cellpose:{path}"
+    key = f"cellpose:{path}:{'gpu' if gpu else 'cpu'}"
     if key not in _MODELS:
         from cellpose import models
 
-        _MODELS[key] = (
-            models.CellposeModel(gpu=False, pretrained_model=path) if path else models.CellposeModel(gpu=False)
-        )
+        _MODELS[key] = models.CellposeModel(gpu=gpu, pretrained_model=path) if path else models.CellposeModel(gpu=gpu)
     return _MODELS[key]
+
+
+def cellpose_eval(model: str | None, img, diameter, say=None) -> np.ndarray:
+    """Segment with Cellpose on the graphics card when there is one, else on the processor. If the
+    card fails (out of memory, a driver problem), the image is done again on the processor and the
+    card is left alone for the rest of this process. `say(text)`: what is happening, for people."""
+    global _CELLPOSE_GPU_OFF
+    say = say or (lambda text: None)
+    gpu, what = cellpose_device()
+    h, w = np.asarray(img).shape[-2:]
+    wait = "seconds" if gpu else "minutes"
+    say(f"segmenting a {w} x {h} image on {what} ({wait}; no progress to show)")
+    if gpu:
+        try:
+            return cellpose_model(model, True).eval(img, diameter=diameter)[0].astype(np.int32)
+        except Exception as e:  # noqa: BLE001  (whatever the card or its driver raises: the processor still works)
+            _CELLPOSE_GPU_OFF = f"{type(e).__name__}: {str(e).strip().splitlines()[0][:160] if str(e).strip() else ''}"
+            log.warning("Cellpose on the graphics card failed (%s): running on the processor", _CELLPOSE_GPU_OFF)
+            for key in [k for k in _MODELS if k.startswith("cellpose:") and k.endswith(":gpu")]:
+                del _MODELS[key]
+            try:
+                import torch
+
+                torch.cuda.empty_cache()
+            except Exception:  # noqa: BLE001, S110
+                pass
+            say(f"the graphics card failed ({_CELLPOSE_GPU_OFF}): again on the processor (minutes)")
+    return cellpose_model(model, False).eval(img, diameter=diameter)[0].astype(np.int32)
 
 
 def cellpose_labels(comb, seg: SegmentationConfig) -> np.ndarray:
@@ -92,7 +149,7 @@ def cellpose_labels(comb, seg: SegmentationConfig) -> np.ndarray:
         found = model_path(seg.cellpose_model)
         model = str(found) if found else seg.cellpose_model
         return remote.call("cellpose", img=np.asarray(comb), model=model, diameter=seg.diameter)
-    return cellpose_model(seg.cellpose_model).eval(comb, diameter=seg.diameter)[0].astype(np.int32)
+    return cellpose_eval(seg.cellpose_model, comb, seg.diameter)
 
 
 def keras_models_dir() -> Path:

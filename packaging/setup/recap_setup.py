@@ -60,6 +60,11 @@ COMPONENTS = {  # name: (label, what it is)
     "recap": ("recap", "the app, Python, StarDist (with its model), napari: required"),
     "cellpose": ("Cellpose", "a second way to find nuclei (PyTorch, Cellpose-SAM; about 3 GB installed)"),
     "cellpose-weights": ("Cellpose-SAM weights", "so Cellpose works offline (1.2 GB)"),
+    "cellpose-gpu": (
+        "Cellpose on an NVIDIA graphics card",
+        "optional: seconds per image instead of minutes (Windows, Linux; a 3 to 4 GB download in place of "
+        "Cellpose's; without a card it runs on the processor)",
+    ),
     "ai-model": ("Built-in AI model", "optional: the assistant's offline model (Qwen3.5-4B, 3 GB)"),
     "ai-gpu": ("AI on the graphics card", "optional: llama.cpp's GPU build for the built-in AI (about 30 MB)"),
 }
@@ -219,7 +224,13 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
 
     for system in systems:
         asset("recap", system, f"recap-{v}-{system}.zip")
-        if "cellpose" in components:
+        # Cellpose for NVIDIA cards replaces the standard add-on where the release has it (Windows,
+        # Linux; a Mac's standard add-on uses its own graphics card): whole, or in parts
+        gpu_addon = sorted(n for n in release.assets if n.startswith(f"recap-{v}-{system}-cellpose-gpu.zip"))
+        if "cellpose-gpu" in components and gpu_addon:
+            for n in gpu_addon:
+                asset("cellpose-gpu", system, n)
+        elif "cellpose" in components or "cellpose-gpu" in components:
             asset("cellpose", system, f"recap-{v}-{system}-cellpose.zip")
         gpu = [n for n in release.assets if n.startswith("llama-") and n.endswith(GPU_ASSET[system])]
         if "ai-gpu" in components and gpu:  # (releases before 5.7.1 have none: recap runs on the CPU)
@@ -357,6 +368,17 @@ def unzip(archive: Path, dest: Path) -> Path:
     return dest / tops.pop() if len(tops) == 1 else dest
 
 
+def joined(files: list[Path], whole: Path) -> Path:
+    """One file from a release file's parts (NAME.part1ofN ... in order); a single whole file as it is."""
+    if len(files) == 1 and ".part" not in files[0].name:
+        return files[0]
+    with open(whole, "wb") as out:
+        for f in files:
+            with open(f, "rb") as src:
+                shutil.copyfileobj(src, out, 16 * 2**20)
+    return whole
+
+
 def launcher(target: Path, system: str) -> Path:
     return target / ("recap.bat" if system == "win-64" else "recap")
 
@@ -381,7 +403,14 @@ def install(kit: Kit, target: Path, components: list[str], system: str | None = 
     try:
         say(f"Unpacking recap {kit.version}...")
         bundle = unzip(kit.path(kit.find("recap", system)[0]), tmp)
-        if "cellpose" in components and kit.find("cellpose", system):
+        gpu_addon = kit.find("cellpose-gpu", system) if "cellpose-gpu" in components else []
+        if gpu_addon:
+            say("Unpacking the Cellpose add-on for NVIDIA graphics cards (installed with recap; several GB)...")
+            unzip(joined(sorted(kit.path(p) for p in gpu_addon), tmp / "cellpose-gpu.zip"), tmp)
+            (tmp / "cellpose-gpu.zip").unlink(missing_ok=True)
+        elif ("cellpose" in components or "cellpose-gpu" in components) and kit.find("cellpose", system):
+            if "cellpose-gpu" in components and system != "osx-arm64":
+                say("This kit has no Cellpose add-on for graphics cards: installing the standard one.")
             say("Unpacking the Cellpose add-on (installed with recap)...")
             unzip(kit.path(kit.find("cellpose", system)[0]), tmp)
         env = {**os.environ, "RECAP_NO_ICON": os.environ.get("RECAP_NO_ICON", "")}

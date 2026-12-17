@@ -6,6 +6,9 @@
                                                         dist/<model file>.part1of2, .part2of2
     pixi run bundle win-64 --with-ai-model [FILE]       a bundle with the whole model inside, for a
                                                         flash drive (over 2 GiB: not for a release)
+    pixi run bundle cellpose <platform> --gpu           the same with PyTorch for NVIDIA graphics cards
+                                                        (win-64, linux-64): ...-cellpose-gpu.zip, in
+                                                        parts when over GitHub's 2 GiB limit
     pixi run bundle cellpose <platform> [--with-weights [FILE]]
                                                         the Cellpose add-on (PyTorch, Cellpose-SAM):
                                                         dist/recap-<version>-<platform>-cellpose.zip.
@@ -196,10 +199,43 @@ def wheel() -> Path:
     return next(wheels.glob("recap-*.whl"))
 
 
-def cellpose_bundle(platform: str, with_weights: bool, weights_file: Path | None) -> Path:
-    """dist/recap-<version>-<platform>-cellpose.zip: the Cellpose add-on (see the module's text)."""
+PART_BYTES = 1900 * 2**20  # a release file's parts: each under GitHub's 2 GiB limit
+
+
+def split_file(path: Path, limit: int = PART_BYTES) -> list[Path]:
+    """<file>.part1ofN ... in place of a file too large for one release file (joined again by putting
+    the parts one after the other; recap Setup does it). A file within the limit is left as it is."""
+    size = path.stat().st_size
+    if size <= limit:
+        return [path]
+    n = -(-size // limit)
+    parts = []
+    with open(path, "rb") as src:
+        for i in range(1, n + 1):
+            part = path.with_name(f"{path.name}.part{i}of{n}")
+            with open(part, "wb") as dst:
+                left = limit
+                while left > 0:
+                    block = src.read(min(16 * 2**20, left))
+                    if not block:
+                        break
+                    dst.write(block)
+                    left -= len(block)
+            parts.append(part)
+            print(f"{part}  ({part.stat().st_size / 2**30:.2f} GiB)")
+    path.unlink()
+    return parts
+
+
+def cellpose_bundle(platform: str, with_weights: bool, weights_file: Path | None, gpu: bool = False) -> list[Path]:
+    """dist/recap-<version>-<platform>-cellpose.zip: the Cellpose add-on (see the module's text).
+    gpu: the add-on with PyTorch for NVIDIA graphics cards (the `cellpose-gpu` environment; Windows and
+    Linux), dist/recap-<version>-<platform>-cellpose-gpu.zip, in parts when it is over the limit. It
+    installs like the other one and into the same place, and runs on the processor without a card."""
+    if gpu and platform == "osx-arm64":
+        raise SystemExit("a Mac uses its own graphics card with the standard Cellpose add-on: no --gpu build for it")
     v = version()
-    name = f"recap-{v}-{platform}-cellpose"
+    name = f"recap-{v}-{platform}-cellpose" + ("-gpu" if gpu else "")
     out = ROOT / "dist" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -209,7 +245,9 @@ def cellpose_bundle(platform: str, with_weights: bool, weights_file: Path | None
         shutil.copy2(pixi_unpack_exe(), out / "pixi-unpack.exe")
     pixi_pack = ["pixi", "exec", "--spec", f"pixi-pack=={PIXI_PACK}", "pixi-pack"]
     whl = wheel()
-    run([*pixi_pack, "-e", "cellpose-helper", "-p", platform, *([] if windows else ["--create-executable"]),
+    os.environ.setdefault("CONDA_OVERRIDE_CUDA", "12")  # (packing needs no NVIDIA card on this computer)
+    run([*pixi_pack, "-e", "cellpose-gpu" if gpu else "cellpose-helper", "-p", platform,
+         *([] if windows else ["--create-executable"]),
          "--ignore-pypi-non-wheel", "--inject", str(whl), "-o", str(env_file), str(ROOT / "pixi.toml")])  # fmt: skip
     if with_weights:
         cellpose_weights(out / "cellpose-models", weights_file)
@@ -220,10 +258,24 @@ def cellpose_bundle(platform: str, with_weights: bool, weights_file: Path | None
     for f in files:
         text = (HERE / f).read_text(encoding="utf-8").replace("@VERSION@", v).replace("@PUBLISHER@", publisher())
         newline = "\r\n" if f.endswith((".bat", ".ps1")) else "\n"
+        if gpu and f == "README-cellpose.txt":
+            text = GPU_NOTE.replace("@VERSION@", v) + text
         (out / f).write_text(text, encoding="utf-8", newline=newline)
         if f.endswith((".sh", ".command")):
             (out / f).chmod(0o755)
-    return zip_folder(out, name)
+    return split_file(zip_folder(out, name))
+
+
+GPU_NOTE = """\
+THIS IS THE ADD-ON FOR NVIDIA GRAPHICS CARDS (recap-@VERSION@-<system>-cellpose-gpu): PyTorch with
+CUDA, about 8 GB installed. With an NVIDIA card and a current driver, Cellpose takes seconds per
+image; without one it runs on the processor like the standard add-on. Install one of the two, not
+both. If this download came in parts (.zip.part1of2, .part2of2), recap Setup joins them; by hand:
+  Windows:  copy /b NAME.zip.part1of2 + NAME.zip.part2of2 NAME.zip
+  Linux:    cat NAME.zip.part* > NAME.zip
+`recap cellpose` says what Cellpose runs on.
+
+"""
 
 
 def main() -> None:
@@ -242,6 +294,8 @@ def main() -> None:
         return
     if args and args[0] == "cellpose":
         rest = args[1:]
+        gpu = "--gpu" in rest
+        rest = [a for a in rest if a != "--gpu"]
         weights, weights_file = "--with-weights" in rest, None
         if weights:
             i = rest.index("--with-weights")
@@ -251,7 +305,7 @@ def main() -> None:
         platform = rest[0] if rest else "linux-64"
         if platform not in PLATFORMS:
             raise SystemExit(f"platform must be one of {', '.join(PLATFORMS)}")
-        cellpose_bundle(platform, weights, weights_file)
+        cellpose_bundle(platform, weights, weights_file, gpu)
         return
     with_model = "--with-ai-model" in args
     model_file = None

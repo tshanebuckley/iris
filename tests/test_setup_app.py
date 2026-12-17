@@ -37,6 +37,8 @@ EOS
 chmod +x "$1/recap"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -d "$(dirname "$HERE")/recap-9.9.9-linux-64-cellpose" ]; then echo "Cellpose is installed"; fi
+GPU="$(dirname "$HERE")/recap-9.9.9-linux-64-cellpose-gpu"
+if [ -d "$GPU" ]; then echo "Cellpose for graphics cards is installed"; fi
 echo "recap installed in $1"
 """
 
@@ -50,12 +52,20 @@ def _zip(path: Path, top: str, files: dict[str, str]) -> bytes:
     return path.read_bytes()
 
 
+def _halves(data: bytes) -> tuple[bytes, bytes]:
+    return data[: len(data) // 2], data[len(data) // 2 :]
+
+
 @pytest.fixture
 def server(tmp_path):
     files = {
         "recap-9.9.9-linux-64.zip": _zip(tmp_path / "a.zip", "recap-9.9.9-linux-64", {"install.sh": FAKE_INSTALL}),
         "recap-9.9.9-linux-64-cellpose.zip": _zip(tmp_path / "b.zip", "recap-9.9.9-linux-64-cellpose",
                                                   {"install-cellpose.sh": "#!/bin/sh\n"}),
+        # the add-on for NVIDIA cards: too large for one release file, so in two parts (Linux only here)
+        **dict(zip(("recap-9.9.9-linux-64-cellpose-gpu.zip.part1of2", "recap-9.9.9-linux-64-cellpose-gpu.zip.part2of2"),
+                   _halves(_zip(tmp_path / "g.zip", "recap-9.9.9-linux-64-cellpose-gpu",
+                                {"install-cellpose.sh": "#!/bin/sh\n"})), strict=True)),
         "recap-9.9.9-win-64.zip": b"windows bundle",
         "recap-9.9.9-win-64-cellpose.zip": b"windows cellpose",
         "Qwen.gguf.part1of2": os.urandom(3000),
@@ -244,3 +254,35 @@ def test_the_built_in_model_is_not_installed_unless_asked(rs, server, tmp_path, 
     assert "cpsam" in names and not any(".gguf" in n or n.startswith("llama-") for n in names)
     calls = target / "calls.txt"
     assert not calls.exists() or "ai model install" not in calls.read_text()
+
+
+def test_cellpose_for_nvidia_cards_replaces_the_standard_add_on_where_the_release_has_it(
+    rs, server, tmp_path, monkeypatch
+):
+    """Not ticked by default. Chosen: its parts are downloaded in place of the standard add-on, joined
+    and installed; a system whose release has none (here Windows; always a Mac) gets the standard one."""
+    assert "cellpose-gpu" in rs.COMPONENTS and "cellpose-gpu" not in rs.DEFAULT
+    rel = rs.find_release("o/recap")
+    want = ["recap", "cellpose", "cellpose-gpu"]
+    names = {p.rel for p in rs.plan(rel, ["linux-64", "win-64"], want)}
+    assert {
+        "linux-64/recap-9.9.9-linux-64-cellpose-gpu.zip.part1of2",
+        "linux-64/recap-9.9.9-linux-64-cellpose-gpu.zip.part2of2",
+        "win-64/recap-9.9.9-win-64-cellpose.zip",
+    } <= names and "linux-64/recap-9.9.9-linux-64-cellpose.zip" not in names
+    assert not any("cellpose-gpu" in n for n in (p.rel for p in rs.plan(rel, ["linux-64"], ["recap", "cellpose"])))
+    kit = rs.Kit(tmp_path / "recap-kit")
+    rs.fill(kit, rel, rs.plan(rel, ["linux-64"], want), lambda t: None)
+    assert kit.available("linux-64")["cellpose-gpu"] and not kit.available("linux-64")["cellpose"]
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    said = []
+    rs.install(rs.Kit(kit.folder), tmp_path / "r", want, "linux-64", said.append)
+    assert "Cellpose for graphics cards is installed" in said and "Cellpose is installed" not in said
+    # a kit with the standard add-on only: that one is installed, and said
+    kit2 = rs.Kit(tmp_path / "kit2")
+    rs.fill(kit2, rel, rs.plan(rel, ["linux-64"], ["recap", "cellpose"]), lambda t: None)
+    said.clear()
+    rs.install(rs.Kit(kit2.folder), tmp_path / "r2", want, "linux-64", said.append)
+    assert "Cellpose is installed" in said and any("no Cellpose add-on for graphics cards" in t for t in said)
+    whole = rs.joined([tmp_path / "g.zip"], tmp_path / "x.zip")
+    assert whole == tmp_path / "g.zip"  # (a whole file is used as it is)

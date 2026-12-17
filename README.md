@@ -130,7 +130,8 @@ Then, in a terminal (on Windows: PowerShell or Windows Terminal) in the unpacked
 cd recap                     # the unpacked folder (recap-<version> from a release zip)
 pixi install                 # default environment: StarDist + desktop app + recap
 pixi run test                # tests, under a minute
-pixi install -e cellpose     # Cellpose (CPU PyTorch), to choose it as the segmentation model
+pixi install -e cellpose     # Cellpose (PyTorch for the processor; on a Mac it uses the Apple GPU)
+pixi install -e cellpose-gpu # instead, with an NVIDIA graphics card (Windows, Linux; about 8 GB): seconds per image, not minutes
 ```
 
 Use `pixi run recap ...`, or `pixi shell` and then plain `recap ...`. TensorFlow (StarDist)
@@ -182,7 +183,7 @@ it installs from the kit, with no internet. The kit for one system with everythi
 4 GB (recap 1.4, Cellpose 1.5, its weights 1.2); with the built-in AI model, 3 GB more.
 
 From a terminal: `recap-setup --download --system win-64 --system osx-arm64`, `--install
-[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,cellpose-weights,ai-model,ai-gpu` to choose; without `--with`: recap,
+[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,cellpose,cellpose-weights,cellpose-gpu,ai-model,ai-gpu` to choose; without `--with`: recap,
 Cellpose and its weights). The
 app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, right-click *recap
 Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
@@ -213,6 +214,18 @@ it later with its own **Install Cellpose.bat** / `install-cellpose.sh`. `recap c
 that it runs. Cellpose-SAM's weights (about 1.1 GB) download once on first use, unless the add-on
 was built with them (`pixi run bundle cellpose win-64 --with-weights`, for flash drives). Build the
 add-on with `pixi run bundle cellpose <system>`.
+
+**Cellpose on a graphics card.** Cellpose uses a graphics card when PyTorch can use one, and the
+processor otherwise, or when the card fails on an image (that image is done again on the processor,
+and the card is left alone until recap restarts). On a Mac the standard add-on uses the Apple GPU.
+For an **NVIDIA** card (Windows, Linux) install the add-on for graphics cards instead of the
+standard one: tick *Cellpose on an NVIDIA graphics card* in recap Setup, or get
+`recap-<version>-<system>-cellpose-gpu.zip` from the release (3 to 4 GB, so in parts
+`.zip.part1of2`, ...; Setup joins them; about 8 GB installed) and install it like the standard one.
+It needs a current NVIDIA driver, nothing else; without a card it runs on the processor. `recap
+cellpose` says what Cellpose runs on; `RECAP_CELLPOSE_DEVICE=cpu` keeps it on the processor. A card
+and the processor can differ in the last digits, so a count may differ by a nucleus between them.
+Build it with `pixi run bundle cellpose <system> --gpu`.
 
 ### pip + venv (tested with Python 3.13 on Linux)
 

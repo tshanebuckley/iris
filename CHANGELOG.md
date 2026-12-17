@@ -69,6 +69,23 @@ lock until the one before is submitted.
   *downloading its model (once), 34% of 1.15G, 00:12 left*, loading its model, *on the processor:
   minutes per image*, segmenting. Before, Cellpose's first use downloaded 1.15 GB and then worked
   for minutes with one unchanging line on screen.
+- **Cellpose runs on a graphics card, with the processor as the fallback.** recap used to keep
+  Cellpose on the processor (minutes per image). Now it uses a card when PyTorch can use one: an
+  NVIDIA card (CUDA) or a Mac's own GPU (MPS). If the card fails on an image (out of memory, a
+  driver problem), that image is done again on the processor and the card is left alone until recap
+  restarts; without a card it runs on the processor as before. The wait and `recap cellpose` say
+  which it is and why. `RECAP_CELLPOSE_DEVICE=cpu` keeps it on the processor. Training with Cellpose
+  uses the card too.
+  - **NVIDIA cards need PyTorch with CUDA**: a new environment `cellpose-gpu` (`pixi install -e
+    cellpose-gpu`; recap's helper prefers it to `cellpose`) and a second add-on for the installers,
+    `recap-<version>-<system>-cellpose-gpu.zip` (Windows, Linux; 3 to 4 GB, attached to a release
+    in parts), which recap Setup offers as *Cellpose on an NVIDIA graphics card* (not ticked; it
+    replaces the standard add-on and runs on the processor where there is no card). The standard
+    add-on and the `cellpose` environment are unchanged; on a Mac they use the Apple GPU.
+  - A card and the processor can differ in the last digits: a count may differ by a nucleus.
+  - **Not run on a real card yet**: tested with stand-ins for PyTorch and Cellpose. The add-on for
+    cards has never been built (its job in the release workflow may fail without holding back the
+    release).
 - **The helpers' logs are where recap's log is.** `recap_stardist_worker.log` and
   `recap_cellpose_worker.log` moved from the temp folder to recap's logs folder, **Menu > Logs
   folder** opens it, and when a helper stops, the message carries its last lines.
