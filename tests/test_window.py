@@ -524,3 +524,89 @@ def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypa
     a = w.show_assistant()
     assert isinstance(a, assistant.AssistantWindow) and a is w.show_chat()
     assert not hasattr(a, "provider") and a.setup_btn.text() == "AI setup..." and "sees:" in a.status.text()
+
+
+def test_lasso_merge_and_split_and_several_vrcs_in_a_nucleus():
+    box = lambda y0, x0, y1, x1: np.array([(y0, x0), (y0, x1), (y1, x1), (y1, x0)], float)  # noqa: E731
+    lab = np.zeros((60, 80), np.int32)
+    lab[10:30, 10:30], lab[10:30, 34:54], lab[40:55, 10:70] = 1, 2, 3
+    vrc = np.zeros_like(lab)
+    vrc[12:18, 12:18] = vrc[22:27, 20:26] = 1  # two compartments in nucleus 1
+    vrc[14:20, 40:46] = 2
+    e = OutlineEdit(lab, {}, vrc)
+    assert e.merge_lasso(box(5, 5, 35, 20)) is None  # one piece only (and less than half of it): nothing
+    kept = e.merge_lasso(box(5, 5, 35, 60))  # around nuclei 1 and 2
+    assert kept in (1, 2) and e.n_nuclei == 2
+    assert (e.labels[10:30, 10:54] == kept).all()  # the whole gap between them is filled, not a wisp
+    assert (e.labels[40:55] == 3)[:, 10:70].all()  # the nucleus outside the lasso is untouched
+    assert set(np.unique(e.vrc)) == {0, kept}  # the VRCs go with the nucleus
+    new = e.split_lasso(box(35, 40, 58, 75))  # the right half of nucleus 3
+    assert len(new) == 1 and (e.labels == new[0]).sum() == 15 * 30 and (e.labels == 3).sum() == 15 * 30
+    assert e.split_lasso(box(0, 0, 59, 79)) == []  # every nucleus wholly inside: nothing to cut
+    # a nucleus holds several VRCs: drawing adds one; a click takes one away, beside them all of them
+    assert e.draw_vrc(box(11, 40, 16, 50)) == kept and e.n_vrc() == 1
+    before = int((e.vrc > 0).sum())
+    assert e.delete_vrc(14, 14) == kept and 0 < int((e.vrc > 0).sum()) < before
+    assert e.delete_vrc(28, 28) == kept and not e.vrc.any()
+    while e.undo():
+        pass
+    assert np.array_equal(e.labels, lab) and np.array_equal(e.vrc, vrc)
+
+
+def test_masks_lie_over_the_image_the_lasso_shows_and_arrow_keys_move_it(win):
+    from qtpy.QtCore import Qt
+
+    from recap.gui.window import DRAW_LAYER, VRC_LAYER, camera
+
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    masks = [ly for ly in w.viewer.layers if ly.__class__.__name__ == "Labels"]
+    assert masks and all(ly.blending == "translucent_no_depth" for ly in masks)  # none hides what is under it
+    nuclei = w.outlines.mask_layer()
+    assert nuclei.contour == 2 and nuclei.opacity == 1.0 and "nuclei" in w.view.fill_btns  # outlines to begin with
+    w.view.fill_btns["nuclei"].setChecked(True)
+    assert nuclei.contour == 0 and 0 < nuclei.opacity < 0.5 and w.view.fill_btns["nuclei"].text() == "filled"
+    w.view.width.setValue(4)  # (the outline width leaves a filled mask filled)
+    assert nuclei.contour == 0
+    w.view.fill_btns["nuclei"].setChecked(False)
+    assert nuclei.contour == 4 and nuclei.opacity == 1.0
+    vrc = w.outlines.vrc_layer()
+    if vrc is not None:
+        assert vrc.name == VRC_LAYER and vrc.contour == 0  # filled to begin with
+        w.view.fill_btns["VRC"].setChecked(False)
+        assert vrc.contour == 4 and vrc.opacity == 1.0
+    # each stain has a brightness of its own
+    names = list(w.view.sliders)
+    assert len(names) == 2
+    layer = {ly.name: ly for ly in w.channel_layers()}
+    before = {n: tuple(layer[n].contrast_limits) for n in names}
+    w.view.sliders[names[0]].setValue(200)
+    assert layer[names[0]].contrast_limits[1] < before[names[0]][1]
+    assert tuple(layer[names[1]].contrast_limits) == before[names[1]]
+    # the lasso is a yellow path each time, also after the first one was taken away
+    for _ in range(2):
+        w.outlines.show_path([(5, 5), (5, 30), (30, 30)])
+        d = w.viewer.layers[DRAW_LAYER]
+        assert list(d.shape_type) == ["path"] and d.edge_width[0] >= 1 and d.visible
+        assert d.edge_color[0][:3].tolist() == [1, 1, 0] and w.viewer.layers[-1] is d
+        w.outlines.show_path([])
+        assert d.nshapes == 0
+    assert w.outlines.drags()
+    for tool in ("split", "merge"):
+        w.outlines.set_tool(tool)
+        assert w.outlines.drags() and not camera(w.viewer).mouse_pan
+    # arrow keys move the image, locked or not, by the step chosen
+    w.view.lock.setChecked(True)
+    cam = camera(w.viewer)
+    assert not cam.mouse_zoom
+    c0 = tuple(cam.center)
+    assert w.pan_by_key(Qt.Key.Key_Right) and cam.center[-1] > c0[-1] and cam.center[-2] == c0[-2]
+    step = cam.center[-1] - c0[-1]
+    assert w.pan_by_key(Qt.Key.Key_Left) and abs(cam.center[-1] - c0[-1]) < 1e-6
+    assert w.pan_by_key(Qt.Key.Key_Down) and cam.center[-2] > c0[-2] and w.pan_by_key(Qt.Key.Key_Up)
+    w.view.step.setCurrentIndex(2)
+    cam.center = c0
+    w.pan_by_key(Qt.Key.Key_Right, fast=True)
+    assert cam.center[-1] - c0[-1] > 5 * step and not w.pan_by_key(Qt.Key.Key_A)
+    w.view.lock.setChecked(False)

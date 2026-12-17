@@ -20,7 +20,7 @@ class OutlineEdit:
     def __init__(self, labels: np.ndarray, marks: dict[int, bool] | None = None, vrc: np.ndarray | None = None):
         self.labels = np.asarray(labels).astype(np.int32, copy=True)
         self.marks: dict[int, bool] = dict(marks or {})  # a person's ICP8+ (True) / ICP8- (False) per nucleus
-        # the VRC mask: each nucleus's VRC (at most one) under the nucleus's label, 0 elsewhere
+        # the VRC mask: each nucleus's VRCs (one to a few) under the nucleus's label, 0 elsewhere
         self.vrc = np.zeros(self.labels.shape, np.int32) if vrc is None else np.asarray(vrc).astype(np.int32, copy=True)
         self._undo: list[tuple[np.ndarray, dict[int, bool], np.ndarray]] = []
         self.changed = False
@@ -40,12 +40,25 @@ class OutlineEdit:
         self.vrc[self.vrc != self.labels] = 0
 
     def n_vrc(self) -> int:
+        """Nuclei that hold at least one VRC."""
         return int(len(np.unique(self.vrc)) - (1 if (self.vrc == 0).any() else 0))
 
+    def _inside(self, path: np.ndarray) -> np.ndarray | None:
+        """The pixels inside a closed freehand outline [(y, x), ...] as a bool image (None: no outline)."""
+        path = np.asarray(path, float)
+        if len(path) < 3:
+            return None
+        rr, cc = draw.polygon(path[:, 0], path[:, 1], self.labels.shape)
+        if len(rr) < 3:
+            return None
+        inside = np.zeros(self.labels.shape, bool)
+        inside[rr, cc] = True
+        return inside
+
     def draw_vrc(self, path: np.ndarray) -> int | None:
-        """The VRC of a nucleus, from a closed freehand outline [(y, x), ...]: what of the outline lies
-        inside the nucleus it covers most becomes that nucleus's VRC, replacing the one it had (one VRC
-        per nucleus). Returns the nucleus's label, or None if the outline is on no nucleus."""
+        """A VRC of a nucleus, from a closed freehand outline [(y, x), ...]: what of the outline lies
+        inside the nucleus it covers most becomes a VRC of that nucleus, beside those it has (a nucleus
+        can hold several). Returns the nucleus's label, or None if the outline is on no nucleus."""
         path = np.asarray(path, float)
         if len(path) < 3:
             return None
@@ -57,18 +70,23 @@ class OutlineEdit:
         lab = int(np.bincount(inside).argmax())
         keep = self.labels[rr, cc] == lab
         self._push()
-        self.vrc[self.vrc == lab] = 0
         self.vrc[rr[keep], cc[keep]] = lab
         return lab
 
     def delete_vrc(self, y: float, x: float) -> int | None:
-        """Take the VRC out of the nucleus at a point (it is then VRC-). Returns the nucleus's label,
-        or None if there is no nucleus, or it has no VRC."""
+        """Take a VRC away: the one at the point, or, clicked beside them, every VRC of that nucleus.
+        Returns the nucleus's label, or None if there is no nucleus, or it has no VRC."""
         lab = self.label_at(y, x)
         if not lab or not (self.vrc == lab).any():
             return None
         self._push()
-        self.vrc[self.vrc == lab] = 0
+        own = self.vrc == lab
+        r, c = int(round(y)), int(round(x))
+        if own[r, c]:
+            pieces = measure.label(own)
+            self.vrc[pieces == pieces[r, c]] = 0
+        else:
+            self.vrc[own] = 0
         return lab
 
     def mark(self, y: float, x: float, vrc: bool | None) -> int | None:
@@ -165,16 +183,81 @@ class OutlineEdit:
             self.labels = before
         return new_ids
 
-    def merge(self, a: int, b: int, gap: int = 2) -> bool:
-        """Make nucleus b part of nucleus a, closing a small gap between them."""
+    def split_lasso(self, path: np.ndarray, min_px: int = 5) -> list[int]:
+        """Cut with a closed freehand outline [(y, x), ...]: of every nucleus the outline takes a part
+        of (at least min_px pixels inside it and as many left outside), the part inside becomes a
+        nucleus of its own. Nothing is lost at the cut; a nucleus wholly inside stays as it is; a VRC
+        goes with the piece it lies in. Returns the new labels ([] if nothing was split)."""
+        inside = self._inside(path)
+        if inside is None:
+            return []
+        hit = [int(v) for v in np.unique(self.labels[inside]) if v]
+        new_ids: list[int] = []
+        pushed = False
+        for lab in hit:
+            obj = self.labels == lab
+            part = obj & inside
+            if part.sum() < min_px or (obj & ~inside).sum() < min_px:
+                continue
+            if not pushed:
+                self._push()
+                pushed = True
+            nid = self.next_id()
+            self.labels[part] = nid
+            self.vrc[part & (self.vrc == lab)] = nid
+            if lab in self.marks:
+                self.marks[nid] = self.marks[lab]
+            new_ids.append(nid)
+        return new_ids
+
+    def _join(self, labs: list[int], within: np.ndarray | None = None, reach: int = 6) -> int:
+        """Make the nuclei labs one (the largest keeps its label) and fill the background between
+        them: inside their convex hull, and inside `within` (a lasso) or, without one, within `reach`
+        pixels of two of the pieces. Other nuclei are never overwritten."""
+        sizes = {lab: int((self.labels == lab).sum()) for lab in labs}
+        keep = max(sizes, key=sizes.get)
+        pieces = [self.labels == lab for lab in labs]
+        union = np.logical_or.reduce(pieces)
+        sl = ndi.find_objects(union.astype(np.int32))[0]
+        pad = tuple(slice(max(s.start - reach, 0), s.stop + reach) for s in sl)
+        hull = morphology.convex_hull_image(union[pad])
+        if within is not None:
+            room = within[pad]
+        else:
+            near = sum(ndi.binary_dilation(p[pad], morphology.disk(reach)).astype(np.int8) for p in pieces)
+            room = near >= 2
+        fill = ndi.binary_fill_holes(union[pad] | (hull & room & (self.labels[pad] == 0)))
+        fill &= (self.labels[pad] == 0) | union[pad]
+        # (only what hangs together with the pieces: no islands)
+        parts = measure.label(fill)
+        fill = np.isin(parts, np.unique(parts[union[pad]]))
+        for lab in labs:
+            if lab != keep:
+                self.vrc[self.vrc == lab] = keep
+                self.marks.pop(lab, None)
+        self.labels[union] = keep
+        self.labels[pad][fill] = keep
+        return keep
+
+    def merge(self, a: int, b: int, gap: int = 6) -> bool:
+        """Make nucleus b part of nucleus a (two clicks), filling the seam between them."""
         if not a or not b or a == b:
             return False
         self._push()
-        self.labels[self.labels == b] = a
-        obj = self.labels == a
-        sl = ndi.find_objects(obj.astype(np.int32))[0]
-        pad = tuple(slice(max(s.start - gap, 0), s.stop + gap) for s in sl)
-        closed = ndi.binary_closing(obj[pad], morphology.disk(gap))
-        bridge = closed & (self.labels[pad] == 0)
-        self.labels[pad][bridge] = a
+        self._join([a, b], reach=gap)
         return True
+
+    def merge_lasso(self, path: np.ndarray) -> int | None:
+        """Make one nucleus of the pieces a closed freehand outline [(y, x), ...] goes around: every
+        nucleus with at least half its area inside it. The background between them, inside the
+        outline, is filled. Returns the nucleus's label, or None with fewer than two pieces inside."""
+        inside = self._inside(path)
+        if inside is None:
+            return None
+        hit, n_in = np.unique(self.labels[inside], return_counts=True)
+        total = np.bincount(self.labels.ravel())
+        labs = [int(v) for v, n in zip(hit, n_in, strict=True) if v and n >= 0.5 * total[v]]
+        if len(labs) < 2:
+            return None
+        self._push()
+        return self._join(labs, within=inside)

@@ -175,20 +175,35 @@ class SegmentationConfig(StrictModel):
 class MeasurementConfig(StrictModel):
     vrc_threshold: float = Field(0.3, ge=0, le=1, description="ICP8+ pixel cut-off on normalised ICP8.")
     infected_fraction: float = Field(0.05, ge=0, le=1, description="Min ICP8+ area fraction to call infected.")
-    # A VRC (replication compartment): a solid bright ICP8 domain in a nucleus, at most one per nucleus.
-    # ICP8 is smoothed (vrc_sigma) and cut at vrc_level, so a compartment stays and scattered puncta do
-    # not; the largest piece is the VRC when it is big enough and dominates. The mask is a starting
-    # point: a person redraws it (Masks step). Not part of a result's fingerprint (levels.NOT_IN_HASH).
+    # A VRC (replication compartment): a solid bright ICP8 domain in a nucleus; a nucleus has one to a
+    # few (mid stage) or one that fills it (late). ICP8 is smoothed (vrc_sigma) and cut at vrc_level, so
+    # a compartment stays and scattered puncta do not. The mask is a starting point: a person redraws
+    # it (Masks step). Not part of a result's fingerprint (levels.NOT_IN_HASH).
     vrc_sigma: float = Field(2.0, ge=0, le=10, description="px; smoothing of ICP8 before looking for a VRC.")
     vrc_level: float = Field(
         0.6, ge=0, le=1, description="Smoothed, normalised ICP8 at or above which a pixel is compartment-bright."
     )
     vrc_min_area: int = Field(20, ge=1, description="px; bright pieces smaller than this are ignored.")
     vrc_min_fraction: float = Field(
-        0.12, ge=0, le=1, description="A VRC: the largest bright piece covers at least this much of the nucleus."
+        0.12, ge=0, le=1, description="VRCs: the bright pieces together cover at least this much of the nucleus."
     )
     vrc_dominance: float = Field(
-        0.5, ge=0, le=1, description="A VRC: the largest bright piece is at least this much of all the pieces."
+        0.5, ge=0, le=1, description="Unused since 5.12 (one VRC per nucleus); kept so old files load."
+    )
+    vrc_max_objects: int = Field(
+        4, ge=1, le=20, description="VRCs per nucleus at most; more pieces with none of them large are puncta."
+    )
+    # Stages (measure.stage_of): ICP8 free; early = ICP8+ without a VRC (many small puncta); mid = one to
+    # a few VRCs; late = a VRC that fills the nucleus. Puncta are counted, not masked.
+    late_fraction: float = Field(
+        0.5, ge=0, le=1, description="Late stage: the largest VRC covers at least this much of the nucleus."
+    )
+    puncta_sigma: float = Field(1.2, gt=0, le=6, description="px; about the radius of an ICP8 punctum.")
+    puncta_contrast: float = Field(
+        0.06, ge=0, le=1, description="A punctum stands at least this much (normalised ICP8) above its surroundings."
+    )
+    early_min_puncta: int = Field(
+        5, ge=1, description="A nucleus with at least this many ICP8 puncta is ICP8+ (early), whatever its ICP8+ area."
     )
     neuron_ring_px: int = Field(6, ge=1)
     min_fragment_area: int = Field(10, ge=1)
@@ -398,8 +413,13 @@ measurement:
   vrc_sigma: 2.0          # px; ICP8 is smoothed before looking for a VRC: a compartment stays, puncta fade
   vrc_level: 0.6          # smoothed ICP8 (0 to 1) at or above which a pixel is compartment-bright
   vrc_min_area: 20        # px; bright pieces smaller than this are ignored
-  vrc_min_fraction: 0.12  # a VRC: the largest bright piece covers at least this much of the nucleus ...
-  vrc_dominance: 0.5      # ... and is at least this much of all its bright pieces (else: puncta, no VRC)
+  vrc_min_fraction: 0.12  # VRCs: the bright pieces together cover at least this much of the nucleus
+  vrc_dominance: 0.5      # unused since 5.12 (kept so old files load)
+  vrc_max_objects: 4      # VRCs per nucleus at most; more pieces with none of them large are puncta
+  late_fraction: 0.5      # late stage: the largest VRC covers at least this much of the nucleus
+  puncta_sigma: 1.2       # px; about the radius of an ICP8 punctum (a prereplicative site)
+  puncta_contrast: 0.06   # a punctum stands at least this much (normalised ICP8) above its surroundings
+  early_min_puncta: 5     # a nucleus with at least this many puncta is ICP8+ (early stage)
   neuron_ring_px: 6
   min_fragment_area: 10
 

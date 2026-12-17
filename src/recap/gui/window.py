@@ -20,16 +20,22 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from qtpy.QtCore import Qt, QTimer
+from qtpy.QtCore import QEvent, Qt, QTimer
 from qtpy.QtGui import QKeySequence, QShortcut
 from qtpy.QtWidgets import (
+    QAbstractItemView,
+    QAbstractSlider,
+    QAbstractSpinBox,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -37,6 +43,7 @@ from qtpy.QtWidgets import (
     QSpinBox,
     QSplitter,
     QTabWidget,
+    QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -55,6 +62,17 @@ from recap.gui.results import MEASURE_PREFIX
 from recap.gui.steps import footer
 
 TITLE = "recap"
+# widgets that use the arrow keys themselves (elsewhere they move the image)
+KEYS_OWN = (
+    QLineEdit,
+    QTextEdit,
+    QPlainTextEdit,
+    QAbstractSpinBox,
+    QComboBox,
+    QAbstractItemView,
+    QAbstractSlider,
+    QMenu,
+)
 TABS = workflow.STEPS  # ("image", "channels", "settings", "masks", "results"): a page per step
 STEP_TAB = {k: k for k in TABS}  # (workflow step -> its page)
 EXTRAS = {  # layers without a layer list: a checkbox each, offered only on these pages
@@ -66,13 +84,20 @@ EXTRAS = {  # layers without a layer list: a checkbox each, offered only on thes
 }
 EXTRA_LABELS = {"excluded nuclei": "excluded", "recovered (DAPI + ICP8)": "recovered", "preview: excluded": "excluded"}
 EXTRA_TIPS = {
-    "nuclei": "The nucleus mask: outlines, ICP8+ magenta and ICP8- cyan",
-    "VRC": "The VRC mask: each nucleus's replication compartment, filled orange",
+    "nuclei": "The nucleus mask: ICP8+ (infected) magenta, ICP8- (ICP8 free) cyan",
+    "VRC": "The VRC mask: the replication compartments inside the nuclei, orange",
     "excluded nuclei": "The nuclei the filters dropped (filled grey)",
     "recovered (DAPI + ICP8)": "The combined DAPI + ICP8 image the model sees",
     "preview: excluded": "The nuclei these settings' filters would drop",
 }
 DRAW_LAYER = "drawing"
+FILL_OPACITY = {"nuclei": 0.35, "VRC": 0.5}  # a filled mask is see-through
+ARROWS = {  # key: (rows, columns) the view moves by, in steps
+    Qt.Key.Key_Left: (0, -1),
+    Qt.Key.Key_Right: (0, 1),
+    Qt.Key.Key_Up: (-1, 0),
+    Qt.Key.Key_Down: (1, 0),
+}
 VRC_LAYER = "VRC"  # the VRC mask: each nucleus's VRC, filled
 SHOWN_BY_DEFAULT = ("nuclei", "VRC")  # (the other extras start hidden)
 MARK_LAYER = "ICP8 marks"  # (Masks: a person's ICP8+ / ICP8- marks)
@@ -85,6 +110,15 @@ QTabBar::tab { padding: 5px 9px; min-width: 0px; }
 QTabBar::tab:disabled { color: #5d626c; }
 QLabel#status { color: #9aa0aa; }
 """
+
+
+def over_the_image(layer) -> None:
+    """A mask, a drawing or marks lie over the stains and over each other without hiding them.
+    napari's default for these layers ("translucent") tests depth, and every layer of a flat image
+    has the same depth: the lowest such layer then hides the ones above it wherever it was drawn,
+    its see-through background included. Without the depth test they are simply drawn in order."""
+    if layer.__class__.__name__ in ("Labels", "Shapes", "Points") and layer.blending == "translucent":
+        layer.blending = "translucent_no_depth"
 
 
 def _is_mask(name: str) -> bool:
@@ -131,11 +165,17 @@ class OutlinesTab(QWidget):
     TOOLS = {  # tool: (button, what to do with it)
         "draw": ("Draw", "Drag around a nucleus that was missed; it is filled when you let go."),
         "delete": ("Delete", "Click an object that is not a nucleus (debris, a fragment)."),
-        "split": ("Split", "Drag a line across two nuclei that were joined."),
-        "merge": ("Merge", "Click one piece, then the other piece of the same nucleus."),
+        "split": ("Split", "Drag around the part to cut off: what is inside the line becomes a nucleus of its own."),
+        "merge": (
+            "Merge",
+            "Drag around the pieces of one nucleus: they become one. (Or click one piece, then the other.)",
+        ),
         "vrc": ("ICP8+/-", "Click a nucleus: ICP8+. Shift+click: ICP8-. Right-click: clear your mark."),
-        "draw_vrc": ("Draw", "Drag around the compartment inside a nucleus: it becomes that nucleus's VRC."),
-        "delete_vrc": ("Delete", "Click a nucleus to take its VRC away."),
+        "draw_vrc": (
+            "Draw",
+            "Drag around a compartment inside a nucleus: it becomes a VRC of that nucleus (it can hold several).",
+        ),
+        "delete_vrc": ("Delete", "Click a VRC to take it away (click the nucleus beside its VRCs: all of them)."),
     }
     GROUPS = (("Nuclei", ("draw", "delete", "split", "merge", "vrc")), ("VRC", ("draw_vrc", "delete_vrc")))
 
@@ -266,7 +306,7 @@ class OutlinesTab(QWidget):
 
     def drags(self) -> bool:
         """The tool uses dragging (so dragging must not pan the image)."""
-        return self.tool in ("draw", "split", "draw_vrc")
+        return self.tool in ("draw", "split", "merge", "draw_vrc")
 
     def show_state(self) -> None:
         if self.edit is None:
@@ -275,7 +315,7 @@ class OutlinesTab(QWidget):
             m = self.edit.current_marks()
             marked = f" · marked ICP8+ {sum(m.values())}, ICP8- {len(m) - sum(m.values())}" if m else ""
             self.state.setText(
-                f"<b>{self.edit.n_nuclei} nuclei</b>, {self.edit.n_vrc()} VRC+{marked}"
+                f"<b>{self.edit.n_nuclei} nuclei</b>, {self.edit.n_vrc()} with VRCs{marked}"
                 + (" · <span style='color:#e8a33d'>unsaved</span>" if self.unsaved() else "")
             )
         self.show_review()
@@ -292,17 +332,32 @@ class OutlinesTab(QWidget):
                 from recap.gui.channelview import one_colour
 
                 one_colour(self.viewer.add_labels(self.edit.vrc, name=VRC_LAYER, opacity=0.45), "orange")
+                self.win.style_masks()
                 self.win._apply_tab()
         self.show_state()
         self.show_marks()
 
     def show_path(self, path) -> None:
-        data = [np.asarray(path)] if len(path) > 1 else []
-        if DRAW_LAYER in self.viewer.layers:
-            self.viewer.layers[DRAW_LAYER].data = data
-        elif data:
-            layer = self.viewer.add_shapes(data, shape_type="path", name=DRAW_LAYER, edge_color="yellow", edge_width=2)
+        """The line being drawn, while the mouse is down (an empty path takes it away). It is drawn
+        anew each time: a napari shapes layer that was emptied forgets that it holds paths and how
+        wide and what colour they are. The line is 2.5 screen pixels wide at any zoom."""
+        data = [np.asarray(path, float)] if len(path) > 1 else []
+        layer = self.viewer.layers[DRAW_LAYER] if DRAW_LAYER in self.viewer.layers else None
+        if layer is None:
+            if not data:
+                return
+            layer = self.viewer.add_shapes(name=DRAW_LAYER, ndim=2)
             layer.mode = "pan_zoom"
+            layer.blending = "translucent_no_depth"
+        if layer.nshapes:
+            layer.selected_data = set(range(layer.nshapes))
+            layer.remove_selected()
+        if data:
+            zoom = max(float(getattr(camera(self.viewer), "zoom", 1.0) or 1.0), 0.01)
+            layer.add_paths(data, edge_color="yellow", edge_width=max(1.0, 2.5 / zoom), face_color="transparent")
+        if layer is not self.viewer.layers[-1]:  # on top of everything
+            self.viewer.layers.move(self.viewer.layers.index(layer), len(self.viewer.layers))
+        layer.visible = True
 
     def finish(self, start, path, moved: bool, modifiers: tuple = (), button: int = 1) -> None:
         """A click (moved=False) or a drag along path, with the current tool (ICP8 marks: Shift for
@@ -315,19 +370,27 @@ class OutlinesTab(QWidget):
             lab = self.edit.draw(np.asarray(path))
             self.win.say("New nucleus added." if lab else "Nothing filled: draw around empty space.")
         elif self.tool == "split" and moved:
-            new = self.edit.split(np.asarray(path))
-            self.win.say(f"Split into {len(new) + 1} pieces." if new else "Nothing split: drag right across a nucleus.")
+            new = self.edit.split_lasso(np.asarray(path))
+            self.win.say(
+                f"Split: {len(new)} new {'nucleus' if len(new) == 1 else 'nuclei'}."
+                if new
+                else "Nothing split: drag around the part of a nucleus to cut off."
+            )
+        elif self.tool == "merge" and moved:
+            lab = self.edit.merge_lasso(np.asarray(path))
+            self._first = None
+            self.win.say("Merged." if lab else "Nothing merged: drag around at least two pieces.")
         elif self.tool == "delete" and not moved:
             if not self.edit.delete_at(y, x):
                 self.win.say("Click inside an outline to delete it.")
         elif self.tool == "draw_vrc" and moved:
             lab = self.edit.draw_vrc(np.asarray(path))
-            self.win.say("VRC drawn: that nucleus is VRC+." if lab else "Nothing drawn: drag inside a nucleus.")
+            self.win.say("VRC drawn." if lab else "Nothing drawn: drag inside a nucleus.")
         elif self.tool == "delete_vrc" and not moved:
             if not self.edit.delete_vrc(y, x):
                 self.win.say("Click a nucleus that has a VRC.")
             else:
-                self.win.say("VRC removed: that nucleus is VRC-.")
+                self.win.say("VRC removed.")
         elif self.tool == "vrc" and not moved:
             vrc = None if button == 2 else ("Shift" not in modifiers)
             lab = self.edit.mark(y, x, vrc)
@@ -428,9 +491,13 @@ class OutlinesTab(QWidget):
 
 # =============================================================================================
 class ViewBar(QWidget):
-    """One row under the image: which stains and masks are shown, what the outline colours mean, and
-    a View menu (brightness, outline width, lock). Every widget is made with this bar as its parent:
-    a widget shown before it has a parent becomes a window of its own."""
+    """One row under the image: each stain on or off, each mask on or off and filled or outlined,
+    what the colours mean, and a View menu (brightness of each stain, outline width, a lock against
+    panning and zooming, the arrow keys' step). Every widget is made with this bar as its parent: a
+    widget shown before it has a parent becomes a window of its own."""
+
+    FILLED_BY_DEFAULT = {"nuclei": False, "VRC": True}  # (the masks that can be filled or outlined)
+    STEPS = (("Small steps", 0.05), ("Medium steps", 0.15), ("Large steps", 0.4))  # share of the view per press
 
     def __init__(self, win: RecapWindow):
         super().__init__()
@@ -446,54 +513,101 @@ class ViewBar(QWidget):
         self.base: dict[str, tuple[float, float]] = {}
         self.extra_on: dict[str, bool] = {}  # remembered between images
         self.extra_boxes: dict[str, QCheckBox] = {}
+        self.filled: dict[str, bool] = dict(self.FILLED_BY_DEFAULT)  # remembered between images
+        self.fill_btns: dict[str, QToolButton] = {}
+        self.bright: dict[str, int] = {}  # channel layer name: brightness (%), remembered between images
+        self.sliders: dict[str, QSlider] = {}
+        self._slider_actions: list[QWidgetAction] = []
         self.menu_btn = QToolButton(self)
         self.menu_btn.setText("View")
-        self.menu_btn.setToolTip("Brightness of the stains, outline width, and a lock against panning and zooming")
+        self.menu_btn.setToolTip(
+            "Brightness of each stain, outline width, a lock against panning and zooming, and the arrow keys' step"
+        )
         self.menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self.menu_btn)
-        self.slider = QSlider(Qt.Orientation.Horizontal, menu)
-        self.slider.setRange(20, 400)
-        self.slider.setValue(100)
-        self.slider.setMinimumWidth(160)
-        self.slider.setToolTip("Brightness of the stains")
+        self.menu = menu = QMenu(self.menu_btn)
+        self.slider = self._slider(menu, "Brightness of all the stains together")  # (all of them at once)
         self.slider.valueChanged.connect(self.brightness)
+        self._all = self._row(menu, "Brightness, all", self.slider)
+        menu.addAction(self._all)
+        self._after_sliders = menu.addSeparator()
         self.width = QSpinBox(menu)
         self.width.setRange(1, 8)
         self.width.setValue(2)
-        self.width.setToolTip("Width of the nucleus outlines")
+        self.width.setToolTip("Width of the outlines of a mask that is shown as outlines")
         self.width.valueChanged.connect(self.win.set_outline_width)
-        for label, widget in (("Brightness", self.slider), ("Outline width", self.width)):
-            holder = QWidget(menu)
-            h = QHBoxLayout(holder)
-            h.setContentsMargins(8, 2, 8, 2)
-            h.addWidget(QLabel(label, holder))
-            h.addWidget(widget, 1)
-            action = QWidgetAction(menu)
-            action.setDefaultWidget(holder)
-            action.setText(label)
-            action.setToolTip(widget.toolTip())
-            menu.addAction(action)
+        menu.addAction(self._row(menu, "Outline width", self.width))
         self.lock = menu.addAction("Lock pan and zoom")
         self.lock.setCheckable(True)
-        self.lock.setToolTip("Stop panning and zooming (clicks still draw)")
+        self.lock.setToolTip("Stop the mouse panning and zooming (clicks still draw; the arrow keys still move)")
         self.lock.toggled.connect(lambda on: self.win.drawing_tool_changed())
+        menu.addSeparator()
+        self.step = QComboBox(menu)
+        for label, _ in self.STEPS:
+            self.step.addItem(label)
+        self.step.setCurrentIndex(1)
+        self.step.setToolTip("How far an arrow key moves the image (Shift + arrow: three times as far)")
+        menu.addAction(self._row(menu, "Arrow keys", self.step))
         self.menu_btn.setMenu(menu)
         lay.addWidget(self.menu_btn)
+
+    @staticmethod
+    def _slider(parent, tip: str) -> QSlider:
+        s = QSlider(Qt.Orientation.Horizontal, parent)
+        s.setRange(20, 400)
+        s.setValue(100)
+        s.setMinimumWidth(160)
+        s.setToolTip(tip)
+        return s
+
+    @staticmethod
+    def _row(menu: QMenu, label: str, widget: QWidget) -> QWidgetAction:
+        holder = QWidget(menu)
+        h = QHBoxLayout(holder)
+        h.setContentsMargins(8, 2, 8, 2)
+        h.addWidget(QLabel(label, holder))
+        h.addWidget(widget, 1)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(holder)
+        action.setText(label)
+        action.setToolTip(widget.toolTip())
+        return action
 
     @property
     def locked(self) -> bool:
         return self.lock.isChecked()
 
+    @property
+    def key_step(self) -> float:
+        """The share of the visible image an arrow key moves it by."""
+        return self.STEPS[max(self.step.currentIndex(), 0)][1]
+
     def on(self, name: str) -> bool:
         """Whether an extra layer (the nucleus mask, the VRC mask, excluded nuclei...) is switched on."""
         return self.extra_on.get(name, name in SHOWN_BY_DEFAULT)
 
+    def is_filled(self, name: str) -> bool:
+        """Whether a mask ("nuclei", "VRC") is shown filled (else as outlines)."""
+        return self.filled.get(name, False)
+
+    def set_filled(self, name: str, on: bool) -> None:
+        self.filled[name] = on
+        if name in self.fill_btns:
+            b = self.fill_btns[name]
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+            b.setText("filled" if on else "outline")
+        self.win.style_masks()
+
     def image_opened(self) -> None:
-        for b in self.boxes:
+        for b in (*self.boxes, *self.fill_btns.values()):
             self.box_row.removeWidget(b)
             b.hide()  # (at once: it is deleted only when the event loop comes round)
             b.deleteLater()
-        self.boxes, self.extra_boxes, self.base = [], {}, {}
+        for a in self._slider_actions:
+            self.menu.removeAction(a)
+        self.boxes, self.extra_boxes, self.base, self.fill_btns = [], {}, {}, {}
+        self.sliders, self._slider_actions = {}, []
         for layer in self.win.channel_layers():
             box = QCheckBox(layer.name, self)
             box.setChecked(layer.visible)
@@ -502,6 +616,14 @@ class ViewBar(QWidget):
             self.box_row.addWidget(box)
             self.boxes.append(box)
             self.base[layer.name] = tuple(layer.contrast_limits)
+            slider = self._slider(self.menu, f"Brightness of the {layer.name} stain")
+            slider.setValue(self.bright.get(layer.name, 100))
+            slider.valueChanged.connect(lambda v, n=layer.name: self.set_brightness(n, v))
+            action = self._row(self.menu, layer.name, slider)
+            self.menu.insertAction(self._after_sliders, action)
+            self.sliders[layer.name] = slider
+            self._slider_actions.append(action)
+        self._all.setVisible(len(self.sliders) > 1)
         for name in EXTRAS:
             box = QCheckBox(EXTRA_LABELS.get(name, name), self)
             box.setChecked(self.on(name))
@@ -510,13 +632,25 @@ class ViewBar(QWidget):
             self.box_row.addWidget(box)
             self.boxes.append(box)
             self.extra_boxes[name] = box
-        self.brightness(self.slider.value())
+            if name in self.FILLED_BY_DEFAULT:
+                btn = QToolButton(self)
+                btn.setCheckable(True)
+                btn.setChecked(self.is_filled(name))
+                btn.setText("filled" if self.is_filled(name) else "outline")
+                btn.setToolTip(f"Show the {name} mask filled, or as outlines only")
+                btn.toggled.connect(lambda on, n=name: self.set_filled(n, on))
+                self.box_row.addWidget(btn)
+                self.fill_btns[name] = btn
+        for name in self.sliders:
+            self.set_brightness(name, self.sliders[name].value())
         self.show_for(self.win.current_tab())
 
     def show_for(self, tab: str) -> None:
         """Only what belongs to this page is offered; the Channels page has its own channel controls."""
         for name, box in self.extra_boxes.items():
             box.setVisible(tab in EXTRAS[name])
+            if name in self.fill_btns:
+                self.fill_btns[name].setVisible(tab in EXTRAS[name])
         for b in self.boxes:
             if b not in self.extra_boxes.values():
                 b.setVisible(tab != "channels")
@@ -524,11 +658,19 @@ class ViewBar(QWidget):
     def checked(self, name: str) -> bool:
         return next((b.isChecked() for b in self.boxes if b.text() == name), True)
 
+    def set_brightness(self, name: str, value: int) -> None:
+        """One stain's brightness (100 = as opened): its display range is narrowed or widened."""
+        self.bright[name] = int(value)
+        layer = next((ly for ly in self.win.channel_layers() if ly.name == name), None)
+        if layer is not None:
+            lo, hi = self.base.get(name, tuple(layer.contrast_limits))
+            layer.contrast_limits = (lo, lo + (hi - lo) / (value / 100))
+
     def brightness(self, value: int) -> None:
-        f = value / 100
-        for layer in self.win.channel_layers():
-            lo, hi = self.base.get(layer.name, tuple(layer.contrast_limits))
-            layer.contrast_limits = (lo, lo + (hi - lo) / f)
+        """Every stain to the same brightness."""
+        for name, slider in self.sliders.items():
+            slider.setValue(value)
+            self.set_brightness(name, value)
 
 
 def camera(viewer):
@@ -582,6 +724,7 @@ class RecapWindow(QMainWindow):
         self.tray.compare.connect(self.show_compare)
         self.images.tray = self.tray
         l_lay.addWidget(self.tray)
+        self.canvas = canvas
         if canvas is not None:
             l_lay.addWidget(canvas, 1)
         else:
@@ -664,6 +807,9 @@ class RecapWindow(QMainWindow):
         C.STATE.on_workspace.append(lambda ws: self.update_steps())
         self.viewer.mouse_drag_callbacks.append(self._mouse)
         self.viewer.layers.events.inserted.connect(self._layer_added)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)  # (arrow keys move the image: eventFilter)
         self.update_steps()
         self._tab_changed(0)
 
@@ -1125,10 +1271,9 @@ class RecapWindow(QMainWindow):
     def image_opened(self, sha: str) -> None:
         for layer in self.viewer.layers:
             if _is_mask(layer.name):
-                layer.contour = self.view.width.value()  # outlines, so the stains stay visible
-                layer.opacity = 1.0  # (thin outlines at half strength are hard to see)
                 layer.mode = "pan_zoom"
         self.view.image_opened()
+        self.style_masks()
         self.outlines.image_opened(sha)
         self.raw.image_opened(sha)
         if C.STATE.workspace is not None:
@@ -1186,8 +1331,61 @@ class RecapWindow(QMainWindow):
 
     def _layer_added(self, event) -> None:
         layer = event.value
+        over_the_image(layer)
         if layer.__class__.__name__ == "Labels" and layer.contour > 0:
             layer.contour = self.view.width.value()
+
+    def style_masks(self) -> None:
+        """The nucleus mask and the VRC mask as the View bar says: filled (see-through, so the stains
+        and the other mask show through) or outlines only (full strength: thin lines must be seen)."""
+        for layer in self.viewer.layers:
+            which = "nuclei" if _is_mask(layer.name) else "VRC" if layer.name == VRC_LAYER else None
+            if which is None:
+                continue
+            over_the_image(layer)
+            if self.view.is_filled(which):
+                layer.contour = 0
+                layer.opacity = FILL_OPACITY[which]
+            else:
+                layer.contour = self.view.width.value()
+                layer.opacity = 1.0
+
+    def pan_by_key(self, key, fast: bool = False) -> bool:
+        """An arrow key moves the image by the View menu's step (a share of what is visible; Shift:
+        three times as far), whether or not panning with the mouse is locked. True if it moved."""
+        dy, dx = ARROWS.get(key, (0, 0))
+        if not (dy or dx) or C.STATE.sha is None:
+            return False
+        cam = camera(self.viewer)
+        zoom = max(float(getattr(cam, "zoom", 1.0) or 1.0), 1e-6)
+        canvas = getattr(self, "canvas", None)
+        w, h = (canvas.width(), canvas.height()) if canvas is not None else (800, 600)
+        k = self.view.key_step * (3 if fast else 1)
+        c = list(cam.center)
+        c[-2] += dy * k * h / zoom
+        c[-1] += dx * k * w / zoom
+        cam.center = tuple(c)
+        return True
+
+    def eventFilter(self, obj, event):  # noqa: N802 (Qt name)
+        """Arrow keys move the image while this window is in front, except in a field that uses
+        them itself (text, numbers, lists, sliders, menus)."""
+        if event.type() == QEvent.Type.KeyPress and event.key() in ARROWS:
+            from qtpy.QtWidgets import QApplication
+
+            mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            plain = mods in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier)
+            focus = QApplication.focusWidget()
+            if (
+                plain
+                and QApplication.activeWindow() is self
+                and QApplication.activePopupWidget() is None
+                and not isinstance(focus, KEYS_OWN)
+                and self.current_tab() != "channels"
+                and self.pan_by_key(event.key(), fast=mods == Qt.KeyboardModifier.ShiftModifier)
+            ):
+                return True
+        return super().eventFilter(obj, event)
 
     def keep_on_screen(self) -> None:
         """A window that has grown past the screen (new content, a long name) is brought back inside it."""
@@ -1289,7 +1487,13 @@ class RecapWindow(QMainWindow):
         """What the colours on the image mean, on this page."""
         if tab not in ("settings", "masks", "results"):
             return ""
-        return "  ".join((swatch(VRC_POS, "ICP8+"), swatch(VRC_NEG, "ICP8-"), swatch(VRC_COLOUR, "VRC")))
+        return "  ".join(
+            (
+                swatch(VRC_NEG, "ICP8- (ICP8 free)"),
+                swatch(VRC_POS, "ICP8+ (infected)"),
+                swatch(VRC_COLOUR, "VRC (active replication)"),
+            )
+        )
 
     def drawing_tool_changed(self) -> None:
         """Dragging pans the image, except while drawing or splitting; the lock stops panning and
@@ -1345,9 +1549,9 @@ class RecapWindow(QMainWindow):
             p = np.asarray(event.position[-2:], float)
             if np.hypot(*(p - start)) * zoom > 4:  # more than about 4 screen pixels: a drag
                 moved = True
-            if drawing:
+            if drawing and np.hypot(*(p - path[-1])) * zoom >= 1.5:  # (a point every 1.5 screen pixels)
                 path.append(p)
-                self.outlines.show_path(path)
+                self.outlines.show_path([*path, path[0]] if len(path) > 2 else path)  # closed: a lasso
             yield
         if not right or self.outlines.tool == "vrc":
             self.outlines.finish(start, path, moved, ("Shift",) if shift else (), 2 if right else 1)

@@ -19,7 +19,17 @@ MEASURES = (  # (key, label, what it is)
     ("icp8_pos", "ICP8+ nuclei", "Nuclei called infected."),
     ("icp8_neg", "ICP8- nuclei", "Nuclei called not infected."),
     ("pct_icp8_pos", "% ICP8+", "ICP8+ nuclei as a percentage of all nuclei."),
-    ("vrc", "VRC+ nuclei", "Nuclei that hold a VRC (replication compartment): at most one per nucleus."),
+    ("stage_free", "ICP8 free", "Nuclei without ICP8 (ICP8-)."),
+    ("stage_early", "early (infected, not yet active)", "ICP8+ nuclei without a VRC: prereplicative, small puncta."),
+    ("stage_mid", "mid (VRCs)", "Nuclei with one to a few VRCs: replication has begun; compartments grow and fuse."),
+    ("stage_late", "late (nucleus filled)", "Nuclei whose VRC fills most of the nucleus."),
+    ("active", "active replication (mid + late)", "Nuclei replicating viral DNA: mid and late together."),
+    ("pct_active", "% active replication", "Mid and late nuclei as a percentage of all nuclei."),
+    ("puncta_early_median", "puncta per early nucleus, median", "ICP8 puncta counted in a nucleus of the early stage."),
+    ("vrc_mid_mean", "VRCs per mid nucleus, mean", "Separate VRCs in a nucleus of the mid stage."),
+    ("icp8_mean_median", "ICP8 intensity per nucleus, median", "Median over nuclei of the mean raw ICP8 in a nucleus."),
+    ("icp8_mean_median_pos", "... in ICP8+ nuclei", "The same, over the ICP8+ nuclei only."),
+    ("vrc", "VRC+ nuclei", "Nuclei that hold at least one VRC (replication compartment)."),
     ("pct_vrc", "% VRC+", "Nuclei with a VRC as a percentage of all nuclei."),
     ("pct_vrc_of_icp8", "% VRC+ of ICP8+", "Of the ICP8+ nuclei, the share that hold a VRC."),
     ("vrc_area_median", "VRC area, median (px²)", "The median area of the VRCs."),
@@ -53,6 +63,7 @@ def of_table(table: pd.DataFrame | None) -> dict[str, Any]:
             )
         if has.any() and "vrc_area" in table.columns:
             out["vrc_area_median"] = round(float(table.loc[has, "vrc_area"].median()), 1)
+    out |= of_stages(table)
     if "area" in table.columns and n:
         a = table["area"].astype(float)
         out |= {"area_median": round(float(a.median()), 1),
@@ -62,6 +73,30 @@ def of_table(table: pd.DataFrame | None) -> dict[str, Any]:
         out["icp8_fraction_mean"] = round(float(f.mean()), 4)
         if "icp8_pos" in table.columns and table["icp8_pos"].astype(bool).any():
             out["icp8_fraction_mean_pos"] = round(float(f[table["icp8_pos"].astype(bool)].mean()), 4)
+    return out
+
+
+def of_stages(table: pd.DataFrame) -> dict[str, Any]:
+    """The stage measures of a per-nucleus table (measure.stage_of); {} for a table without what they need."""
+    from recap.measure import ACTIVE, EARLY, FREE, LATE, MID, with_stage
+
+    table = with_stage(table)
+    n = len(table)
+    if "stage" not in table.columns:
+        return {}
+    st = table["stage"].astype(str)
+    out: dict[str, Any] = {f"stage_{k}": int((st == s).sum()) for k, s in
+                           (("free", FREE), ("early", EARLY), ("mid", MID), ("late", LATE))}  # fmt: skip
+    out["active"] = int(st.isin(ACTIVE).sum())
+    out["pct_active"] = round(100 * out["active"] / n, 2) if n else None
+    if "icp8_puncta" in table.columns and (st == EARLY).any():
+        out["puncta_early_median"] = round(float(table.loc[st == EARLY, "icp8_puncta"].median()), 1)
+    if "vrc_objects" in table.columns and (st == MID).any():
+        out["vrc_mid_mean"] = round(float(table.loc[st == MID, "vrc_objects"].mean()), 2)
+    if "icp8_mean" in table.columns and n:
+        out["icp8_mean_median"] = round(float(table["icp8_mean"].median()), 2)
+        if (st != FREE).any():
+            out["icp8_mean_median_pos"] = round(float(table.loc[st != FREE, "icp8_mean"].median()), 2)
     return out
 
 
@@ -78,7 +113,7 @@ def _corrected(ws, sha: str, m: dict, channels, cfg) -> dict[str, Any]:
     if drawn is not None and drawn.is_file():
         from recap.measure import vrc_columns
 
-        table = vrc_columns(table, tifffile.imread(drawn))
+        table = vrc_columns(table, tifffile.imread(drawn), cfg.measurement)
     return of_table(table)
 
 

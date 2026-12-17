@@ -187,6 +187,12 @@ NOT_IN_HASH = (
     "measurement.vrc_min_area",
     "measurement.vrc_min_fraction",
     "measurement.vrc_dominance",
+    "measurement.vrc_max_objects",
+    # ... and those of the stages (5.12): results made before them stay as they are until run again
+    "measurement.late_fraction",
+    "measurement.puncta_sigma",
+    "measurement.puncta_contrast",
+    "measurement.early_min_puncta",
 )
 NEW_DEFAULTS = dict.fromkeys(NOT_IN_HASH)  # (the name other code knows them by)
 

@@ -43,12 +43,18 @@ One row per counted nucleus (kept by all filters). Written by `recap run`.
 | `solidity` | Area / area of the convex hull (1 = convex). |
 | `dapi_integrated` | Sum of raw DAPI in the nucleus. |
 | `dapi_mean` | Mean raw DAPI in the nucleus. |
-| `icp8_integrated` | Sum of raw VRC (ICP8) in the nucleus. |
+| `icp8_integrated` | Sum of raw ICP8 in the nucleus. |
+| `icp8_mean` | Mean raw ICP8 over the nucleus's pixels: the ICP8 intensity of the nucleus. |
 | `icp8_area_fraction` | Fraction of nucleus pixels with normalised ICP8 above `measurement.vrc_threshold`. |
+| `icp8_puncta` | ICP8 puncta in the nucleus (prereplicative sites): local maxima of band-passed ICP8 (`measurement.puncta_sigma`) at least `measurement.puncta_contrast` above their surroundings, on ICP8+ pixels. Counted, not masked. |
+| `dapi_rim_ratio` | Mean DAPI in the nucleus's outer band over mean DAPI in its core; above 1 when chromatin is pushed to the edge, as late replication compartments do. |
 | `n_chromatin_fragments` | Separate bright DAPI regions inside the nucleus (marginalised chromatin gives several). |
-| `icp8_pos` | True if `icp8_area_fraction` >= `measurement.infected_fraction` (ICP8+). |
-| `has_vrc` | True if the nucleus holds a VRC (VRC+): its largest connected piece of ICP8+ pixels covers at least `measurement.vrc_min_fraction` of it and is at least `measurement.vrc_dominance` of all its pieces of `measurement.vrc_min_area` px or more. At most one VRC per nucleus; scattered puncta are ICP8+ without a VRC. In a corrected mask saved with a VRC mask, the person's VRCs decide. |
-| `vrc_area` | Area of the nucleus's VRC in px (0: none). |
+| `icp8_pos` | True if the nucleus is ICP8+ (infected): `icp8_area_fraction` >= `measurement.infected_fraction`, or at least `measurement.early_min_puncta` puncta, or it holds a VRC. False: ICP8− (ICP8 free). |
+| `has_vrc` | True if the nucleus holds at least one VRC: solid domains of bright ICP8 (smoothed by `measurement.vrc_sigma`, at or above `measurement.vrc_level`, each at least `measurement.vrc_min_area` px) that together cover at least `measurement.vrc_min_fraction` of it; at most `measurement.vrc_max_objects` count. Or a person drew one. |
+| `vrc_area` | Area of the nucleus's VRCs together in px (0: none). |
+| `vrc_objects` | How many separate VRCs the nucleus holds. |
+| `vrc_fraction` | The VRCs' area as a share of the nucleus's area. |
+| `stage` | `ICP8 free` (ICP8−); `early` (ICP8+ without a VRC: infected, not yet replicating; typically many puncta); `mid` (one to a few VRCs); `late` (the largest VRC covers at least `measurement.late_fraction` of the nucleus). Mid and late are active replication. See [pipeline](pipeline.md#stages-of-infection). |
 | `neuron_ring_mean` | *(optional: `input.neuron_channel`)* Mean of that channel in a ring `neuron_ring_px` wide around the nucleus. |
 | `circularity` | 4π·area / perimeter² (1 = circle). Filter: `filters.min_circularity`. |
 | `focus_edge` | Mean intensity gradient along the nucleus edge in the combined image (absolute; higher = sharper). |
@@ -109,6 +115,15 @@ One row per image. Written by `recap run`.
 | `pct_icp8_pos` | ICP8+ as % of counted nuclei. |
 | `n_vrc` | Nuclei with a VRC (VRC+). |
 | `pct_vrc` | VRC+ as % of counted nuclei. |
+| `n_stage_free` | ICP8 free nuclei (ICP8−). |
+| `n_stage_early` | Early nuclei: ICP8+ without a VRC (infected, not yet replicating). |
+| `n_stage_mid` | Mid nuclei: one to a few VRCs. |
+| `n_stage_late` | Late nuclei: a VRC fills most of the nucleus. |
+| `n_active` | Mid and late nuclei together: active replication. |
+| `pct_active` | Active replication as % of counted nuclei. |
+| `puncta_early_median` | Median number of ICP8 puncta in an early nucleus. |
+| `vrc_mid_mean` | Mean number of VRCs in a mid nucleus. |
+| `icp8_mean_median` | Median over nuclei of the mean raw ICP8 in a nucleus. |
 | `n_nuclei_low` | Lowest count when each filter cutoff is moved down/up by the `qc` deltas (one at a time). |
 | `n_nuclei_high` | Highest count over the same variations. |
 | `n_icp8_pos_low` | Lowest ICP8+ count over the variations (including `infected_fraction` ÷/× `qc.infected_fraction_factor`). |

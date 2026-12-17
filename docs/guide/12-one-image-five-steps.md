@@ -15,7 +15,7 @@ step ends with one button.*
 | **1 Image** | Look at the image as it is. Optionally record what you know about it (**Edit metadata...**, or **From a phone...**). | **Next** |
 | **2 Channels** | Switch each channel on and off; check that DAPI, ICP8 and the marker are where their names say. **Set channels...** renames them. | **Confirm channels** |
 | **3 Settings** | Choose the **Method**. Change a setting and the preview on the image follows: nucleus outlines (ICP8+ magenta, ICP8- cyan) and the VRC mask (orange). | **Run** |
-| **4 Masks** | Correct the nucleus mask (Draw, Delete, Split, Merge, ICP8+/-) and the VRC mask (Draw, Delete). **Save draft** keeps unfinished corrections. | **Approve** |
+| **4 Masks** | Correct the nucleus mask (Draw, Delete, Split, Merge, ICP8+/-) and the VRC mask (Draw, Delete). Draw, Split and Merge are lassos: drag around a missed nucleus, around the part to cut off, or around the pieces to join. A nucleus can hold several VRCs. **Save draft** keeps unfinished corrections. | **Approve** |
 | **5 Results** | Read the counts and the measurements. **Export CSV...**; **Analyses** opens further measurements. | (the last step) |
 
 1. On **Home**, select an image and press **Open** (or double-click it). The image window comes up
@@ -56,9 +56,24 @@ before 5.11 stay in the workspace's database; recap does not read them.
 
 A nucleus is **VRC+** when it holds a replication compartment: a solid domain of bright ICP8.
 recap smooths the ICP8 channel and keeps what is still bright, so a compartment stays and scattered
-puncta do not; the largest piece is the VRC when it covers enough of the nucleus. Three settings
-shape it (step 3, *VRC mask*): **VRC brightness**, **VRC smoothing** and **VRC min share of
-nucleus**. The mask is a starting point: redraw it in step 4.
+puncta do not; the solid pieces are the nucleus's VRCs (one to a few) when together they cover
+enough of the nucleus. Three settings shape it (step 3, *VRC mask*): **VRC brightness**, **VRC
+smoothing** and **VRC min share of nucleus**. The mask is a starting point: redraw it in step 4.
+
+## Stages
+
+Every nucleus gets a stage (since 5.12), shown in step 5 and written to the tables:
+
+| Stage | What you see | Meaning |
+|---|---|---|
+| **ICP8 free** (ICP8−) | no ICP8 | no infection seen |
+| **Early** | ICP8+, many small puncta, no VRC | infected, not yet active |
+| **Mid** | one to a few VRCs | replication has begun |
+| **Late** | one VRC filling the nucleus | replication and packaging |
+
+**Active replication** is mid and late together. Step 5 also gives the puncta per early nucleus,
+the VRCs per mid nucleus and the ICP8 intensity per nucleus. Puncta are counted, not drawn: only
+nuclei and VRCs have masks. Details and settings: [pipeline](../pipeline.md#stages-of-infection).
 
 ## What moved
 

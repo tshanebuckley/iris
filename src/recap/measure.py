@@ -17,13 +17,20 @@ from recap.segment import drop_small
 log = logging.getLogger(__name__)
 
 
-def vrc_piece(bright: np.ndarray, nucleus: np.ndarray, meas: MeasurementConfig) -> np.ndarray | None:
-    """The VRC among a nucleus's bright ICP8 (bright: bool, where the smoothed ICP8 is at compartment
-    level; nucleus: bool, the nucleus itself, same shape), or None. A replication compartment is a
-    solid bright domain: thin bridges and specks are opened away, holes are filled, and of the pieces
-    of at least vrc_min_area pixels the largest is the VRC when it covers at least vrc_min_fraction of
-    the nucleus and is at least vrc_dominance of all of them. Scattered puncta are ICP8 without a VRC."""
-    from scipy import ndimage as ndi
+# The stages of HSV-1 replication a nucleus can be in, as ICP8 shows them (docs/pipeline.md, "Stages"):
+FREE, EARLY, MID, LATE = "ICP8 free", "early", "mid", "late"
+STAGES = (FREE, EARLY, MID, LATE)
+ACTIVE = (MID, LATE)  # viral DNA is being replicated
+
+
+def vrc_pieces(bright: np.ndarray, nucleus: np.ndarray, meas: MeasurementConfig) -> np.ndarray | None:
+    """The VRCs among a nucleus's bright ICP8 (bright: bool, where the smoothed ICP8 is at compartment
+    level; nucleus: bool, the nucleus itself, same shape): a bool mask of them, or None. A replication
+    compartment is a solid bright domain: thin bridges and specks are opened away, holes are filled,
+    and pieces of at least vrc_min_area pixels are compartments when together they cover at least
+    vrc_min_fraction of the nucleus. A nucleus has one to a few (mid stage: they grow and fuse) or one
+    that fills it (late). More than vrc_max_objects pieces with none of them large are scattered
+    puncta, not compartments (early); with a large one among them, the vrc_max_objects largest count."""
     from skimage import morphology
 
     cand = bright & nucleus
@@ -32,43 +39,131 @@ def vrc_piece(bright: np.ndarray, nucleus: np.ndarray, meas: MeasurementConfig) 
     cand = morphology.opening(cand, morphology.disk(1.5))
     cand = ndi.binary_fill_holes(cand) & nucleus
     pieces = measure.label(cand)
-    sizes = np.bincount(pieces.ravel())[1:]
-    kept = sizes[sizes >= meas.vrc_min_area]
-    if not len(kept):
+    sizes = np.bincount(pieces.ravel())
+    sizes[0] = 0
+    kept = [int(k) for k in np.argsort(sizes)[::-1] if sizes[k] >= meas.vrc_min_area]
+    if not kept:
         return None
-    biggest = int(np.argmax(sizes)) + 1
-    a = int(sizes[biggest - 1])
-    area = int(nucleus.sum())
-    if a / max(area, 1) < meas.vrc_min_fraction or a / kept.sum() < meas.vrc_dominance:
+    area = max(int(nucleus.sum()), 1)
+    if len(kept) > meas.vrc_max_objects:
+        if sizes[kept[0]] / area < meas.vrc_min_fraction:
+            return None  # many small bright spots: puncta
+        kept = kept[: meas.vrc_max_objects]
+    if sum(int(sizes[k]) for k in kept) / area < meas.vrc_min_fraction:
         return None
-    return pieces == biggest
+    return np.isin(pieces, kept)
+
+
+def vrc_piece(bright: np.ndarray, nucleus: np.ndarray, meas: MeasurementConfig) -> np.ndarray | None:
+    """(the name up to 5.11: one VRC per nucleus) Now every VRC of the nucleus: vrc_pieces."""
+    return vrc_pieces(bright, nucleus, meas)
 
 
 def find_vrcs(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig) -> np.ndarray:
-    """The VRC mask of a nucleus mask: each nucleus's VRC (vrc_piece) carries the nucleus's label, 0
-    elsewhere. vrc_n: the normalised ICP8 the ICP8+ call is made on. It is smoothed (vrc_sigma) so
-    that a compartment stays bright and puncta fade, then cut at vrc_level (never below the ICP8+
-    pixel threshold)."""
+    """The VRC mask of a nucleus mask: each nucleus's VRCs (vrc_pieces: one to a few per nucleus) carry
+    the nucleus's label, 0 elsewhere. vrc_n: the normalised ICP8 the ICP8+ call is made on. It is
+    smoothed (vrc_sigma) so that a compartment stays bright and puncta fade, then cut at vrc_level
+    (never below the ICP8+ pixel threshold)."""
     out = np.zeros(labels.shape, np.int32)
     sm = filters.gaussian(vrc_n, meas.vrc_sigma, preserve_range=True) if meas.vrc_sigma > 0 else vrc_n
     bright = sm > max(meas.vrc_threshold, meas.vrc_level)
     for r in measure.regionprops(np.asarray(labels).astype(np.int32)):
         sl, m = r.slice, r.image
-        piece = vrc_piece(bright[sl], m, meas)
+        piece = vrc_pieces(bright[sl], m, meas)
         if piece is not None:
             out[sl][piece] = r.label
     return out
 
 
-def vrc_columns(table: pd.DataFrame, vrc_labels: np.ndarray | None) -> pd.DataFrame:
-    """A per-nucleus table with `has_vrc` and `vrc_area` (px) as a VRC mask says: a nucleus has a VRC
-    when the mask holds pixels of its label (a person's drawing decides outright)."""
+def count_puncta(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig) -> dict[int, int]:
+    """ICP8 puncta per nucleus: {label: how many}. A punctum is a small bright spot of ICP8 (a
+    prereplicative site): a local maximum of the band-passed, normalised ICP8 (a difference of
+    Gaussians at puncta_sigma, which keeps spots of about that radius and flattens both noise and
+    broad compartments), at least puncta_contrast above its surroundings, on an ICP8+ pixel
+    (vrc_threshold), inside the nucleus. Counted, not masked."""
+    from skimage.feature import peak_local_max
+
+    labels = np.asarray(labels).astype(np.int32)
+    if not labels.any():
+        return {}
+    v = np.asarray(vrc_n, float)
+    sigma = max(float(meas.puncta_sigma), 0.5)
+    dog = filters.gaussian(v, sigma, preserve_range=True) - filters.gaussian(v, 2.5 * sigma, preserve_range=True)
+    peaks = peak_local_max(dog, min_distance=max(1, int(round(sigma))), threshold_abs=float(meas.puncta_contrast),
+                           labels=labels, exclude_border=False)  # fmt: skip
+    if not len(peaks):
+        return {}
+    ok = v[peaks[:, 0], peaks[:, 1]] > meas.vrc_threshold
+    labs = labels[peaks[ok, 0], peaks[ok, 1]]
+    ids, n = np.unique(labs, return_counts=True)
+    return {int(i): int(k) for i, k in zip(ids, n, strict=True) if i}
+
+
+def stage_of(icp8_pos: bool, has_vrc: bool, largest_fraction: float | None, meas: MeasurementConfig) -> str:
+    """The stage of one nucleus. ICP8 free: no ICP8 call. Early (infected, not yet replicating): ICP8+
+    without a compartment, typically many small puncta. Mid: one to a few compartments. Late: its
+    largest compartment fills at least late_fraction of the nucleus."""
+    if has_vrc:
+        return LATE if largest_fraction is not None and largest_fraction >= meas.late_fraction else MID
+    return EARLY if icp8_pos else FREE
+
+
+def vrc_columns(
+    table: pd.DataFrame, vrc_labels: np.ndarray | None, meas: MeasurementConfig | None = None
+) -> pd.DataFrame:
+    """A per-nucleus table with what a VRC mask says: `has_vrc`, `vrc_area` (px, all its VRCs),
+    `vrc_objects` (how many separate VRCs), `vrc_fraction` (their share of the nucleus's area) and
+    `stage` (stage_of). A nucleus has a VRC when the mask holds pixels of its label (a person's drawing
+    decides outright), and a nucleus with a VRC is ICP8+."""
     if vrc_labels is None or "label" not in table.columns:
         return table
-    areas = np.bincount(np.asarray(vrc_labels).ravel())
+    meas = meas or MeasurementConfig()
+    vrc_labels = np.asarray(vrc_labels).astype(np.int32)
+    areas = np.bincount(vrc_labels.ravel())
     labs = table["label"].astype(int).to_numpy()
     a = np.array([int(areas[i]) if 0 < i < len(areas) else 0 for i in labs], dtype=int)
-    return table.assign(has_vrc=a > 0, vrc_area=a)
+    objects, largest = np.zeros(len(labs), int), np.zeros(len(labs), int)
+    boxes = ndi.find_objects(vrc_labels)
+    for k, lab in enumerate(labs):
+        if a[k] and 0 < lab <= len(boxes) and boxes[lab - 1] is not None:
+            parts = measure.label(vrc_labels[boxes[lab - 1]] == lab)
+            sizes = np.bincount(parts.ravel())[1:]
+            objects[k], largest[k] = len(sizes), int(sizes.max()) if len(sizes) else 0
+    out = table.assign(has_vrc=a > 0, vrc_area=a, vrc_objects=objects)
+    if "area" in out.columns:
+        nuc = out["area"].astype(float).clip(lower=1).to_numpy()
+        out["vrc_fraction"] = np.round(a / nuc, 4)
+        big = largest / nuc
+    else:
+        big = np.full(len(labs), np.nan)
+    pos = out["icp8_pos"].astype(bool).to_numpy() if "icp8_pos" in out.columns else np.zeros(len(labs), bool)
+    if "icp8_pos" in out.columns:
+        out["icp8_pos"] = pos | (a > 0)
+    out["stage"] = [
+        stage_of(bool(p), bool(h), None if np.isnan(b) else float(b), meas)
+        for p, h, b in zip(pos, a > 0, big, strict=True)
+    ]
+    return out
+
+
+def with_stage(table: pd.DataFrame | None, meas: MeasurementConfig | None = None) -> pd.DataFrame | None:
+    """A table made before recap knew stages (5.11.1 and earlier) gets a `stage` from what it has:
+    a VRC is mid (late when its `vrc_area` fills late_fraction of the nucleus), ICP8+ without one early."""
+    if table is None or "stage" in table.columns or "icp8_pos" not in table.columns:
+        return table
+    meas = meas or MeasurementConfig()
+    pos = table["icp8_pos"].astype(bool)
+    has = table["has_vrc"].astype(bool) if "has_vrc" in table.columns else pd.Series(False, index=table.index)
+    frac = (
+        table["vrc_area"].astype(float) / table["area"].astype(float).clip(lower=1)
+        if {"vrc_area", "area"} <= set(table.columns)
+        else pd.Series(np.nan, index=table.index)
+    )
+    stages = [
+        stage_of(bool(p), bool(h), None if np.isnan(f) else float(f), meas)
+        for p, h, f in zip(pos, has, frac, strict=True)
+    ]
+    return table.assign(stage=stages)
 
 
 def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None) -> pd.DataFrame:
@@ -78,11 +173,18 @@ def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=Non
         ring[labels > 0] = 0
         ring_means = {r.label: r.intensity_mean for r in measure.regionprops(ring, neuron)}
 
+    puncta = count_puncta(labels, vrc_n, meas)
     rows = []
     for r in measure.regionprops(labels):
         sl, m = r.slice, r.image
         d, v = dapi[sl][m], vrc[sl][m]
         vrc_frac = float((vrc_n[sl][m] > meas.vrc_threshold).mean())
+        n_puncta = int(puncta.get(r.label, 0))
+        # chromatin pushed to the rim (late replication): DAPI in the outer band over DAPI in the core
+        core = ndi.binary_erosion(m, iterations=max(2, int(round(0.2 * np.sqrt(r.area / np.pi)))))
+        rim_ratio = (
+            float(dapi[sl][m & ~core].mean() / max(float(dapi[sl][core].mean()), 1e-9)) if core.any() else np.nan
+        )
         dloc = filters.gaussian(dapi[sl], 1)
         frag = drop_small(measure.label((dloc > filters.threshold_otsu(dloc[m])) & m), meas.min_fragment_area)
         row = dict(
@@ -94,9 +196,13 @@ def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=Non
             dapi_integrated=float(d.sum()),
             dapi_mean=float(d.mean()),
             icp8_integrated=float(v.sum()),
+            icp8_mean=float(v.mean()),
             icp8_area_fraction=vrc_frac,
+            icp8_puncta=n_puncta,
+            dapi_rim_ratio=rim_ratio,
             n_chromatin_fragments=len(np.unique(frag)) - 1,
-            icp8_pos=vrc_frac >= meas.infected_fraction,
+            # ICP8+ (infected): enough of the nucleus is ICP8-positive, or it holds many puncta
+            icp8_pos=vrc_frac >= meas.infected_fraction or n_puncta >= meas.early_min_puncta,
         )
         if neuron is not None:
             row["neuron_ring_mean"] = float(ring_means.get(r.label, np.nan))

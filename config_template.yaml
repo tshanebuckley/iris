@@ -34,8 +34,13 @@ measurement:
   vrc_sigma: 2.0          # px; ICP8 is smoothed before looking for a VRC: a compartment stays, puncta fade
   vrc_level: 0.6          # smoothed ICP8 (0 to 1) at or above which a pixel is compartment-bright
   vrc_min_area: 20        # px; bright pieces smaller than this are ignored
-  vrc_min_fraction: 0.12  # a VRC: the largest bright piece covers at least this much of the nucleus ...
-  vrc_dominance: 0.5      # ... and is at least this much of all its bright pieces (else: puncta, no VRC)
+  vrc_min_fraction: 0.12  # VRCs: the bright pieces together cover at least this much of the nucleus
+  vrc_dominance: 0.5      # unused since 5.12 (kept so old files load)
+  vrc_max_objects: 4      # VRCs per nucleus at most; more pieces with none of them large are puncta
+  late_fraction: 0.5      # late stage: the largest VRC covers at least this much of the nucleus
+  puncta_sigma: 1.2       # px; about the radius of an ICP8 punctum (a prereplicative site)
+  puncta_contrast: 0.06   # a punctum stands at least this much (normalised ICP8) above its surroundings
+  early_min_puncta: 5     # a nucleus with at least this many puncta is ICP8+ (early stage)
   neuron_ring_px: 6
   min_fragment_area: 10
 

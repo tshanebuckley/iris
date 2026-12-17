@@ -51,7 +51,7 @@ def measure_mask(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig, marks
     df["icp8_pos"] = [m if m is not None else c for m, c in zip(df["icp8_marked"], df["icp8_call"], strict=True)]
     from recap.measure import find_vrcs, vrc_columns
 
-    return vrc_columns(df, find_vrcs(np.asarray(labels).astype(np.int32), vrc_n, cfg.measurement))
+    return vrc_columns(df, find_vrcs(np.asarray(labels).astype(np.int32), vrc_n, cfg.measurement), cfg.measurement)
 
 
 def classes(labels: np.ndarray, table: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -96,7 +96,7 @@ def mask_and_table(
         if table is not None and drawn is not None and Path(drawn).is_file():
             from recap.measure import vrc_columns
 
-            table = vrc_columns(table, tifffile.imread(drawn))  # (the VRCs a person approved decide outright)
+            table = vrc_columns(table, tifffile.imread(drawn), cfg.measurement)  # (the VRCs a person approved decide)
         return (
             labels,
             table,
@@ -116,9 +116,12 @@ def mask_and_table(
                 from recap.measure import vrc_columns
 
                 try:
-                    table = vrc_columns(table, find_vrc_mask(labels, channels, cfg))
+                    table = vrc_columns(table, find_vrc_mask(labels, channels, cfg), cfg.measurement)
                 except (RecapError, ValueError, IndexError):
                     pass
+            from recap.measure import with_stage
+
+            table = with_stage(table, cfg.measurement if cfg is not None else None)
             return labels, table, f"{method} run {r.get('stamp')}", {}
     return None, None, "", {}
 

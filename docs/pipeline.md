@@ -248,6 +248,64 @@ Because the call uses the scaled ICP8, the ICP8 range from step 1 affects it too
 range changes both which nuclei are found and which are called infected. Check both after
 changing it.
 
+A nucleus is also ICP8+ when it holds at least `measurement.early_min_puncta` (default 5) ICP8
+puncta, however small their area, and when it holds a VRC (below).
+
+### Stages of infection
+
+`measure.count_puncta`, `measure.find_vrcs`, `measure.stage_of` · `measurement:`
+
+ICP8 is the virus's single-strand DNA binding protein. Where it sits in the nucleus changes as
+infection goes on, and recap reads the stage of each nucleus from it. Everything is measured
+inside the nucleus mask; only nuclei and VRCs have masks, puncta are counted.
+
+| Stage | What ICP8 looks like | What it means | How recap calls it |
+| --- | --- | --- | --- |
+| **ICP8 free** (ICP8−) | none | no infection seen | not ICP8+ |
+| **Early** (prereplicative) | many small puncta | infected, not yet replicating: the replication proteins assemble, before DNA synthesis | ICP8+ and no VRC |
+| **Mid** (mature VRC) | one to a few large globular compartments | replication has begun: compartments start, grow and fuse | 1 to `vrc_max_objects` (4) VRCs |
+| **Late** (nuclear filling) | one domain that fills the nucleus, DAPI pushed to the rim | DNA synthesis goes on, capsids are packaged | the largest VRC covers at least `late_fraction` (0.5) of the nucleus |
+
+**Active replication** is mid and late together.
+
+- **Puncta** (`icp8_puncta`): local maxima of the scaled ICP8 after a difference of Gaussians
+  (`puncta_sigma`, default 1.2 px, and 2.5 times that), which keeps spots of about that radius and
+  flattens both noise and broad compartments. A maximum counts when it stands at least
+  `puncta_contrast` (0.06) above its surroundings and lies on an ICP8+ pixel.
+- **VRCs** (`has_vrc`, `vrc_objects`, `vrc_area`, `vrc_fraction`): the scaled ICP8 is smoothed
+  (`vrc_sigma`) and cut at `vrc_level`; thin bridges and specks are opened away and holes filled.
+  Pieces of at least `vrc_min_area` px that together cover at least `vrc_min_fraction` of the
+  nucleus are its VRCs. More than `vrc_max_objects` pieces with none of them large are puncta, not
+  compartments. A person can draw and delete VRCs in step 4; a drawn VRC decides.
+- **Per nucleus** the table also has the ICP8 intensity (`icp8_mean`, `icp8_integrated`) and
+  `dapi_rim_ratio` (DAPI in the outer band over DAPI in the core), which rises when chromatin is
+  pushed to the edge. It is reported, not used for the call.
+- **Per image**: nuclei in each stage, active replication (count and %), the median number of
+  puncta in an early nucleus and the mean number of VRCs in a mid nucleus.
+
+The defaults were set on one lab image and have not been checked against a person's staging:
+look at step 4 before relying on the split between early, mid and late. The stage settings are
+not part of a result's fingerprint, so changing them does not mark results out of date; run the
+image again to apply them.
+
+Where the stages come from. ICP8 first forms many punctate prereplicative sites and then
+replication compartments
+([Burkham 1998](https://doi.org/10.1128/jvi.72.12.10100-10107.1998) (not read in full);
+[Lukonis 1997](https://doi.org/10.1128/jvi.71.6.4771-4781.1997) (not read in full)).
+Compartments form small and merge into larger ones
+([Taylor 2003](https://doi.org/10.1016/s0042-6822%2803%2900107-7) (not read in full)), and nuclei have
+been scored by ICP8 pattern as diffuse, small compartments or large compartments, with viral DNA
+synthesis in both kinds of compartment
+([McNamee 2000](https://doi.org/10.1128/jvi.74.21.10122-10131.2000)). Compartments have been
+segmented by thresholding the viral channel inside thresholded nuclei and counted per nucleus, a
+few per nucleus at 6 hours after infection
+([Tomer 2019](https://doi.org/10.1096/fj.201900032R)). Late compartments fill the nucleus and
+press host chromatin to its edge
+([Simpson-Holley 2004](https://doi.org/10.1128/jvi.78.11.5591-5600.2004) (not read in full)).
+None of these papers gives the numeric cut-offs recap uses; those are recap's own. McNamee 2000
+and Tomer 2019 were read through an automatic account of their full text, so check an exact
+number against the paper before reusing it.
+
 ## 7. Quality checks
 
 `qc.image_qc`, `qc.batch_qc` · `qc:`

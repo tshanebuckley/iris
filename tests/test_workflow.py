@@ -180,3 +180,42 @@ def test_vrcs_one_per_nucleus_found_saved_and_drawn(synth_dir):
     vals = {s["key"]: s["values"] for s in st["sources"]}
     assert vals["corrected"]["vrc"] == len(labs) - 1 and vals["automatic"]["vrc"] == int(ctx.table.has_vrc.sum())
     assert vals["corrected"]["pct_vrc"] == round(100 * (len(labs) - 1) / len(labs), 2)
+
+
+def test_stages_of_a_nucleus_from_puncta_and_vrcs():
+    """ICP8 free; early = ICP8+ without a VRC (puncta, counted); mid = one to a few VRCs; late = a VRC
+    that fills the nucleus. Mid and late are active replication."""
+    from recap import stats
+    from recap.config import MeasurementConfig
+    from recap.measure import EARLY, FREE, LATE, MID, find_vrcs, measure_nuclei, vrc_columns, with_stage
+
+    meas = MeasurementConfig()
+    labels = np.zeros((40, 160), np.int32)
+    for k in range(4):
+        labels[4:36, 4 + 40 * k : 36 + 40 * k] = k + 1  # four nuclei of 32 x 32
+    icp8 = np.zeros(labels.shape, np.float32)
+    yy, xx = np.mgrid[: labels.shape[0], : labels.shape[1]]
+    for y in (9, 16, 23, 30):  # nucleus 2: twelve small puncta
+        for x in (51, 60, 69):
+            icp8 += np.exp(-((yy - y) ** 2 + (xx - x) ** 2) / (2 * 1.2**2)).astype(np.float32)
+    icp8[8:18, 88:98] = icp8[22:32, 100:110] = 1.0  # nucleus 3: two compartments
+    icp8[6:34, 126:154] = 1.0  # nucleus 4: filled
+    dapi = np.where(labels > 0, 0.5, 0.0).astype(np.float32)
+    t = measure_nuclei(labels, dapi, icp8 * 1000, icp8, meas)
+    assert t.icp8_puncta.tolist()[:2] == [0, 12] and t.icp8_pos.tolist() == [False, True, True, True]
+    assert t.icp8_mean.iloc[0] < 1e-6 and t.icp8_mean.iloc[3] > t.icp8_mean.iloc[2] > t.icp8_mean.iloc[1] > 0
+    t = vrc_columns(t, find_vrcs(labels, icp8, meas), meas)
+    assert t.stage.tolist() == [FREE, EARLY, MID, LATE]
+    assert t.vrc_objects.tolist() == [0, 0, 2, 1] and t.has_vrc.tolist() == [False, False, True, True]
+    assert t.vrc_fraction.iloc[3] > meas.late_fraction > t.vrc_fraction.iloc[2] > 0
+    s = stats.of_table(t)
+    assert (s["stage_free"], s["stage_early"], s["stage_mid"], s["stage_late"], s["active"]) == (1, 1, 1, 1, 2)
+    assert s["pct_active"] == 50.0 and s["puncta_early_median"] == 12 and s["vrc_mid_mean"] == 2
+    assert s["icp8_mean_median"] > 0
+    # a person's VRC decides: drawn into the ICP8 free nucleus, it is ICP8+ and mid
+    drawn = np.zeros_like(labels)
+    drawn[10:20, 10:20] = 1
+    assert vrc_columns(t.drop(columns="stage"), drawn, meas).stage.tolist()[0] == MID
+    # a table from before 5.12 gets its stage from the columns it has
+    old = t[["label", "area", "icp8_pos", "has_vrc", "vrc_area"]]
+    assert with_stage(old).stage.tolist() == [FREE, EARLY, MID, LATE]

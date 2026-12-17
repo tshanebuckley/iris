@@ -46,7 +46,28 @@ NUCLEI: dict[str, Col] = {
         "measurement.vrc_sigma, at or above measurement.vrc_level) that covers at least "
         "measurement.vrc_min_fraction of the nucleus; or a person drew one. Scattered puncta are ICP8+ without a VRC.",
     ),
-    "vrc_area": Col("VRC area", "Area of the nucleus's VRC (0: none).", "px2"),
+    "vrc_area": Col("VRC area", "Area of the nucleus's VRCs together (0: none).", "px2"),
+    "vrc_objects": Col("VRCs", "How many separate VRCs the nucleus holds (mid stage: about 1 to 4).", "count"),
+    "vrc_fraction": Col("VRC share of nucleus", "The VRCs' area as a share of the nucleus's area.", "fraction"),
+    "icp8_puncta": Col(
+        "ICP8 puncta",
+        "Small bright ICP8 spots in the nucleus (prereplicative sites): local maxima of band-passed ICP8 "
+        "(measurement.puncta_sigma), measurement.puncta_contrast or more above their surroundings. Counted only.",
+        "count",
+    ),
+    "icp8_mean": Col("ICP8 intensity", "Mean raw ICP8 over the nucleus's pixels.", "intensity"),
+    "dapi_rim_ratio": Col(
+        "DAPI rim / core",
+        "Mean DAPI in the nucleus's outer band over mean DAPI in its core: above 1 when chromatin is pushed to "
+        "the edge, as late replication compartments do.",
+        "ratio",
+    ),
+    "stage": Col(
+        "stage",
+        "ICP8 free (ICP8-, no infection seen); early (ICP8+ without a VRC: infected, not yet replicating, "
+        "typically many puncta); mid (one to a few VRCs); late (a VRC filling at least measurement.late_fraction "
+        "of the nucleus). Mid and late are active replication.",
+    ),
     "neuron_ring_mean": Col(
         "marker ring mean",
         "Mean of the marker channel in a ring measurement.neuron_ring_px "
@@ -93,6 +114,15 @@ SUMMARY: dict[str, Col] = {
     "pct_icp8_pos": Col("% ICP8+", "ICP8+ nuclei as a percentage of all nuclei.", "%"),
     "n_vrc": Col("VRC+ nuclei", "Nuclei that hold a VRC (a replication compartment).", "count"),
     "pct_vrc": Col("% VRC+", "Nuclei with a VRC as a percentage of all nuclei.", "%"),
+    "n_stage_free": Col("ICP8 free", "Nuclei without ICP8 (ICP8-).", "count"),
+    "n_stage_early": Col("early", "ICP8+ nuclei without a VRC: infected, not yet replicating.", "count"),
+    "n_stage_mid": Col("mid", "Nuclei with one to a few VRCs.", "count"),
+    "n_stage_late": Col("late", "Nuclei whose VRC fills most of the nucleus.", "count"),
+    "n_active": Col("active replication", "Mid and late nuclei together.", "count"),
+    "pct_active": Col("% active replication", "Mid and late nuclei as a percentage of all nuclei.", "%"),
+    "puncta_early_median": Col("puncta per early nucleus", "Median ICP8 puncta in an early nucleus.", "count"),
+    "vrc_mid_mean": Col("VRCs per mid nucleus", "Mean number of VRCs in a mid nucleus.", "count"),
+    "icp8_mean_median": Col("ICP8 intensity per nucleus", "Median over nuclei of mean raw ICP8.", "intensity"),
     "n_nuclei_low": Col("nuclei, low", "The lowest nuclei count " + _RANGE, "count"),
     "n_nuclei_high": Col("nuclei, high", "The highest nuclei count " + _RANGE, "count"),
     "n_icp8_pos_low": Col("ICP8+, low", "The lowest ICP8+ count " + _RANGE, "count"),

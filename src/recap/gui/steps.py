@@ -15,7 +15,21 @@ from qtpy.QtWidgets import QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxL
 from recap.errors import RecapError
 from recap.gui import common as C
 
-COUNTS = ("nuclei", "icp8_pos", "icp8_neg", "pct_icp8_pos", "vrc", "pct_vrc", "pct_vrc_of_icp8")  # how many
+COUNTS = (  # how many
+    "nuclei",
+    "icp8_pos",
+    "icp8_neg",
+    "pct_icp8_pos",
+    "stage_free",
+    "stage_early",
+    "stage_mid",
+    "stage_late",
+    "active",
+    "pct_active",
+    "vrc",
+    "pct_vrc",
+    "pct_vrc_of_icp8",
+)
 # (every other measure of recap.stats is a measurement: an area or a share of an area)
 
 

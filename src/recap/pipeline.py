@@ -46,6 +46,25 @@ def save_qc(path: Path, dapi_n, vrc_n, labels, df, excluded_labels=None) -> None
     io.imsave(path, (rgb * 255).astype(np.uint8), check_contrast=False)
 
 
+def stage_counts(table) -> dict:
+    """The stage columns of a summary row: n_stage_free/early/mid/late, n_active, pct_active, and the
+    typical counts inside a nucleus (measure.stage_of)."""
+    from recap.stats import of_stages
+
+    v = of_stages(table) if table is not None and len(table) else {}
+    return {
+        "n_stage_free": v.get("stage_free"),
+        "n_stage_early": v.get("stage_early"),
+        "n_stage_mid": v.get("stage_mid"),
+        "n_stage_late": v.get("stage_late"),
+        "n_active": v.get("active"),
+        "pct_active": v.get("pct_active"),
+        "puncta_early_median": v.get("puncta_early_median"),
+        "vrc_mid_mean": v.get("vrc_mid_mean"),
+        "icp8_mean_median": v.get("icp8_mean_median"),
+    }
+
+
 @dataclass
 class Result:
     labels: np.ndarray
@@ -133,8 +152,8 @@ def measure_and_filter(
 
     vrc_lab = find_vrcs(kept_lab, vrc_n, cfg.measurement)
     if excl is not None and len(excl) and excl_lab is not None:  # (the excluded table has the same columns)
-        excl = vrc_columns(excl, find_vrcs(excl_lab, vrc_n, cfg.measurement))
-    res = Result(kept_lab, vrc_columns(kept, vrc_lab), dapi_n, vrc_n, n_small, excl_lab, excl, counts)
+        excl = vrc_columns(excl, find_vrcs(excl_lab, vrc_n, cfg.measurement), cfg.measurement)
+    res = Result(kept_lab, vrc_columns(kept, vrc_lab, cfg.measurement), dapi_n, vrc_n, n_small, excl_lab, excl, counts)
     res.vrc_labels = vrc_lab
     return res
 
@@ -151,6 +170,15 @@ SUMMARY_COLUMNS = (
         "pct_icp8_pos",
         "n_vrc",
         "pct_vrc",
+        "n_stage_free",
+        "n_stage_early",
+        "n_stage_mid",
+        "n_stage_late",
+        "n_active",
+        "pct_active",
+        "puncta_early_median",
+        "vrc_mid_mean",
+        "icp8_mean_median",
         "n_nuclei_low",
         "n_nuclei_high",
         "n_icp8_pos_low",
@@ -395,6 +423,7 @@ def run_batch(
                 "pct_icp8_pos": pct(n_inf, len(table)),
                 "n_vrc": int(table.has_vrc.sum()) if "has_vrc" in table.columns and len(table) else None,
                 "pct_vrc": pct(int(table.has_vrc.sum()), len(table)) if "has_vrc" in table.columns else None,
+                **stage_counts(table),
                 "n_small_bodies": res.n_small_bodies,
                 "n_fragment_merges": len(res.merges),
                 "n_filtered": n_excl,

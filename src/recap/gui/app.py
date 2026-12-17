@@ -27,6 +27,11 @@ NO_OPENGL = (
 )
 
 
+# Masks lie over the stains and over each other without hiding them: napari's default blending for
+# labels tests depth, and all layers of a flat image have the same depth (gui.window.over_the_image).
+OVER = {"blending": "translucent_no_depth"}
+
+
 def add_layers(viewer, view: ImageView) -> None:
     """Channels as additive colour layers; the excluded nuclei (hidden); the VRC mask and the nucleus mask."""
     from recap.gui.channelview import EXCLUDED, colour_by_class, one_colour
@@ -36,15 +41,17 @@ def add_layers(viewer, view: ImageView) -> None:
         limits = (lo, hi) if hi > lo else (float(data.min()), float(data.max()) or 1.0)
         viewer.add_image(data, name=name, colormap=colormap, blending="additive", contrast_limits=limits)
     if view.excluded is not None:
-        one_colour(viewer.add_labels(view.excluded, name="excluded nuclei", opacity=0.5, visible=False), EXCLUDED)
+        one_colour(
+            viewer.add_labels(view.excluded, name="excluded nuclei", opacity=0.5, visible=False, **OVER), EXCLUDED
+        )
     if view.labels is not None:
         if view.vrc is not None and view.vrc.shape == view.labels.shape:
             from recap.gui.channelview import one_colour
 
-            # each nucleus's VRC, filled, under the outlines (Show: nuclei and VRC, each on or off)
-            one_colour(viewer.add_labels(view.vrc, name="VRC", opacity=0.45), "orange")
+            # the VRCs, filled, under the nucleus outlines (each mask: on or off, filled or outlined)
+            one_colour(viewer.add_labels(view.vrc, name="VRC", opacity=0.45, **OVER), "orange")
         name = "nuclei (edited)" if view.edited else "nuclei (program)"
-        layer = viewer.add_labels(view.labels, name=name, opacity=0.5)
+        layer = viewer.add_labels(view.labels, name=name, opacity=0.5, **OVER)
         layer.contour = 2  # outlines, so the nuclei underneath stay visible
         if view.icp8_pos is not None:
             colour_by_class(layer, view.icp8_pos, view.icp8_neg)  # ICP8+ magenta, ICP8- cyan

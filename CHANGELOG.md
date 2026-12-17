@@ -1,5 +1,35 @@
 # Changelog
 
+## 5.12.0 — 2026-12-17
+Stages of infection, and the masks and tools of step 4 put right.
+
+- **Stages.** Each nucleus now has a `stage`: **ICP8 free** (ICP8−), **early** (ICP8+ without a
+  VRC: infected, not yet replicating; many small puncta), **mid** (one to a few VRCs) and **late**
+  (a VRC that fills the nucleus). Mid and late together are **active replication**. Only nuclei and
+  VRCs have masks; puncta are counted. New columns per nucleus: `stage`, `icp8_puncta`,
+  `vrc_objects`, `vrc_fraction`, `icp8_mean` (ICP8 intensity), `dapi_rim_ratio`; per image: nuclei
+  in each stage, active replication (count and %), puncta per early nucleus, VRCs per mid nucleus,
+  ICP8 intensity per nucleus. Step 5 shows them. How they are found, the settings and the
+  literature: [docs/pipeline.md](docs/pipeline.md#stages-of-infection).
+- **Changed: a nucleus can hold several VRCs** (up to `measurement.vrc_max_objects`, default 4);
+  before, only its largest. A nucleus with a VRC, or with at least `measurement.early_min_puncta`
+  puncta, is ICP8+. Counts of ICP8+ and VRC+ nuclei can therefore differ slightly from 5.11 once
+  an image is run again; results already made are not marked out of date.
+  `measurement.vrc_dominance` is no longer used (old files still load).
+- **Fixed: masks hid what was under them.** With both masks shown, only the lower one appeared, and
+  the line being drawn was hidden too. Masks, marks and the drawing line are now drawn over the
+  stains and each other in order.
+- **Fixed: the lasso was invisible after the first one.** The line being drawn shows again every
+  time, closed as a lasso, at the same width on screen at any zoom.
+- **Merge and Split by lasso.** Merge: drag around the pieces of one nucleus; the space between
+  them inside the line is filled (no more thin bridges). Two clicks still work and now fill the
+  seam. Split: drag around the part to cut off; nothing is lost at the cut. VRCs go with their
+  piece.
+- **View bar.** Each stain has its own brightness (View menu) besides its on/off box; each mask has
+  an **outline / filled** button besides its on/off box.
+- **Arrow keys move the image**, also when pan and zoom are locked. View > Arrow keys sets the
+  step (small, medium, large); Shift + arrow moves three times as far.
+
 ## 5.11.1 — 2026-12-17
 Two faults found on the first day of 5.11.0, both on an installed recap on Windows.
 
