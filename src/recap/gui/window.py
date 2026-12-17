@@ -81,6 +81,7 @@ STYLE = """
 QPushButton#primary { background: #3d6fd6; color: white; font-weight: bold; padding: 4px 18px; border-radius: 4px; }
 QPushButton#primary:hover { background: #4f80e6; }
 QPushButton#primary:disabled { background: #3a3f4b; color: #7d828c; }
+QTabBar::tab { padding: 5px 9px; min-width: 0px; }
 QTabBar::tab:disabled { color: #5d626c; }
 QLabel#status { color: #9aa0aa; }
 """
@@ -644,6 +645,10 @@ class RecapWindow(QMainWindow):
         split.splitterMoved.connect(lambda *_: setattr(self, "_split_by_hand", True))
         self.setCentralWidget(split)
         self.setStyleSheet(STYLE)
+        # the five step tabs must fit the side panel (a system's own tab style can be much wider than
+        # the text: Windows; the style above makes them the same everywhere)
+        tabs = self.tabs.tabBar().sizeHint().width() + 24
+        self._side_width = min(max(self._side_width, tabs), 640)
         for k in range(len(TABS)):
             QShortcut(QKeySequence(f"Ctrl+{k + 1}"), self, activated=lambda k=k: self.show_tab(TABS[k]))
         QShortcut(QKeySequence.StandardKey.Undo, self, activated=self.undo)

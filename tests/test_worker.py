@@ -117,9 +117,11 @@ def test_window_fits_a_small_screen_whatever_the_text_size():
     try:
         win = RecapWindow()
         assert win.minimumSizeHint().width() < 912
-        assert 460 <= win._side_width <= 600 and win.tabs.tabBar().sizeHint().width() < 600  # (five short tabs)
+        assert 460 <= win._side_width <= 640
     finally:
         app.setFont(normal)
+    win = RecapWindow()  # at the usual text size the five step tabs fit the side panel, on every system
+    assert win.tabs.tabBar().sizeHint().width() <= win._side_width <= 640
 
 
 @pytest.mark.skipif(not os.environ.get("RECAP_SLOW_TESTS"), reason="slow; run with RECAP_SLOW_TESTS=1")

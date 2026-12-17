@@ -141,6 +141,7 @@ def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_cha
     app, ws, tmp_path, monkeypatch
 ):
     import json
+    import shutil
     import sys
     import zipfile
     from pathlib import Path
@@ -192,6 +193,7 @@ def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_cha
     assert "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
     assert not launch.is_added("claude-desktop")
     # OpenCode: one button writes its settings; Open starts it in a terminal in the workspace's folder
+    real_which = shutil.which
     monkeypatch.setattr("shutil.which", lambda name, *a, **k: None)
     a.app.setCurrentIndex(a.app.findData("opencode"))
     assert launch.chosen() == "opencode" and changed and a.connect_btn.text() == "Add recap to OpenCode"
@@ -220,7 +222,8 @@ def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_cha
     assert "not installed" in o.status.text()
     o.provider.setCurrentIndex(o.provider.findData("claude"))
     assert config.load().provider == "claude" and o.sign_btn.text() == "Sign in..."
-    # the servers of recap's own chat
+    # the servers of recap's own chat (programs are found for real again: the fake one is started)
+    monkeypatch.setattr("shutil.which", real_which)
     changed.clear()
     t = d.tools
     assert t.table.rowCount() == 0 and "None yet" in t.note.text()
