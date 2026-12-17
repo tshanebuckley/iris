@@ -381,3 +381,27 @@ def test_cellpose_uses_the_graphics_card_and_falls_back_to_the_processor(monkeyp
     assert segment.cellpose_device() == (False, "the processor (this PyTorch is for processors only)")
     torch.backends.mps.is_available = lambda: True
     assert segment.cellpose_device() == (True, "the graphics card (Apple GPU)")
+
+
+def test_a_folder_named_cellpose_is_not_cellpose(tmp_path, monkeypatch):
+    """An installed recap keeps the Cellpose add-on in <install>/cellpose. Started in the install
+    folder, Python offers that folder as an empty package; recap must not take it for Cellpose (it
+    did, and ran Cellpose in its own Python: 'cannot import name models from cellpose')."""
+    import sys
+
+    from recap import stardist_worker as sw
+
+    (tmp_path / "cellpose" / "env").mkdir(parents=True)  # the add-on's folder: no package in it
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "cellpose", raising=False)
+    import importlib
+
+    importlib.invalidate_caches()
+    assert importlib.util.find_spec("cellpose") is not None  # (what misled recap)
+    assert not sw.has_cellpose()
+    monkeypatch.delenv("RECAP_CELLPOSE_PYTHON", raising=False)
+    monkeypatch.setattr(sw.sys, "prefix", str(tmp_path / "nowhere" / "env"))
+    assert sw.cellpose_python() is None  # (not this Python)
+    (tmp_path / "cellpose" / "__init__.py").write_text("", encoding="utf-8")  # a real package of that name
+    importlib.invalidate_caches()
+    assert sw.has_cellpose() and sw.cellpose_python() == sys.executable

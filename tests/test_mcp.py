@@ -281,6 +281,9 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     assert "run_images" in full and "workspace_overview" in full
     looking = tools("", "true")
     assert "run_images" not in looking and "open_workspace" in looking
+    # Claude Desktop passes a setting nobody filled in as the placeholder itself: no workspace, not a folder
+    unfilled = tools("${user_config.workspace}", "${user_config.read_only}")
+    assert "run_images" in unfilled and "open_workspace" in unfilled
     # nothing opens the file: said, with what to do, and the settings-file way named
     monkeypatch.setattr(mcp_server, "open_file", lambda path: False)
     res = run_cli("mcp", "--connect", "claude-desktop")

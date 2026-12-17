@@ -67,12 +67,25 @@ class WorkerError(RuntimeError):
     """The helper process stopped, or the work it was given failed."""
 
 
+def has_cellpose() -> bool:
+    """Whether this Python has the Cellpose package. A folder that is merely named `cellpose` on
+    Python's path does not count: an installed recap keeps its Cellpose add-on in <install>/cellpose,
+    which Python offers as an (empty) package when recap is started in the install folder. recap took
+    that for Cellpose itself, ran Cellpose in its own Python and failed with "cannot import name
+    'models' from 'cellpose' (unknown location)" (5.8 to 5.11.0)."""
+    import importlib.util
+
+    try:
+        spec = importlib.util.find_spec("cellpose")
+    except (ImportError, ValueError):
+        return False
+    return spec is not None and bool(spec.origin) and spec.origin != "namespace"
+
+
 def cellpose_python() -> str | None:
     """A Python with Cellpose: this one, $RECAP_CELLPOSE_PYTHON, or the `cellpose` pixi environment
     next to this one; None if there is none."""
-    import importlib.util
-
-    if importlib.util.find_spec("cellpose") is not None:
+    if has_cellpose():
         return sys.executable
     given = os.environ.get("RECAP_CELLPOSE_PYTHON")
     if given:
@@ -302,11 +315,9 @@ def cellpose_worker() -> Worker | None:
     """Cellpose's helper process: in the app always; elsewhere only when this Python has no Cellpose
     (then the `cellpose` environment's). None: run Cellpose here."""
     global _CELLPOSE
-    import importlib.util
-
     if _CELLPOSE is not None:
         return _CELLPOSE
-    here = importlib.util.find_spec("cellpose") is not None
+    here = has_cellpose()
     if here and _WORKER is None:
         return None
     python = cellpose_python()

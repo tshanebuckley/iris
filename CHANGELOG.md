@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.11.1 — 2026-12-17
+Two faults found on the first day of 5.11.0, both on an installed recap on Windows.
+
+- **Fixed: Cellpose never ran in an installed recap with the Cellpose add-on** ("cannot import name
+  'models' from 'cellpose' (unknown location)"; before 5.11 it simply seemed not to load). The add-on
+  lives in the install folder's `cellpose` folder, and Python offers a folder of that name as an
+  empty package. recap took that for Cellpose itself and ran Cellpose in its own Python, which has
+  neither Cellpose nor PyTorch, instead of the add-on's. recap now asks for the real package
+  (`stardist_worker.has_cellpose`). In a checkout with pixi it always worked.
+- **Fixed: Claude Desktop could not start recap when the extension's Workspace setting was empty.**
+  Claude Desktop passes an empty setting as the text `${user_config.workspace}`, which recap took
+  for a folder name and stopped. recap now reads it as "no workspace named" and works on the
+  workspace open in recap's app, as intended. The extension already installed keeps working: only
+  recap needed the fix.
+
 ## 5.11.0 — 2026-12-17
 The app, rebuilt around one image at a time: far less on screen, one button per step, steps that
 lock until the one before is submitted.

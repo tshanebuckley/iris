@@ -1339,7 +1339,10 @@ def mcp_cmd(
 
     from recap import mcp_server
 
-    root = Path(workspace) if workspace and workspace.strip() else None  # ("": an extension's empty setting)
+    # no workspace: nothing given, "" or a placeholder nobody filled in (Claude Desktop passes an
+    # extension's empty setting as the text ${user_config.workspace})
+    named = bool(workspace and workspace.strip() and "${" not in workspace)
+    root = Path(workspace) if named else None
     if os.environ.get(mcp_server.READ_ONLY_ENV, "").strip().lower() in ("1", "true", "yes", "on"):
         read_only = True
     if root is not None and not (root / "recap.yaml").is_file():
