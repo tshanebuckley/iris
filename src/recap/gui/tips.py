@@ -58,6 +58,7 @@ BUTTONS = {
     "Train new version": "Train a new version of the model on the corrected masks; the model in use stays until "
     "you choose the new one",  # fmt: skip
     # AI setup
+    "Ask the assistant": "Ask your AI assistant to make this image's masks step by step; you accept each step",
     "Stop the agent": "The AI agent stops working on this image; it is yours again, with its masks as a draft",
     "Take over": "Stop the AI agent and go on with the image yourself",
     "Send back...": "Tell the AI agent what to fix in the step it submitted",

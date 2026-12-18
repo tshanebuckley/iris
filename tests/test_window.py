@@ -906,3 +906,52 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
         tools.set_icp8_threshold(c, "img1.tif", 0.2)
     bar.dismiss()
     assert bar.isHidden() and agentwork.state(ws, sha) is None
+
+
+def test_ask_the_assistant_from_an_image(win, monkeypatch):
+    """Masks > Ask the assistant: the request for this image is recorded for the agent (it sees it in
+    workspace_overview), copied for pasting, and the chosen assistant opens. recap does not type into
+    another app. Once an agent starts on the image the request is done with."""
+    from types import SimpleNamespace
+
+    from qtpy.QtWidgets import QApplication
+
+    from recap import agentwork
+    from recap.ai import launch, tools
+    from recap.gui import common
+
+    w = win
+    ws = common.STATE.workspace
+    sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
+    w.images.open_image(sha)
+    c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+    assert w.masks_step.ask_btn.text() == "Ask the assistant" and agentwork.request(ws) is None
+    assert tools.workspace_overview(c)["request_from_the_person"] is None
+    shown = []
+    monkeypatch.setattr(
+        w, "show_connect", lambda: shown.append(1) or SimpleNamespace(apps=SimpleNamespace(refresh=shown.append))
+    )
+    w.ask_assistant()  # (recap is not added to the assistant yet: AI setup first)
+    assert shown[0] == 1 and "Add recap to Claude first" in shown[1] and agentwork.request(ws) is None
+    launch.mark_added("claude-desktop")
+    started = []
+    monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["claude-app"])
+    w.ask_assistant(starter=lambda argv, cwd: started.append(argv))
+    req = tools.workspace_overview(c)["request_from_the_person"]
+    assert req["image"] == "img1.tif" and "start_mask_work" in req["prompt"] and "Nuclei, ICP8+, VRC" in req["prompt"]
+    assert QApplication.clipboard().text() == req["prompt"] and started == [["claude-app"]]
+    assert "Your request is copied" in w.msg.text() and "go" in w.msg.text() and '"' not in req["prompt"]
+    # Claude Code takes the request as it starts (nothing to paste)
+    launch.choose("claude-code")
+    launch.mark_added("claude-code")
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: f"/usr/bin/{name}")
+    monkeypatch.setattr(launch, "terminal_command", lambda program, folder: ["term", program])
+    started.clear()
+    w.ask_assistant(starter=lambda argv, cwd: started.append(argv))
+    assert started[0][1].startswith('claude "Use recap to make the masks of the image img1.tif')
+    # taken up: forgotten; and no second request while an agent is on the image
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    assert agentwork.request(ws) is None
+    w.agent.tick()
+    w.ask_assistant()
+    assert "already" in w.msg.text() and agentwork.request(ws) is None

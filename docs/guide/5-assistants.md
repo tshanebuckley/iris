@@ -137,7 +137,9 @@ Use one way only: the plugin, or one of these.
 *As a lab member, I let an assistant work through an image's settings and masks, and I decide at
 each step whether its result stands.*
 
-Ask the assistant, for example: *"Make the masks of img3.tif in recap, step by step."* It then works
+Press **Ask the assistant** on the image's Masks tab: recap copies the request and opens your
+assistant; paste it there (or type *go*). Or ask in your own words, for example: *"Make the masks
+of img3.tif in recap, step by step."* It then works
 through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B ICP8+**, **C VRC**,
 **D marker**.
 

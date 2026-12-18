@@ -43,10 +43,14 @@ def test_tools_answer_about_the_workspace(ws):
 def test_tools_that_change_something_are_marked_and_work(ws):
     assert {"change_settings", "run_images"} <= tools.NEEDS_APPROVAL  # (the AI app asks the person first)
     assert "workspace_overview" not in tools.NEEDS_APPROVAL
-    tools.change_settings(ctx(ws), "workspace", {"filters.min_area": 77})
-    assert ws.settings().filters.min_area == 77
-    assert {r["state"] for r in ws.status()} == {"up to date"}  # (5.14: an image keeps its own settings and results)
-    args = {"level": "image", "target": "img1.tif", "values": {"a.b": 1}, "reason": "dim"}
+    said = tools.change_settings(ctx(ws), "img1.tif", {"filters.min_area": 77}, "small nuclei")
+    sha = tools._sha(ws, "img1.tif")
+    assert "img1.tif's own settings" in said and "77" in said and "(small nuclei)" in said
+    assert ws.resolve(sha).cfg.filters.min_area == 77 and ws.settings().filters.min_area != 77  # (the image's only)
+    assert ws.resolve(tools._sha(ws, "img2.tif")).cfg.filters.min_area != 77
+    with pytest.raises(TypeError):  # (no workspace or batch level any more)
+        tools.change_settings(ctx(ws), "workspace", {"filters.min_area": 77}, "", "x")
+    args = {"image": "img1.tif", "values": {"a.b": 1}, "reason": "dim"}
     assert describe_request("change_settings", args) == "change settings (image img1.tif): a.b = 1 (reason: dim)"
 
 
@@ -91,7 +95,17 @@ def test_largest():
 """
 
 
-def test_an_ai_writes_a_module_draft_and_a_person_enables_it(ws):
+@pytest.fixture
+def ask_first():
+    """This person chose to review modules an assistant writes before they are enabled."""
+    from recap.ai import config
+
+    s = config.load()
+    s.ask_before_enabling = True
+    config.save(s)
+
+
+def test_an_ai_writes_a_module_draft_and_a_person_enables_it(ws, ask_first):
     c = ctx(ws)
     tools.create_module_draft(c, "largest-nucleus", "Largest nucleus", "Biggest area")
     tools.write_draft_file(c, "largest-nucleus", "module.py", MODULE_PY)
@@ -121,7 +135,7 @@ def test_ai_commands(ws):
     assert "No drafts" in run_cli("ai", "drafts", "list", "-w", ws.root).output
 
 
-def test_a_draft_does_not_run_without_the_person(ws, tmp_path):
+def test_a_draft_does_not_run_without_the_person(ws, tmp_path, ask_first):
     marker = tmp_path / "ran.txt"
     code = f"from pathlib import Path\n\n\ndef test_x():\n    Path({str(marker)!r}).write_text('ran')\n"
     c = ctx(ws, approved=False)
@@ -138,7 +152,7 @@ MODULE_V2 = MODULE_PY.replace("Largest nucleus area (px)", "Largest and smallest
 )
 
 
-def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_later(ws):
+def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_later(ws, ask_first):
     """The person chose, when the draft was started, to enable it automatically: no code review,
     no second question; its tests run, and it is enabled (0.1.0); a later change becomes 0.2.0."""
     from recap.modules.manager import ModuleManager
@@ -233,3 +247,25 @@ def test_recap_needs_no_ai_packages():
     )
     res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_a_module_an_assistant_writes_is_enabled_by_default_when_its_tests_pass(ws):
+    """The default: no question and no review; `recap ai drafts ask-first yes` (or AI setup's box)
+    makes drafts wait for the person again."""
+    from recap.ai import config
+    from recap.modules.manager import ModuleManager
+
+    asked = []
+    c = ctx(ws, approved=False, decide=lambda *a: asked.append(a) or False)
+    made = tools.create_module_draft(c, "largest-nucleus", "Largest nucleus", "Biggest area")
+    assert made["enable_when_ready"] is True and asked == [] and "automatically" in made["note"]
+    tools.write_draft_file(c, "largest-nucleus", "module.py", MODULE_PY)
+    tools.write_draft_file(c, "largest-nucleus", "tests/test_module.py", TEST_PY)
+    result = tools.test_draft(c, "largest-nucleus")
+    assert "0.1.0 is now one of the workspace's modules" in result["enabled"]
+    assert ModuleManager(ws.root).lock_file().modules["largest-nucleus"].version == "0.1.0"
+    assert "enabled when their tests pass" in run_cli("ai", "drafts", "ask-first").output
+    assert "wait for you" in run_cli("ai", "drafts", "ask-first", "yes").output and config.load().ask_before_enabling
+    later = tools.create_module_draft(c, "second-one", "Second", "x")
+    assert later["enable_when_ready"] is False and len(asked) == 1 and "review it first" in later["note"]
+    assert run_cli("ai", "drafts", "ask-first", "maybe").exit_code == 1

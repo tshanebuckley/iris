@@ -91,6 +91,8 @@ def all_states(ws) -> dict[str, dict]:
     out = {}
     folder = Path(ws.root) / DATA_DIR / FOLDER
     for f in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        if f.name == REQUEST:
+            continue
         d = state(ws, f.stem)
         if d and d["status"] in ACTIVE:
             out[f.stem] = d
@@ -110,6 +112,55 @@ def _name(ws, sha: str) -> str:
 def _log(d: dict, text: str) -> None:
     d.setdefault("log", []).append({"at": _now(), "text": " ".join(str(text).split())[:300]})
     d["beat"] = _now()
+
+
+# ---- a request from the person (the app's "Ask the assistant" button) -------------------------------
+REQUEST = "request.json"  # in recap-data/agent/: the latest request that no agent has taken up yet
+
+
+def prompt_for(ws, sha: str, steps: list[str] | None = None) -> str:
+    """What the person asks the assistant for one image, in words (one line, no quotes: it is
+    also passed to assistants on their command line)."""
+    name = _name(ws, sha)
+    todo = [s for s in (steps or available_steps(ws, sha)) if s not in ws.substeps(sha)] or available_steps(ws, sha)
+    names = ", ".join(SUB_LABELS[s].split(" ", 1)[1] for s in todo)
+    return (
+        f"Use recap to make the masks of the image {name} in the workspace {Path(ws.root).name}, step by step "
+        f"({names}): call start_mask_work, work on each step, submit it and wait for my review in recap before the "
+        "next one. Show me a picture of what you did at each step."
+    )
+
+
+def ask(ws, sha: str, by: str | None = None) -> str:
+    """Record the person's request for an image and return the prompt for the assistant. An agent
+    sees it in workspace_overview; it is forgotten once an agent starts on that image."""
+    text = prompt_for(ws, sha)
+    f = _file(ws, sha).with_name(REQUEST)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"sha": sha, "image": _name(ws, sha), "by": by, "at": _now(), "prompt": text}, indent=1),
+                 encoding="utf-8")  # fmt: skip
+    return text
+
+
+def request(ws) -> dict | None:
+    """The person's request that no agent has taken up yet: {image, prompt, at}, or None."""
+    from recap.workspace import DATA_DIR
+
+    try:
+        d = json.loads((Path(ws.root) / DATA_DIR / FOLDER / REQUEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return {k: d.get(k) for k in ("image", "prompt", "at")} if isinstance(d, dict) and d.get("image") else None
+
+
+def _taken(ws, sha: str) -> None:
+    """An agent started on the image the person asked for: the request is done with."""
+    f = _file(ws, sha).with_name(REQUEST)
+    try:
+        if json.loads(f.read_text(encoding="utf-8")).get("sha") == sha:
+            f.unlink()
+    except (OSError, ValueError):
+        pass
 
 
 # ---- the agent's side -------------------------------------------------------------------------------
@@ -153,6 +204,7 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
     }
     new["started"] = new["started"] or _now()
     _log(new, f"{agent} started on {SUB_LABELS[step]}.")
+    _taken(ws, sha)
     return _write(ws, sha, new)
 
 

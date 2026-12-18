@@ -16,6 +16,9 @@ class AISettings(BaseModel):
     # (settings of recap's own chat, removed in 5.17, are dropped from the file when it is next saved)
     # what the app's Assistant button opens (recap.ai.launch): claude-desktop | opencode | claude-code
     assistant: str = "claude-desktop"
+    # a module an assistant wrote: enabled as soon as its tests pass (default), or only once this
+    # person reviewed and enabled it (Modules > Drafts)
+    ask_before_enabling: bool = False
     extra: dict[str, str] = Field(default_factory=dict)
 
 

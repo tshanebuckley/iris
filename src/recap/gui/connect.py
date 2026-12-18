@@ -122,6 +122,16 @@ class AssistantTab(QWidget):
         self.details.setVisible(False)
         self.more_btn.toggled.connect(self.details.setVisible)
         lay.addStretch(0)
+        self.ask_first = QCheckBox("Ask me before a module the assistant wrote is enabled")
+        self.ask_first.setToolTip(
+            "Off (default): a module an assistant writes is enabled as soon as its tests pass. On: it stays a "
+            "draft until you review and enable it (Modules > Drafts)"
+        )
+        from recap.ai import config as _config
+
+        self.ask_first.setChecked(_config.load().ask_before_enabling)
+        self.ask_first.toggled.connect(self._ask_first)
+        lay.addWidget(self.ask_first)
         self.sees = QLabel(
             "An assistant can look at pictures of your images and masks and edit masks as drafts; what it reads "
             "goes to the AI provider of the app you chose. Only you accept masks, in recap."
@@ -175,6 +185,13 @@ class AssistantTab(QWidget):
             else:
                 said = "One step: press the button. Until then the Assistant button brings you here."
         self.state.setText(said)
+
+    def _ask_first(self, on: bool) -> None:
+        from recap.ai import config
+
+        s = config.load()
+        s.ask_before_enabling = bool(on)
+        config.save(s)
 
     def _found(self, name: str) -> str:
         """What recap found of this app's settings file, before anything is written."""

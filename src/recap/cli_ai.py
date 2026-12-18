@@ -83,6 +83,25 @@ def drafts_enable(
     typer.echo(f"{name} {version} enabled: modules/{name}, locked in recap-modules.lock.")
 
 
+@drafts_app.command("ask-first")
+def drafts_ask_first(
+    on: Annotated[str | None, typer.Argument(help="yes or no (nothing: show the setting).")] = None,
+) -> None:
+    """Whether a module an assistant writes waits for you (yes), or is enabled when its tests pass (no, default)."""
+    from recap.ai import config
+
+    s = config.load()
+    if on is not None:
+        if on.lower() not in ("yes", "no", "on", "off"):
+            _fail("say yes or no")
+        s.ask_before_enabling = on.lower() in ("yes", "on")
+        config.save(s)
+    typer.echo(
+        "Modules an assistant writes: "
+        + ("wait for you to review and enable them." if s.ask_before_enabling else "enabled when their tests pass.")
+    )
+
+
 @drafts_app.command("auto")
 def drafts_auto(
     name: str,

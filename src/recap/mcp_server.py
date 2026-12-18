@@ -52,6 +52,10 @@ write_notebook work on their files; data_dictionary says what every column means
 notebook_live_tools and notebook_live_call reach marimo itself, to see what a notebook the person
 has open shows now (cells, outputs, errors, variables).
 
+When a chat starts, or the person says only "go" or pastes a request from recap: call
+workspace_overview. If it shows request_from_the_person (they pressed "Ask the assistant" on an image
+in recap's app), do what its prompt says.
+
 Typical work:
 1. workspace_overview, then list_images (state: 'not run', 'out of date', 'up to date').
 2. run_images counts images (asks the person first; can take minutes).

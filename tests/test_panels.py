@@ -238,3 +238,9 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     assert argv[-1] == str(w.root) and "code" in argv[-2] and "Copilot Chat" in a.state.text()
     # what an assistant is given is said on the page (the data policy and its dialog are gone)
     assert "pictures of your images" in a.sees.text() and not hasattr(connect, "PolicyDialog")
+    # modules an assistant writes: enabled when their tests pass, unless this box is ticked
+    from recap.ai import config as ai_config
+
+    assert not a.ask_first.isChecked() and not ai_config.load().ask_before_enabling
+    a.ask_first.setChecked(True)
+    assert ai_config.load().ask_before_enabling

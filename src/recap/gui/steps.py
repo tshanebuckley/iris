@@ -174,6 +174,13 @@ class MasksStep(QWidget):
             bar.addWidget(b)
         bar.addStretch()
         lay.addLayout(bar)
+        self.ask_btn = QPushButton("Ask the assistant")
+        self.ask_btn.setToolTip(
+            "Ask your AI assistant to make this image's masks step by step. It opens with the request copied "
+            "(paste it there, or type: go); each step it finishes waits here for you to accept"
+        )
+        self.ask_btn.clicked.connect(lambda: self.win.ask_assistant())
+        bar.addWidget(self.ask_btn)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color: gray")

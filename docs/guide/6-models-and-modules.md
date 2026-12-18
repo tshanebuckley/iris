@@ -23,4 +23,4 @@ A module is a folder of Python that adds counting methods or analyses to a works
 **Modules** lists the workspace's modules and adds, updates, pins or removes them. recap comes with
 its own (`quantify`: ICP8 signal, spots, colocalization; `npc-neurons`). Each counting method keeps
 its own results and its own settings per image. Writing one: [docs/modules.md](../modules.md); an
-assistant can draft one for you, which you then enable in Modules > Drafts.
+assistant can draft one for you; it is enabled when its tests pass (or, if you ticked *Ask me before...* in AI setup, once you enable it in Modules > Drafts).

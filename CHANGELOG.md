@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.21.0 — 2026-12-18
+- **Ask the assistant** (Masks tab of an image): asks the chosen assistant to make this image's
+  masks step by step. recap cannot type into another app's chat, so the request is copied and
+  the assistant opens: paste it, or type *go* (the request is also kept for the agent, which sees
+  it in `workspace_overview`). Claude Code takes the request as it starts.
+- **Modules an assistant writes are enabled when their tests pass**, by default. AI setup has *Ask
+  me before a module the assistant wrote is enabled* (`recap ai drafts ask-first yes|no`) for
+  people who want to review first.
+- **One notebook per analysis, for every image.** A module can ship the notebook of an analysis
+  (`notebooks/<analysis>.py` in the module); else recap's template is used. As first made it is
+  kept in `notebooks/.original/` for reference. A notebook a person or an assistant changed is
+  the workspace's own and is no longer replaced when recap updates; an untouched one still follows.
+- **The agent's `change_settings` works on one image only** (`image`, `values`): the workspace and
+  batch levels are gone from the AI tools. (Removing them from the app and the commands is the next,
+  breaking, release.)
+
 ## 5.20.0 — 2026-12-18
 - **An agent makes an image's masks; a person accepts each step.** New tools for AI apps:
   `start_mask_work` (the image is locked in the app), `list_nuclei`, `show_image`, `segment_nuclei`

@@ -1918,6 +1918,32 @@ class RecapWindow(QMainWindow):
             return d
         return None
 
+    def ask_assistant(self, starter=None):
+        """Ask the chosen assistant to make the open image's masks step by step (recap.agentwork.ask):
+        the request is recorded for the agent and copied, and the assistant app opens."""
+        from qtpy.QtWidgets import QApplication
+
+        from recap import agentwork
+        from recap.ai import launch
+        from recap.usersettings import default_counter_name
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return self.say("Open an image first.")
+        if self.agent.d is not None and self.agent.d["status"] in agentwork.ACTIVE:
+            return self.say("An AI agent is on this image already (see the bar above the steps).")
+        name = launch.chosen()
+        if not launch.is_added(name):
+            d = self.show_connect()
+            d.apps.refresh(f"Add recap to {launch.ASSISTANTS[name]} first (one step), then ask again.")
+            return d
+        prompt = agentwork.ask(ws, sha, default_counter_name())
+        try:
+            self.say(launch.ask(name, prompt, ws.root, starter, QApplication.clipboard().setText))
+        except RecapError as e:
+            self.say(f"Your request is copied: paste it into your assistant's chat. ({e})")
+        return None
+
     def open_logs(self) -> None:
         """The folder of recap's logs, in the file manager."""
         from qtpy.QtCore import QUrl

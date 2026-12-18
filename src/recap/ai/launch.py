@@ -130,6 +130,27 @@ def save_plugin(read_only: bool = False, opener=None) -> str:
     )
 
 
+def ask(name: str, prompt: str, folder: Path | None, starter=None, copy=None) -> str:
+    """Hand the assistant a request made in recap's app. recap cannot type into another app's chat:
+    the prompt is put on the clipboard (copy(text)) and the app is opened, so the person pastes it
+    and presses Enter. Claude Code takes the prompt as it starts, so nothing is pasted there. The
+    request is also kept for the agent (recap.agentwork.ask): typing "go" is enough.
+    Returns what to tell the person."""
+    if copy is not None:
+        copy(prompt)
+    label = ASSISTANTS[name]
+    if name == "claude-code" and folder is not None and shutil.which(PROGRAM[name]):
+        said = prompt.replace('"', "'")
+        argv = terminal_command(f'{PROGRAM[name]} "{said}"', Path(folder))
+        if argv is not None:
+            start = starter or (lambda a, cwd: subprocess.Popen(a, cwd=cwd, close_fds=True))  # noqa: S603
+            start(argv, str(folder))
+            return f"{label} is opening with your request. The image locks when it starts."
+    opened = open_app(name, folder, starter)
+    how = "press Ctrl+V (Mac: Cmd+V) in its chat and Enter, or just type: go" if copy is not None else "type: go"
+    return f"{opened.split('.')[0]}. Your request is copied: {how}. The image locks when the assistant starts."
+
+
 def vscode_command() -> str | None:
     """VS Code's `code` command on this computer, or None."""
     exe = shutil.which("code") or shutil.which("code-insiders")

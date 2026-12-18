@@ -93,15 +93,22 @@ def test_every_analysis_has_a_notebook_of_its_own(ws, module, analysis, monkeypa
     _, defs = mod.app.run()  # (a cell that fails raises here)
     assert defs["ws"].root == ws.root and defs["result"].numbers and defs["error"] is None
     assert defs["chosen"]["module"] == module and defs["image"].value in set(defs["ready"].name)
-    # a person's changes to it are kept when recap's template changes (the old one goes to .kept/)
-    path.write_text(text.replace("5.18.0", "5.17.9", 1) + "\n# mine\n", encoding="utf-8")
-    again = notebook.prepare_analysis(ws.root, module, analysis)
-    assert "# mine" not in again.read_text(encoding="utf-8")
+    # the one notebook of the analysis, for every image; as recap made it, it is kept for reference
+    original = ws.root / "notebooks" / ".original" / path.name
+    assert original.read_text(encoding="utf-8") == text and notebook.prepare_analysis(ws.root, module, analysis) == path
+    # untouched, it follows a newer recap (the one before goes to .kept/)
+    older = text.replace("# recap notebook", "# recap notebook (older)", 1)
+    path.write_text(older, encoding="utf-8")
+    original.write_text(older, encoding="utf-8")
+    assert notebook.prepare_analysis(ws.root, module, analysis).read_text(encoding="utf-8") == text
     kept = list((ws.root / "notebooks" / ".kept").glob(f"{path.stem}.*.py"))
-    assert len(kept) == 1 and "# mine" in kept[0].read_text(encoding="utf-8")
-    assert notebook.prepare_analysis(ws.root, module, analysis).read_text(encoding="utf-8") == again.read_text(
-        encoding="utf-8"
-    )
+    assert len(kept) == 1 and original.read_text(encoding="utf-8") == text
+    # changed by a person or an assistant, it is the workspace's own: never replaced, the original stays beside it
+    original.write_text(older, encoding="utf-8")
+    path.write_text(older + "\n# mine\n", encoding="utf-8")
+    again = notebook.prepare_analysis(ws.root, module, analysis)
+    assert "# mine" in again.read_text(encoding="utf-8") and original.read_text(encoding="utf-8") == older
+    assert len(list((ws.root / "notebooks" / ".kept").glob(f"{path.stem}.*.py"))) == 1
     with pytest.raises(RecapError, match="not a notebook name"):
         notebook.prepare_analysis(ws.root, "bad name", "x")
 
@@ -257,3 +264,28 @@ def test_notebooks_explain_their_columns_and_assistants_get_the_dictionary(synth
     assert notebook.prepare(synth_dir, "my-own").read_text("utf-8") == "# mine\n"  # (a person's notebook: never)
     argv = notebook.command(dest, synth_dir, edit=True)
     assert "--watch" in argv  # (what an assistant saves is shown at once)
+
+
+def test_a_module_ships_the_notebook_of_its_analysis(synth_dir, monkeypatch):
+    """A module that has notebooks/<analysis>.py says what its analysis shows: that file becomes the
+    workspace's notebook of the analysis (else recap's template is used)."""
+    from types import SimpleNamespace
+
+    from recap import notebook
+
+    root = make_ws(synth_dir)
+    folder = synth_dir / "a-module"
+    (folder / "notebooks").mkdir(parents=True)
+    (folder / "notebooks" / "largest.py").write_text("import marimo\n\napp = marimo.App()\n", encoding="utf-8")
+    from recap.modules import manager
+
+    monkeypatch.setattr(manager.ModuleManager, "sync", lambda self: [SimpleNamespace(name="mine", folder=folder)])
+    assert notebook.module_notebook(root, "mine", "largest") == folder / "notebooks" / "largest.py"
+    assert notebook.module_notebook(root, "mine", "other") is None
+    path = notebook.prepare_analysis(root, "mine", "largest")
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# recap notebook: the analysis mine / largest; from the module\nimport marimo")
+    assert (root / "notebooks" / ".original" / "mine-largest.py").read_text(encoding="utf-8") == text
+    assert notebook.available(root)["mine-largest"] == "the analysis mine / largest"
+    other = notebook.prepare_analysis(root, "mine", "other")  # (no notebook of its own: recap's template)
+    assert "MODULE, ANALYSIS = 'mine', 'other'" in other.read_text(encoding="utf-8")

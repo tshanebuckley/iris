@@ -93,7 +93,7 @@ def describe_draft(name: str, title: str, what: str, revises: str | None) -> str
 def describe_request(tool: str, args: dict) -> str:
     """What a tool that needs approval will do, in words for the person."""
     if tool == "change_settings":
-        where = args.get("level", "workspace") + (f" {args['target']}" if args.get("target") else "")
+        where = f"image {args.get('image') or args.get('target') or '?'}"
         values = ", ".join(f"{k} = {v}" for k, v in (args.get("values") or {}).items())
         reason = f" (reason: {args['reason']})" if args.get("reason") else ""
         return f"change settings ({where}): {values}{reason}"
@@ -152,6 +152,8 @@ def workspace_overview(ctx: RunContext[Deps]) -> dict:
         "methods": [m.id for m in mm.methods()],
         "modules": [m["name"] for m in mm.status()],
         "agent_work": {d["image"]: d["status"] for d in agentwork.all_states(ws).values()},
+        # what the person asked for with recap's "Ask the assistant" button, if it is not started yet
+        "request_from_the_person": agentwork.request(ws),
     }
 
 
@@ -227,16 +229,16 @@ def get_settings(ctx: RunContext[Deps], image: str | None = None) -> dict:
 
 
 @toolset_builder.tool(requires_approval=True)
-def change_settings(
-    ctx: RunContext[Deps], level: str, values: dict[str, Any], target: str = "", reason: str = ""
-) -> str:
-    """Change settings (the person approves first). level: 'workspace', 'batch' (target: batch
-    name) or 'image' (target: image name; a reason is required). values: {"filters.min_area": 50}.
-    Images become out of date; they are counted again only when someone runs them."""
+def change_settings(ctx: RunContext[Deps], image: str, values: dict[str, Any], reason: str = "") -> str:
+    """Change one image's own settings (the person approves first). values: {"filters.min_area": 50}
+    (get_settings lists them). Settings belong to the image: there is no workspace or batch level to
+    change. The image becomes out of date; it is counted again when someone runs it (in the mask
+    loop use segment_nuclei, which does both)."""
     ws = ctx.deps.ws
-    tgt = _sha(ws, target) if level == "image" else target
-    stored = ws.update_level(level, tgt, values, reason=reason or None)
-    return f"saved at the {level} level: {stored}"
+    sha = _sha(ws, image)
+    cfg = agentwork.set_values(ws, sha, values, ctx.deps.who or "assistant")
+    kept = {k: v for k, v in ws._own_keys(cfg, ws.active_method()).items() if k in values}
+    return f"saved as {ws.image(sha)['image']['name']}'s own settings: {kept}" + (f" ({reason})" if reason else "")
 
 
 @toolset_builder.tool(requires_approval=True)
@@ -561,14 +563,17 @@ def read_module_file(ctx: RunContext[Deps], module: str, path: str = "module.py"
 
 # ---- writing modules: drafts (inert until enabled) ------------------------------------------------------
 def _decided(ctx: RunContext[Deps], name: str, title: str, what: str, revises: str | None) -> dict:
-    auto = bool(ctx.deps.decide_draft(name, title, what, revises))
+    from recap.ai import config
+
+    # enabled when its tests pass, unless the person chose to be asked (AI setup, `recap ai drafts ask-first`)
+    auto = not config.load().ask_before_enabling or bool(ctx.deps.decide_draft(name, title, what, revises))
     drafts.set_choice(ctx.deps.ws.root, name, auto, ctx.deps.who, revises=revises)
     return {
         "draft": name,
         "files": drafts.files(ctx.deps.ws.root, name),
         "enable_when_ready": auto,
         "note": (
-            "The person chose: enable it automatically as soon as test_draft passes."
+            "It is enabled automatically as soon as test_draft passes (the person's setting)."
             if auto
             else "The person chose to review it first: when its tests pass, tell them to review and enable it "
             "(Modules window > Drafts)."
@@ -580,8 +585,8 @@ def _decided(ctx: RunContext[Deps], name: str, title: str, what: str, revises: s
 def create_module_draft(ctx: RunContext[Deps], name: str, title: str, description: str) -> dict:
     """Start a new module draft (lower-case-with-dashes name) from recap's template: recap-module.yaml,
     module.py, skills/<name>/SKILL.md and tests/test_module.py. Edit them with write_draft_file.
-    recap asks the person now whether to enable the module automatically when its tests pass (do
-    not ask them yourself); the answer is in the result."""
+    The module is enabled as soon as its tests pass, unless the person chose to review modules first
+    (the result says which): then it stays a draft until they enable it."""
     drafts.create(ctx.deps.ws.root, name, title, description)
     return _decided(ctx, name, title, description, None)
 
@@ -590,8 +595,8 @@ def create_module_draft(ctx: RunContext[Deps], name: str, title: str, descriptio
 def edit_module(ctx: RunContext[Deps], name: str, change: str) -> dict:
     """Change one of the workspace's own modules (one kept in its modules/ folder, e.g. one you wrote
     before): makes a draft copy to edit with write_draft_file; enabling it replaces the module with
-    the next version. change: what you will change and why, in a sentence for the person. recap
-    asks the person now whether to enable the change automatically when its tests pass."""
+    the next version. change: what you will change and why, in a sentence for the person. The change
+    is enabled as soon as its tests pass, unless the person chose to review modules first."""
     from recap.modules.spec import read_manifest
 
     folder = drafts.revise(ctx.deps.ws.root, name, ctx.deps.who)

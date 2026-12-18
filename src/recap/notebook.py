@@ -42,13 +42,32 @@ def analysis_name(module: str, analysis: str) -> str:
     return f"{module}-{analysis}"
 
 
-def prepare_analysis(root: Path, module: str, analysis: str) -> Path:
-    """The workspace's notebook of one analysis (notebooks/<module>-<analysis>.py): recap's template
-    with the module and the analysis written in. Made again when recap's template changed (the one
-    before, with whatever was changed in it, is kept in notebooks/.kept/)."""
-    name = analysis_name(module, analysis)
-    if not _NAME.match(name):
-        raise RecapError(f"{name!r} is not a notebook name (letters, digits, - and _)")
+ORIGINALS = ".original"  # in notebooks/: each analysis notebook as recap (or its module) made it, for reference
+
+
+def module_notebook(root: Path, module: str, analysis: str) -> Path | None:
+    """The notebook a module ships for one of its analyses (notebooks/<analysis>.py in the module's
+    folder), or None: recap's template is used. This is how a module says what its analysis shows."""
+    try:
+        from recap.modules.manager import ModuleManager
+
+        for r in ModuleManager(root).sync():
+            if r.name == module:
+                p = Path(r.folder) / "notebooks" / f"{analysis}.py"
+                return p if p.is_file() else None
+    except (RecapError, OSError, ValueError):
+        pass
+    return None
+
+
+def _analysis_text(root: Path, module: str, analysis: str) -> str:
+    """The notebook of an analysis as recap makes it now: the module's own, else recap's template with
+    the module and the analysis written in. Its first line says what it is and which version."""
+    own = module_notebook(root, module, analysis)
+    if own is not None:
+        text = own.read_text(encoding="utf-8")
+        head = f"# recap notebook: the analysis {module} / {analysis}; from the module"
+        return text if text.startswith("# recap notebook") else head + "\n" + text
     text = template(ONE_ANALYSIS).read_text(encoding="utf-8")
     first, rest = text.split("\n", 1)
     first = first.replace("# recap notebook ", f"# recap notebook: the analysis {module} / {analysis}; ", 1)
@@ -57,14 +76,38 @@ def prepare_analysis(root: Path, module: str, analysis: str) -> Path:
         raise RecapError("recap's analysis notebook template has changed shape (MODULE, ANALYSIS)")
     rest = rest.replace(old, f"MODULE, ANALYSIS = {module!r}, {analysis!r}", 1)
     rest = rest.replace('app_title="recap: an analysis"', f'app_title="recap: {module} / {analysis}"', 1)
+    return first + "\n" + rest
+
+
+def prepare_analysis(root: Path, module: str, analysis: str) -> Path:
+    """The workspace's one notebook of an analysis (notebooks/<module>-<analysis>.py), used for every
+    image: the module's own notebook if it ships one, else recap's template. As recap made it, it is
+    also kept in notebooks/.original/ for reference. A notebook that was changed since (by a person
+    or an assistant) is the workspace's own and is never replaced; an untouched one follows a newer
+    recap or module (the one before is kept in notebooks/.kept/)."""
+    name = analysis_name(module, analysis)
+    if not _NAME.match(name):
+        raise RecapError(f"{name!r} is not a notebook name (letters, digits, - and _)")
+    text = _analysis_text(root, module, analysis)
     folder = Path(root) / "notebooks"
-    folder.mkdir(exist_ok=True)
-    dest = folder / f"{name}.py"
-    if dest.exists() and _stamp(dest) != first:
+    (folder / ORIGINALS).mkdir(parents=True, exist_ok=True)
+    dest, original = folder / f"{name}.py", folder / ORIGINALS / f"{name}.py"
+    if dest.exists():
+        now = dest.read_text(encoding="utf-8")
+        if original.exists():
+            untouched = now == original.read_text(encoding="utf-8")
+        else:  # (made before 5.21: untouched only if it is exactly what recap makes now)
+            untouched = now == text
+            if not untouched:
+                original.write_text(text, encoding="utf-8")
+        if not untouched or now == text:
+            if not original.exists():
+                original.write_text(text, encoding="utf-8")
+            return dest
         (folder / ".kept").mkdir(exist_ok=True)
         dest.rename(folder / ".kept" / f"{name}.{dt.datetime.now():%Y%m%d_%H%M%S}.py")
-    if not dest.exists():
-        dest.write_text(first + "\n" + rest, encoding="utf-8")
+    dest.write_text(text, encoding="utf-8")
+    original.write_text(text, encoding="utf-8")
     return dest
 
 
