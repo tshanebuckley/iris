@@ -2,16 +2,10 @@ name: Offline bundles
 
 # Builds the offline install bundle for each system (packaging/build_bundle.py), installs it on
 # that system as a test, and on a version tag (v4.3.0, v4.3.0-rc.1, ...) attaches it to the GitHub Release.
-# And llama.cpp's GPU build for that system (the file recap.ai.gpu pins), which the test installs and
-# runs (`recap ai gpu install/status`); recap Setup installs it from the release.
 # Bundles are about 1.4 GiB each: under the 2 GiB limit per release file, but far over the free
 # plan's 500 MB of Actions artifact storage, so they are kept as run artifacts only on request.
-# Each bundle's test also runs `recap ai model check`: llama-server must run on that system.
-#
-# The assistant's built-in model (3 GB, the same for every system) is too large for one release
-# file, so the ai-model job attaches it as two parts; the installers install them when they are
-# next to the bundle. That job also runs the real model once (`recap ai model check`: it must
-# start and answer by calling one of recap's tools).
+# (recap's own chat, its built-in AI model and llama.cpp's GPU build were removed in 5.17: no ai-model
+# job and no llama files any more.) Each bundle's test also saves recap's plugin for Claude.
 
 on:
   push:
@@ -24,45 +18,6 @@ on:
         default: false
 
 jobs:
-  ai-model:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # to attach files to the release
-    env:
-      RECAP_AI_MODELS: /home/runner/recap-ai-models
-    steps:
-      - name: Make room (the environment, the model and its parts need about 12 GB)
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup && df -h /
-
-      - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.3
-        with:
-          pixi-version: v0.84.2
-          environments: default
-          locked: false # set to true once pixi.lock is committed
-          cache: false
-
-      - name: The model, downloaded once (cached by its SHA-256)
-        uses: actions/cache@v6
-        with:
-          path: /home/runner/recap-ai-models
-          key: recap-ai-model-13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983
-
-      - name: Install it (SHA-256 checked) and run it for real
-        run: |
-          if pixi run recap ai model status | grep '^file: /' >/dev/null; then echo "model from the cache"
-          else pixi run recap ai model install; fi
-          pixi run recap ai model check
-
-      - name: Split it into release parts (under 2 GiB each)
-        run: pixi run bundle ai-model "$RECAP_AI_MODELS/Qwen_Qwen3.5-4B-Q4_K_M.gguf" && ls -l dist
-
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: dist/*.gguf.part*
-
   bundle:
     strategy:
       fail-fast: false
@@ -86,9 +41,6 @@ jobs:
       - name: Build the bundle
         run: pixi run bundle ${{ matrix.platform }}
 
-      - name: "llama.cpp's GPU build for this system (attached; recap Setup installs it)"
-        run: pixi run bundle llama-gpu ${{ matrix.platform }}
-
       - name: Install it and run recap (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
@@ -98,9 +50,9 @@ jobs:
           cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE"/dist/recap-*-${{ matrix.platform }}.zip
           ./recap-*-${{ matrix.platform }}/install.sh "$RUNNER_TEMP/recap" | tee install.log
           "$RUNNER_TEMP/recap/recap" --version
-          "$RUNNER_TEMP/recap/recap" ai model check  # llama-server runs here (no model in this test)
-          "$RUNNER_TEMP/recap/recap" ai gpu install "$GITHUB_WORKSPACE"/dist/llama-*-bin-*.tar.gz
-          "$RUNNER_TEMP/recap/recap" ai gpu status  # (the GPU build runs here; the runner has no graphics card)
+          grep -q "^Done\." install.log
+          "$RUNNER_TEMP/recap/recap" mcp --plugin --to "$RUNNER_TEMP/recap.plugin"  # recap's plugin for Claude
+          unzip -l "$RUNNER_TEMP/recap.plugin" | grep -q ".mcp.json"
           mkdir ws && "$RUNNER_TEMP/recap/recap" init ws && "$RUNNER_TEMP/recap/recap" status ws
           "$RUNNER_TEMP/recap/recap" uninstall --yes
           for i in $(seq 150); do [ -e "$RUNNER_TEMP/recap" ] || break; sleep 2; done  # (up to 5 minutes)
@@ -120,12 +72,8 @@ jobs:
           if ($exe.VersionInfo.CompanyName -ne "Shane Buckley") { throw "installer publisher: $($exe.VersionInfo.CompanyName)" }
           & (Join-Path $dir.FullName "install.ps1") "$env:RUNNER_TEMP\recap"
           & "$env:RUNNER_TEMP\recap\recap.bat" --version
-          & "$env:RUNNER_TEMP\recap\recap.bat" ai model check  # llama-server runs here (no model in this test)
-          if ($LASTEXITCODE -ne 0) { throw "llama-server does not run on Windows" }
-          $gpuzip = Get-ChildItem dist -Filter "llama-*-bin-win-vulkan-x64.zip" | Select-Object -First 1
-          & "$env:RUNNER_TEMP\recap\recap.bat" ai gpu install $gpuzip.FullName
-          if ($LASTEXITCODE -ne 0) { throw "the GPU build did not install" }
-          & "$env:RUNNER_TEMP\recap\recap.bat" ai gpu status  # (it runs here; the runner has no graphics card)
+          & "$env:RUNNER_TEMP\recap\recap.bat" mcp --plugin --to "$env:RUNNER_TEMP\recap.plugin"  # recap's plugin for Claude
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\recap.plugin")) { throw "the plugin was not saved" }
           New-Item -ItemType Directory ws | Out-Null
           & "$env:RUNNER_TEMP\recap\recap.bat" init ws
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -148,9 +96,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: |
-            dist/recap-*-${{ matrix.platform }}.zip
-            dist/llama-*-bin-*
+          files: dist/recap-*-${{ matrix.platform }}.zip
 
       - name: Keep as a run artifact
         if: inputs.keep_artifacts
@@ -168,7 +114,7 @@ jobs:
     # It is built and tested whatever the other jobs do, but attached to the release only when they
     # attached theirs: a release with Setup and no bundles (v5.7.0) leaves Setup with nothing to
     # install, and it stops with "has no recap-<version>-<system>.zip".
-    needs: [bundle, ai-model]
+    needs: [bundle]
     if: always()
     strategy:
       fail-fast: false
@@ -201,7 +147,7 @@ jobs:
       - name: Attach to the release (only with the bundles it installs)
         if: |
           startsWith(github.ref, 'refs/tags/v')
-          && needs.bundle.result == 'success' && needs.ai-model.result == 'success'
+          && needs.bundle.result == 'success'
         uses: softprops/action-gh-release@v3
         with:
           files: dist/${{ matrix.file }}

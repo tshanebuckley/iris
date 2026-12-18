@@ -663,8 +663,8 @@ def uninstall(
         bool,
         typer.Option(
             "--remove-model",
-            help="Also the pretrained StarDist model in ~/.keras and the assistant's built-in AI model "
-            "(shared by every recap install).",
+            help="Also the pretrained StarDist model in ~/.keras (shared by every recap install) and what recap "
+            "before 5.17 installed for its own chat (its AI model).",
         ),
     ] = False,
 ) -> None:
@@ -701,6 +701,14 @@ def uninstall(
     for line in done:
         typer.echo(f"  {line}")
     typer.echo("recap is uninstalled. You can close this window.")
+
+
+@app.command("stable-launcher", hidden=True)
+def stable_launcher_cmd() -> None:
+    """Write the script AI apps start recap with (the installers run this), and print its path."""
+    from recap.desktop import stable_launcher
+
+    typer.echo(str(stable_launcher()))
 
 
 @app.command("remove-older")
@@ -1304,7 +1312,7 @@ from recap.cli_modules import modules_app  # noqa: E402
 app.add_typer(modules_app, name="modules", help="Modules: what a workspace counts and analyses with, pinned, shared.")
 from recap.cli_ai import ai_app  # noqa: E402
 
-app.add_typer(ai_app, name="ai", help="The assistant: chat about a workspace, sign in, data policy, module drafts.")
+app.add_typer(ai_app, name="ai", help="AI apps: what they may see, which one the Assistant button opens, drafts.")
 
 
 @app.command("mcp")
@@ -1319,12 +1327,21 @@ def mcp_cmd(
         bool,
         typer.Option("--config", help="Print what to give Claude Desktop, OpenCode, Claude Code or VS Code, and stop."),
     ] = False,
+    plugin: Annotated[
+        bool,
+        typer.Option(
+            "--plugin",
+            help="Claude: save recap's plugin file (in Downloads, or --to FILE); upload it in Claude (Customize > "
+            "Plugins > Add plugin > Upload plugin).",
+        ),
+    ] = False,
+    to: Annotated[Path | None, typer.Option("--to", help="With --plugin: the file or folder to save it in.")] = None,
     connect: Annotated[
         str | None,
         typer.Option(
             "--connect",
             metavar="APP",
-            help="Add recap to an AI app: claude-desktop (or: default), opencode, claude-code.",
+            help="Add recap to another AI app: opencode, claude-code, claude-desktop (its older extension file).",
         ),
     ] = None,
     how: Annotated[
@@ -1344,15 +1361,15 @@ def mcp_cmd(
     """Let AI apps work with a workspace: recap as an MCP server (Claude Desktop, OpenCode, Claude Code...).
 
     \b
-    recap mcp --connect default             Claude Desktop: its Install window opens; press Install
+    recap mcp --plugin                      Claude: saves recap.plugin in Downloads; upload it in Claude
+                                            (Customize > Plugins > Add plugin > Upload plugin)
     recap mcp --connect opencode            OpenCode, with whichever model you use there
     recap mcp WORKSPACE --connect APP       ... and opens that workspace straight away
     recap mcp --config                      print the entries instead, to paste yourself
 
     The app starts recap on this computer (stdio; recap does not listen on the network) and asks you
     before each tool call that changes something; your data policy (`recap ai policy`) decides
-    whether image previews may be sent. Same tools as recap's own assistant, plus recap's skills as
-    resources."""
+    whether image previews may be sent. recap's skills come as resources (and inside the plugin)."""
     import os
 
     from recap import mcp_server
@@ -1370,8 +1387,17 @@ def mcp_cmd(
     if how not in (None, "extension", "settings"):
         _fail("--how is extension or settings")
     if connect == "default":
-        connect = mcp_server.DEFAULT_CLIENT
+        plugin, connect = True, None
     try:
+        if plugin:
+            from recap.ai import launch
+
+            path = mcp_server.write_plugin(to, read_only)
+            launch.mark_added("claude-desktop")
+            typer.echo(f"recap's plugin for Claude: {path}")
+            typer.echo("In Claude: Customize > Plugins > Add plugin > Upload plugin, and choose that file.")
+            typer.echo("Its tools run in Claude's desktop app on this computer, on the workspace open in recap.")
+            return
         if disconnect:
             changed = mcp_server.disconnect(disconnect)
             name = mcp_server.CLIENTS[disconnect]
@@ -1416,7 +1442,7 @@ def mcp_cmd(
             for client in mcp_server.CLIENTS:
                 fmt = opencode_format if client == "opencode" else None
                 typer.echo(mcp_server.client_text(client, root, read_only, fmt) + "\n")
-            typer.echo("Or let recap do it: recap mcp --connect default   (Claude Desktop; or: opencode)")
+            typer.echo("Or let recap do it: recap mcp --plugin (Claude), recap mcp --connect opencode")
             return
     except RecapError as e:
         _fail(str(e))

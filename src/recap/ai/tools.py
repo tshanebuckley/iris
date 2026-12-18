@@ -1,11 +1,10 @@
-"""The tools recap gives the assistant: what it can look at and do in a workspace.
+"""recap's tools for AI apps (given to them by recap.mcp_server): what they can look at and do in a workspace.
 
 Every tool returns numbers and text. Pixels leave the computer only through image_preview, and
 only when the person's data policy allows it (and, for "previews", when they say yes each time).
-Tools that change the workspace (settings, runs) need the person's approval each time. Module
-drafts: when the assistant starts one (or starts changing a module), recap asks the person once
-whether to enable it automatically when its tests pass; if they said no, running its tests (its
-code) asks each time and a person enables it.
+The AI app asks the person before each call of a tool that changes the workspace (settings, runs;
+recap.mcp_server marks them). Module drafts are enabled by a person (Modules > Drafts), unless they
+chose automatic enabling for that draft.
 """
 
 from __future__ import annotations
@@ -15,8 +14,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from pydantic_ai import RunContext
-from pydantic_ai.toolsets import FunctionToolset
 
 from recap.ai import drafts
 from recap.compat import read_table
@@ -34,32 +31,45 @@ class Deps:
     decide_draft: Callable[[str, str, str, str | None], bool] = field(default=lambda *a: False)
 
 
-_toolset: FunctionToolset[Deps] = FunctionToolset()
+class RunContext:
+    """What a tool is called with: `deps` (the workspace, the data policy) and whether the person
+    approved this call (recap.mcp_server's calls are: the AI app asked them)."""
+
+    deps: Deps
+    tool_call_approved: bool = True
+
+    def __class_getitem__(cls, item):
+        return cls
+
+
+class ApprovalRequired(RecapError):
+    """The person has to approve this call first."""
+
+
+@dataclass
+class Image:
+    """A picture a tool returns (image_preview): PNG bytes."""
+
+    data: bytes
+    media_type: str = "image/png"
+
+
+NEEDS_APPROVAL: set[str] = set()  # tools that change something
 
 
 class _Tools:
-    """toolset.tool, with recap's own errors (a missing image, a refused path...) given back to
-    the AI as the tool's answer, so it can correct itself, instead of ending the conversation."""
+    """Marks recap's tools (and those that need the person's approval)."""
 
-    def tool(self, fn=None, **kw):
-        import functools
-
+    def tool(self, fn=None, requires_approval: bool = False):
         def wrap(f):
-            @functools.wraps(f)
-            def safe(*a, **k):
-                try:
-                    return f(*a, **k)
-                except (RecapError, ValueError) as e:
-                    return f"ERROR: {e}"
-
-            _toolset.tool(safe, **kw)
+            if requires_approval:
+                NEEDS_APPROVAL.add(f.__name__)
             return f
 
         return wrap(fn) if fn is not None else wrap
 
 
 toolset_builder = _Tools()
-toolset = _toolset
 
 
 DRAFT_QUESTION = "When it is finished and its tests pass, enable it automatically?"
@@ -103,14 +113,6 @@ def describe_request(tool: str, args: dict) -> str:
         return (
             f"write the notebook {args.get('name')} ({lines} lines) into the workspace's notebooks/ folder. recap "
             "runs it once to check it (its code runs on this computer); the version it replaces is kept."
-        )
-    from recap.ai import config, mcp_clients
-
-    server = mcp_clients.is_ours(tool, config.load().mcp_servers)
-    if server:
-        return (
-            f"use the tool {tool[len(server) + 1 :]} of the MCP server {server} (another program you connected, not "
-            f"recap) with {args}. What it is given leaves recap; what it does is that program's own."
         )
     return f"use {tool} with {args}"
 
@@ -310,8 +312,7 @@ def image_preview(ctx: RunContext[Deps], image: str, max_size: int = 512):
     it. Returns an image for you to look at, or an explanation of why not."""
     import io
 
-    from PIL import Image
-    from pydantic_ai import BinaryContent
+    from PIL import Image as PILImage
 
     from recap.modules.manager import image_context
 
@@ -330,11 +331,11 @@ def image_preview(ctx: RunContext[Deps], image: str, max_size: int = 512):
             continue
         lo, hi = np.percentile(ch, (0.5, 99.8))
         rgb[..., k] = np.clip((ch - lo) / max(hi - lo, 1e-6), 0, 1)
-    im = Image.fromarray((rgb * 255).astype(np.uint8))
+    im = PILImage.fromarray((rgb * 255).astype(np.uint8))
     im.thumbnail((max(64, min(max_size, 1024)),) * 2)
     buf = io.BytesIO()
     im.save(buf, "PNG")
-    return BinaryContent(buf.getvalue(), media_type="image/png")
+    return Image(buf.getvalue())
 
 
 @toolset_builder.tool
@@ -507,8 +508,6 @@ def test_draft(ctx: RunContext[Deps], name: str) -> dict:
     asked first; if they decline, stop and tell them how to review it (Modules > Drafts > Review).
     Fix and repeat until the tests pass. If they chose automatic enabling, a passing run enables
     the module (the result says which version): tell them, and how to run its analyses."""
-    from pydantic_ai.exceptions import ApprovalRequired
-
     root = ctx.deps.ws.root
     auto = drafts.choice(root, name).get("enable_when_ready", False)
     if not auto and not ctx.tool_call_approved:
@@ -586,7 +585,7 @@ LOOK_ONLY = {("status",), ("validate",), ("modules", "list"), ("settings", "show
              ("ai", "gpu", "status")}  # fmt: skip
 # Commands the assistant cannot run: they open windows or servers, sign in, or remove recap itself.
 NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "template"}
-NOT_FOR_THE_AI_AI = {"login", "logout", "setup", "chat", "policy"}  # (recap ai ...: the person's own settings)
+NOT_FOR_THE_AI_AI = {"policy", "assistant"}  # (recap ai ...: the person's own settings)
 COMMAND_TIMEOUT_S = 1800
 
 
@@ -610,9 +609,7 @@ def recap_command(ctx: RunContext[Deps], args: list[str]) -> dict:
     ["modules", "run", "quantify", "icp8_signal", "--param", "channel=icp8"]. ["COMMAND", "--help"]
     shows a command's options. Commands that only look run at once; others ask the person first
     (say what it will do). Not available: gui, notebook, mcp, count, uninstall, desktop-icon, and the
-    person's own AI settings (ai login/setup/policy). Use the dedicated tools when there is one."""
-    from pydantic_ai.exceptions import ApprovalRequired
-
+    person's own AI settings (ai policy, ai assistant). Use the dedicated tools when there is one."""
     args = [str(a) for a in args]
     if args[:1] == ["recap"]:
         args = args[1:]

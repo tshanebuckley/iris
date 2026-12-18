@@ -8,7 +8,7 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "osx-arm64", "win-64"]
 
 # The oldest macOS the Mac environment is solved for. pixi assumes 13.0 otherwise, and current
-# conda-forge builds recap needs (libpq and krb5, via Qt and llama.cpp's libcurl) require 13.3, so
+# conda-forge builds recap needs (libpq and krb5, via Qt) require 13.3, so
 # the Mac environment would not solve at all. With 13.3 it gets Qt 6.8 (LTS); 14.0 would allow
 # Qt 6.12. pixi.lock then names the platform osx-arm64-macos-13-3. pixi 0.84 and 0.85 call this
 # table deprecated in favour of a `macos` key on the platform, but spell that key differently
@@ -39,13 +39,7 @@ logfire = ">=5,<6"               # logs and timings as OpenTelemetry; sent only 
 packaging = ">=24"               # versions of recap and of modules
 dulwich = ">=1.2,<2"             # modules: version control (git, pure Python: no git install needed)
 httpx = ">=0.28"                 # modules: GitHub; assistant: Microsoft 365 Copilot
-keyring = ">=25"                 # sign-ins and API keys in the system's password store
-msal = ">=1.31"                  # assistant: Microsoft sign-in (Copilot, Azure OpenAI / Foundry)
-pydantic-ai-slim = ">=2.77,<3"   # assistant: the AI harness (Claude, OpenAI, Azure, Ollama, ...)
-anthropic = ">=1.15,<3"          # assistant: Claude (what pydantic-ai-slim[anthropic] needs)
-openai = ">=3.50,<4"             # assistant: OpenAI, Azure OpenAI / Foundry, Ollama (pydantic-ai-slim[openai])
-pydantic-ai-harness = ">=0.77,<0.78"   # assistant: skill files (pre-1.0: upgrade on purpose)
-"llama.cpp" = { version = ">=10000,<12767", build = "cpu*" }   # assistant: llama-server, runs the built-in model (src/recap/ai/local.py); <12767: see below
+keyring = ">=25"                 # the GitHub token for sharing modules, in the system's password store
 mcp = ">=2.3,<3"                 # `recap mcp`: lets Claude Desktop, OpenCode, Claude Code or VS Code use recap (src/recap/mcp_server.py)
 marimo = ">=0.26,<0.27"          # `recap notebook`: analysis notebooks (src/recap/notebooks; pre-1.0: upgrade on purpose)
 anywidget = ">=0.9.9"            # notebook widgets: the image linked to results (src/recap/widgets.py)
@@ -62,8 +56,8 @@ nd2 = ">=0.10"
 # scanning a QR code recap shows. bleak is the desktop's Bluetooth, segno draws the QR code.
 bleak = ">=3,<4"               # the desktop's Bluetooth (major versions change its API: upgrade on purpose)
 segno = ">=1.6"
-# The assistant's MCP client (recap.ai.mcp_clients): Pydantic AI's MCPToolset is built on fastmcp's
-# client (what pydantic-ai-slim[mcp] installs). Major 4 is the one built on the MCP SDK v2 above.
+# MCP client: `recap mcp` passes an AI app's calls on to marimo's own MCP server (notebook_live_tools,
+# notebook_live_call in src/recap/mcp_server.py). Major 4 is the one built on the MCP SDK v2 above.
 fastmcp-slim = { version = ">=4,<5", extras = ["client"] }
 
 # lablink is the link itself (https://github.com/tshanebuckley/lablink): its wheels are on its
@@ -74,11 +68,6 @@ lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0
 lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-macosx_11_0_arm64.whl" }
 [target.linux-64.pypi-dependencies]
 lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" }
-
-# llama.cpp <12767 (above), on every system: conda-forge's 12767 builds link OpenSSL 4 without depending
-# on it, so llama-server cannot start (Windows: exit 0xC0000135, a DLL not found; Linux: libssl.so.4
-# not found; the 5.7.0 bundles failed on both). 12418 uses OpenSSL 3. Lift this once a newer build
-# runs (recap ai model check, and the Offline bundles workflow).
 
 # ---------------------------------------------------------------- optional parts
 # conda-forge has current TensorFlow and StarDist for Linux and Apple silicon, but only very old

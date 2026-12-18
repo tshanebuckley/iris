@@ -149,10 +149,6 @@ def _start_logfire(root: logging.Logger) -> None:
 
         logfire.configure(send_to_logfire=False, console=False, service_name="recap", service_version=__version__,
                           inspect_arguments=False, metrics=False)  # fmt: skip
-        try:
-            logfire.instrument_pydantic_ai()  # the assistant's model and tool calls, as spans
-        except Exception:  # noqa: BLE001
-            pass
         handler = logfire.LogfireLoggingHandler(level=logging.INFO)
         handler._recap = True
         root.addHandler(handler)

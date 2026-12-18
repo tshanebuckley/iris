@@ -354,9 +354,9 @@ write; Administration: read and write to create repositories) in the system's pa
 add.
 
 Each module is its own git repository, handled by dulwich (no git install needed). Modules
-written (or changed) by the assistant are drafts in `modules/drafts/` until they are enabled:
-automatically when their tests pass, if the person chose that when the assistant started the
-draft, or by a person (`recap ai drafts enable`). Enabling runs the tests, releases 0.1.0 (or,
+written (or changed) by an AI app are drafts in `modules/drafts/` until they are enabled: by a
+person (`recap ai drafts enable`, or Modules > Drafts), or automatically when their tests pass if
+the person chose that for the draft (`recap ai drafts auto NAME --on`). Enabling runs the tests, releases 0.1.0 (or,
 for a change to an existing module, its next minor version, replacing it) and locks it; if the
 tests fail, nothing changes. `modules/drafts/drafts.json` keeps each draft's choice and
 `recap-data/ai/enabled.jsonl` how each version was enabled.

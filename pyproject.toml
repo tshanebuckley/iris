@@ -36,15 +36,8 @@ dependencies = [
     "dulwich>=1.2,<2",
     "httpx>=0.28",
     "keyring>=25",
-    "msal>=1.31",
-    # Pydantic AI's extras (pydantic-ai-slim[anthropic,openai], pydantic-ai-harness[skills]) written
-    # out as packages: pixi takes these from conda-forge, whose packages have no extras.
-    "pydantic-ai-slim>=2.77,<3",
-    "anthropic>=1.15,<3",
-    "openai>=3.50,<4",
-    "pydantic-ai-harness>=0.77,<0.78",
     "mcp>=2.3,<3",                   # `recap mcp` (src/recap/mcp_server.py)
-    "fastmcp-slim[client]>=4,<5",    # the assistant uses MCP servers (pydantic-ai-slim[mcp]; recap.ai.mcp_clients)
+    "fastmcp-slim[client]>=4,<5",    # `recap mcp` reaches marimo's own MCP server (notebook_live_*)
     "marimo>=0.26,<0.27",            # `recap notebook` (src/recap/notebooks)
     "anywidget>=0.9.9",              # notebook widgets (src/recap/widgets.py)
 ]
@@ -55,7 +48,6 @@ gui = ["napari[pyqt6]>=0.10,<0.11"]  # recap gui (desktop app)
 test = ["pytest>=8"]
 # metadata from a phone (recap.phone_link); lablink itself comes from its GitHub release (see pixi.toml)
 phone = ["bleak>=3,<4", "segno>=1.6"]
-gemini = ["pydantic-ai-slim[google]>=2.77,<3"]  # assistant: Google Gemini
 
 [project.scripts]
 recap = "recap.cli:app"

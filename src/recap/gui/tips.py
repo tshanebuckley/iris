@@ -57,24 +57,8 @@ BUTTONS = {
     "Apply": "Save the selected trial's settings at the chosen level",
     "Train new version": "Train a new version of the model on the corrected masks; the model in use stays until "
     "you choose the new one",  # fmt: skip
-    # assistant
-    "New chat": "Start a new conversation (the AI forgets this one)",
-    "Send": "Send your message to the AI (Ctrl+Enter)",
-    "Set up the model...": "Install, check or remove the built-in model, and choose what runs it (graphics card or "
-    "processor)",  # fmt: skip
-    "Settings...": "This AI's settings: its address, model name or tenant",
-    "Sign in...": "Sign in to this AI (an API key, or a Microsoft sign-in)",
-    "Connect...": "Let Claude Desktop, OpenCode or another AI app use recap, and give this assistant other tools",
+    # AI setup
     "What it may see...": "The data policy: numbers only (default), previews, or anything",
-    # the built-in model
-    "From a file...": "Install the model from its file, or the first part of a release's parts (e.g. on a USB stick)",
-    "Download (": "Download the model once (about 3 GB); its SHA-256 is checked",
-    "Remove it": "Delete llama.cpp's GPU build; the model then runs on the processor",
-    "Remove": "Delete the model file from this computer (about 3 GB)",
-    "Check it works": "Start the model and ask it one question that needs one of recap's tools; says what it ran on "
-    "and how fast",  # fmt: skip
-    "GPU build from a file...": "Install llama.cpp's GPU build from its release file (e.g. from recap Setup's kit)",
-    "Download it": "Download llama.cpp's GPU build (about 30 MB), so the model runs on the graphics card",
     # channels dialog
     "Every image": "Save these channels in recap.yaml, for every image of the workspace",
     "These images only": "Save these channels for the selected images only (say why below)",
@@ -93,10 +77,6 @@ COMBOS = {
     "the open image": "Which images to run the analysis on: the open one, the selected ones, or every image with "
     "results",  # fmt: skip
     "stardist": "The kind of model to train: StarDist",
-    "Built-in model": "The AI the assistant uses: the built-in model on this computer, or an online one you sign "
-    "in to",  # fmt: skip
-    "Automatic (the graphics card": "What runs the built-in model: the graphics card when it can, the graphics card, "
-    "or the processor only",  # fmt: skip
     "channel 0": "The channel that holds this stain",
     "none": "The channel that holds this stain (none: the images have no such stain)",
 }

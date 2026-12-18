@@ -222,159 +222,16 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     assert m.drafts.count() == 0
 
 
-def _scripted(steps):
-    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
-    from pydantic_ai.models.function import FunctionModel
-
-    it = iter(steps)
-
-    def fn(messages, info):
-        step = next(it)
-        return ModelResponse(parts=[TextPart(step)] if isinstance(step, str) else [ToolCallPart(*step)])
-
-    return FunctionModel(fn)
-
-
-def test_assistant_window_policy_first_then_chat_with_approval(win, monkeypatch):
-    from recap.ai import config, providers
-    from recap.gui import assistant
-
-    w = win
-    ws = common_ws()
-    config.save(config.AISettings(provider="claude"))  # (an online AI: no model file to set up)
-    monkeypatch.setattr(
-        providers,
-        "build_model",
-        lambda s: _scripted(
-            [("change_settings", {"level": "workspace", "values": {"filters.min_area": 60}}), "Done: min area 60."]
-        ),
-    )
-    a = w.show_chat()
-    a.threaded = False
-    asked = []
-    monkeypatch.setattr(assistant.PolicyDialog, "exec", lambda self: asked.append("policy") or True)
-    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
-    a.input.setPlainText("Set min area to 60")
-    a.send()
-    assert asked == ["policy"] and config.load().policy == "numbers"  # asked once, numbers by default
-    assert "Done: min area 60." in a.transcript.toPlainText() and ws.settings().filters.min_area == 60
-    assert a.activity.count() >= 2 and "approved by the person" in a.activity.item(a.activity.count() - 1).text()
-
-
-def test_assistant_window_runs_the_ai_in_a_thread_and_asks_from_it(win, monkeypatch):
-    import time
-
-    from recap.ai import config, providers
-
-    w = win
-    s = config.load()
-    s.policy, s.provider = "numbers", "claude"
-    config.save(s)
-    monkeypatch.setattr(
-        providers,
-        "build_model",
-        lambda s: _scripted(
-            [("change_settings", {"level": "workspace", "values": {"filters.min_area": 61}}), "Declined, fine."]
-        ),
-    )
-    a = w.show_chat()
-    a.threaded = True
-    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.No)
-    a.input.setPlainText("Set min area to 61")
-    a.send()
-    end = time.time() + 20
-    while a.send_btn.text() != "Send" and time.time() < end:
-        QtWidgets.QApplication.processEvents()
-        time.sleep(0.02)
-    assert "Declined, fine." in a.transcript.toPlainText() and common_ws().settings().filters.min_area != 61
-
-
 def common_ws():
     from recap.gui import common
 
     return common.STATE.workspace
 
 
-def test_assistant_window_built_in_model_and_the_draft_question(win, monkeypatch, tmp_path):
-    """The default AI is the built-in model: without its file, sending opens Set up the model (here
-    it is installed from a file); the assistant's new module asks, in the window, whether to enable
-    it automatically; Modules > Drafts shows that choice and can change it."""
-    import dataclasses
-    import hashlib
-
-    from recap.ai import config, drafts, local, providers
-    from recap.gui import assistant
-
-    data = b"GGUF-test"
-    f = tmp_path / "model.gguf"
-    f.write_bytes(data)
-    monkeypatch.setattr(
-        local, "MODEL", dataclasses.replace(local.MODEL, sha256=hashlib.sha256(data).hexdigest(), size=9)
-    )
-    config.save(config.AISettings(policy="numbers"))
-    a = win.show_chat()
-    a.threaded = False
-    assert "not installed" in a.status.text() and a.setup_btn.text() == "AI setup..."
-    opened = []
-
-    def setup(dialog):
-        opened.append(dialog)
-        local.install(f)  # (what "From a file..." does, in its thread)
-        return True
-
-    monkeypatch.setattr(assistant.ModelDialog, "exec", setup)
-    steps = iter([
-        ("create_module_draft", {"name": "area-stats", "title": "Area stats", "description": "Mean area per image"}),
-        "Started area-stats.",
-    ])  # fmt: skip
-    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
-    from pydantic_ai.models.function import FunctionModel
-
-    def fn(messages, info):
-        step = next(steps)
-        return ModelResponse(parts=[TextPart(step)] if isinstance(step, str) else [ToolCallPart(*step)])
-
-    monkeypatch.setattr(providers, "build_model", lambda s: FunctionModel(fn))
-    questions = []
-    monkeypatch.setattr(assistant.AssistantWindow, "_ask_draft", lambda self, text: questions.append(text) or True)
-    a.input.setPlainText("I need the mean area")
-    a.send()
-    assert len(opened) == 1 and local.find_model() is not None
-    assert "Started area-stats." in a.transcript.toPlainText()
-    assert len(questions) == 1 and "writing a new module, area-stats" in questions[0]
-    ws = common_ws()
-    assert drafts.choice(ws.root, "area-stats")["enable_when_ready"] is True
-    m = win.show_modules()
-    assert m.drafts.currentData() == "area-stats" and m.auto.isChecked()
-    m.auto.setChecked(False)
-    assert drafts.choice(ws.root, "area-stats")["enable_when_ready"] is False
-    d = assistant.ModelDialog(a)  # the real dialog: says it is installed, Check works, Remove works
-    assert "Installed:" in d.text.text() and d.buttons["Remove"].isEnabled()
-    from pathlib import Path
-
-    monkeypatch.setenv("RECAP_LLAMA_SERVER", str(Path(__file__).parent / "fake_llama_server.py"))
-    d.check()
-    d.worker.wait(60000)
-    QtWidgets.QApplication.processEvents()
-    QtWidgets.QApplication.processEvents()
-    assert "It works on this computer" in d.progress.text() and d.buttons["Check it works"].isEnabled()
-    assert "on the processor" in d.progress.text() and "tokens a second" in d.progress.text()
-    from recap.ai import gpu
-
-    assert "graphics card" in d.gpu_text.text() or "processor" in d.gpu_text.text()
-    if gpu.build_for():  # the graphics-card row: what runs the model, saved for next time
-        assert not d.buttons["GPU remove"].isEnabled() and d.device.currentData() == "auto"
-        d.device.setCurrentIndex(d.device.findData("cpu"))
-        assert gpu.device_setting() == "cpu"
-    monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
-    d.remove()
-    assert local.find_model() is None and "Not installed" in d.text.text()
-
-
 def test_dialogs_block_only_their_own_window(win, monkeypatch):
     from qtpy.QtCore import QTimer
 
-    a = win.show_chat()
+    a = win.show_modules()
     seen = {}
 
     def answer():
@@ -385,7 +242,7 @@ def test_dialogs_block_only_their_own_window(win, monkeypatch):
 
     monkeypatch.undo()  # (the real messages.question, not the fixture's stand-in)
     QTimer.singleShot(50, answer)
-    assert messages.ask(a.input, "Delete it?") is True
+    assert messages.ask(a.table, "Delete it?") is True
     assert seen == {"modality": QtCore.Qt.WindowModality.WindowModal, "owner": a}
 
 
@@ -497,18 +354,18 @@ def test_metadata_from_a_phone(win, monkeypatch):
 
 
 def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypatch):
-    """Claude Desktop by default: until recap is added to it, the button leads to AI setup; afterwards it
-    opens the app. OpenCode and Claude Code open in a terminal in the workspace's folder; recap's own
-    chat opens its window, which has no setup of its own any more."""
-    from recap.ai import launch
-    from recap.gui import assistant, connect
+    """Claude by default: until recap is added to it, the button leads to AI setup; afterwards it opens
+    the app. OpenCode and Claude Code open in a terminal in the workspace's folder. recap's own chat
+    (removed in 5.17), if it was the choice, counts as Claude."""
+    from recap.ai import config, launch
+    from recap.gui import connect
 
     w = win
     started = []
     monkeypatch.setattr(launch.subprocess, "Popen", lambda argv, cwd=None, **k: started.append((argv, cwd)))
     assert launch.chosen() == "claude-desktop"
     d = w.show_assistant()  # (not added yet)
-    assert isinstance(d, connect.ConnectDialog) and "Add recap to Claude Desktop first" in d.apps.state.text()
+    assert isinstance(d, connect.ConnectDialog) and "Add recap to Claude first" in d.apps.state.text()
     assert started == []
     launch.mark_added("claude-desktop")
     monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["open", "-a", "Claude"])
@@ -527,10 +384,17 @@ def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypa
     launch.choose("claude-code")
     launch.mark_added("claude-code")
     assert w.show_assistant() is None and started[-1][0][-1] == "claude"
-    launch.choose("recap")
-    a = w.show_assistant()
-    assert isinstance(a, assistant.AssistantWindow) and a is w.show_chat()
-    assert not hasattr(a, "provider") and a.setup_btn.text() == "AI setup..." and "sees:" in a.status.text()
+    s = config.load()  # (a settings file from before 5.17, with recap's own chat chosen and its AI's settings)
+    s.assistant = "recap"
+    config.save(s)
+    from recap.usersettings import load_settings, save_settings
+
+    saved = load_settings()
+    saved["ai"].update(provider="claude", model="x", mcp_servers={"files": {"command": "npx"}})
+    save_settings(saved)
+    assert launch.chosen() == "claude-desktop" and not hasattr(w, "show_chat")
+    with pytest.raises(Exception, match="unknown assistant"):
+        launch.choose("recap")
 
 
 def test_lasso_merge_and_split_and_several_vrcs_in_a_nucleus():

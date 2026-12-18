@@ -13,6 +13,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 SERVICE = "recap"
+# providers of recap's own chat (removed in 5.17): their saved keys are still forgotten on uninstall
+OLD_AI_PROVIDERS = ("local", "claude", "azure", "copilot", "openai", "gemini", "ollama", "other")
 
 
 def _file() -> Path:
@@ -88,12 +90,11 @@ def delete_secret(name: str) -> None:
 
 
 def known_names() -> list[str]:
-    """Every secret recap may have saved (for uninstalling): AI keys, the Microsoft sign-in, GitHub."""
-    from recap.ai.auth import CACHE_SECRET
-    from recap.ai.providers import PROVIDERS, secret_name
+    """Every secret recap may have saved (for uninstalling): the GitHub token, and what recap's own
+    chat (removed in 5.17) saved: AI keys and the Microsoft sign-in."""
     from recap.modules.github import SECRET
 
-    return [secret_name(p) for p in PROVIDERS] + [CACHE_SECRET, SECRET]
+    return [f"ai-{p}-key" for p in OLD_AI_PROVIDERS] + ["ai-microsoft-token-cache", SECRET]
 
 
 def forget_all() -> list[str]:

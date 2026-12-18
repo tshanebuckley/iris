@@ -7,46 +7,40 @@
 *As a lab member, I install recap from a flash drive on the lab PC without admin rights or internet.*
 
 **With recap Setup (easiest):** on a computer with internet, download `recap-setup-windows.exe`
-from the release and run it (Windows may warn: **More info** > **Run anyway**). Tick what the lab
-PCs need (recap is ticked; the assistant's built-in AI model, 3 GB, and its
-graphics-card build are optional and not ticked: tick them only if the assistant should work
-offline with recap's own model), tick *Windows* (and *Mac*
-for the Mac) under *Download for offline use*, press **Download for offline use**, then **Copy to
-a flash drive...** and choose the drive. On each lab PC, run `recap-setup-windows.exe` from the
-drive and press **Install**: everything installs from the drive's kit, with no internet.
+from the release and run it (Windows may warn: **More info** > **Run anyway**). Tick *Windows* (and
+*Mac* for the Mac) under *Download for offline use*, press **Download for offline use**, then
+**Copy to a flash drive...** and choose the drive. On each lab PC, run `recap-setup-windows.exe`
+from the drive and press **Install**: everything installs from the drive's kit, with no internet.
+Setup installs recap and nothing else, into a folder named for the version it installs
+(`%LOCALAPPDATA%\recap\<version>`), and ends with a message box: *recap <version> is installed in
+...*, or *Installing recap did not finish* with the reason.
 
 **By hand (the bundle's own installer):**
 
-1. Copy `recap-<version>-win-64.zip` from the GitHub release to a USB drive, and with it the
-   assistant's built-in AI model, which the release carries as two files of 1.4 GB
-   (`Qwen_Qwen3.5-4B-Q4_K_M.gguf.part1of2` and `.part2of2`), in the same folder as the zip.
-2. On the PC: copy them all into one folder, unzip the zip(s) there (right-click > *Extract
-   All...*), then double-click **Install recap.exe** in the unzipped recap folder.
-3. When it finishes, a **recap** icon is on the desktop, and recap is listed in Settings > Apps
-   (publisher: Shane Buckley). Nothing else needs the internet. The installer installs the AI
-   model from the two parts and ends by checking that the built-in AI works on this PC (a minute
-   or two).
+1. Copy `recap-<version>-win-64.zip` from the GitHub release to a USB drive.
+2. On the PC: unzip it (right-click > *Extract All...*), then double-click **Install recap.exe**
+   in the unzipped recap folder.
+3. When it finishes, a message box says *recap <version> is installed* (or that it was **not**
+   installed, and why), a **recap** icon is on the desktop, and recap is listed in Settings > Apps
+   (publisher: Shane Buckley). Nothing else needs the internet.
 
-**Done when:** the installer finished without asking for an administrator, the icon opens the
-app, it works with Wi-Fi off, and the installer's last check says *the built-in AI works on this
-computer*. Without the model parts recap installs and works the same; the assistant's model can
-be added later.
+**Done when:** the installer finished without asking for an administrator and said that recap is
+installed, the icon opens the app, and it works with Wi-Fi off.
 
 **Watch out for:**
 - Windows may say it cannot verify the publisher ("Windows protected your PC", or *Unknown
   publisher*): the installer is not yet signed with a code-signing certificate. Click **More
   info** > **Run anyway** (or **Run**). Its Properties > Details show the publisher, Shane Buckley.
-- Disk space: recap needs about 12 GB free while installing (about 7 GB once installed), and
-  3 GB more for the AI model. Unzip to
+- Disk space: recap needs about 12 GB free while installing (about 7 GB once installed). Unzip to
   a short path such as `C:\Users\you\recap`; very long paths can fail on Windows.
 
 ## Install on a Mac
 
 *As a Mac user, I install and open recap the same way.*
 
-1. Unzip `recap-<version>-osx-arm64.zip`, with the two AI model parts in the same folder as
-   the zip (as for Windows).
-2. Double-click **Install recap.command**. If macOS blocks it: right-click > Open > Open.
+1. Unzip `recap-<version>-osx-arm64.zip`.
+2. Double-click **Install recap.command**. If macOS blocks it: right-click > Open > Open. At the
+   end a notification says that recap is installed (or that it was not).
 3. Open **recap.app** on the desktop.
 
 **Done when:** the app opens. Only Apple-silicon Macs with macOS 13.3 or later are supported
@@ -82,7 +76,7 @@ computer that no longer needs it) without losing any workspace.*
 It removes the installed program (its folder: a moment after recap closes, since a running
 program cannot delete itself), its desktop and Start-menu icons, and its Settings > Apps entry.
 Optionally also older installed versions next to it, your recap settings (your
-name, recent workspaces, logs, the assistant's saved keys and sign-ins, the GitHub token, and
+name, recent workspaces, logs, the GitHub token, and
 downloaded modules) and the pretrained StarDist model in `~/.keras` (shared by every
 recap installation on the computer).
 
@@ -104,6 +98,9 @@ removes old ones too.
 Install the new version the same way (recap Setup, or the release's zip and **Install recap**).
 The installer removes older versions of recap next to the new one, and what they left behind (the
 Cellpose add-on of recap before 5.14). If the folder you install into already holds a recap, that
-one is replaced: close recap first. Your workspaces, settings, trained models and the AI model are
-never touched. To keep an older version, set `RECAP_KEEP_OLDER=1` before running the installer;
+one is replaced: close recap first. Your workspaces, settings and trained models are never
+touched, and AI apps that recap was added to (Claude, OpenCode, Claude Code) keep working: they
+start recap through a script the installer points at the new version ([page 5](5-assistants.md)).
+recap before 5.17 had a chat of its own with a 3 GB AI model: recap no longer uses it, the
+installer says where it still is, and you can delete that folder. To keep an older version, set `RECAP_KEEP_OLDER=1` before running the installer;
 `recap remove-older` does the same clean-up by hand.

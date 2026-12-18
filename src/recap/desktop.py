@@ -57,6 +57,39 @@ def launch_command() -> Launch:
     return Launch([sys.executable, "-m", "recap", "gui"], Path.cwd())
 
 
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def stable_launcher(write: bool = True) -> Path:
+    """A small script in recap's settings folder that starts this recap: `recap.cmd` (Windows) or
+    `recap`. AI apps are given this path instead of the installed version's own launcher, which is in
+    a folder named for the version: the installer rewrites this script for each new version, so an AI
+    app that recap was added to keeps working after an update. Written only when it would change."""
+    words = launch_command().argv[:-1]  # (without "gui")
+    if _windows():
+        path = settings_path().parent / "recap.cmd"
+        text = "@echo off\r\nrem Starts the installed recap (written by recap; AI apps use it).\r\n"
+        line = " ".join(f'"{w}"' for w in words) + " %*\r\n"
+        if not line.isascii():  # (a folder with accented letters: cmd reads the rest of the file as UTF-8)
+            text += "chcp 65001 >nul\r\n"
+        text += line
+    else:
+        path = settings_path().parent / "recap"
+        quoted = " ".join("'" + w.replace("'", "'\\''") + "'" for w in words)
+        text = f'#!/bin/sh\n# Starts the installed recap (written by recap; AI apps use it).\nexec {quoted} "$@"\n'
+    if write:
+        try:
+            if not path.is_file() or path.read_bytes().decode("utf-8", "replace") != text:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(text.encode("utf-8"))
+                if not _windows():
+                    path.chmod(0o755)
+        except OSError as e:
+            log.warning("could not write %s: %s", path, e)
+    return path
+
+
 def icon_file(suffix: str) -> Path:
     """The app icon as .png / .ico / .icns, written next to the user settings (a stable location)."""
     out = settings_path().parent / f"recap{suffix}"

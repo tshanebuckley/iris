@@ -1,4 +1,4 @@
-# recap 5.16.0
+# recap 5.17.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -29,18 +29,15 @@ the approved masks, and the corrected masks later train new model versions.
 recap is **modular**: that counting is the built-in module `hsv1-nuclei`, which every install
 has. Further modules add analyses or other ways of counting; each workspace pins the exact
 versions it uses in a lock file, and modules can be shared on GitHub or as files for computers
-without internet. An optional **assistant** answers questions about a workspace, makes changes
-only after you agree, and can write new modules (enabled automatically when their tests pass,
-or after you review them: you choose when it starts). It works with the model you choose:
-Claude, Microsoft 365 Copilot, Azure OpenAI, OpenAI, Gemini, Ollama, or an open model that runs on
-your computer, offline (optional: 3 GB, not installed unless you ask). It can also use tools of
-other programs on your computer (MCP servers).
+without internet. recap has no chat of its own: you ask an **AI app** you already use (Claude,
+OpenCode, Claude Code, VS Code), which works on a workspace through recap's tools, asks before it
+changes anything, and can draft new modules that you review and enable.
 
 For measuring, the built-in module `quantify` counts spots and measures colocalization (pixel-
 and object-based) and nuclear/cytoplasmic localization; [marimo](https://marimo.io) notebooks
 show a workspace's results and let you measure one image interactively; and `recap mcp` lets AI
-apps such as Claude Desktop, OpenCode, Claude Code or VS Code use recap's functions directly
-(`recap mcp --connect claude-desktop` sets it up).
+apps such as Claude, OpenCode, Claude Code or VS Code use recap's functions directly (for Claude,
+`recap mcp --plugin` saves a plugin file that you upload there).
 
 A **workspace** is a folder of images with one settings file, `recap.yaml`, and one database,
 `recap-data/recap.db`. The command line and the app work on the same workspace and call the same
@@ -65,7 +62,8 @@ recap ignore [PATH...] / unignore PATH...  # leave images or folders out (.recap
 recap delete IMG...              # take images out for good (moved to recap-data/deleted/, recoverable)
 recap threshold IMG -c N         # Otsu threshold + watershed on a channel or a merge (-c N -c M --weight-channel M)
 recap modules list|add|run|lock|sync|new|test|release|export|import|publish   # modules (docs/modules.md)
-recap ai setup|login|policy|chat|drafts   # the assistant: which AI, sign-in, what it may see, chat, its module drafts
+recap ai policy|assistant|drafts   # AI apps: what they may see, which one the Assistant button opens, the modules they drafted
+recap mcp --plugin               # Claude: save recap's plugin file, to upload in Claude
 recap run --method NAME|all --jobs N   # count with another (or every) method; N images at a time
 recap gui [FOLDER]               # desktop app: everything above, plus counting, outlines and settings
 recap uninstall                  # remove the installed program, icons, Apps entry (never workspaces)
@@ -161,20 +159,19 @@ direnv allow
 ### recap Setup (the easiest; online or from a flash drive)
 
 Each GitHub Release has a small installer app per system: `recap-setup-windows.exe`,
-`recap-setup-macos.zip` (*recap Setup.app*) and `recap-setup-linux`. Run it, tick what you want
-(recap is ticked; the assistant's built-in AI model, 3 GB, and its
-graphics-card build are optional and not ticked) and press **Install**. It downloads what is missing into a **kit**, the folder `recap-kit/`
-next to itself (each file checked against its SHA-256, interrupted downloads resumed), runs
-recap's own installer (and, when ticked, installs the AI model and llama.cpp's GPU build).
+`recap-setup-macos.zip` (*recap Setup.app*) and `recap-setup-linux`. Run it and press **Install**.
+It downloads what is missing into a **kit**, the folder `recap-kit/` next to itself (each file
+checked against its SHA-256, interrupted downloads resumed), and runs recap's own installer. recap
+goes into a folder named for the version installed, older versions next to it are removed, and a
+message box says at the end that recap is installed (and where), or that it is not and why.
 
 **For computers without internet:** tick the systems under *Download for offline use* (Windows,
 Mac, Linux), press **Download for offline use**, then **Copy to a flash drive...**: it copies the
 kit and the Setup app for each of those systems. On the other computer, run Setup from the drive:
-it installs from the kit, with no internet. The kit for one system with everything is about
-1.4 GB; with the built-in AI model, 3 GB more.
+it installs from the kit, with no internet. The kit for one system is about 1.4 GB.
 
 From a terminal: `recap-setup --download --system win-64 --system osx-arm64`, `--install
-[FOLDER]`, `--copy-to /media/usb`, `--list` (`--with recap,ai-model,ai-gpu` to choose; without `--with`: recap). The
+[FOLDER]`, `--copy-to /media/usb`, `--list`. The
 app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, right-click *recap
 Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
 built with PyInstaller by `packaging/setup/build.py`).
@@ -183,19 +180,14 @@ built with PyInstaller by `packaging/setup/build.py`).
 
 For computers without pixi or internet: each GitHub Release has one zip per system
 (`recap-<version>-win-64.zip`, `-osx-arm64.zip`, `-linux-64.zip`, about 1.4 GiB each) with
-everything recap needs, including the StarDist model. The assistant's built-in AI model is optional
-and separate, as two
-more files (`Qwen_Qwen3.5-4B-Q4_K_M.gguf.part1of2`, `.part2of2`, 1.4 GiB each: one file would be
-over GitHub's 2 GiB limit). Copy the zip (and, if you want the built-in model, the two parts) to the drive, put them in one folder on
-the target computer, unzip the zip there and double-click **Install recap.exe** (Windows; publisher Shane Buckley, not yet
+everything recap needs, including the StarDist model. Copy the zip to the drive, unzip it on the
+target computer and double-click **Install recap.exe** (Windows; publisher Shane Buckley, not yet
 signed, so Windows asks: More info > Run anyway) or **Install recap.command** (Mac), or run
-`./install.sh` (Linux). It installs into the user's folder without administrator
-rights, puts a recap icon on the desktop, installs the AI model from the parts next to the
-bundle (if they are there), checks that llama-server runs (and, with the model, that it answers),
-and takes a few minutes. It needs about 12 GB free while installing (7 GB once installed, plus
-3 GB for the AI model). Build a bundle yourself with `pixi run bundle win-64` (or `osx-arm64`,
-`linux-64`; any system can build any of them) and the model's parts with `pixi run bundle
-ai-model`, into `dist/`.
+`./install.sh` (Linux). It installs into the user's folder without administrator rights, puts a
+recap icon on the desktop, removes older versions next to it, takes a few minutes, and ends with a
+message that recap is installed (or that it is not, and why). It needs about 12 GB free while
+installing (7 GB once installed). Build a bundle yourself with `pixi run bundle win-64` (or `osx-arm64`,
+`linux-64`; any system can build any of them), into `dist/`.
 
 
 
@@ -645,92 +637,51 @@ with the workspace. In your own notebooks, `recap.notebook_data` reads a workspa
 
 ## Using recap from an AI app (MCP)
 
-`recap mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server: Claude
-Desktop, OpenCode (with whichever model you use there), Claude Code, VS Code (Copilot) and other
-MCP apps can then use a workspace through recap's own functions, as the assistant does: workspace
-overview, images, settings, nucleus and image statistics, modules and their analyses
-(`describe_analyses` gives every option), `run_analysis`, and (unless `--read-only`) changing
-settings and running images. recap's skill files are offered as resources (`recap://skills/...`).
+`recap mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server: Claude,
+OpenCode (with whichever model you use there), Claude Code, VS Code (Copilot) and other MCP apps
+can then use a workspace through recap's own functions: workspace overview, images, settings,
+nucleus and image statistics, modules and their analyses (`describe_analyses` gives every option),
+`run_analysis`, notebooks, and (unless `--read-only`) changing settings and running images.
+recap's skill files are offered as resources (`recap://skills/...`) and inside the plugin. This is
+the only way to ask an AI about a workspace: recap's own chat window, its built-in model and its
+`recap ai chat|model|gpu|login|setup|mcp` commands were removed in 5.17 (they are in git at
+v5.16.0).
 
 ```bash
-recap mcp WORKSPACE --connect default          # Claude Desktop: its Install window opens with recap; press Install
-recap mcp WORKSPACE --connect opencode         # OpenCode: recap adds itself to ~/.config/opencode/opencode.json
+recap mcp --plugin                             # Claude: saves recap.plugin in Downloads; upload it in Claude
+recap mcp --connect opencode                   # OpenCode: recap adds itself to ~/.config/opencode/opencode.json
 recap mcp --connect claude-code                # Claude Code: recap runs its `claude mcp add` for you
-recap mcp --connect claude-desktop --how settings   # Claude Desktop the other way: its settings file
-recap ai assistant [NAME]                      # what the Assistant button opens: claude-desktop | opencode | claude-code | recap
+recap mcp --connect claude-desktop             # Claude Desktop the older way: an extension file (.mcpb) it installs
+recap ai assistant [NAME]                      # what the Assistant button opens: claude-desktop | opencode | claude-code
+recap ai policy numbers                        # what an AI may see: numbers (default) | previews | anything
+recap ai drafts list|review|enable|auto|discard   # modules an AI drafted
 recap mcp WORKSPACE --config                   # prints every app's entry instead, to paste yourself
-claude mcp add recap -- recap mcp WORKSPACE --read-only   # e.g. Claude Code, read-only
 ```
 
-In the app: **AI setup** (Home, or Menu): choose what the **Assistant** button opens (Claude
-Desktop by default, OpenCode, Claude Code, or recap's own chat) and add recap to it with one
-button. The Assistant button then opens that assistant on the workspace you have open: recap,
-added without a workspace of its own, works on the folder it is started in (the terminal
-assistants) or on the workspace open in recap's app (Claude Desktop), and follows you. For Claude Desktop recap writes a small extension file (`.mcpb`) and opens
-it; Claude Desktop installs it and keeps its settings (the workspace, only look) under Settings >
-Extensions. Where recap writes an app's settings file instead, it keeps everything else in it and
-the file as it was as `<name>.before-recap`. Nothing has to be merged or pasted by hand.
-The AI app starts recap on this computer and talks to it over stdio. recap has no HTTP server and
-does not listen on the network, so nothing else can reach a workspace through it.
+**Claude.** In the app: **AI setup** (Home, or Menu) > **Save recap's plugin for Claude**. recap
+saves `recap.plugin` in your Downloads folder and shows it there; in Claude's desktop app choose
+**Customize > Plugins > Add plugin > Upload plugin** and pick that file. recap opens and edits
+nothing of Claude's. The plugin tells Claude how to start this computer's recap and carries
+recap's skills. It starts recap through a small script in recap's settings folder that each new
+version's installer points at itself, so **updating recap does not need a new plugin** (the same
+holds for OpenCode, Claude Code and the older Claude Desktop ways). Claude starts the tools where
+it runs on this computer (its desktop app); in a web browser it has the skills only.
 
-What the AI may see follows the workspace's AI policy (`recap ai policy`; numbers only by
-default: image previews only with `previews` or `anything`). The AI app's own settings decide
-which of its tool calls need your approval; tools are marked read-only, writes-results or
-changes-the-workspace so that it can ask. Details: [guide page 5](docs/guide/5-assistants.md).
+The **Assistant** button then opens the chosen app on the workspace you have open: recap, added
+without a workspace of its own, works on the folder it is started in (the terminal assistants) or
+on the workspace open in recap's app (Claude), and follows you. Where recap writes an app's
+settings file (OpenCode), it keeps everything else in it and the file as it was as
+`<name>.before-recap`. The AI app starts recap on this computer and talks to it over stdio. recap
+has no HTTP server and does not listen on the network, so nothing else can reach a workspace
+through it.
 
-## Assistant
-
-**Assistant** (top bar), or `recap ai chat`, is a chat with an AI that reads the workspace
-through recap's own functions (settings, counts, measurements, modules) and can run recap's
-commands. It asks before it changes settings, runs images or runs a command that changes
-anything. It can write a new module, or change one it wrote, as a draft
-(`modules/drafts/`): when it starts, recap asks whether to **enable it automatically once its
-tests pass** (no code review needed) or to **let you review it first** (then it also asks before
-running the draft's tests, since they run its code).
-
-```bash
-recap ai providers                           # the AIs and how each signs in
-recap ai model install [FILE]                # the built-in model (optional, 3 GB): the file or its first part, or download it
-recap ai model check                         # does the built-in AI work on this computer (on what, how fast)?
-recap ai gpu install [FILE]                  # run it on the graphics card: llama.cpp's GPU build (about 30 MB)
-recap ai gpu use auto|gpu|cpu                # what runs it (auto: the graphics card when it can)
-recap ai setup --provider claude; recap ai login           # Claude: an Anthropic API key
-recap ai setup --provider copilot --tenant TENANT --client-id APP_ID; recap ai login --microsoft
-recap ai policy numbers                      # what the AI may see: numbers (default) | previews | anything
-recap ai chat [WORKSPACE]                    # or -m "one question"
-recap ai drafts list|review|enable|auto|discard   # modules it is writing
-recap ai mcp add NAME -- COMMAND [ARGS]      # give it another program's tools (an MCP server on this computer)
-recap ai mcp list|check|enable|disable|remove|import   # those servers; each call of their tools asks you first
-```
-
-- **The built-in model** (optional; the installers leave it out unless you tick it): Qwen3.5-4B, an open model (Apache 2.0) run on your
-  computer by llama.cpp's `llama-server` (installed with recap). No account, no internet,
-  nothing leaves the computer; slower than the online AIs and less capable. Its 3 GB file comes
-  with each release as two parts that the installer installs when they are there or ticked, from a file or its first part
-  (`recap ai model install FILE`, e.g. from a USB stick), or by one download; its SHA-256 is
-  checked. `recap ai model check` (or Check it works in the app) starts it once and asks it a
-  question that needs one of recap's tools, and says what it ran on and how fast. Guide: US-46.
-- **On the graphics card**: `recap ai gpu install` (or *Assistant > Set up the model... >
-  Download it*, or recap Setup) adds llama.cpp's own GPU build (Vulkan on Windows and Linux, for
-  NVIDIA, AMD and Intel graphics with their ordinary drivers; Metal on Apple-silicon Macs; about
-  30 MB, SHA-256 checked). recap then runs the model on the graphics card, which is usually much faster than
-  the processor, and falls back to the processor build if the GPU build does not start (and
-  remembers that, so it does not wait for it again). Guide: US-55.
-- **Claude**: an Anthropic API key, or Claude through Azure (Microsoft Foundry). Claude.ai
-  subscriptions (such as Pitt's) cannot be used by other apps.
-- **Microsoft 365 Copilot**: a work account with a Copilot licence, and a one-time app
-  registration with admin consent by IT (guide, US-43). Copilot's API is a Microsoft preview and
-  reads text only, so recap runs the functions it asks for.
-- **Azure OpenAI / Foundry**, **OpenAI**, **Gemini** (`pip install "recap[gemini]"`), any
-  [Pydantic AI](https://ai.pydantic.dev) model, and **Ollama** (another way to run a model on
-  your computer).
-
-The first time, recap asks what the AI may see; the default is **numbers only** (counts,
-settings, measurements, image names), never images. Keys and sign-ins go to the system's
-password store. Chats are kept in the workspace's `recap-data/ai/sessions/`, and
-`recap-data/ai/enabled.jsonl` records how each module the assistant wrote was enabled. The
-assistant is built on [Pydantic AI](https://ai.pydantic.dev) and Pydantic AI Harness (skill
-files: recap's in `src/recap/ai/skills/`, plus each module's).
+What the AI may see follows your data policy (`recap ai policy`, or AI setup > What it may
+see...; numbers only by default: image previews only with `previews` or `anything`). The AI
+app's own settings decide which of its tool calls need your approval; tools are marked read-only,
+writes-results or changes-the-workspace so that it can ask. A module an AI drafts
+(`modules/drafts/`) runs nowhere until you review and enable it (Modules > Drafts), unless you
+chose automatic enabling for that draft; `recap-data/ai/enabled.jsonl` records how each was
+enabled. Details: [guide page 5](docs/guide/5-assistants.md).
 
 ## Logs
 
@@ -789,19 +740,12 @@ and commands.
   infection 5%), which were set by eye on that image.
 - "ICP8+" means detectable replication compartments, not all infected cells.
 - The VRC mask's rule (5.11) was set on one image and has not been judged by the lab.
-- Connecting to Claude Desktop (its extension file, its settings file) and OpenCode was tested on
-  the files and with an MCP client, not with the apps themselves; the assistant's use of other MCP servers with a small
-  stand-in server.
+- Adding recap to Claude (the plugin file; the older extension and settings-file ways) and to
+  OpenCode was tested on the files and with an MCP client, not with the apps themselves.
 - Windows and macOS are covered by the test suite in CI, not by a real-image run; the app and
   desktop icons were checked on Linux.
 - 8-bit RGB exports limit intensity measurements; raw 16-bit channels are preferable.
-- The assistant was tested with scripted stand-ins for each AI, not with real accounts: the
-  Claude, OpenAI and Azure connections use Pydantic AI's own clients; the Microsoft 365 Copilot
-  connection follows Microsoft's preview Chat API and needs UPMC IT's app registration before it
-  can be tried. The built-in model's path was tested with the real `llama-server` (conda-forge
-  llama.cpp) on a tiny stand-in model, not with Qwen3.5-4B itself: how well it uses recap's tools,
-  and how fast it is on the lab PCs, still need a real run. AIs make mistakes: check their
-  numbers, and review modules whose results matter.
+- AIs make mistakes: check their numbers, and review modules whose results matter.
 - Publishing modules to GitHub was tested against a local repository; creating a GitHub
   repository (`recap modules publish` the first time) has not been run against github.com.
 

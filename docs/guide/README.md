@@ -17,7 +17,7 @@ flowchart LR
 | [2. Workspace and images](2-workspace-and-images.md) | The folder, Home, staining batches, channels, metadata and the phone link (lablink) |
 | [3. One image, four steps](3-one-image.md) | Image, Channels, Masks (nuclei, then VRC and Vimentin), Results; stages, overlapping nuclei, the marker mask; settings belong to the image |
 | [4. Results and notebooks](4-results-and-notebooks.md) | Step 4, the files, marimo notebooks and their data dictionary, analyses |
-| [5. Assistants](5-assistants.md) | Claude Desktop, Claude Code, OpenCode or recap's own chat; what an AI may see; Claude and the notebooks |
+| [5. Assistants](5-assistants.md) | Claude (a plugin file you upload), OpenCode, Claude Code; what an AI may see; Claude and the notebooks |
 | [6. Models and modules](6-models-and-modules.md) | Training StarDist on corrected masks; adding methods and analyses |
 | [Glossary](glossary.md) | The words recap uses |
 

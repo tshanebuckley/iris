@@ -1,5 +1,40 @@
 # Changelog
 
+## 5.17.0 — 2026-12-18
+- **Claude gets recap as a plugin file you upload.** AI setup > **Save recap's plugin for Claude**
+  (or `recap mcp --plugin`) saves `recap.plugin` in your Downloads folder and shows it there. In
+  Claude's desktop app: Customize > Plugins > Add plugin > Upload plugin, and choose that file.
+  recap no longer opens or edits anything of Claude's on this path. The plugin carries recap's
+  tools (how Claude starts this computer's recap) and recap's skills. The older ways (the `.mcpb`
+  extension file, Claude Desktop's settings file) are under *the other ways*.
+- **AI apps keep working after an update.** They now start recap through a small script in recap's
+  settings folder (`recap.cmd` on Windows, `recap` elsewhere) instead of the launcher inside the
+  version's own folder. Each version's installer points that script at itself, so the plugin and
+  the OpenCode / Claude Code / Claude Desktop entries do not have to be made again. (Entries made
+  by recap before 5.17 name the old folder: add recap once more.)
+- **recap's own chat is removed, for now.** Gone: the chat window and the *recap's own chat* and
+  *Tools for recap's own chat* tabs of AI setup; `recap ai chat`, `model`, `gpu`, `login`,
+  `logout`, `setup`, `status`, `providers` and `recap ai mcp`; the built-in AI model (Qwen3.5-4B)
+  and llama.cpp. recap is used from AI apps (Claude, OpenCode, Claude Code, VS Code) through
+  `recap mcp`, whose tools are unchanged. Kept: `recap ai policy` (what an AI may see),
+  `recap ai assistant`, `recap ai drafts`. Pydantic AI, the Anthropic and OpenAI SDKs, MSAL and
+  llama.cpp are no longer installed, so the bundle is smaller. The code is in git at v5.16.0.
+  A 3 GB model that an older recap installed is not deleted: the installer says where it is, and
+  `recap uninstall --remove-model` removes it.
+- **Installer: the folder is named for the version installed.** recap Setup named the folder when
+  it started, from the version its kit held then, so 5.16.0 was installed into `recap\5.11.0`. It
+  now names the folder when it installs, for the version it installs. A folder you typed or
+  browsed to is kept as it is.
+- **Installer: nothing is installed for an AI.** recap Setup has one component, recap. The install
+  scripts no longer look for AI model parts next to the bundle and no longer run the AI check at
+  the end. The release no longer carries the model parts or llama.cpp's GPU builds.
+- **Installer: it says how it ended.** recap Setup shows a message box: *recap <version> is
+  installed in <folder>*, or *Installing recap did not finish* with the reason (also for Download
+  and Copy to a flash drive). Run by themselves, the Windows installer shows a message box and the
+  Mac and Linux installer a notification; both print `NOT INSTALLED` and return an error when they
+  stop. Setup also refuses to say "installed" when the installer ended without making recap's
+  launcher. recap Setup is now 1.2.0.
+
 ## 5.16.0 — 2026-12-18
 - **Settings and Masks are one step with sub-steps.** The image window now has four steps: Image,
   Channels, Masks, Results. Masks makes the masks one from the other: **A Nuclei**, then **B VRC**

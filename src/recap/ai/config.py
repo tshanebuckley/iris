@@ -1,9 +1,7 @@
-"""The assistant's settings for this person on this computer, and what the AI may see.
+"""This person's AI settings on this computer: which assistant app the Assistant button opens, and
+what AI apps may see. Saved in recap's user settings file (section `ai:`).
 
-Saved in recap's user settings file (section `ai:`); secrets (API keys, Microsoft sign-in) in
-the computer's password store (recap.secrets).
-
-Data policy, asked the first time the assistant is used (default: numbers only):
+Data policy (default: numbers only):
     numbers    counts, settings, per-image and per-nucleus statistics, file names. Never pixels.
     previews   also a small, downscaled picture of an image, each time the person allows it.
     anything   images may be sent to the AI provider.
@@ -16,7 +14,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from recap.ai.mcp_clients import MCPServerEntry
 from recap.usersettings import load_settings, save_settings
 
 Policy = Literal["numbers", "previews", "anything"]
@@ -28,18 +25,11 @@ POLICY_TEXT = {
 
 
 class AISettings(BaseModel):
-    provider: str = "local"  # the built-in model: works offline, nothing leaves the computer
-    model: str = ""  # empty: the provider's default
-    endpoint: str = ""  # Azure OpenAI / Foundry: https://<resource>.openai.azure.com (or .../openai/v1)
-    api_version: str = ""  # Azure OpenAI only, if the endpoint needs it
-    tenant: str = ""  # Microsoft sign-in: the organisation's tenant (e.g. upmc.edu or its ID)
-    client_id: str = ""  # Microsoft sign-in: the app registration IT made for recap
-    policy: Policy | None = None  # None: not chosen yet (asked on first use)
-    # what the app's Assistant button opens (recap.ai.launch): claude-desktop | opencode | claude-code | recap
+    # (settings of recap's own chat, removed in 5.17, are dropped from the file when it is next saved)
+    policy: Policy | None = None  # None: not chosen yet (numbers only until it is)
+    # what the app's Assistant button opens (recap.ai.launch): claude-desktop | opencode | claude-code
     assistant: str = "claude-desktop"
     extra: dict[str, str] = Field(default_factory=dict)
-    # MCP servers the assistant may use, by name (recap.ai.mcp_clients; programs on this computer)
-    mcp_servers: dict[str, MCPServerEntry] = Field(default_factory=dict)
 
 
 def load() -> AISettings:

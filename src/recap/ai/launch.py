@@ -1,9 +1,8 @@
 """Which assistant the app's Assistant button opens, adding recap to it, and opening it.
 
-    claude-desktop   Claude Desktop (the default): recap is added as an extension it installs itself
+    claude-desktop   Claude (the default): recap is added as a plugin file the person uploads there
     opencode         OpenCode, in a terminal in the workspace's folder, with whichever model it uses
     claude-code      Claude Code, in a terminal in the workspace's folder
-    recap            recap's own chat window (the AI chosen in AI setup)
 
 The three apps use recap through `recap mcp` (recap.mcp_server), started by them on this computer.
 recap is added without a workspace of its own: it then works on the folder it is started in when
@@ -24,17 +23,15 @@ from pathlib import Path
 from recap.errors import RecapError
 
 ASSISTANTS = {
-    "claude-desktop": "Claude Desktop",
+    "claude-desktop": "Claude",
     "opencode": "OpenCode",
     "claude-code": "Claude Code",
-    "recap": "recap's own chat",
 }
 PROGRAM = {"opencode": "opencode", "claude-code": "claude"}  # the terminal assistants' commands
 ABOUT = {
-    "claude-desktop": "Anthropic's desktop app. recap is added to it in one step; you ask there.",
+    "claude-desktop": "Anthropic's desktop app. recap saves a plugin file; you upload it in Claude once.",
     "opencode": "A terminal assistant that works with many AI models. It opens in the workspace's folder.",
     "claude-code": "Anthropic's terminal assistant. It opens in the workspace's folder.",
-    "recap": "A chat window inside recap, with the AI you choose in the next tab.",
 }
 
 
@@ -56,10 +53,10 @@ def choose(name: str) -> None:
 
 
 def is_added(name: str) -> bool:
-    """Whether recap was added to this app from here (recap's own chat needs nothing added)."""
+    """Whether recap was added to this app from here."""
     from recap.ai import config
 
-    return name == "recap" or config.load().extra.get(f"added_{name}") == "yes"
+    return config.load().extra.get(f"added_{name}") == "yes"
 
 
 def mark_added(name: str, added: bool = True) -> None:
@@ -86,20 +83,17 @@ def add(name: str, read_only: bool = False, opener=None, runner=None) -> str:
     person; RecapError (with what to do instead) when it could not be done."""
     from recap import mcp_server
 
-    if name == "recap":
-        return "recap's own chat needs nothing added: choose its AI in the next tab."
     if name == "claude-desktop":
-        path, opened = mcp_server.add_to_claude_desktop(None, read_only, opener)
-        if not opened:
-            raise RecapError(
-                f"Nothing on this computer opened recap's extension file ({path}). Is Claude Desktop installed "
-                "(claude.ai/download)? With it installed: drag that file into Claude Desktop's window, or use "
-                "'Write its settings file instead' under the other ways."
-            )
+        path = mcp_server.write_plugin(None, read_only)
+        if opener is not None:
+            opener(path)
+        else:
+            mcp_server.show_in_folder(path)
         mark_added(name)
         return (
-            "Claude Desktop is opening recap: press <b>Install</b> there. From then on the Assistant button "
-            "opens Claude Desktop, and it works on the workspace open in recap."
+            f"recap's plugin is saved: <b>{path}</b>. In Claude: <b>Customize &gt; Plugins &gt; Add plugin &gt; "
+            "Upload plugin</b>, and choose that file (once: updating recap does not need it again). "
+            "From then on the Assistant button opens Claude, and it works on the workspace open in recap."
         )
     if name == "opencode":
         files = mcp_server.connect("opencode", None, read_only)
@@ -190,7 +184,7 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
         argv = claude_desktop_command()
         if argv is None:
             raise RecapError(
-                "recap could not find Claude Desktop to open it. Open it yourself: recap is in its tools, and it "
+                "recap could not find Claude's desktop app to open it. Open it yourself: recap is in its tools, and it "
                 "works on the workspace open here."
             )
         cwd = None
@@ -207,7 +201,7 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
             raise RecapError(f"recap found no terminal to open. Open one in {folder} and run `{PROGRAM[name]}`.")
         cwd = str(folder)
     else:
-        raise RecapError(f"{label} opens inside recap")
+        raise RecapError(f"unknown assistant {name!r}")
     try:
         start(argv, cwd)
     except OSError as e:

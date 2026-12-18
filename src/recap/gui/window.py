@@ -1054,12 +1054,10 @@ class RecapWindow(QMainWindow):
         notebooks.addAction("All the workspace's notebooks", lambda: self.images.open_notebook(None))
         notebooks.addAction("Edit or write a notebook...", self.new_notebook)
         menu.addAction("Assistant", self.show_assistant).setToolTip(
-            "Ask an AI about this workspace: opens the assistant chosen in AI setup (Claude Desktop, OpenCode, "
-            "Claude Code or recap's own chat)"
+            "Ask an AI about this workspace: opens the assistant chosen in AI setup (Claude, OpenCode or Claude Code)"
         )
         menu.addAction("AI setup...", self.show_connect).setToolTip(
-            "Which assistant the Assistant button opens, adding recap to it, the AI of recap's own chat, and what "
-            "an AI may see"
+            "Which assistant the Assistant button opens, adding recap to it, and what an AI may see"
         )
         menu.addAction("Phone link (lablink)...", lambda: self.for_open(self.images.metadata_from_phone)).setToolTip(
             "Metadata for the open image from the lablink phone app: scan the QR code, check what arrived, accept"
@@ -1394,8 +1392,6 @@ class RecapWindow(QMainWindow):
         from recap.ai import launch
 
         name = launch.chosen()
-        if name == "recap":
-            return self.show_chat()
         if not launch.is_added(name):
             d = self.show_connect()
             d.apps.refresh(f"Add recap to {launch.ASSISTANTS[name]} first (one step), or choose another assistant.")
@@ -1409,16 +1405,6 @@ class RecapWindow(QMainWindow):
             return d
         return None
 
-    def show_chat(self):
-        """recap's own chat window (recap.gui.assistant)."""
-        from .assistant import AssistantWindow
-
-        if getattr(self, "_assistant", None) is None:
-            self._assistant = AssistantWindow(self)
-        messages.show(self._assistant)
-        messages.bring_blocking_dialog_forward()  # (a question still waiting would grey it out)
-        return self._assistant
-
     def open_logs(self) -> None:
         """The folder of recap's logs, in the file manager."""
         from qtpy.QtCore import QUrl
@@ -1430,15 +1416,10 @@ class RecapWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir())))
 
     def show_connect(self):
-        """AI setup (recap.gui.connect): the assistant, the AI of recap's own chat, its tools."""
+        """AI setup (recap.gui.connect): the assistant, adding recap to it, what it may see."""
         from .connect import ConnectDialog
 
-        def changed():  # (the AI or its tools changed: the chat's next message starts with them)
-            if getattr(self, "_assistant", None) is not None:
-                self._assistant.session = None
-                self._assistant.show_status()
-
-        self._connect = ConnectDialog(self, changed, open_chat=self.show_chat)
+        self._connect = ConnectDialog(self)
         messages.show(self._connect)
         return self._connect
 

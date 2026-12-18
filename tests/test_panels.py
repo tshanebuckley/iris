@@ -137,14 +137,9 @@ def test_questions_from_a_background_thread(app, monkeypatch):
     assert asker.yesno("same thread") is True  # no deadlock when asked from the window's thread
 
 
-def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_chats_servers(
-    app, ws, tmp_path, monkeypatch
-):
+def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, monkeypatch):
     import json
-    import shutil
-    import sys
     import zipfile
-    from pathlib import Path
 
     from recap import mcp_server
     from recap.ai import config, launch
@@ -159,33 +154,39 @@ def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_cha
     monkeypatch.setattr(messages, "warning", lambda *a, **k: said.append(a[2]))
     w = Workspace(ws)
     common.STATE.workspace = w
-    changed, opened, ran, started, chats = [], [], [], [], []
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
+    changed, opened, ran, started = [], [], [], []
     d = connect.ConnectDialog(
         None,
         lambda: changed.append(1),
         opener=lambda path: opened.append(path) or True,
         runner=lambda argv: ran.append(argv) or (0, "ok"),
         starter=lambda argv, cwd: started.append((argv, cwd)),
-        open_chat=lambda: chats.append(1),
     )
     a = d.apps
-    assert [d.tabs.tabText(i) for i in range(3)] == ["Assistant", "recap's own chat", "Tools for recap's own chat"]
-    # Claude Desktop first, one button, the entry itself out of sight until asked for
+    assert not hasattr(d, "tabs") and not hasattr(d, "own")  # (one page: recap's own chat is gone)
+    assert [a.app.itemData(i) for i in range(a.app.count())] == ["claude-desktop", "opencode", "claude-code"]
+    # Claude first: one button saves the plugin file and shows it; the person uploads it in Claude
     assert a.app.currentData() == "claude-desktop" == launch.chosen() and not launch.is_added("claude-desktop")
-    assert a.connect_btn.text() == "Add recap to Claude Desktop" and "brings you here" in a.state.text()
+    assert a.connect_btn.text() == "Save recap's plugin for Claude" and "brings you here" in a.state.text()
     assert a.details.isHidden() and not a.more_btn.isChecked()
     a.connect()
-    (ext,) = opened  # the extension file, handed to Claude Desktop: no settings file was touched
+    (plugin,) = opened  # shown in its folder: nothing of Claude's was opened or written
     file = tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
-    assert ext.name == "recap-for-claude-desktop.mcpb" and not file.exists()
-    with zipfile.ZipFile(ext) as z:
-        manifest = json.loads(z.read("manifest.json"))
-    assert "default" not in manifest["user_config"]["workspace"]  # (no workspace of its own: it follows the app)
-    assert "press <b>Install</b>" in a.state.text() and launch.is_added("claude-desktop") and said == []
-    assert a.connect_btn.text() == "Add recap to Claude Desktop again"
-    # the other way for Claude Desktop: its settings file, and out of it again
+    assert plugin == home / "Downloads" / "recap.plugin" and not file.exists()
+    with zipfile.ZipFile(plugin) as z:
+        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"] == ["mcp"]
+        assert json.loads(z.read(".claude-plugin/plugin.json"))["name"] == "recap"
+    assert "Upload plugin" in a.state.text() and str(plugin) in a.state.text()
+    assert launch.is_added("claude-desktop") and said == []
+    assert a.connect_btn.text() == "Save recap's plugin for Claude again"
+    # the other ways for Claude: its extension file (.mcpb), its settings file, and out of it again
     a.more_btn.setChecked(True)
     assert not a.details.isHidden() and '"mcpServers"' in a.text.toPlainText() and not a.settings_btn.isHidden()
+    a.open_extension()
+    assert opened[-1].name == "recap-for-claude-desktop.mcpb" and "press <b>Install</b>" in a.state.text()
     a.write_settings()
     entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["recap"]
     assert entry["args"][-1] == "mcp" and "start it again" in a.state.text() and a.disconnect_btn.isEnabled()
@@ -193,7 +194,6 @@ def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_cha
     assert "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
     assert not launch.is_added("claude-desktop")
     # OpenCode: one button writes its settings; Open starts it in a terminal in the workspace's folder
-    real_which = shutil.which
     monkeypatch.setattr("shutil.which", lambda name, *a, **k: None)
     a.app.setCurrentIndex(a.app.findData("opencode"))
     assert launch.chosen() == "opencode" and changed and a.connect_btn.text() == "Add recap to OpenCode"
@@ -212,42 +212,9 @@ def test_ai_setup_chooses_the_assistant_adds_recap_in_one_step_and_lists_the_cha
     assert ran[0][1:5] == ["mcp", "remove", "--scope", "user"]
     assert ran[1][1:7] == ["mcp", "add", "--scope", "user", "recap", "--"] and ran[1][-1] == "mcp"
     assert launch.is_added("claude-code") and "added to Claude Code" in a.state.text()
-    # recap's own chat: nothing to add; its AI is the next tab's
-    a.app.setCurrentIndex(a.app.findData("recap"))
-    assert a.connect_btn.isHidden() and a.more_btn.isHidden() and a.open_btn.text() == "Open the chat"
-    a.open_now()
-    assert chats == [1] and launch.chosen() == "recap"
-    o = d.own
-    assert o.provider.currentData() == "local" and o.sign_btn.text() == "Set up the model..."
-    assert "not installed" in o.status.text()
-    o.provider.setCurrentIndex(o.provider.findData("claude"))
-    assert config.load().provider == "claude" and o.sign_btn.text() == "Sign in..."
-    # the servers of recap's own chat (programs are found for real again: the fake one is started)
-    monkeypatch.setattr("shutil.which", real_which)
-    changed.clear()
-    t = d.tools
-    assert t.table.rowCount() == 0 and "None yet" in t.note.text()
-    fake = Path(__file__).with_name("fake_mcp_server.py")
-
-    class Add:
-        def __init__(self, *a):
-            self.name = type("N", (), {"text": lambda s: "calc"})()
-
-        def words(self):
-            return [sys.executable, str(fake)]
-
-    monkeypatch.setattr(connect, "AddServerDialog", Add)
+    assert a.extension_btn.isHidden() and a.settings_btn.isHidden()  # (Claude's own ways only)
+    # what any AI app may see: asked here
     monkeypatch.setattr(messages, "run", lambda dialog: QtWidgets.QDialog.DialogCode.Accepted)
-    t.add()
-    assert t.table.rowCount() == 1 and t.table.item(0, 3).text() == "works: 2 tool(s)" and changed == [1]
-    assert config.load().mcp_servers["calc"].args == [str(fake)]
-    t.table.selectRow(0)
-    t.toggle()
-    assert t.table.item(0, 1).text() == "no" and not config.load().mcp_servers["calc"].enabled
-    t.table.selectRow(0)
-    t.remove()
-    assert t.table.rowCount() == 0 and config.load().mcp_servers == {}
-    monkeypatch.undo()  # (the real dialog again: it splits a command line into words)
-    box = connect.AddServerDialog()
-    box.command.setText('npx -y "@scope/some server" C:/data')
-    assert box.words() == ["npx", "-y", "@scope/some server", "C:/data"]
+    monkeypatch.setattr(connect.PolicyDialog, "choice", lambda self: "previews")
+    a.edit_policy()
+    assert config.load().policy == "previews" and "small preview" in a.policy.text()

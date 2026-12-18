@@ -49,3 +49,18 @@ def img(root: Path, name: str) -> Path:
             if not {"processed", "recap-data"} & set(p.relative_to(root).parts)]  # fmt: skip
     assert len(hits) == 1, hits
     return hits[0]
+
+
+def mcp_tool_names(command: str, args: list[str], env: dict | None = None, timeout: float = 120) -> list[str]:
+    """Start an MCP server over stdio as an AI app would, ask for its tools and stop it."""
+    import anyio
+    from fastmcp.client import Client
+    from fastmcp.client.transports import StdioTransport
+
+    async def ask():
+        transport = StdioTransport(command=command, args=list(args), env=env or None, keep_alive=False)
+        with anyio.fail_after(timeout):
+            async with Client(transport, init_timeout=timeout) as client:
+                return [t.name for t in await client.list_tools()]
+
+    return anyio.run(ask)

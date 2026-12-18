@@ -189,10 +189,10 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert data["mcp"]["recap"]["command"][-2:] == ["mcp", str(root.resolve())]
     # the server it wrote starts and answers (what the app will do)
     cmd = data["mcp"]["recap"]["command"]
-    from recap.ai.mcp_clients import MCPServerEntry, tools_of
+    from helpers import mcp_tool_names
 
     args = ["-m", "recap", *cmd[cmd.index("mcp") :]]  # (this Python as the launcher, not pixi run)
-    names = [n for n, _ in tools_of(MCPServerEntry(command=sys.executable, args=args), timeout=120)]
+    names = mcp_tool_names(sys.executable, args)
     assert "workspace_overview" in names and "run_images" in names
     # taken out again; a file with comments is left alone, with what to paste instead
     res = run_cli("mcp", "--disconnect", "opencode")
@@ -205,7 +205,7 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert run_cli("mcp", "--connect", "vscode").exit_code == 1 and run_cli("mcp", "--connect", "nope").exit_code == 1
     out = run_cli("mcp", root, "--config").output
     assert "Claude Desktop" in out and "OpenCode" in out and "opencode mcp add recap --global --" in out
-    assert "recap mcp --connect default" in out
+    assert "recap mcp --plugin" in out
     assert "claude mcp add recap --" in out and '"type": "stdio"' in out
 
 
@@ -223,17 +223,32 @@ def test_claude_desktop_from_the_store_keeps_its_settings_elsewhere_on_windows(t
     assert mcp_server.client_files("claude-desktop") == [packaged / plain.name]
     plain.parent.mkdir(parents=True)  # both exist: both are written, the one the app reads first
     assert mcp_server.client_files("claude-desktop") == [packaged / plain.name, plain]
-    # an installed recap starts through its .bat launcher, which an AI app can only run through cmd.exe
-    launcher = tmp_path / "recap.bat"
+    # an installed recap starts through recap's stable launcher (a .cmd in its settings folder, which
+    # names the installed version's recap.bat): an AI app can only run that through cmd.exe
+    from recap import desktop
+    from recap.usersettings import settings_path
+
+    launcher = tmp_path / "5.17.0" / "recap.bat"
+    launcher.parent.mkdir()
     launcher.write_text("", encoding="utf-8")
     monkeypatch.setenv("RECAP_LAUNCHER", str(launcher))
+    monkeypatch.setattr(desktop, "_windows", lambda: True)
     assert len(mcp_server.connect("claude-desktop")) == 2
     entry = json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]["recap"]
-    assert entry == {"command": "cmd.exe", "args": ["/c", str(launcher), "mcp"]}
+    stable = settings_path().parent / "recap.cmd"
+    assert entry == {"command": "cmd.exe", "args": ["/c", str(stable), "mcp"]}
+    assert f'"{launcher}" %*' in stable.read_text(encoding="utf-8")
+    # the next version's installer rewrites that script: the AI app's entry stays as it is
+    newer = tmp_path / "5.18.0" / "recap.bat"
+    newer.parent.mkdir()
+    newer.write_text("", encoding="utf-8")
+    monkeypatch.setenv("RECAP_LAUNCHER", str(newer))
+    assert desktop.stable_launcher() == stable and f'"{newer}" %*' in stable.read_text(encoding="utf-8")
+    assert mcp_server.client_config(None) == entry
 
 
 def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir, tmp_path, monkeypatch):
-    """The default way: one file (.mcpb) that Claude Desktop opens with an Install button. Its
+    """The older way: one file (.mcpb) that Claude Desktop opens with an Install button. Its
     settings there (the workspace, only look) reach recap as an argument and an environment variable."""
     import zipfile
 
@@ -244,7 +259,7 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     monkeypatch.setattr(mcp_server, "open_file", lambda path: opened.append(path) or True)
     monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path / "home")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    res = run_cli("mcp", root, "--connect", "default")  # (default: Claude Desktop, as an extension)
+    res = run_cli("mcp", root, "--connect", "claude-desktop")
     assert res.exit_code == 0 and "press Install there" in res.output
     (path,) = opened
     assert path.name == "recap-for-claude-desktop.mcpb" and not list(
@@ -269,13 +284,12 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     assert cfg["command"] in script and "mcp" in script
     # what Claude Desktop then starts: the command with the settings filled in. An empty workspace
     # setting is no workspace; "true" for only look leaves out the changing tools.
-    from recap.ai.mcp_clients import MCPServerEntry, tools_of
+    from helpers import mcp_tool_names
 
     def tools(workspace: str, only_look: str) -> list[str]:
         args = [a.replace("${user_config.workspace}", workspace) for a in cfg["args"]]
         args = ["-m", "recap", *args[args.index("mcp") :]]  # (this Python as the launcher, not pixi run)
-        entry = MCPServerEntry(command=sys.executable, args=args, env={"RECAP_MCP_READ_ONLY": only_look})
-        return [n for n, _ in tools_of(entry, timeout=120)]
+        return mcp_tool_names(sys.executable, args, {**os.environ, "RECAP_MCP_READ_ONLY": only_look})
 
     full = tools(str(root), "false")
     assert "run_images" in full and "workspace_overview" in full
@@ -289,6 +303,47 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     res = run_cli("mcp", "--connect", "claude-desktop")
     assert res.exit_code == 1 and "Nothing on this computer opens" in res.output and "--how settings" in res.output
     assert run_cli("mcp", "--connect", "claude-desktop", "--how", "magic").exit_code == 1
+
+
+def test_claude_gets_recap_as_a_plugin_file_the_person_uploads(synth_dir, tmp_path, monkeypatch):
+    """The way for Claude: recap saves one file (recap.plugin, in Downloads) and the person uploads it in
+    Claude. It holds recap's server (started through the stable launcher) and recap's skills."""
+    import zipfile
+
+    from recap import __version__, mcp_server
+    from recap.ai import launch
+    from recap.usersettings import settings_path
+
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
+    res = run_cli("mcp", "--plugin")
+    path = home / "Downloads" / "recap.plugin"
+    assert res.exit_code == 0 and str(path) in res.output and "Upload plugin" in res.output
+    assert launch.is_added("claude-desktop")
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        manifest = json.loads(z.read(".claude-plugin/plugin.json"))
+        servers = json.loads(z.read(".mcp.json"))
+        skill = z.read("skills/recap-basics/SKILL.md").decode()
+    assert manifest == {
+        "name": "recap", "version": __version__, "description": manifest["description"],
+        "author": {"name": "Shane Buckley"},
+    }  # fmt: skip
+    assert {"README.md", "skills/write-a-module/SKILL.md", "skills/write-a-notebook/SKILL.md"} <= names
+    assert not any(n.startswith("bin/") for n in names)  # (Claude refuses a plugin with a bin/ folder)
+    assert skill.startswith("---\nname: recap-basics\n")
+    entry = servers["mcpServers"]["recap"]
+    stable = settings_path().parent / "recap"
+    assert entry == {"command": str(stable), "args": ["mcp"]} and os.access(stable, os.X_OK)
+    # what Claude then starts: the stable launcher, which starts this recap
+    from helpers import mcp_tool_names
+
+    assert "workspace_overview" in mcp_tool_names(entry["command"], entry["args"], dict(os.environ))
+    # "default" is the plugin too; --to names the file or folder; only look leaves out the changing tools
+    assert run_cli("mcp", "--connect", "default", "--to", tmp_path, "--read-only").exit_code == 0
+    with zipfile.ZipFile(tmp_path / "recap.plugin") as z:
+        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"] == ["mcp", "--read-only"]
 
 
 def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_open_in_the_app(

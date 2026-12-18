@@ -339,38 +339,17 @@ def capture_all(root: Path, out: Path) -> None:
     app.quit()
 
 
-def scripted_ai():
-    """A stand-in AI for the picture: it asks recap for the images, then answers from what recap
-    returned (the workspace's real counts), so the conversation shown is what recap would do."""
-    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
-    from pydantic_ai.models.function import FunctionModel
-
-    def fn(messages, info):
-        done = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
-        if not done:
-            return ModelResponse(parts=[ToolCallPart("list_images", {})])
-        rows = [r for r in done[-1].content if r.get("n_nuclei")]
-        best = max(rows, key=lambda r: r["n_icp8_pos"] / r["n_nuclei"])
-        lines = [f"- {r['name']}: {r['n_icp8_pos']} of {r['n_nuclei']} nuclei ICP8+ "
-                 f"({100 * r['n_icp8_pos'] / r['n_nuclei']:.0f}%)" for r in rows]  # fmt: skip
-        stale = [r["name"] for r in done[-1].content if r["state"] == "out of date"]
-        text = f"{best['name']} has the highest share of ICP8+ nuclei.\n\n" + "\n".join(lines)
-        if stale:
-            text += f"\n\n{', '.join(stale)}: out of date (settings changed since the run); run before comparing."
-        return ModelResponse(parts=[TextPart(text)])
-
-    return FunctionModel(fn)
-
-
 def modules_and_assistant(win, s, label) -> None:
-    """9. The Modules window (an analysis run, a draft) and the Assistant window (a chat)."""
+    """9. The Modules window (an analysis run, a draft)."""
     from qtpy.QtWidgets import QGroupBox
 
-    from recap.ai import config, drafts, providers
+    from recap.ai import drafts
     from recap.gui import common as C
 
     ws = C.STATE.workspace
-    drafts.create(ws.root, "icp8-vrc-intensity", "Mean ICP8 of ICP8+ nuclei", "Mean ICP8 intensity of each ICP8+ nucleus")
+    drafts.create(
+        ws.root, "icp8-vrc-intensity", "Mean ICP8 of ICP8+ nuclei", "Mean ICP8 intensity of each ICP8+ nucleus"
+    )
     m = win.show_modules()
     m.resize(1000, 820)
     m.move(40, 40)
@@ -389,28 +368,6 @@ def modules_and_assistant(win, s, label) -> None:
         analysis, draft_box,
     ], top=m)  # fmt: skip
     m.close()
-    settings = config.load()
-    settings.provider, settings.policy = "local", "numbers"  # the built-in model, as on a fresh install
-    config.save(settings)
-    stand_in = Path(os.environ["RECAP_AI_MODELS"]) / "stand-in.gguf"  # (the picture needs no 3 GB model)
-    stand_in.parent.mkdir(parents=True, exist_ok=True)
-    stand_in.write_bytes(b"GGUF")
-    os.environ["RECAP_AI_MODEL"] = str(stand_in)
-    providers.build_model = lambda _settings: scripted_ai()
-    a = win.show_assistant()
-    a.threaded = False
-    a.resize(900, 760)
-    a.move(40, 40)
-    a.show_status()
-    a.input.setPlainText("Which image has the most ICP8+ nuclei, relative to its count?")
-    a.send()
-    a.input.setPlainText("Can you measure the mean ICP8 intensity of each ICP8+ nucleus?")
-    s.wait(1200)
-    s.shoot("assistant_window.png", [
-        (a.provider, s.button("Settings...", a), s.button("Set up the model...", a), s.button("What it may see...", a)),
-        a.status, a.transcript, a.activity, (a.input, s.button("Send", a)),
-    ], top=a)  # fmt: skip
-    a.close()
 
 
 def main() -> None:
@@ -421,8 +378,6 @@ def main() -> None:
     os.environ["RECAP_CONFIG_DIR"] = str(tmp / "user-settings")  # leave your own recap settings alone
     os.environ["RECAP_SECRETS_FILE"] = str(tmp / "user-settings" / "secrets.json")  # (no password store)
     os.environ["RECAP_MODULE_CACHE"] = str(tmp / "module-cache")
-    os.environ["RECAP_AI_MODELS"] = str(tmp / "ai-models")
-    os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
     os.environ["USER"] = os.environ["LOGNAME"] = os.environ["USERNAME"] = "ana"  # the name shown in the app
     root = tmp / "my-experiment"
     try:

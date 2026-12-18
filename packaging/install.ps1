@@ -1,9 +1,27 @@
 # recap @VERSION@: offline installer for Windows. Started by "Install recap.exe" (packaging/installer.cs).
 #   install.ps1 [folder]     default: %LOCALAPPDATA%\recap\@VERSION@
-# Set RECAP_NO_ICON=1 to skip the desktop icon.
+# Set RECAP_NO_ICON=1 to skip the desktop icon, RECAP_QUIET_INSTALL=1 for no message box at the end
+# (recap Setup sets it: it says itself how the installation went).
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = if ($args.Count -gt 0) { $args[0] } else { Join-Path $env:LOCALAPPDATA 'recap\@VERSION@' }
+
+# At the end, a message box says that recap is installed, or that it is not and why (also when this
+# window is behind others). Not from recap Setup, in a test (CI), or where there is no desktop.
+function Tell([string]$text, [bool]$ok) {
+    if ($env:RECAP_QUIET_INSTALL -eq '1' -or $env:CI) { return }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $icon = if ($ok) { [System.Windows.Forms.MessageBoxIcon]::Information } else { [System.Windows.Forms.MessageBoxIcon]::Error }
+        [void][System.Windows.Forms.MessageBox]::Show($text, 'recap @VERSION@', [System.Windows.Forms.MessageBoxButtons]::OK, $icon)
+    } catch { }
+}
+trap {
+    Write-Host ""
+    Write-Host "NOT INSTALLED: $_"
+    Tell "recap @VERSION@ was NOT installed.`n`n$_`n`nThe installer's window has the details." $false
+    exit 1
+}
 Write-Host "Installing recap @VERSION@ into $target (a few minutes)..."
 # a recap already in that folder (an older version installed there) is replaced, not mixed with
 if ((Test-Path (Join-Path $target 'recap.bat')) -and (Test-Path (Join-Path $target 'env'))) {
@@ -25,22 +43,6 @@ if (Test-Path (Join-Path $keras 'StarDist2D\2D_versatile_fluo')) {
     Copy-Item -Recurse -Force (Join-Path $here 'stardist-models\StarDist2D') $keras
 }
 
-# the assistant's built-in model, if this bundle carries it (built with --with-ai-model)
-$aiSrc = Join-Path $here 'ai-models'
-if (Test-Path $aiSrc) {
-    $aiDest = Join-Path $env:LOCALAPPDATA 'recap\ai-models'
-    New-Item -ItemType Directory -Force -Path $aiDest | Out-Null
-    Get-ChildItem $aiSrc -Filter *.gguf | ForEach-Object {
-        if (Test-Path (Join-Path $aiDest $_.Name)) { Write-Host "AI model $($_.Name) already installed (kept)" }
-        else { Write-Host "Copying the AI model (about 3 GB)..."; Copy-Item $_.FullName $aiDest }
-    }
-}
-
-# ... or the release's parts of it (downloaded next to the bundle's zip, or put in this folder)
-$aiPart = @($here, (Split-Path -Parent $here)) | ForEach-Object {
-    Get-ChildItem $_ -Filter '*.gguf.part1of*' -File -ErrorAction SilentlyContinue
-} | Select-Object -First 1
-
 $launcher = Join-Path $target 'recap.bat'
 @'
 @echo off
@@ -55,20 +57,13 @@ set "RECAP_LAUNCHER=%~f0"
 "%~dp0env\python.exe" -m recap %*
 '@ | Set-Content -Encoding ASCII $launcher
 & $launcher --version
+if ($LASTEXITCODE) { throw "recap does not start after unpacking (code $LASTEXITCODE)" }
 
-if ($aiPart) {
-    if (& $launcher ai model status | Select-String '^file: [A-Za-z]:') { Write-Host "AI model already installed (kept)" }
-    else {
-        Write-Host "Installing the AI model from $($aiPart.DirectoryName) (about 3 GB)..."
-        & $launcher ai model install $aiPart.FullName
-        if ($LASTEXITCODE) { Write-Host "The AI model was not installed (see above); recap works without it." }
-    }
-}
-Write-Host "Checking the assistant's built-in AI (a minute or two when the model is installed)..."
-& $launcher ai model check
-if ($LASTEXITCODE) { Write-Host "WARNING: the assistant's built-in AI does not work on this computer (see above)." }
 # older versions next to this one are removed (set RECAP_KEEP_OLDER=1 to keep them); workspaces are never touched
 if ($env:RECAP_KEEP_OLDER -ne '1') { & $launcher remove-older }
+# the script AI apps (Claude, OpenCode...) start recap with now starts this version
+& $launcher stable-launcher | Out-Null
 if ($env:RECAP_NO_ICON -ne '1') { & $launcher desktop-icon }
 Write-Host ""
 Write-Host "Done. Open recap from its desktop icon, or run:  `"$launcher`" --help"
+Tell "recap @VERSION@ is installed in`n$target`n`nOpen it from the recap icon on the desktop." $true

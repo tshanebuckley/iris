@@ -6,14 +6,6 @@ keep copies of your images. It is provided "as is", without warranty (MIT licens
 Everything recap needs is in this folder (Python, StarDist/TensorFlow, napari, the StarDist
 model). No internet is needed to install or to run.
 
-The assistant's built-in AI model (about 3 GB, runs on this computer) is optional and not part
-of this installer. It comes with the GitHub release as two more files,
-Qwen_Qwen3.5-4B-Q4_K_M.gguf.part1of2 and .part2of2. Put them in the
-folder that holds this folder (where the zip was), or in this folder, before installing, and the
-installer installs the model too (a folder named ai-models here works as well). Without them
-recap works the same; the assistant can install the model later from those files, or download it
-once. At the end the installer checks that the built-in AI works on this computer.
-
 Windows 10/11:      double-click "Install recap.exe" (publisher: @PUBLISHER@)
 Mac (Apple silicon, macOS 13.3 or later): double-click "Install recap.command" (if macOS blocks it:
                     right-click > Open)
@@ -25,7 +17,12 @@ Security Warning" box). Its Properties > Details show the publisher, @PUBLISHER@
 
 The installer unpacks recap into your user folder (no administrator rights needed) and puts a
 recap icon on the desktop. Installing takes a few minutes; recap uses about 7 GB once installed
-(plus 3 GB for the AI model) and needs about 12 GB free while installing.
+and needs about 12 GB free while installing. At the end a message says that recap is installed, or
+that it is not and why. Older versions of recap next to it are removed (your workspaces never are).
+
+AI apps: recap has no chat of its own (5.17). To ask Claude about a workspace, in recap choose Menu >
+AI setup... > Save recap's plugin for Claude, and upload that file in Claude (Customize > Plugins >
+Add plugin > Upload plugin). Updating recap later does not need a new plugin.
 
 Documentation: docs/guide/ in the recap repository (start with docs/guide/README.md).
 

@@ -9,17 +9,15 @@ The kit is the folder `recap-kit/` next to the app:
     recap-kit/kit.json                 what is in it: the release, each file's size and SHA-256
     recap-kit/<system>/                recap's bundle (a zip from the release) and the setup app
                                        for that system
-    recap-kit/common/                  what every system shares: when chosen, the assistant's
-                                       built-in AI model (two parts)
 
 Online, Setup downloads the parts that are missing (each checked against its SHA-256, resumed if
 interrupted) from the GitHub release of recap (the repository named in REPO, or --repo). Offline, it installs
 from the kit alone. Installing runs the bundle's own installer (install.ps1 / install.sh: recap
-and its StarDist model). (Cellpose and its add-on were removed in 5.14.)
+and its StarDist model) into a folder named for the version installed. (Cellpose and its add-on were
+removed in 5.14; recap's own chat, its built-in AI model and llama.cpp's GPU build in 5.17: recap is
+used from AI apps such as Claude instead, and Setup installs nothing for them.)
 
-The assistant's built-in AI model (3 GB) and its graphics-card build are not installed unless they
-are ticked (--with ...,ai-model,ai-gpu): the assistant works with a model of your own choice (a
-provider's, or one on your own server), and can install the built-in one later.
+When a job ends, Setup says so in a message box: installed (and where), or what stopped it.
 
 Only the Python standard library (tkinter for the window), so PyInstaller makes one small app per
 system (packaging/setup/build.py).
@@ -43,23 +41,17 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-SETUP_VERSION = "1.1.0"
+SETUP_VERSION = "1.2.0"
 REPO = "@REPO@"  # owner/repo of recap's releases (filled in when the app is built; or --repo)
 API = "https://api.github.com"
 SYSTEMS = {"win-64": "Windows", "osx-arm64": "Mac (Apple silicon)", "linux-64": "Linux"}
 SETUP_ASSET = {"win-64": "recap-setup-windows.exe", "osx-arm64": "recap-setup-macos.zip",
                "linux-64": "recap-setup-linux"}  # fmt: skip
-GPU_ASSET = {
-    "win-64": "-bin-win-vulkan-x64.zip",
-    "osx-arm64": "-bin-macos-arm64.tar.gz",
-    "linux-64": "-bin-ubuntu-vulkan-x64.tar.gz",
-}  # fmt: skip  (llama-<build><this>: llama.cpp's)
 COMPONENTS = {  # name: (label, what it is)
-    "recap": ("recap", "the app, Python, StarDist (with its model), napari: required"),
-    "ai-model": ("Built-in AI model", "optional: the assistant's offline model (Qwen3.5-4B, 3 GB)"),
-    "ai-gpu": ("AI on the graphics card", "optional: llama.cpp's GPU build for the built-in AI (about 30 MB)"),
+    "recap": ("recap", "the app, Python, StarDist (with its model), napari"),
 }
-DEFAULT = ("recap",)  # what is ticked at first, and --with's default
+GONE = ("ai-model", "ai-gpu")  # components of Setup before 1.2 (recap's own chat): accepted by --with, ignored
+DEFAULT = ("recap",)  # --with's default
 CHUNK = 1 << 20
 
 
@@ -222,17 +214,8 @@ def plan(release: Release, systems: list[str], components: list[str]) -> list[Pa
 
     for system in systems:
         asset("recap", system, f"recap-{v}-{system}.zip")
-        gpu = [n for n in release.assets if n.startswith("llama-") and n.endswith(GPU_ASSET[system])]
-        if "ai-gpu" in components and gpu:  # (releases before 5.7.1 have none: recap runs on the CPU)
-            asset("ai-gpu", system, gpu[0])
         if SETUP_ASSET[system] in release.assets:  # (the app for that system, for a flash drive)
             asset("setup", system, SETUP_ASSET[system])
-    if "ai-model" in components:
-        names = sorted(n for n in release.assets if ".gguf.part" in n)
-        if not names:
-            raise SetupError(f"the release {release.tag} has no AI model parts (*.gguf.part1of2, ...)")
-        for n in names:
-            asset("ai-model", "common", n)
     return parts
 
 
@@ -272,8 +255,7 @@ class Kit:
         self.meta_path.write_text(json.dumps(self.meta, indent=2), encoding="utf-8")
 
     def find(self, component: str, system: str) -> list[Part]:
-        sysname = "common" if component == "ai-model" else system
-        return [p for p in self.parts() if p.component == component and p.system == sysname and self.has(p)]
+        return [p for p in self.parts() if p.component == component and p.system == system and self.has(p)]
 
     def available(self, system: str) -> dict[str, bool]:
         """Which components this kit can install on `system` without internet."""
@@ -380,38 +362,47 @@ def run(argv: list[str], say: Callable[[str], None], env: dict | None = None) ->
     return proc.wait()
 
 
-def install(kit: Kit, target: Path, components: list[str], system: str | None = None,
-            say: Callable[[str], None] = print, work: Path | None = None) -> None:  # fmt: skip
-    """Install recap (and the chosen components the kit has) into `target` from the kit."""
+def target_for(target: Path | str, version: str | None) -> Path:
+    """The folder to install into: `{version}` in it is the version being installed, so the folder
+    is always named for the recap that is in it."""
+    return Path(str(target).replace("{version}", version or "recap"))
+
+
+def install(kit: Kit, target: Path, components: list[str] | None = None, system: str | None = None,
+            say: Callable[[str], None] = print, work: Path | None = None) -> Path:  # fmt: skip
+    """Install recap into `target` from the kit. Returns the folder it is in. (`components`: kept for
+    callers of Setup before 1.2; only recap is installed.)"""
     system = system or this_system()
     if not kit.find("recap", system):
         raise SetupError(f"the kit has no recap for {SYSTEMS[system]}: download it first (online)")
-    target = Path(str(target).format(version=kit.version))
+    target = target_for(target, kit.version)
     tmp = Path(tempfile.mkdtemp(prefix="recap-setup-", dir=work))
     try:
         say(f"Unpacking recap {kit.version}...")
         bundle = unzip(kit.path(kit.find("recap", system)[0]), tmp)
-        env = {**os.environ, "RECAP_NO_ICON": os.environ.get("RECAP_NO_ICON", "")}
+        # (RECAP_QUIET_INSTALL: the bundle's installer shows no message of its own; Setup says how it went)
+        env = {**os.environ, "RECAP_NO_ICON": os.environ.get("RECAP_NO_ICON", ""), "RECAP_QUIET_INSTALL": "1"}
         if system == "win-64":
             argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(bundle / "install.ps1"),
                     str(target)]  # fmt: skip
         else:
             argv = ["/bin/sh", str(bundle / "install.sh"), str(target)]
-        if run(argv, say, env) != 0:
-            raise SetupError("recap's installer stopped (see above)")
+        last: list[str] = []  # (what the installer said last: the reason, when it stops)
+
+        def heard(line: str) -> None:
+            say(line)
+            if line.strip():
+                last.append(line.strip())
+
+        if run(argv, heard, env) != 0:
+            why = " ".join(last[-2:])[-400:] or "it gave no reason"
+            raise SetupError(f"recap's installer stopped: {why}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    rec = launcher(target, system)
-    if "ai-model" in components and kit.find("ai-model", system):
-        first = sorted(kit.path(p) for p in kit.find("ai-model", system))[0]
-        say("Installing the AI model (3 GB; its SHA-256 is checked)...")
-        if run([str(rec), "ai", "model", "install", str(first)], say) != 0:
-            say("The AI model was not installed (see above); recap works without it.")
-    if "ai-gpu" in components and kit.find("ai-gpu", system):
-        say("Installing llama.cpp's GPU build, so the built-in AI runs on the graphics card...")
-        if run([str(rec), "ai", "gpu", "install", str(kit.path(kit.find("ai-gpu", system)[0]))], say) != 0:
-            say("The GPU build was not installed (see above); the built-in AI runs on the processor.")
+    if not launcher(target, system).is_file():
+        raise SetupError(f"recap's installer ended without making {launcher(target, system)}")
     say(f"recap {kit.version} is installed in {target}.")
+    return target
 
 
 def copy_to(kit: Kit, dest: Path, systems: list[str], say: Callable[[str], None] = print,
@@ -469,7 +460,8 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
     kit = Kit(kit_folder)
     system = this_system()
     events: queue.Queue = queue.Queue()
-    state = {"release": None, "online": False, "busy": False, "cancel": False}
+    state = {"release": None, "online": False, "busy": False, "cancel": False, "auto_target": None}
+    template = str(default_target(system))  # (with {version}: filled in with the version to be installed)
 
     root = tk.Tk()
     root.title(f"recap Setup {SETUP_VERSION}")
@@ -485,23 +477,13 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
     status = ttk.Label(root, text="Looking for recap's latest release...")
     status.pack(anchor="w", **pad)
 
-    box = ttk.LabelFrame(root, text="What to install on this computer")
-    box.pack(fill="x", **pad)
-    chosen = {}
-    rows = {}
-    for c, (label, what) in COMPONENTS.items():
-        var = tk.BooleanVar(value=c in DEFAULT)
-        chosen[c] = var
-        cb = ttk.Checkbutton(box, text=f"{label}: {what}", variable=var)
-        if c == "recap":
-            cb.state(["disabled"])
-        cb.pack(anchor="w", padx=8)
-        rows[c] = cb
+    what = ttk.Label(root, text="Installs recap: " + COMPONENTS["recap"][1] + ".")
+    what.pack(anchor="w", **pad)
 
     where = ttk.Frame(root)
     where.pack(fill="x", **pad)
     ttk.Label(where, text="Install into:").pack(side="left")
-    target_var = tk.StringVar(value=str(default_target(system)))
+    target_var = tk.StringVar(value="")
     ttk.Entry(where, textvariable=target_var).pack(side="left", fill="x", expand=True, padx=6)
     ttk.Button(where, text="Browse...", command=lambda: target_var.set(
         filedialog.askdirectory() or target_var.get())).pack(side="left")  # fmt: skip
@@ -529,21 +511,23 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
         events.put(("progress", (done, total)))
 
     def comps():
-        return [c for c, v in chosen.items() if v.get()]
+        return list(DEFAULT)
 
     def systems():
         return [s for s, v in sys_vars.items() if v.get()] or [system]
 
     def refresh():
         have = kit.available(system)
-        for c, cb in rows.items():
-            label, what = COMPONENTS[c]
-            mark = "in the kit" if have.get(c) else ("will download" if state["online"] else "not in the kit")
-            cb.configure(text=f"{label}: {what}  [{mark}]")
         rel = state["release"]
+        # the version that Install would install now: the release's online, else the kit's
         version = rel.version if rel is not None else kit.version
-        if version and "{version}" in target_var.get():
-            target_var.set(target_var.get().replace("{version}", version))
+        mark = "in the kit" if have.get("recap") and (rel is None or kit.version == rel.version) else (
+            "will download" if state["online"] else "not in the kit")  # fmt: skip
+        what.configure(text=f"Installs recap{' ' + version if version else ''}: {COMPONENTS['recap'][1]}  [{mark}]")
+        # the folder follows that version until the person types or browses to another one
+        if target_var.get() in ("", state["auto_target"]):
+            state["auto_target"] = str(target_for(template, version)) if version else ""
+            target_var.set(state["auto_target"])
         if rel is not None:
             status.configure(text=f"Online: recap {rel.version} ({rel.repo}). Kit: {kit.folder}")
         elif kit.version:
@@ -552,20 +536,24 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
             status.configure(text="Offline and no kit here: connect to the internet, or run Setup from a flash "
                                   "drive that has its kit")  # fmt: skip
 
-    def job(fn):
+    def job(fn, what_for="This"):
+        """Run fn in a thread. It returns what to tell the person when it is done; when it stops,
+        the reason is told instead (a message box either way: `finished`)."""
         if state["busy"]:
             return
         state["busy"], state["cancel"] = True, False
 
         def go():
+            said, failed = None, None
             try:
-                fn()
+                said = fn()
             except SetupError as e:
-                say(f"Stopped: {e}")
+                failed = str(e)
             except Exception as e:  # noqa: BLE001 (shown to the person)
-                say(f"Stopped: {type(e).__name__}: {e}")
-            finally:
-                events.put(("done", None))
+                failed = f"{type(e).__name__}: {e}"
+            if failed:
+                say(f"Stopped: {failed}")
+            events.put(("done", (what_for, said, failed)))
 
         threading.Thread(target=go, daemon=True).start()
 
@@ -574,24 +562,54 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
             raise SetupError("offline: Setup can only use what is in its kit")
         return state["release"]
 
-    def do_download():
+    # (the window's fields are read here, in the window's thread, before a job's own thread starts)
+    def do_download(wanted):
         rel = need_release()
-        fill(kit, rel, plan(rel, systems(), comps()), say, prog, lambda: state["cancel"])
+        fill(kit, rel, plan(rel, wanted, comps()), say, prog, lambda: state["cancel"])
+        return f"recap {rel.version} is downloaded into the kit ({kit.folder}), for: " + ", ".join(
+            SYSTEMS[s] for s in wanted)  # fmt: skip
 
-    def do_install():
+    def do_install(typed):
         rel = state["release"]
         if rel is not None:
             fill(kit, rel, plan(rel, [system], comps()), say, prog, lambda: state["cancel"])
-        install(kit, Path(target_var.get()), comps(), system, say)
+        now = Kit(kit.folder)  # (the kit as it is after the download: its version is the one installed)
+        # a folder Setup proposed is named again for the version installed; one the person chose is kept
+        chosen_folder = template if typed in ("", state["auto_target"]) else typed
+        where = install(now, Path(chosen_folder), comps(), system, say)
+        return f"recap {now.version} is installed in\n{where}\n\nOpen it from the recap icon on the desktop."
 
     def do_copy():
         dest = filedialog.askdirectory(title="Copy recap Setup and its kit to (e.g. a flash drive)")
         if dest:
-            job(lambda: copy_to(kit, Path(dest), systems(), say, prog))
+            wanted = systems()
+
+            def go():
+                copy_to(kit, Path(dest), wanted, say, prog)
+                return f"recap Setup and its kit are copied to {dest}."
+
+            job(go, "Copying")
+
+    def finished(what_for, said, failed):
+        if failed and state["cancel"]:
+            status.configure(text=f"{what_for} was cancelled.")
+        elif failed:
+            status.configure(text=f"{what_for} did NOT finish: {failed}")
+            messagebox.showerror("recap Setup", f"{what_for} did not finish.\n\n{failed}\n\nThe details are in "
+                                 "Setup's window.")  # fmt: skip
+        elif said:
+            status.configure(text=said.splitlines()[0] + " " + " ".join(said.splitlines()[1:2]))
+            messagebox.showinfo("recap Setup", said)
 
     for text, fn in (
-        ("Install", lambda: job(do_install)),
-        ("Download for offline use", lambda: job(do_download)),
+        (
+            "Install",
+            lambda: (lambda typed: job(lambda: do_install(typed), "Installing recap"))(target_var.get().strip()),
+        ),
+        (
+            "Download for offline use",
+            lambda: (lambda wanted: job(lambda: do_download(wanted), "The download"))(systems()),
+        ),
         ("Copy to a flash drive...", do_copy),
         ("Cancel", lambda: state.update(cancel=True)),
     ):
@@ -611,6 +629,7 @@ def gui(kit_folder: Path, repo: str) -> None:  # pragma: no cover (needs a scree
                 bar["value"] = 0
                 kit.__init__(kit.folder)
                 refresh()
+                finished(*value)
             elif kind == "release":
                 state["release"], state["online"] = value, value is not None
                 refresh()
@@ -671,7 +690,11 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.repo.startswith("@"):
         a.repo = "OWNER/REPO"
-    comps = ["recap", *[c.strip() for c in a.components.split(",") if c.strip() and c.strip() != "recap"]]
+    asked = [c.strip() for c in a.components.split(",") if c.strip()]
+    for c in asked:
+        if c in GONE:
+            print(f"--with {c}: no longer part of recap (its own chat was removed in 5.17); ignored")
+    comps = ["recap", *[c for c in asked if c != "recap" and c not in GONE]]
     bad = [c for c in comps if c not in COMPONENTS]
     if bad:
         ap.error(f"unknown component(s): {', '.join(bad)}")
@@ -697,11 +720,12 @@ def main(argv: list[str] | None = None) -> int:
             fill(kit, rel, plan(rel, sorted(wanted), comps))
             kit = Kit(a.kit)
         if a.install is not None:
-            install(kit, Path(a.install) if a.install else default_target(), comps)
+            where = install(kit, Path(a.install) if a.install else default_target(), comps)
+            print(f"INSTALLED: recap {kit.version} in {where}")
         if a.copy_to:
             copy_to(kit, a.copy_to, systems)
     except SetupError as e:
-        print(f"recap Setup: {e}", file=sys.stderr)
+        print(f"recap Setup: NOT DONE: {e}", file=sys.stderr)
         return 1
     return 0
 

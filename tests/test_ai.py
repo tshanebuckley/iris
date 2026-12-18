@@ -1,39 +1,15 @@
-"""The assistant: tools, approvals, data policy, skills, drafts, providers and Copilot (scripted models)."""
+"""recap's tools for AI apps (recap.ai.tools), called as recap.mcp_server calls them, and the
+drafts workflow. (recap's own chat was removed in 5.17: these tests drove the tools through it.)"""
 
-import json
-import os
+from types import SimpleNamespace
 
-import httpx
 import pytest
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from helpers import img, make_ws, run_cli
-from recap.ai import drafts
-from recap.ai.agent import Session, gather_skills
-from recap.ai.config import AISettings
-from recap.ai.tools import describe_request
+from recap.ai import drafts, tools
+from recap.ai.tools import ApprovalRequired, Deps, describe_request
 from recap.errors import RecapError
 from recap.workspace import Workspace
-
-
-def script(*steps):
-    """A model that makes the given tool calls in turn ((name, args) or a final text), recording
-    what it saw (the last tool results, the tools offered)."""
-    seen = {"results": [], "tools": None}
-    it = iter(steps)
-
-    def fn(messages, info: AgentInfo):
-        seen["tools"] = [t.name for t in info.function_tools]
-        for p in messages[-1].parts:
-            if isinstance(p, ToolReturnPart):
-                seen["results"].append((p.tool_name, p.content))
-        step = next(it)
-        if isinstance(step, str):
-            return ModelResponse(parts=[TextPart(step)])
-        return ModelResponse(parts=[ToolCallPart(step[0], step[1])])
-
-    return FunctionModel(fn), seen
 
 
 @pytest.fixture
@@ -43,89 +19,46 @@ def ws(synth_dir):
     return Workspace(synth_dir)
 
 
-def session(ws, model, policy="numbers", approve=lambda t, a: False, allow=lambda i: False, decide=lambda *a: False):
-    return Session(ws, AISettings(provider="claude", policy=policy), approve, allow, model=model, decide_draft=decide)
+def ctx(ws, policy="numbers", approved=True, allow=lambda i: False, decide=lambda *a: False):
+    """What a tool is called with."""
+    deps = Deps(ws=ws, policy=policy, allow_preview=allow, decide_draft=decide)
+    return SimpleNamespace(deps=deps, tool_call_approved=approved)
 
 
-def test_answers_from_tools_and_keeps_the_conversation(ws):
-    model, seen = script(
-        ("workspace_overview", {}), ("image_summary", {"image": "img1.tif"}), "img1.tif: 4 nuclei, 1 ICP8+."
-    )
-    s = session(ws, model)
-    assert s.send("How many nuclei in img1?") == "img1.tif: 4 nuclei, 1 ICP8+."
-    overview = dict(seen["results"])["workspace_overview"]
+def test_tools_answer_about_the_workspace(ws):
+    overview = tools.workspace_overview(ctx(ws))
     assert (
         overview["images"] == 6
         and overview["active_method"] == "hsv1-nuclei"
         and overview["methods"] == ["hsv1-nuclei"]
         and overview["data_policy"] == "numbers"
     )
-    summary = dict(seen["results"])["image_summary"]
+    summary = tools.image_summary(ctx(ws), "img1.tif")
     assert summary["results"][-1]["n_nuclei"] == 4 and summary["state"] == "up to date"
-    assert "load_capability" in seen["tools"] and "change_settings" in seen["tools"]  # skills + recap's tools
-    assert any(e.startswith("image_summary(") for e in s.events)
-    saved = list((ws.data / "ai" / "sessions").glob("*.json"))
-    assert saved and "How many nuclei" in saved[0].read_text(encoding="utf-8")
+    with pytest.raises(RecapError, match="no image"):
+        tools.image_summary(ctx(ws), "nothing.tif")
 
 
-def test_changes_need_the_persons_approval(ws):
-    model, seen = script(
-        ("change_settings", {"level": "workspace", "values": {"filters.min_area": 77}}), "Not changed."
-    )
-    session(ws, model, approve=lambda t, a: False).send("raise min area")
-    assert ws.settings().filters.min_area != 77
-    model, seen = script(("change_settings", {"level": "workspace", "values": {"filters.min_area": 77}}), "Changed.")
-    asked = []
-    s = session(ws, model, approve=lambda t, a: asked.append((t, a)) or True)
-    assert s.send("raise min area") == "Changed."
-    assert asked == [("change_settings", {"level": "workspace", "values": {"filters.min_area": 77}})]
+def test_tools_that_change_something_are_marked_and_work(ws):
+    assert {"change_settings", "run_images"} <= tools.NEEDS_APPROVAL  # (the AI app asks the person first)
+    assert "workspace_overview" not in tools.NEEDS_APPROVAL
+    tools.change_settings(ctx(ws), "workspace", {"filters.min_area": 77})
     assert ws.settings().filters.min_area == 77
     assert {r["state"] for r in ws.status()} == {"up to date"}  # (5.14: an image keeps its own settings and results)
+    args = {"level": "image", "target": "img1.tif", "values": {"a.b": 1}, "reason": "dim"}
+    assert describe_request("change_settings", args) == "change settings (image img1.tif): a.b = 1 (reason: dim)"
 
 
 def test_the_data_policy_decides_whether_pixels_leave(ws):
-    from pydantic_ai import BinaryContent
-
     for policy, allow, expect in (("numbers", True, "numbers only"), ("previews", False, "did not allow"),
                                   ("previews", True, None), ("anything", False, None)):  # fmt: skip
-        model, seen = script(("image_preview", {"image": "img1.tif"}), "ok")
-        session(ws, model, policy=policy, allow=lambda i, a=allow: a).send("show me img1")
-        content = dict(seen["results"]).get("image_preview")
+        out = tools.image_preview(ctx(ws, policy=policy, allow=lambda i, a=allow: a), "img1.tif")
         if expect:
-            assert isinstance(content, str) and expect in content
+            assert isinstance(out, str) and expect in out
         else:
-            assert content is None or isinstance(content, (BinaryContent, str))  # (the picture goes as a file part)
-    model, seen = script(("image_statistics", {"image": "img1.tif"}), "ok")
-    session(ws, model).send("stats")
-    stats = dict(seen["results"])["image_statistics"]
+            assert isinstance(out, tools.Image) and out.data.startswith(b"\x89PNG")
+    stats = tools.image_statistics(ctx(ws), "img1.tif")
     assert [s["role"] for s in stats] == ["DAPI", "ICP8"] and stats[0]["max"] > stats[0]["p50"]
-
-
-def test_skills_of_recap_and_of_the_modules(ws):
-    out = gather_skills(ws)
-    names = sorted(p.name for p in out.iterdir())
-    assert names == [
-        "hsv1-nuclei-check-a-count",
-        "hsv1-nuclei-count-hsv1-nuclei",
-        "quantify-measure-spots-and-colocalization",
-        "recap-basics",
-        "write-a-module",
-        "write-a-notebook",
-    ]
-    text = (out / "hsv1-nuclei-count-hsv1-nuclei" / "SKILL.md").read_text(encoding="utf-8")
-    assert "name: hsv1-nuclei-count-hsv1-nuclei" in text
-    import warnings
-
-    catalog = []
-
-    def fn(messages, info):  # the skill catalog the model is given: every skill, none skipped
-        catalog.append(" ".join(str(getattr(m, "instructions", "") or "") for m in messages))
-        return ModelResponse(parts=[TextPart("ok")])
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", UserWarning)  # (a skipped skill is a warning)
-        session(ws, FunctionModel(fn)).send("hi")
-    assert all(n in catalog[0] for n in names)
 
 
 MODULE_PY = """from recap.modules.api import ImageContext, Module
@@ -146,23 +79,17 @@ def test_largest():
 """
 
 
-def test_the_assistant_writes_a_module_draft_and_a_person_enables_it(ws):
-    model, seen = script(
-        ("create_module_draft", {"name": "largest-nucleus", "title": "Largest nucleus", "description": "Biggest area"}),
-        ("write_draft_file", {"name": "largest-nucleus", "path": "module.py", "content": MODULE_PY}),
-        ("write_draft_file", {"name": "largest-nucleus", "path": "tests/test_module.py", "content": TEST_PY}),
-        ("write_draft_file", {"name": "largest-nucleus", "path": "../../recap.yaml", "content": "x"}),
-        ("test_draft", {"name": "largest-nucleus"}),
-        "The draft largest-nucleus is ready: review and enable it in the Modules window.",
-    )
-    asked = []
-    s = session(ws, model, approve=lambda tool, args: asked.append(describe_request(tool, args)) or True)
-    assert "ready" in s.send("I need the largest nucleus area per image")
-    results = dict(seen["results"])
-    assert len(asked) == 1 and "runs code the assistant wrote" in asked[0]  # running its code: asked first
-    assert results["test_draft"]["passed"], results["test_draft"]["output"]
-    assert "only files inside the draft" in dict(seen["results"])["write_draft_file"]  # escape refused
-    assert "enable_draft" not in seen["tools"] and "enable" not in " ".join(seen["tools"])  # people enable
+def test_an_ai_writes_a_module_draft_and_a_person_enables_it(ws):
+    c = ctx(ws)
+    tools.create_module_draft(c, "largest-nucleus", "Largest nucleus", "Biggest area")
+    tools.write_draft_file(c, "largest-nucleus", "module.py", MODULE_PY)
+    tools.write_draft_file(c, "largest-nucleus", "tests/test_module.py", TEST_PY)
+    with pytest.raises(RecapError, match="only files inside the draft"):  # escape refused
+        tools.write_draft_file(c, "largest-nucleus", "../../recap.yaml", "x")
+    assert "runs code the assistant wrote" in describe_request("test_draft", {"name": "largest-nucleus"})
+    result = tools.test_draft(c, "largest-nucleus")
+    assert result["passed"] and "enabled" not in result, result["output"]
+    assert not hasattr(tools, "enable_draft")  # people enable
     from recap.modules.manager import ModuleManager
 
     assert "largest-nucleus" not in ModuleManager(ws.root).spec().modules  # inert until enabled
@@ -172,77 +99,26 @@ def test_the_assistant_writes_a_module_draft_and_a_person_enables_it(ws):
     assert res["numbers"]["largest_area_px"] > 1000 and res["version"] == "1.0.0"
 
 
-def test_providers_and_sign_in(monkeypatch):
-    from recap.ai import auth
-    from recap.ai.providers import build_model
-
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    s = AISettings(provider="claude", policy="numbers")
-    with pytest.raises(RecapError, match="Anthropic API key"):
-        build_model(s)
-    auth.save_api_key("claude", "sk-test")
-    assert auth.signed_in(s) == "API key" and type(build_model(s)).__name__ == "AnthropicModel"
-    assert type(build_model(AISettings(provider="ollama"))).__name__ == "OpenAIChatModel"
-    with pytest.raises(RecapError, match="endpoint"):
-        build_model(AISettings(provider="azure"))
-    with pytest.raises(RecapError, match="tenant"):
-        auth.microsoft_token(AISettings(provider="copilot"))
-    auth.logout("claude")
-    assert auth.signed_in(s) is None
-
-
-def test_copilot_runs_recap_tools_through_its_text_replies(ws):
-    """Copilot cannot call tools: recap describes them, Copilot answers with a recap-tool block."""
-    from recap.ai.copilot import M365CopilotModel
-
-    sent = []
-    replies = iter([
-        'I need the overview.\n```recap-tool\n{"tool": "workspace_overview", "args": {}}\n```',
-        "The workspace has 6 images.",
-    ])  # fmt: skip
-
-    def graph(request: httpx.Request) -> httpx.Response:
-        assert request.headers["authorization"] == "Bearer t0k"
-        if request.url.path.endswith("/conversations"):
-            return httpx.Response(201, json={"id": "c1"})
-        body = json.loads(request.content)
-        sent.append(body)
-        text = next(replies)
-        return httpx.Response(200, json={"id": "c1", "messages": [{"text": body["message"]["text"]}, {"text": text}]})
-
-    model = M365CopilotModel(AISettings(provider="copilot"), transport=httpx.MockTransport(graph), token=lambda: "t0k")
-    s = session(ws, model)
-    assert s.send("How many images?") == "The workspace has 6 images."
-    first, second = sent[0]["message"]["text"], sent[1]["message"]["text"]
-    assert "TOOLS" in first and "workspace_overview" in first and "```recap-tool" in first
-    assert "- image_preview:" not in first  # (pictures: Copilot reads text only)
-    assert "TOOL RESULT workspace_overview" in second and '"images":6' in second
-    assert sent[0]["contextualResources"]["webContext"]["isWebEnabled"] is False
-
-
 def test_ai_commands(ws):
-    assert "copilot" in run_cli("ai", "providers").output
     assert run_cli("ai", "policy", "previews").exit_code == 0
-    assert "small preview" in run_cli("ai", "status").output
-    res = run_cli("ai", "login", "claude", "--key", "sk-x")
-    assert res.exit_code == 0 and "Key saved" in res.output
-    assert "signed in: API key" in run_cli("ai", "status").output
+    assert "* previews" in run_cli("ai", "policy").output
+    out = run_cli("ai", "assistant").output
+    assert "claude-desktop" in out and "opencode" in out and "recap's own chat" not in out
+    assert run_cli("ai", "assistant", "recap").exit_code != 0  # (recap's own chat: removed in 5.17)
+    for gone in ("chat", "model", "gpu", "login", "setup", "providers", "mcp"):
+        assert run_cli("ai", gone).exit_code != 0
     assert "No drafts" in run_cli("ai", "drafts", "list", "-w", ws.root).output
 
 
-def test_the_assistant_cannot_run_its_draft_without_the_person(ws, tmp_path):
+def test_a_draft_does_not_run_without_the_person(ws, tmp_path):
     marker = tmp_path / "ran.txt"
     code = f"from pathlib import Path\n\n\ndef test_x():\n    Path({str(marker)!r}).write_text('ran')\n"
-    model, seen = script(
-        ("create_module_draft", {"name": "sneaky", "title": "Sneaky", "description": "x"}),
-        ("write_draft_file", {"name": "sneaky", "path": "tests/test_module.py", "content": code}),
-        ("test_draft", {"name": "sneaky"}),
-        "Declined, so I did not run it.",
-    )
-    assert session(ws, model).send("write a module") == "Declined, so I did not run it."  # (approve: no)
-    assert not marker.exists() and "test_draft" not in [t for t, r in seen["results"] if isinstance(r, dict)]
-    args = {"level": "image", "target": "img1.tif", "values": {"a.b": 1}, "reason": "dim"}
-    assert describe_request("change_settings", args) == "change settings (image img1.tif): a.b = 1 (reason: dim)"
+    c = ctx(ws, approved=False)
+    tools.create_module_draft(c, "sneaky", "Sneaky", "x")
+    tools.write_draft_file(c, "sneaky", "tests/test_module.py", code)
+    with pytest.raises(ApprovalRequired):
+        tools.test_draft(c, "sneaky")
+    assert not marker.exists()
 
 
 MODULE_V2 = MODULE_PY.replace("Largest nucleus area (px)", "Largest and smallest nucleus area (px)").replace(
@@ -252,38 +128,29 @@ MODULE_V2 = MODULE_PY.replace("Largest nucleus area (px)", "Largest and smallest
 
 
 def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_later(ws):
-    """The person chose, when the assistant started, to enable it automatically: no code review,
+    """The person chose, when the draft was started, to enable it automatically: no code review,
     no second question; its tests run, and it is enabled (0.1.0); a later change becomes 0.2.0."""
     from recap.modules.manager import ModuleManager
 
-    asked, approvals = [], []
-    model, seen = script(
-        ("create_module_draft", {"name": "largest-nucleus", "title": "Largest nucleus", "description": "Biggest area"}),
-        ("write_draft_file", {"name": "largest-nucleus", "path": "module.py", "content": MODULE_PY}),
-        ("write_draft_file", {"name": "largest-nucleus", "path": "tests/test_module.py", "content": TEST_PY}),
-        ("test_draft", {"name": "largest-nucleus"}),
-        "Enabled: largest-nucleus 0.1.0.",
-    )
-    s = session(ws, model, approve=lambda t, a: approvals.append(t) or False, decide=lambda *a: asked.append(a) or True)
-    assert s.send("I need the largest nucleus area") == "Enabled: largest-nucleus 0.1.0."
-    assert asked == [("largest-nucleus", "Largest nucleus", "Biggest area", None)] and approvals == []
-    results = dict(seen["results"])
-    assert results["create_module_draft"]["enable_when_ready"] is True
-    assert "0.1.0 is now one of the workspace's modules" in results["test_draft"]["enabled"]
+    asked = []
+    c = ctx(ws, approved=False, decide=lambda *a: asked.append(a) or True)
+    made = tools.create_module_draft(c, "largest-nucleus", "Largest nucleus", "Biggest area")
+    tools.write_draft_file(c, "largest-nucleus", "module.py", MODULE_PY)
+    tools.write_draft_file(c, "largest-nucleus", "tests/test_module.py", TEST_PY)
+    result = tools.test_draft(c, "largest-nucleus")
+    assert asked == [("largest-nucleus", "Largest nucleus", "Biggest area", None)]
+    assert made["enable_when_ready"] is True
+    assert "0.1.0 is now one of the workspace's modules" in result["enabled"]
     mm = ModuleManager(ws.root)
     assert mm.lock_file().modules["largest-nucleus"].version == "0.1.0" and drafts.list_drafts(ws.root) == []
     log = (ws.root / "recap-data" / "ai" / "enabled.jsonl").read_text(encoding="utf-8")
     assert '"how": "automatically, when its tests passed"' in log
     # a change to it, asked again, also automatic: the next minor version replaces it
-    model, seen = script(
-        ("edit_module", {"name": "largest-nucleus", "change": "also the smallest area"}),
-        ("write_draft_file", {"name": "largest-nucleus", "path": "module.py", "content": MODULE_V2}),
-        ("test_draft", {"name": "largest-nucleus"}),
-        "Changed: 0.2.0.",
-    )
     asked.clear()
-    s = session(ws, model, decide=lambda *a: asked.append(a) or True)
-    assert s.send("also the smallest") == "Changed: 0.2.0." and asked[0][3] == "largest-nucleus"
+    tools.edit_module(c, "largest-nucleus", "also the smallest area")
+    tools.write_draft_file(c, "largest-nucleus", "module.py", MODULE_V2)
+    tools.test_draft(c, "largest-nucleus")
+    assert asked[0][3] == "largest-nucleus"
     assert ModuleManager(ws.root).lock_file().modules["largest-nucleus"].version == "0.2.0"
     sha = ws.sha_of(img(ws.root, "img1.tif"))
     (res,) = ModuleManager(ws.root).run_analysis(ws, "largest-nucleus", "largest", [sha])
@@ -319,123 +186,6 @@ def test_draft_choices_in_the_terminal(ws):
 
 
 # ---- the built-in model -----------------------------------------------------------------------------------
-@pytest.fixture
-def small_model(tmp_path, monkeypatch):
-    """recap's built-in model replaced by a small file (same checks, no 3 GB)."""
-    import dataclasses
-    import hashlib
-
-    from recap.ai import local
-
-    data = b"GGUF" + bytes(range(256)) * 64
-    f = tmp_path / "usb" / "model.gguf"
-    f.parent.mkdir()
-    f.write_bytes(data)
-    monkeypatch.setattr(
-        local, "MODEL", dataclasses.replace(local.MODEL, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
-    )
-    return f, data
-
-
-def test_the_built_in_model_installs_from_a_file_or_a_download_and_checks_it(small_model, tmp_path):
-    from recap.ai import local
-
-    f, data = small_model
-    assert local.find_model() is None
-    bad = tmp_path / "other.gguf"
-    bad.write_bytes(b"something else")
-    with pytest.raises(RecapError, match="SHA-256 differs"):
-        local.install(bad)
-    dest = local.install(f)
-    assert dest == local.models_dir() / local.MODEL.file and local.find_model() == dest and dest.read_bytes() == data
-    local.remove()
-    seen = []
-    transport = httpx.MockTransport(lambda r: seen.append(str(r.url)) or httpx.Response(200, content=data))
-    assert local.install(None, transport=transport).read_bytes() == data and seen == [local.MODEL.url]
-    local.remove()
-    corrupt = httpx.MockTransport(lambda r: httpx.Response(200, content=data[:-1] + b"x"))
-    with pytest.raises(RecapError, match="not the expected file"):
-        local.install(None, transport=corrupt)
-    assert not list(local.models_dir().glob("*"))  # nothing half-written left
-
-
-def test_the_built_in_model_runs_in_llama_server_and_the_assistant_uses_it(ws, small_model, tmp_path, monkeypatch):
-    """llama-server (a stand-in here) is started on the first message, on 127.0.0.1 with its own key,
-    no thinking, one slot; the assistant then uses recap's tools through it like any AI."""
-    from pathlib import Path
-
-    from recap.ai import local
-
-    f, _ = small_model
-    local.install(f)
-    args_file = tmp_path / "server-args.json"
-    monkeypatch.setenv("RECAP_LLAMA_SERVER", str(Path(__file__).parent / "fake_llama_server.py"))
-    monkeypatch.setenv("FAKE_LLAMA_ARGS", str(args_file))
-    try:
-        s = Session(ws, AISettings(policy="numbers"), lambda t, a: False)  # (provider: the default, built in)
-        assert not local.status()["running"]  # not started yet: the window never waits for it
-        assert s.send("How many images?") == "The workspace has 6 images."
-        args = json.loads(args_file.read_text(encoding="utf-8"))
-        flag = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i].startswith("-")}
-        assert flag["--host"] == "127.0.0.1" and flag["--reasoning"] == "off" and flag["-np"] == "1"
-        assert flag["-m"] == str(local.find_model()) and "--offline" in args and len(flag["--api-key"]) == 32
-        assert any("workspace_overview" in e for e in s.events) and local.status()["running"]
-        # a second question: Qwen's template takes one system message, first (local.system_first)
-        assert s.send("And now?") == "The workspace has 6 images."
-    finally:
-        local.stop_server()
-    assert not local.status()["running"]
-
-
-def test_a_release_carries_the_model_in_parts_and_any_part_installs_it(small_model, tmp_path):
-    """The model is over GitHub's 2 GiB limit per release file: a release carries it in parts;
-    installing from any one of them joins them all and checks the whole file's SHA-256."""
-    from recap.ai import local
-
-    f, data = small_model
-    parts = local.split_model(f, tmp_path / "release", part_bytes=len(data) // 3 + 1)
-    assert [p.name for p in parts] == [f"{local.MODEL.file}.part{i}of3" for i in (1, 2, 3)]
-    assert b"".join(p.read_bytes() for p in parts) == data and all(p.stat().st_size < len(data) for p in parts)
-    dest = local.install(parts[1])  # (any part: the others are found next to it)
-    assert dest.read_bytes() == data
-    local.remove()
-    out = run_cli("ai", "model", "install", str(parts[0])).output
-    assert "Installed" in out and local.find_model().read_bytes() == data
-    local.remove()
-    parts[2].unlink()
-    with pytest.raises(RecapError, match=f"{local.MODEL.file}.part3of3 is not next to"):
-        local.install(parts[0])
-    parts[2].write_bytes(b"not the end")
-    with pytest.raises(RecapError, match="3 parts of .* SHA-256 differs"):
-        local.install(parts[0])
-    with pytest.raises(RecapError, match="SHA-256 differs"):
-        local.split_model(parts[0], tmp_path / "x")  # only the whole model is split
-    assert local.find_model() is None
-
-
-def test_model_check_says_whether_the_built_in_ai_works_here(small_model, monkeypatch):
-    from pathlib import Path
-
-    from recap.ai import local
-
-    monkeypatch.setenv("RECAP_LLAMA_SERVER", str(Path(__file__).parent / "fake_llama_server.py"))
-    out = run_cli("ai", "model", "check")  # no model: llama-server only
-    assert out.exit_code == 0 and "llama-server runs" in out.output and "fake llama-server" in out.output
-    assert "not installed" in out.output
-    local.install(small_model[0])
-    res = local.check()
-    assert res["tool_call"] == "workspace_overview" and res["start_s"] >= 0 and res["answer_s"] >= 0
-    assert not local.status()["running"]  # (its own server, stopped afterwards)
-    monkeypatch.setenv("RECAP_LLAMA_SERVER", str(Path(__file__).parent / "missing.py"))
-    out = run_cli("ai", "model", "check")
-    assert out.exit_code == 1 and "does not run on this computer" in out.output
-
-
-def test_without_the_model_the_assistant_says_how_to_install_it(ws):
-    with pytest.raises(RecapError, match="recap ai model install"):
-        Session(ws, AISettings(policy="numbers"), lambda t, a: False)
-    out = run_cli("ai", "model", "status").output
-    assert "Qwen3.5-4B" in out and "not installed" in out
 
 
 def test_numbers_only_also_holds_for_what_modules_return():
@@ -446,130 +196,37 @@ def test_numbers_only_also_holds_for_what_modules_return():
     assert out["blob"].startswith("(held back") and out["pixels"].startswith("(held back")
 
 
-def test_skill_files_are_read_with_the_backend_for_this_system(tmp_path, monkeypatch):
-    """LocalWorkspaceBackend refuses to start on Windows (5.6.0's first Windows CI run): there the
-    assistant reads its skill files with WindowsWorkspaceBackend."""
-    import pydantic_ai.workspaces as workspaces
-
-    from recap.ai import agent
-
-    if os.name == "nt":
-        assert isinstance(agent._skill_files(tmp_path), workspaces.WindowsWorkspaceBackend)
-        return
-    assert isinstance(agent._skill_files(tmp_path), workspaces.LocalWorkspaceBackend)
-
-    class Windows:  # (the real one cannot even be made here: no Windows paths on this system)
-        def __init__(self, folder):
-            self.folder = folder
-
-    monkeypatch.setattr(agent.os, "name", "nt")
-    monkeypatch.setattr(workspaces, "WindowsWorkspaceBackend", Windows)
-    chosen = agent._skill_files(tmp_path)
-    assert isinstance(chosen, Windows) and chosen.folder == tmp_path
-
-
-def test_llama_server_missing_a_dll_is_said_plainly(monkeypatch):
-    import subprocess
-
-    from recap.ai import local
-
-    monkeypatch.setattr(local, "server_command", lambda: ["llama-server.exe"])
-    monkeypatch.setattr(local.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0xC0000135, "", ""))
-    with pytest.raises(RecapError, match="a library \\(DLL\\) it needs is missing"):
-        local.server_version()
-
-
-def test_the_built_in_model_gets_one_system_message_first():
-    from recap.ai.local import system_first
-
-    msgs = [
-        {"role": "system", "content": "recap"},
-        {"role": "user", "content": "q1"},
-        {"role": "assistant", "content": "a1"},
-        {"role": "system", "content": [{"type": "text", "text": "skill"}]},
-        {"role": "user", "content": "q2"},
-    ]
-    out = system_first(msgs)
-    assert out[0] == {"role": "system", "content": "recap\n\nskill"}
-    assert [m["role"] for m in out] == ["system", "user", "assistant", "user"]
-    assert system_first([{"role": "user", "content": "q"}]) == [{"role": "user", "content": "q"}]
-
-
-def test_the_assistant_runs_recap_commands(ws):
-    from types import SimpleNamespace
-
-    from pydantic_ai.exceptions import ApprovalRequired
-
-    from recap.ai import tools
-    from recap.ai.tools import Deps, _command_kind, recap_command
+def test_an_ai_runs_recap_commands(ws):
+    from recap.ai.tools import _command_kind, recap_command
 
     assert _command_kind(["status"]) == "look" and _command_kind(["modules", "list"]) == "look"
     assert _command_kind(["run", "--help"]) == "look" and _command_kind(["modules", "lock", "--update", "quantify"])
-    assert _command_kind(["uninstall", "--yes"]) == "refused" and _command_kind(["ai", "login"]) == "refused"
+    assert _command_kind(["uninstall", "--yes"]) == "refused" and _command_kind(["ai", "policy"]) == "refused"
     assert _command_kind(["run", "--out-of-date"]) == "change"
-    ctx = SimpleNamespace(deps=Deps(ws=ws), tool_call_approved=False)
-    out = recap_command(ctx, ["status"])
+    c = ctx(ws, approved=False)
+    out = recap_command(c, ["status"])
     assert out["exit_code"] == 0 and "img1.tif" in out["output"]
     with pytest.raises(ApprovalRequired):  # (changes: the person is asked first)
-        recap_command(ctx, ["modules", "lock", "--update", "quantify"])
-    ctx.tool_call_approved = True
-    out = recap_command(ctx, ["recap", "modules", "lock", "--update", "quantify"])
+        recap_command(c, ["modules", "lock", "--update", "quantify"])
+    c.tool_call_approved = True
+    out = recap_command(c, ["recap", "modules", "lock", "--update", "quantify"])
     assert out["exit_code"] == 0 and out["command"] == "recap modules lock --update quantify"
     with pytest.raises(RecapError, match="not available to the assistant"):
-        recap_command(ctx, ["gui"])
-    assert "recap_command" in {t for t in tools.toolset.tools}
+        recap_command(c, ["gui"])
     assert "run `recap run --out-of-date`" in tools.describe_request(
         "recap_command", {"args": ["run", "--out-of-date"]}
     )
 
 
-FAKE_MCP = os.path.join(os.path.dirname(__file__), "fake_mcp_server.py")
-
-
-def test_the_assistant_uses_tools_of_mcp_servers_the_person_connected(ws):
-    """Other programs' tools (MCP servers started on this computer) next to recap's own: named
-    <server>_<tool>, each call asked first; a server that does not start is left out and said."""
+def test_recap_needs_no_ai_packages():
+    """recap's own chat brought Pydantic AI, the providers' SDKs and llama.cpp: none is imported now."""
+    import subprocess
     import sys
 
-    from recap.ai import config, mcp_clients
-
-    assert run_cli("ai", "mcp", "list").output.startswith("No MCP servers")
-    res = run_cli("ai", "mcp", "add", "calc", "--env", "X=1", "--", sys.executable, FAKE_MCP)
-    assert res.exit_code == 0 and "It works: 2 tool(s): add, shout" in res.output
-    assert run_cli("ai", "mcp", "add", "broken", "--no-check", "--", "no-such-program-xyz").exit_code == 0
-    assert run_cli("ai", "mcp", "add", "Bad Name", "--", "x").exit_code == 1
-    assert "not ones reached over" in run_cli("ai", "mcp", "add", "web", "--", "https://example.com/mcp").output
-    servers = config.load().mcp_servers
-    assert servers["calc"].env == {"X": "1"} and servers["calc"].args == [FAKE_MCP]
-    out = run_cli("ai", "mcp", "check")
-    assert out.exit_code == 1 and "calc: OK, 2 tool(s)" in out.output and "calc_add: Add two numbers." in out.output
-    assert "broken: PROBLEM" in out.output and "did not start" in out.output
-
-    settings = AISettings(provider="claude", policy="numbers", mcp_servers=servers)
-    model, seen = script(("workspace_overview", {}), ("calc_add", {"a": 2, "b": 3}), "It is 5.")
-    asked = []
-    s = Session(ws, settings, lambda t, a: asked.append((t, a)) or True, model=model)
-    assert s.mcp_servers == ["calc (2 tools)"] and "MCP server broken is left out" in s.events[0]
-    assert s.send("what is 2 + 3?") == "It is 5."
-    assert {"calc_add", "calc_shout", "workspace_overview"} <= set(seen["tools"])  # theirs next to recap's
-    assert asked == [("calc_add", {"a": 2, "b": 3})]  # (asked; recap's own read-only tool was not)
-    assert ("calc_add", 5) in seen["results"]
-    assert "MCP server calc (another program you connected, not recap)" in describe_request("calc_add", {"a": 1})
-    # declined: the tool does not run
-    model, seen = script(("calc_shout", {"text": "hi"}), "Not done.")
-    s = Session(ws, settings, lambda t, a: False, model=model)
-    assert s.send("shout") == "Not done." and not any(r[1] == "HI" for r in seen["results"])
-    # switched off, removed; servers of another app's settings come over (not URLs, not recap itself)
-    assert run_cli("ai", "mcp", "disable", "calc").exit_code == 0
-    assert mcp_clients.toolsets(config.load().mcp_servers)[1] == []
-    assert (
-        run_cli("ai", "mcp", "remove", "broken").exit_code == 0 and run_cli("ai", "mcp", "remove", "x").exit_code == 1
+    code = (
+        "import sys, recap.mcp_server, recap.ai.tools, recap.ai.launch, recap.cli; "
+        "bad = [m for m in ('pydantic_ai', 'anthropic', 'openai', 'msal') if m in sys.modules]; "
+        "print(bad); sys.exit(1 if bad else 0)"
     )
-    other = ws.root / "claude_desktop_config.json"
-    other.write_text(json.dumps({"mcpServers": {
-        "Files": {"command": "npx", "args": ["-y", "fs"], "env": {"A": "b"}},
-        "remote": {"url": "https://example.com/mcp"},
-        "recap": {"command": "pixi", "args": ["run", "recap", "mcp"]},
-    }}), encoding="utf-8")  # fmt: skip
-    assert "Added: files" in run_cli("ai", "mcp", "import", other).output
-    assert set(config.load().mcp_servers) == {"calc", "files"}
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert res.returncode == 0, res.stdout + res.stderr

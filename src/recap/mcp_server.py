@@ -1,14 +1,16 @@
 """recap as an MCP server: AI assistants (Claude Desktop, OpenCode, Claude Code, VS Code Copilot, any
-MCP client, with whichever model they use) work with a recap workspace through the same tools as recap's own assistant
+MCP client, with whichever model they use) work with a recap workspace through recap's tools
 (recap.ai.tools): look at images, counts and settings, run images, run analyses (spots,
 colocalization, localization...), and read recap's skills.
 
     recap mcp [WORKSPACE]            serve over stdio (what a client starts)
     recap mcp --read-only            no tool that changes settings or runs images
     recap mcp --config [APP]         print what to give an AI app (claude-desktop, opencode, ...)
-    recap mcp --connect [APP]        add recap to an AI app. Claude Desktop (the default): recap
-                                     writes an extension file and opens it, Claude Desktop shows
-                                     Install. OpenCode: recap writes its settings file.
+    recap mcp --plugin [FILE]        Claude: save recap's plugin (default: Downloads/recap.plugin);
+                                     in Claude, Customize > Plugins > Add plugin > Upload plugin
+    recap mcp --connect [APP]        add recap to another AI app. OpenCode: recap writes its settings
+                                     file. Claude Code: `claude mcp add`. claude-desktop: an extension
+                                     file (.mcpb) that Claude Desktop installs (the older way).
     recap mcp --connect claude-desktop --how settings    write Claude Desktop's settings file instead
     recap mcp --disconnect APP       take it out of the app's settings file again
 
@@ -313,7 +315,7 @@ def build_server(root: Path | None = None, read_only: bool = False):
 
 def _skill_resources(server, session: Session) -> None:
     """recap's skills (and those of the workspace's modules) as resources recap://skills/<name>."""
-    from recap.ai.agent import SKILLS_DIR
+    from recap.ai import SKILLS_DIR
 
     folders = {d.name: d for d in SKILLS_DIR.iterdir() if (d / "SKILL.md").is_file()}
     if session.root is not None:
@@ -354,13 +356,14 @@ def serve(root: Path | None = None, read_only: bool = False) -> None:
 
 
 def client_config(root: Path | None, read_only: bool = False) -> dict:
-    """What a client needs to start this server: the command and its arguments, through recap's
-    launcher like the desktop icon (installed copy: its launcher; pixi checkout: pixi run; else
-    this Python). On Windows a .bat launcher is started through cmd.exe: AI apps start programs
+    """What a client needs to start this server: the command and its arguments. The command is
+    recap's stable launcher (recap.desktop.stable_launcher: a script in recap's settings folder that
+    starts the installed recap and is rewritten by each new version's installer), so the entry keeps
+    working after an update. On Windows it is started through cmd.exe: AI apps start programs
     directly and cannot run a batch file by itself."""
-    from recap.desktop import launch_command
+    from recap.desktop import stable_launcher
 
-    argv = launch_command().argv[:-1]  # (without "gui")
+    argv = [str(stable_launcher())]
     if _system() == "windows" and Path(argv[0]).suffix.lower() in (".bat", ".cmd"):
         argv = ["cmd.exe", "/c", *argv]
     argv += ["mcp"] + ([str(Path(root).resolve())] if root else []) + (["--read-only"] if read_only else [])
@@ -503,7 +506,7 @@ def client_text(client: str, root: Path | None, read_only: bool = False, fmt: st
     if _client(client) == "claude-desktop":
         where = " or ".join(str(f) for f in client_files(client))
         return (
-            "Claude Desktop, by hand (recap can do this for you: recap mcp --connect default). Quit it, put this "
+            "Claude Desktop, by hand (simpler: the plugin, recap mcp --plugin). Quit it, put this "
             f"entry into {where} (Settings > Developer > Edit Config), start it again:\n{block}"
         )
     if client == "opencode":
@@ -517,7 +520,102 @@ def client_text(client: str, root: Path | None, read_only: bool = False, fmt: st
     return f"VS Code (.vscode/mcp.json):\n{block}"
 
 
-# ---- a Claude Desktop extension -------------------------------------------------------------------
+# ---- a plugin for Claude --------------------------------------------------------------------------
+# Claude takes a plugin from one file (Customize > Plugins > Add plugin > Upload plugin): a zip with
+# .claude-plugin/plugin.json, .mcp.json (recap's server, started on this computer) and recap's skills.
+# recap writes that file for this computer and the person gives it to Claude: nothing is edited or
+# opened behind their back. Claude starts a plugin's local server where it runs on the person's own
+# computer (its desktop app); a chat in a web browser has the skills but not the tools.
+PLUGIN_NAME = "recap.plugin"
+
+
+def plugin_files(read_only: bool = False) -> dict[str, str]:
+    """The plugin's files by their path in the zip (text)."""
+    import json
+
+    from recap.ai import SKILLS_DIR
+
+    manifest = {
+        "name": "recap",
+        "version": __version__,
+        "description": "Work with a recap workspace on this computer: its images, masks, results, settings, "
+        "runs, analyses and notebooks.",
+        "author": {"name": "Shane Buckley"},
+    }
+    files = {
+        ".claude-plugin/plugin.json": json.dumps(manifest, indent=2) + "\n",
+        ".mcp.json": json.dumps({"mcpServers": {"recap": client_config(None, read_only)}}, indent=2) + "\n",
+        "README.md": PLUGIN_README.format(version=__version__, command=client_config(None, read_only)["command"]),
+    }
+    for d in sorted(SKILLS_DIR.iterdir()):
+        if (d / "SKILL.md").is_file():
+            files[f"skills/{d.name}/SKILL.md"] = (d / "SKILL.md").read_text(encoding="utf-8")
+    return files
+
+
+PLUGIN_README = """\
+# recap for Claude
+
+Made by recap {version} on this computer, for this computer.
+
+- **Tools**: recap's own (`recap mcp`), started by Claude on this computer through `{command}`.
+  They work on the workspace open in recap's app. Claude asks before each tool that changes something;
+  recap's data policy (numbers only, unless you chose otherwise in recap: Menu > AI setup) decides whether
+  a picture of an image may be shown to Claude.
+- **Skills**: how a workspace is organised, writing a module, writing a notebook.
+
+The tools run where Claude runs on this computer (Claude's desktop app). In a web browser Claude
+has the skills only.
+
+Updating recap does not need a new plugin. After moving recap's settings folder, or on another
+computer: save the plugin again there (recap: Menu > AI setup, or `recap mcp --plugin`).
+"""
+
+
+def default_plugin_path() -> Path:
+    """Where recap saves the plugin: the person's Downloads folder (else recap's settings folder)."""
+    from recap.usersettings import settings_path
+
+    downloads = Path.home() / "Downloads"
+    return (downloads if downloads.is_dir() else settings_path().parent) / PLUGIN_NAME
+
+
+def write_plugin(path: Path | None = None, read_only: bool = False) -> Path:
+    """Write recap's plugin for Claude (default: Downloads/recap.plugin). Returns its path."""
+    import zipfile
+
+    path = Path(path) if path else default_plugin_path()
+    if path.is_dir():
+        path = path / PLUGIN_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".recap-tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in plugin_files(read_only).items():
+            z.writestr(name, text)
+    tmp.replace(path)
+    return path
+
+
+def show_in_folder(path: Path) -> bool:
+    """Open the file manager on a file's folder (Windows and Mac: with the file selected)."""
+    import shutil
+    import subprocess
+
+    try:
+        if _system() == "windows":
+            subprocess.Popen(["explorer.exe", f"/select,{path}"])  # noqa: S603, S607
+        elif _system() == "mac":
+            subprocess.run(["open", "-R", str(path)], check=True, timeout=30)
+        else:
+            if not shutil.which("xdg-open"):
+                return False
+            subprocess.Popen(["xdg-open", str(path.parent)])  # noqa: S603, S607
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+# ---- a Claude Desktop extension (the older way) -------------------------------------------------------------------
 # Claude Desktop installs a local MCP server from one file (.mcpb: a zip with a manifest.json) through
 # its own window: the person sees what it is, presses Install, and can change its settings or remove
 # it under Settings > Extensions. Nobody edits a settings file, and it does not matter where Claude

@@ -42,7 +42,7 @@ class Plan:
     apps_entry: bool = False  # Windows' Settings > Apps entry
     settings: Path | None = None  # recap's user settings folder, if it is to go
     model: Path | None = None  # the StarDist model copy, if it is to go
-    ai_model: Path | None = None  # the assistant's built-in model file (with model)
+    ai_model: Path | None = None  # the built-in AI model of recap before 5.17 (with model)
     ai_gpu: Path | None = None  # llama.cpp's GPU build for it (with model)
     module_cache: Path | None = None  # downloaded modules (with settings)
     secrets: bool = False  # saved AI keys, Microsoft sign-in, GitHub token (with settings)
@@ -64,10 +64,22 @@ class Plan:
         if self.model:
             out.append(f"the pretrained StarDist model: {self.model}")
         if self.ai_model:
-            out.append(f"the assistant's built-in AI model (about 3 GB): {self.ai_model}")
+            out.append(f"the built-in AI model of recap before 5.17 (about 3 GB): {self.ai_model}")
         if self.ai_gpu:
-            out.append(f"llama.cpp's GPU build, for the built-in AI (about 30 MB): {self.ai_gpu}")
+            out.append(f"llama.cpp's GPU build of recap before 5.17 (about 30 MB): {self.ai_gpu}")
         return out
+
+
+def old_ai_folder() -> Path:
+    """Where recap before 5.17 kept its built-in AI model (ai-models/) and llama.cpp's GPU build
+    (llama-gpu/): recap's data folder of this user."""
+    if os.environ.get("RECAP_AI_MODELS"):
+        return Path(os.environ["RECAP_AI_MODELS"]).parent
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "recap"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "recap"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "recap"
 
 
 def install_folder(environ=None) -> Path | None:
@@ -119,14 +131,9 @@ def plan(all_versions: bool = False, settings: bool = False, model: bool = False
         p.secrets = any(get_secret(n) for n in known_names())
     if model and STARDIST_MODEL.is_dir():
         p.model = STARDIST_MODEL
-    if model:
-        from recap.ai.local import MODEL, models_dir
-
-        f = models_dir() / MODEL.file
-        p.ai_model = f if f.is_file() else None
-        from recap.ai import gpu
-
-        p.ai_gpu = gpu.root() if gpu.root().is_dir() else None
+    if model:  # (what recap's own chat, removed in 5.17, installed: its model and llama.cpp's GPU build)
+        p.ai_model = old_ai_folder() / "ai-models" if (old_ai_folder() / "ai-models").is_dir() else None
+        p.ai_gpu = old_ai_folder() / "llama-gpu" if (old_ai_folder() / "llama-gpu").is_dir() else None
     return p
 
 
@@ -144,18 +151,10 @@ def uninstall(p: Plan, wait_for_pid: int | None = None) -> list[str]:
     if p.model:
         shutil.rmtree(p.model, ignore_errors=True)
         done.append(f"removed {p.model}")
-    if p.ai_model:
-        from recap.ai.local import stop_server
-
-        stop_server()
-        p.ai_model.unlink(missing_ok=True)
-        done.append(f"removed {p.ai_model}")
-    if p.ai_gpu:
-        from recap.ai.local import stop_server
-
-        stop_server()
-        shutil.rmtree(p.ai_gpu, ignore_errors=True)
-        done.append(f"removed {p.ai_gpu}")
+    for old in (p.ai_model, p.ai_gpu):
+        if old:
+            shutil.rmtree(old, ignore_errors=True)
+            done.append(f"removed {old}")
     if p.secrets:  # (before the settings folder: the file fallback lives there)
         from recap.secrets import forget_all
 
@@ -168,6 +167,10 @@ def uninstall(p: Plan, wait_for_pid: int | None = None) -> list[str]:
         shutil.rmtree(p.settings, ignore_errors=True)
         done.append(f"removed {p.settings}")
     folders = ([p.install] if p.install else []) + p.other_versions
+    if p.install:  # (the script AI apps start recap with: it would start nothing now)
+        from recap.desktop import stable_launcher
+
+        stable_launcher(write=False).unlink(missing_ok=True)
     if folders:
         script = delete_later(folders, wait_for_pid or os.getpid())
         how = f"by {script.name}" + (f"; what it did: {script.with_suffix('.log')}" if sys.platform == "win32" else "")
@@ -199,7 +202,15 @@ def remove_older(folder: Path | None = None) -> list[str]:
             said.append(
                 f"could not remove {old} ({e.__class__.__name__}): close the older recap, then delete the folder"
             )
-    return said or ["no older version of recap to remove."]
+    said = said or ["no older version of recap to remove."]
+    for name, what in (("ai-models", "built-in AI model (about 3 GB)"), ("llama-gpu", "llama.cpp build")):
+        old = old_ai_folder() / name
+        if old.is_dir():
+            said.append(
+                f"recap no longer has a chat of its own: the {what} of an older version is still in {old}. "
+                "Delete that folder to free the space."
+            )
+    return said
 
 
 def delete_later(folders: list[Path], pid: int, launch: bool = True) -> Path:

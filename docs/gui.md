@@ -79,10 +79,9 @@ button calls the same library function as the command beside it, on the same `re
 | Images: More > Edit settings file | edit `recap.yaml` | |
 | Images: More > Export / Import settings file... (with the model: a .zip) | `recap settings export FILE [--with-model] / import FILE` | `transfer.export_settings`, `import_settings` |
 | Images: Summary | `recap status` (one image) | `Workspace.image` |
-| Assistant (Home, Menu): opens the chosen assistant | `recap ai assistant [NAME]` | `ai.launch.chosen`, `open_app`; `RecapWindow.show_assistant`, `show_chat` |
-| AI setup (Home, Menu, the chat window): the assistant, Add recap to Claude Desktop / OpenCode / Claude Code; by hand: Write its settings file, Remove; recap's own chat: AI, Settings, Sign in; What it may see | `recap mcp --connect default / opencode`, `--how settings`, `--disconnect APP`, `--config` | `ai.launch.add`, `mcp_server.add_to_claude_desktop` (`write_extension`, `open_file`), `connect`, `disconnect`, `client_text`; `assistant.OwnChatSetup` |
+| Assistant (Home, Menu): opens the chosen assistant app | `recap ai assistant [NAME]` | `ai.launch.chosen`, `open_app`; `RecapWindow.show_assistant` |
+| AI setup (Home, Menu): which app the Assistant button opens; Save recap's plugin for Claude; Add recap to OpenCode / Claude Code; by hand: Open its extension file, Write its settings file, Remove; What it may see | `recap mcp --plugin [--to FILE]`, `--connect opencode / claude-code / claude-desktop`, `--how settings`, `--disconnect APP`, `--config`; `recap ai policy` | `ai.launch.add`, `mcp_server.write_plugin`, `show_in_folder`, `add_to_claude_desktop`, `connect`, `disconnect`, `client_text`; `connect.PolicyDialog` |
 | Menu > Logs folder | (the folder: `recap --log-level DEBUG ...` prints it) | `logs.log_dir` |
-| Connect AI apps... > Tools for recap's assistant: Add, Remove, On / off, Check, Import | `recap ai mcp add NAME -- COMMAND`, `remove`, `enable / disable`, `check`, `import FILE` | `ai.mcp_clients.add`, `tools_of`, `toolsets` |
 | Images: More > Uninstall recap... | `recap uninstall [--all-versions] [--remove-settings] [--remove-model]` | `uninstall.plan`, `uninstall.uninstall` |
 | (start-up details and messages in the terminal; log file) | `recap --log-level DEBUG COMMAND`, `RECAP_LOG_LEVEL` | `logs.configure`, `logs.log_startup` |
 | Training: Train, Compare, Use selected / standard | `recap train`, `recap models compare`, `recap models use` | `train.train`, `train.compare_models`, `Workspace.use_model` |
@@ -99,12 +98,6 @@ button calls the same library function as the command beside it, on the same `re
 | Modules: New module..., Test, Release..., Publish to GitHub... | `recap modules new / test / release / publish`, `recap modules github-login` | `ModuleManager.new`, `manager.run_module_tests`, `release`, `publish` |
 | Modules: Run an analysis | `recap modules run MODULE ANALYSIS [IMG...] [--param K=V]` | `ModuleManager.run_analysis` |
 | Modules: Drafts (Review, Enable..., Discard; *Enable it automatically when its tests pass*) | `recap ai drafts list / review / enable / auto / discard` | `ai.drafts` |
-| Assistant: the AI, Settings..., Sign in... | `recap ai providers / setup / login / logout / status` | `ai.config`, `ai.auth`, `ai.providers` |
-| Assistant: Set up the model... (the built-in model: from a file or its first part, download, remove, Check it works) | `recap ai model status / install [FILE] / remove / check` | `ai.local` |
-| Assistant: Set up the model... > Runs on, GPU build from a file..., Download it, Remove it (the graphics card) | `recap ai gpu status / install [FILE] / use auto\|gpu\|cpu / remove` | `ai.gpu` |
-| Assistant: the question when it starts a module (enable automatically, or review first) | `recap ai chat` asks the same | `Session(decide_draft=...)`, `ai.drafts.set_choice` |
-| Assistant: What it may see... (asked on first use) | `recap ai policy [numbers / previews / anything]` | `ai.config.AISettings.policy` |
-| Assistant: Send, approvals, New chat | `recap ai chat [WS] [-m TEXT]` | `ai.agent.Session` |
 
 **What each tab shows.** Images and Fix outlines: the stains and recap's outlines (the
 corrected ones if any; ICP8+ magenta, ICP8− cyan, drawn or split since yellow), *excluded nuclei*
@@ -146,10 +139,9 @@ uses saved settings only.
 | `src/recap/gui/main_panel.py` | The recap panel (the Images tab): workspace, table and its right-click menu, runs, More; with `--napari` also the Manual / Guided switch and Manual mode |
 | `src/recap/gui/guided.py` | The Settings tab (Guided mode): the settings steps, preview layers, saving to a level |
 | `src/recap/gui/jobs.py` | Training (on approved corrected masks) |
-| `src/recap/gui/connect.py` | AI setup: which assistant the Assistant button opens, adding recap to it, the AI of recap's own chat, its MCP tools |
-| `src/recap/gui/modules_window.py` | The Modules window: the workspace's modules, adding, versions and sharing, running analyses, the assistant's drafts |
+| `src/recap/gui/connect.py` | AI setup: which assistant app the Assistant button opens, adding recap to it (for Claude: saving the plugin file), what an AI may see |
+| `src/recap/gui/modules_window.py` | The Modules window: the workspace's modules, adding, versions and sharing, running analyses, the drafts an AI wrote |
 | `src/recap/gui/method_settings.py` | The Settings tab: recap's guided steps for its own method, a module method's settings form with a live preview for the others |
-| `src/recap/gui/assistant.py` | The Assistant window: the AI, sign-in, the data policy, the chat (in a background thread; approvals asked in the window) |
 | `src/recap/gui/dialogs.py` | Image summary, batches, making a folder a workspace, adding images into a batch, channels, deleting images, uninstalling |
 | `src/recap/gui/common.py` | Shared state (`STATE`), background work, questions from a background thread, tables, remembered names and workspaces |
 | `src/recap/gui/panels.py` | Index of the panels (what the manifest points at) |
@@ -166,11 +158,6 @@ then what it does, rendered by structlog; everything also goes to `logs/recap.lo
 settings folder. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the same messages and the timing of
 runs and images to an OpenTelemetry server (through Pydantic's Logfire SDK, which
 is never pointed at Logfire's own service). Code: `src/recap/logs.py`; on exit the app flushes it.
-
-**The assistant's thread.** The Assistant window runs `Session.send` in a `QThread`. When the AI
-wants a change (or, with the *previews* policy, a picture), the session calls the window's
-`approve` from that thread; a queued signal asks in the window and the thread waits on a
-`threading.Event` for the answer. The tests run it both ways (`threaded=False` asks directly).
 
 Rules: panels call the library and hold no logic (a new feature gets its library function and
 command first, then its button); Qt-free code stays testable without a screen (CI has no OpenGL,
@@ -214,7 +201,6 @@ The side panel opens wide enough for its widest page when the screen allows.
 
 1. Guided mode for the settings it does not show yet (`fragments`, `qc`).
 2. Per-nucleus scores in `recap report` with corrected masks as the reference.
-3. The assistant panel (deferred).
 
 ## napari plugins worth trying
 

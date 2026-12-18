@@ -39,6 +39,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -d "$(dirname "$HERE")/recap-9.9.9-linux-64-cellpose" ]; then echo "Cellpose is installed"; fi
 GPU="$(dirname "$HERE")/recap-9.9.9-linux-64-cellpose-gpu"
 if [ -d "$GPU" ]; then echo "Cellpose for graphics cards is installed"; fi
+echo "quiet=${RECAP_QUIET_INSTALL:-0}"
 echo "recap installed in $1"
 """
 
@@ -68,10 +69,11 @@ def server(tmp_path):
                                 {"install-cellpose.sh": "#!/bin/sh\n"})), strict=True)),
         "recap-9.9.9-win-64.zip": b"windows bundle",
         "recap-9.9.9-win-64-cellpose.zip": b"windows cellpose",
+        # (a release before 5.17 also carried the built-in AI model's parts and llama.cpp's GPU build)
         "Qwen.gguf.part1of2": os.urandom(3000),
         "Qwen.gguf.part2of2": os.urandom(2000),
-        "recap-setup-linux": b"#!/bin/sh\necho setup\n",
-        "llama-b1-bin-ubuntu-vulkan-x64.tar.gz": b"llama.cpp's GPU build",  # (none for Windows: skipped)
+        "recap-setup-linux": b"#!/bin/sh\necho setup\n" + os.urandom(3000),
+        "llama-b1-bin-ubuntu-vulkan-x64.tar.gz": b"llama.cpp's GPU build",
     }  # fmt: skip
     extra = {"cpsam": os.urandom(4000)}
     older = {n.replace("9.9.9", "9.9.8"): b for n, b in files.items()}  # an earlier, complete release
@@ -132,31 +134,28 @@ def rs(server, monkeypatch):
     return mod
 
 
-ALL = ["recap", "ai-model", "ai-gpu"]
+ALL = ["recap"]
 
 
 def test_the_kit_downloads_checks_and_resumes(rs, server, tmp_path):
     rel = rs.find_release("o/recap")
-    assert rel.version == "9.9.9" and rel.assets["Qwen.gguf.part1of2"]["sha256"]
+    assert rel.version == "9.9.9" and rel.assets["recap-setup-linux"]["sha256"]
     parts = rs.plan(rel, ["linux-64", "win-64"], ALL)
     names = {p.rel for p in parts}
-    assert {
+    assert names == {
         "linux-64/recap-9.9.9-linux-64.zip",
         "win-64/recap-9.9.9-win-64.zip",
-        "common/Qwen.gguf.part2of2",
         "linux-64/recap-setup-linux",
-        "linux-64/llama-b1-bin-ubuntu-vulkan-x64.tar.gz",
-    } <= names
-    assert not any(n.startswith("win-64/llama-") for n in names)  # (a release without it: recap on the CPU)
+    }  # (no AI model, no llama.cpp: recap's own chat was removed in 5.17)
     kit = rs.Kit(tmp_path / "recap-kit")
-    part1 = next(p for p in parts if p.name == "Qwen.gguf.part1of2")
+    part1 = next(p for p in parts if p.name == "recap-setup-linux")
     partial = kit.path(part1).with_name(part1.name + ".partial")  # (an interrupted download)
     partial.parent.mkdir(parents=True)
     partial.write_bytes(server["files"][part1.name][:1000])
     said = []
     rs.fill(kit, rel, parts, said.append)
     assert all(kit.has(p) for p in parts) and "The kit is complete." in said
-    assert ("/dl/Qwen.gguf.part1of2", "bytes=1000-") in server["hits"]  # (resumed)
+    assert ("/dl/recap-setup-linux", "bytes=1000-") in server["hits"]  # (resumed)
     assert kit.path(part1).read_bytes() == server["files"][part1.name] and not partial.exists()
     meta = json.loads((kit.folder / "kit.json").read_text())
     assert meta["version"] == "9.9.9" and len(meta["parts"]) == len(parts)
@@ -177,14 +176,14 @@ def test_it_installs_from_the_kit_with_no_internet(rs, server, tmp_path, monkeyp
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     said = []
     target = tmp_path / "apps" / "recap-{version}"
-    rs.install(rs.Kit(kit.folder), target, ALL, "linux-64", said.append)
+    where = rs.install(rs.Kit(kit.folder), target, ALL, "linux-64", said.append)
     installed = tmp_path / "apps" / "recap-9.9.9"
-    calls = (installed / "calls.txt").read_text().splitlines()
+    assert where == installed and (installed / "recap").is_file()  # (the folder: named for the version in it)
     assert "Cellpose is installed" not in said and f"recap installed in {installed}" in said  # (removed in 5.14)
-    assert calls[0] == f"ai model install {kit.folder / 'common' / 'Qwen.gguf.part1of2'}"
-    assert calls[1] == f"ai gpu install {kit.folder / 'linux-64' / 'llama-b1-bin-ubuntu-vulkan-x64.tar.gz'}"
-    assert len(calls) == 2 and not (tmp_path / "home" / "Fiji").exists()  # (no Fiji since 5.11)
-    assert not (tmp_path / "home" / ".cellpose").exists()
+    assert "quiet=1" in said  # (the bundle's installer shows no message of its own: Setup says how it went)
+    assert said[-1] == f"recap 9.9.9 is installed in {installed}."
+    assert not (installed / "calls.txt").exists()  # (nothing else is installed: no AI model, no GPU build)
+    assert not (tmp_path / "home" / "Fiji").exists() and not (tmp_path / "home" / ".cellpose").exists()
     with pytest.raises(rs.SetupError, match="no recap for Mac"):
         rs.install(rs.Kit(kit.folder), target, ALL, "osx-arm64", said.append)
 
@@ -192,12 +191,12 @@ def test_it_installs_from_the_kit_with_no_internet(rs, server, tmp_path, monkeyp
 def test_the_kit_goes_to_a_flash_drive(rs, server, tmp_path):
     kit = rs.Kit(tmp_path / "recap-kit")
     rel = rs.find_release("o/recap")
-    rs.fill(kit, rel, rs.plan(rel, ["linux-64", "win-64"], ["recap", "ai-model"]), lambda t: None)
+    rs.fill(kit, rel, rs.plan(rel, ["linux-64", "win-64"], ["recap"]), lambda t: None)
     drive = tmp_path / "drive"
     drive.mkdir()
     out = rs.copy_to(rs.Kit(kit.folder), drive, ["win-64"], lambda t: None)
     copy = rs.Kit(out)
-    assert copy.available("win-64")["recap"] and copy.available("win-64")["ai-model"]
+    assert copy.available("win-64") == {"recap": True}
     assert not copy.available("linux-64")["recap"]  # (only the systems asked for)
     assert copy.version == "9.9.9"
 
@@ -206,14 +205,54 @@ def test_the_command_line(rs, server, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     kit = tmp_path / "kit"
     monkeypatch.setattr(rs, "this_system", lambda: "linux-64")  # (the stand-in release is for Linux)
+    # (--with ai-model, as scripts written for Setup before 1.2 pass it: said to be gone, and ignored)
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download", "--with", "recap,ai-model"]) == 0
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--list"]) == 0
     out = capsys.readouterr().out
-    assert "recap 9.9.9" in out and "Linux: recap, ai-model" in out and "release: v9.9.9" in out
+    assert "--with ai-model: no longer part of recap" in out
+    assert "recap 9.9.9" in out and "Linux: recap\n" in out and "release: v9.9.9" in out
+    assert not list(kit.rglob("*.gguf*")) and not list(kit.rglob("llama-*"))
     assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--install", str(tmp_path / "r"), "--with", "recap"]) == 0
     assert (tmp_path / "r" / "recap").is_file()
+    # how it ended is said in one plain line: installed and where, or not done and why
+    assert f"INSTALLED: recap 9.9.9 in {tmp_path / 'r'}" in capsys.readouterr().out
     assert rs.main(["--kit", str(tmp_path / "none"), "--install", str(tmp_path / "r2"), "--repo", "x/none"]) == 1
-    assert "the kit has no recap for Linux" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "NOT DONE" in err and "the kit has no recap for Linux" in err
+
+
+def test_the_folder_is_named_for_the_version_that_is_installed(rs, server, tmp_path, monkeypatch):
+    """Setup's kit still held an older recap (9.9.8) when it started, so the folder it proposed was named
+    9.9.8; it then downloaded and installed 9.9.9 into that folder (5.16.0 ended up in recap\\5.11.0).
+    The folder is now named when recap is installed, for the version the kit then holds."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(rs, "this_system", lambda: "linux-64")
+    older = [n.replace("9.9.9", "9.9.8") for n in server["files"]]
+    server["state"]["releases"] = [("v9.9.8", older)]
+    kit = tmp_path / "kit"
+    template = tmp_path / "apps" / "recap" / "{version}"
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download", "--install", str(template)]) == 0
+    assert (tmp_path / "apps" / "recap" / "9.9.8" / "recap").is_file() and rs.Kit(kit).version == "9.9.8"
+    server["state"]["releases"] = [("v9.9.9", list(server["files"])), ("v9.9.8", older)]
+    assert rs.main(["--repo", "o/recap", "--kit", str(kit), "--download", "--install", str(template)]) == 0
+    assert (tmp_path / "apps" / "recap" / "9.9.9" / "recap").is_file() and rs.Kit(kit).version == "9.9.9"
+    assert rs.target_for(template, "9.9.9") == tmp_path / "apps" / "recap" / "9.9.9"
+    assert rs.target_for(tmp_path / "my folder", "9.9.9") == tmp_path / "my folder"  # (a chosen folder: kept)
+    assert "{version}" in str(rs.default_target("win-64")) and "{version}" in str(rs.default_target("osx-arm64"))
+    # an installer that ends without a launcher is not "installed"
+    broken = rs.Kit(kit)
+    zip_path = broken.path(broken.find("recap", "linux-64")[0])
+    import zipfile as zf
+
+    with zf.ZipFile(zip_path, "w") as z:
+        info = zf.ZipInfo("recap-9.9.9-linux-64/install.sh")
+        info.external_attr = 0o755 << 16
+        z.writestr(info, "#!/bin/sh\necho nothing done\n")
+    for part in broken.meta["parts"]:  # (the kit's record of that file: its new size)
+        if part["name"] == zip_path.name:
+            part["size"] = zip_path.stat().st_size
+    with pytest.raises(rs.SetupError, match="ended without making"):
+        rs.install(broken, tmp_path / "apps" / "x", None, "linux-64", lambda t: None)
 
 
 def test_a_release_whose_bundles_were_not_built_falls_back_to_the_newest_one_that_has_them(rs, server, tmp_path):
@@ -253,9 +292,9 @@ def test_a_release_candidate_installs_its_own_files(rs, server, tmp_path):
     assert [p.name for p in parts if p.component == "recap"] == ["recap-9.9.9-linux-64.zip"]
 
 
-def test_the_built_in_model_is_not_installed_unless_asked(rs, server, tmp_path, monkeypatch):
-    """The default choice leaves out the assistant's built-in model and its GPU build (and Fiji is gone)."""
-    assert rs.DEFAULT == ("recap",) and not {"fiji", "cellpose", "cellpose-gpu"} & set(rs.COMPONENTS)
+def test_setup_installs_recap_and_nothing_for_an_ai(rs, server, tmp_path, monkeypatch):
+    """recap is the only component: no built-in AI model, no GPU build (5.17), no Cellpose, no Fiji."""
+    assert rs.DEFAULT == ("recap",) and set(rs.COMPONENTS) == {"recap"}
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(rs, "this_system", lambda: "linux-64")
     kit, target = tmp_path / "kit", tmp_path / "r"
@@ -267,5 +306,4 @@ def test_the_built_in_model_is_not_installed_unless_asked(rs, server, tmp_path, 
         and not any(n.endswith("cellpose.zip") for n in names)
         and not any(".gguf" in n or n.startswith("llama-") for n in names)
     )
-    calls = target / "calls.txt"
-    assert not calls.exists() or "ai model install" not in calls.read_text()
+    assert not (target / "calls.txt").exists()  # (the installed recap was asked to do nothing more)

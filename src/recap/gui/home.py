@@ -42,9 +42,9 @@ class HomeWindow(QWidget):
         row.addStretch()
         for label, fn, tip in (
             ("Assistant", lambda: self.win.show_assistant(),
-             "Ask an AI about this workspace: opens the assistant chosen in AI setup (Claude Desktop by default)"),
+             "Ask an AI about this workspace: opens the assistant chosen in AI setup (Claude by default)"),
             ("AI setup", lambda: self.win.show_connect(),
-             "Which assistant the Assistant button opens, adding recap to it, and the AI of recap's own chat"),
+             "Which assistant the Assistant button opens, adding recap to it, and what an AI may see"),
             ("Modules", lambda: self.win.show_modules(),
              "The modules this workspace segments and analyses with: add, update, remove, pin"),
             ("Results", lambda: self.win.images.open_notebook("analysis"),

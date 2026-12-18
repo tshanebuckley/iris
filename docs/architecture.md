@@ -58,7 +58,7 @@ errors: used everywhere
 | `runner` | `run_workspace`: the whole `recap run` and the app's Run buttons (batch, run log, recorded in the workspace); `run_pipeline(path)` the same for a workspace given as a path; `settings_file=` for comparison runs. Every run is a workspace run. | Yes, for runs. |
 | `runlog` | Log file setup, config diffs, package versions. | Indirectly. |
 | `modules` (package) | Modules: `api` (what module code uses: `Module`, `ImageContext`, `make_result`, `measure_objects`; the module API version, `API_VERSION`), `spec` (the manifest, `recap-modules.yaml`, `recap-modules.lock`), `manager` (`ModuleManager`: add, lock, sync, run analyses, counting methods (`Method`: a pipeline with its settings, preview, tuning and training; `ModuleCounter`, picklable for worker processes), the active method, `preview`, new; tests, release, publish), `loader` (importing a module's code, compatibility: module API, recap version, Python packages), `store` (the per-computer cache by content hash, `.recapmod` files), `vcs` (git with dulwich), `github`, `testing` (made-up images for module tests), `pins` (what made each run and saved analysis: module, required modules, counting run or corrected mask, analyses used; why a saved result is out of date), `builtin/hsv1-nuclei` (recap's counting as a module) and `template`. See [modules.md](modules.md). | Yes (the Modules window). |
-| `ai` (package) | The assistant (Pydantic AI and Pydantic AI Harness): `agent` (the agent, its skill catalogue, `Session` with approvals), `launch` (which assistant the Assistant button opens: Claude Desktop, OpenCode, Claude Code or recap's own chat; adding recap to it in one step; opening it, the terminal ones in the workspace's folder), `mcp_clients` (MCP servers the person connected to the assistant: programs on this computer started over stdio, `MCPToolset` of Pydantic AI, each call asked first, their tools named `<server>_<tool>`; kept in the user settings), `tools` (what the AI may call: recap's library functions, each change marked as needing approval, previews gated by the data policy), `drafts` (modules the AI writes or changes, in `modules/drafts/`; enabled automatically when their tests pass if the person chose so when the draft was started, else by a person), `local` (the built-in model: Qwen3.5-4B in llama.cpp's `llama-server`, started on the first message on 127.0.0.1 with its own key; installing the model file from a file, a release's parts or a download, SHA-256 checked; `split_model` for releases; `check`: does it work on this computer, on what and how fast), `gpu` (llama.cpp's GPU build, Vulkan or Metal, pinned and SHA-256 checked, installed into the user's data folder; `choices`: the GPU build first when it should run, the CPU build as the fallback; a failure to start is remembered), `providers` (the built-in model, Claude, Azure OpenAI / Foundry, Copilot, OpenAI, Gemini, Ollama, any Pydantic AI model), `auth` (API keys; Microsoft sign-in with MSAL), `copilot` (the Microsoft 365 Copilot Chat API as a Pydantic AI model; text only, tool calls written as text), `config` (the chosen AI and the data policy, in the user settings), `skills/` (recap's own skill files). | Yes (the Assistant window). |
+| `ai` (package) | recap for AI apps: `tools` (what an AI may call: plain functions taking a context with the workspace and the data policy; those that change something are in `NEEDS_APPROVAL`; given to AI apps by `mcp_server`), `config` (the data policy; which app the Assistant button opens), `launch` (adding recap to Claude, OpenCode or Claude Code, and opening it), `drafts` (modules an AI wrote: reviewed and enabled by a person, or automatically when the person chose that for the draft), `skills/` (how-tos the AI reads). recap's own chat (Pydantic AI, the built-in model, its MCP clients) was removed in 5.17. | `tools`, `drafts`. |
 | `quantify` | Measurements on arrays, no files: `regions` (nucleus, cell, cytoplasm), `background`, `detect_spots` (LoG, median + k·MAD) and `count_spots`, `pixel_colocalization` (Pearson, Spearman, Manders with Costes / Otsu thresholds, overlap, Li's ICQ, Costes randomization), `segment_objects` and `object_colocalization` (overlap or nearest-neighbour distance, random-placement expected value), `localization` (N/C), `radial_profile`, `spot_positions`. The standard module `modules/builtin/quantify` offers them as analyses. | Yes, and in notebooks and scripts. |
 | `mcp_server` | `recap mcp`: an MCP server (the `mcp` SDK, stdio) offering `ai.tools`' functions to AI apps, each marked read-only, writes-results or changes (`ToolAnnotations`); `--read-only` leaves out the changing ones; previews follow the AI policy; recap's and modules' skill files as `recap://skills/...` resources; `client_config`, `client_text` for `--config`; `add_to_claude_desktop` writes a Claude Desktop extension (`write_extension`: an `.mcpb` with a manifest naming this recap's launcher; the workspace and only-look are its settings) and opens it; `connect` / `disconnect` write recap into Claude Desktop's or OpenCode's own settings file (`client_files`: where each keeps it). With no workspace named, a `Session` serves the folder it was started in if that is a workspace, else follows the workspace open in recap's app (`app_workspace`). stdio only: no HTTP, recap never listens on the network. | No (it is for AI apps). |
 | `notebook`, `notebook_data`, `notebooks/` | `recap notebook` and the app's Results button / Tools menu: copies a marimo notebook (`analysis`, `measure`, `starter`) into the workspace's `notebooks/` and starts `marimo run` or `edit` (`--mcp`: marimo's own MCP server); from the app, one server per workspace on its notebooks/ folder (`serve`), shown in an app window (`show`). `notebook_data`: what the notebooks read (images with counts, saved analyses as tables, one image's context, running an analysis live, overlays). | `notebook.launch`. |
@@ -165,7 +165,7 @@ Saving `cfg.model_dump(mode="json")` as YAML gives a file `recap run` accepts. T
 workspace's recap.yaml without losing its comments, use `settingsfile.set_values` (or
 `Workspace.update_level("workspace", "", values)`).
 
-### Modules and the assistant
+### Modules and AI apps
 
 ```python
 from recap.modules.manager import ModuleManager
@@ -175,15 +175,18 @@ mm.status()  # name, version, source, state, what each offers
 mm.add("github:OWNER/REPO", version=">=1,<2")
 rows = mm.run_analysis(ws, "hsv1-nuclei", "infection_summary", [img["sha256"]])
 
-from recap.ai import config
-from recap.ai.agent import Session
+from types import SimpleNamespace
 
-s = Session(ws, config.load(), approve=lambda tool, args: True, allow_preview=lambda image: False)
-print(s.send("Which image has the highest % ICP8+?"))  # s.events: the tools it used
+from recap.ai import tools
+
+ctx = SimpleNamespace(deps=tools.Deps(ws=ws, policy="numbers"), tool_call_approved=True)
+print(tools.image_summary(ctx, "img1.tif"))  # the same function an AI app calls
 ```
 
-The same tools serve AI apps through MCP (`recap.mcp_server.build_server(root, read_only=True)`),
-where the AI app asks for approval instead (from each tool's annotations).
+AI apps reach these tools through MCP (`recap.mcp_server.build_server(root, read_only=True)`); the
+AI app asks the person for approval (from each tool's annotations). `mcp_server.write_plugin()`
+saves the plugin file for Claude; `desktop.stable_launcher()` is the script AI apps start recap
+with, rewritten by each version's installer.
 
 ```python
 from recap import notebook_data as nd, quantify as q
@@ -193,15 +196,13 @@ t = q.pixel_colocalization(ctx.channel("icp8"), ctx.channel("marker"), ctx.requi
 numbers, table = nd.load_analysis(ws, "quantify", "spots")  # saved results of every image
 ```
 
-`approve` is asked before any change; the app shows a dialog, `recap ai chat` a yes/no question.
-Tests pass `model=` (Pydantic AI's `FunctionModel`) instead of a real AI.
 
 ## Conventions
 
 - Library code never prints and never exits: it logs, returns results and raises `RecapError`s.
 - Images are loaded as `(channel, y, x)` float32; label images are integers, 0 = background.
 - Every user-visible output column is documented in `docs/output_columns.md` (checked by a test).
-- Changes that the assistant can make are tools marked `requires_approval` in `ai/tools.py`;
+- Changes that an AI app can make are tools marked `requires_approval` in `ai/tools.py`;
   a tool returns numbers and text, never image data, unless the data policy allows previews.
 - Settings live in `config.py` only; a new setting needs a field (with description), a line in
   `TEMPLATE`, and a test.

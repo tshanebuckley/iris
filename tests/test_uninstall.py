@@ -120,13 +120,12 @@ def test_uninstall_command(installed, monkeypatch):
 def test_removing_settings_also_forgets_sign_ins_and_downloaded_modules(tmp_path, monkeypatch):
     import os
 
-    from recap.ai.auth import save_api_key
     from recap.secrets import get_secret, set_secret
 
     monkeypatch.delenv("RECAP_LAUNCHER", raising=False)
     cache = Path(os.environ["RECAP_MODULE_CACHE"])
     (cache / "x").mkdir(parents=True)
-    save_api_key("claude", "sk-test")
+    set_secret("ai-claude-key", "sk-test")  # (as recap's own chat, removed in 5.17, saved a key)
     set_secret("github-token", "ghp-test")  # (as `recap modules github-login` saves it)
     assert not u.plan().secrets and u.plan().module_cache is None  # only with settings
     p = u.plan(settings=True)
@@ -137,17 +136,23 @@ def test_removing_settings_also_forgets_sign_ins_and_downloaded_modules(tmp_path
 
 
 def test_removing_the_models_also_removes_the_built_in_ais_files(tmp_path, monkeypatch):
-    from recap.ai import gpu, local
-
+    """recap before 5.17 had a chat of its own, with a 3 GB model and llama.cpp's GPU build in recap's
+    data folder: installing a newer recap says they are still there, uninstalling with the models
+    removes them."""
     monkeypatch.setattr(u, "STARDIST_MODEL", tmp_path / "no-stardist")
-    local.models_dir().mkdir(parents=True)
-    (local.models_dir() / local.MODEL.file).write_bytes(b"GGUF")
-    (gpu.folder() / "llama-b1").mkdir(parents=True)
+    monkeypatch.setenv("RECAP_AI_MODELS", str(tmp_path / "data" / "ai-models"))
+    models, gpu = tmp_path / "data" / "ai-models", tmp_path / "data" / "llama-gpu"
+    models.mkdir(parents=True)
+    (models / "Qwen_Qwen3.5-4B-Q4_K_M.gguf").write_bytes(b"GGUF")
+    (gpu / "llama-b1").mkdir(parents=True)
+    monkeypatch.setenv("RECAP_LAUNCHER", str(tmp_path / "nowhere" / "recap"))
+    said = "\n".join(u.remove_older(tmp_path / "data" / "5.17.0"))
+    assert "no longer has a chat of its own" in said and str(models) in said and models.is_dir()
     assert u.plan().ai_gpu is None  # (only with model)
     p = u.plan(model=True)
-    assert p.ai_gpu == gpu.root() and "GPU build" in "\n".join(p.lines())
+    assert p.ai_gpu == gpu and p.ai_model == models and "GPU build" in "\n".join(p.lines())
     u.uninstall(p)
-    assert not gpu.root().exists() and not (local.models_dir() / local.MODEL.file).exists()
+    assert not gpu.exists() and not models.exists()
 
 
 def test_installing_removes_older_versions_and_the_cellpose_add_on(installed, monkeypatch):
