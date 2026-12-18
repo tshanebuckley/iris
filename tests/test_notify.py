@@ -30,16 +30,24 @@ def test_toasts_stack_in_their_window_and_are_kept_in_the_history(monkeypatch):
     notify.toast("Not done: it failed")
     host = notify.toaster(win)
     assert len(host.toasts) == notify.MAX_SHOWN and host.toasts[-1].kind == "error"
-    bottoms = [t.y() + t.height() for t in host.toasts]
-    assert (
-        bottoms == sorted(bottoms) and bottoms[-1] <= win.height() and host.toasts[-1].x() < 40
-    )  # (bottom left: clear of a page's button)
-    host.toasts[-1].dismiss()  # (a click)
+    tops = [t.y() for t in host.toasts]  # from the upper left corner downwards, the newest on top
+    assert tops == sorted(tops, reverse=True) and tops[-1] <= 60 and host.toasts[-1].x() < 40
+    assert host.toasts[0].y() + host.toasts[0].height() < win.height() // 2
+    assert all(a.y() >= b.y() + b.height() for a, b in zip(host.toasts, host.toasts[1:], strict=False))  # no overlap
+    # each has the symbol of its kind and an X that closes it
+    assert [t.symbol.text() for t in host.toasts[-2:]] == [notify.SYMBOLS["success"], notify.SYMBOLS["error"]]
+    assert len(set(notify.SYMBOLS.values())) == 4 and set(notify.SYMBOLS) == set(notify.KINDS)
+    assert host.toasts[-1].symbol.toolTip() == "Error" and host.toasts[-1].close_btn.toolTip()
+    first = host.toasts[0]
+    first.close_btn.click()
+    assert first not in host.toasts and len(host.toasts) == notify.MAX_SHOWN - 1
+    notify.toast("Saved image 2.")
+    next(t for t in host.toasts if t.kind == "error").dismiss()  # (a click anywhere on it)
     assert all(t.kind == "success" for t in host.toasts)
     notify.toast("Saved image 5.")  # the same note again: shown once
     assert [t.text() for t in host.toasts].count("Saved image 5.") == 1
-    assert [(text, kind) for _, text, kind in common.STATE.history][-2] == ("Not done: it failed", "error")
-    assert len(common.STATE.history) == 8
+    assert [(text, kind) for _, text, kind in common.STATE.history][-3] == ("Not done: it failed", "error")
+    assert len(common.STATE.history) == 9
     win.hide()
     notify.toast("Rescanned.")  # no visible window: only kept
     assert common.STATE.history[-1][1] == "Rescanned." and len(host.toasts) == notify.MAX_SHOWN - 1

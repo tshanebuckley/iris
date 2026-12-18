@@ -1,9 +1,10 @@
 """Notifications: toasts for what needs no answer, modals for what does.
 
-    toast(text, kind)     a small note in the corner of the window it belongs to, gone by itself:
-                          info (blue, 5 s), success (green, 5 s), warning (amber, 9 s), error (red,
-                          stays until clicked). Clicking a toast dismisses it. Nothing is stolen
-                          from the keyboard: work goes on.
+    toast(text, kind)     a small note in the upper left corner of the window it belongs to, gone by
+                          itself: info (blue, i, 5 s), success (green, a tick, 5 s), warning (amber,
+                          a warning sign, 9 s), error (red, a cross, stays until closed). Each has a
+                          symbol for its kind and an X that closes it (a click anywhere on it does
+                          too). Nothing is stolen from the keyboard: work goes on.
     modal                 recap.gui.messages (question, warning, critical, ask): a dialog on its
                           own window, for a decision, or an error that stops what was asked.
 
@@ -19,7 +20,7 @@ from __future__ import annotations
 import weakref
 
 from qtpy.QtCore import QEvent, QObject, Qt, QTimer
-from qtpy.QtWidgets import QLabel, QWidget
+from qtpy.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QWidget
 
 from recap.gui import common as C
 
@@ -29,6 +30,8 @@ KINDS = {  # kind: (background, text colour, seconds shown; 0 = until clicked)
     "warning": ("#8a5a00", "#ffffff", 9),
     "error": ("#8b1e1e", "#ffffff", 0),
 }
+SYMBOLS = {"info": "\u2139", "success": "\u2714", "warning": "\u26a0", "error": "\u2716"}  # i, tick, sign, cross
+WORDS = {"info": "Note", "success": "Done", "warning": "Warning", "error": "Error"}  # (what the symbol says)
 MAX_SHOWN = 4
 _ERROR = ("not done", "not run", "not saved", "error", "failed", "run stopped", "could not", "cannot", "problem")
 _WARNING = ("skipped", "out of date", "cancel", "first", "select ", "open a ", "open an ", "no image", "nothing")
@@ -48,20 +51,50 @@ def kind_of(text: str) -> str:
     return "info"
 
 
-class _Toast(QLabel):
+class _Toast(QFrame):
+    """One note: the symbol of its kind, its text, and an X that closes it."""
+
     def __init__(self, host: Toaster, text: str, kind: str):
-        super().__init__(text, host.window)
+        super().__init__(host.window)
         bg, fg, seconds = KINDS[kind]
-        self.host, self.kind = host, kind
+        self.host, self.kind, self._text = host, kind, text
         self.setObjectName("recap-toast")
-        self.setWordWrap(True)
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-        self.setStyleSheet(f"background: {bg}; color: {fg}; border-radius: 6px; padding: 8px 12px;")
-        self.setToolTip("Click to dismiss. Earlier messages: the History button.")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet(
+            f"QFrame#recap-toast {{ background: {bg}; border-radius: 6px; }}"
+            f"QFrame#recap-toast QLabel {{ color: {fg}; background: transparent; }}"
+            f"QFrame#recap-toast QToolButton {{ color: {fg}; background: transparent; border: none; "
+            "font-size: 12pt; padding: 0px 2px; }"
+            "QFrame#recap-toast QToolButton:hover { background: rgba(255, 255, 255, 60); border-radius: 4px; }"
+        )
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 8, 6, 8)
+        lay.setSpacing(8)
+        self.symbol = QLabel(SYMBOLS[kind], self)
+        self.symbol.setStyleSheet("font-size: 14pt; font-weight: bold;")
+        self.symbol.setFixedWidth(24)  # (the texts of a stack of toasts line up)
+        self.symbol.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.symbol.setToolTip(WORDS[kind])
+        self.symbol.setAccessibleName(WORDS[kind])
+        lay.addWidget(self.symbol, 0, Qt.AlignmentFlag.AlignTop)
+        self.label = QLabel(text, self)
+        self.label.setWordWrap(True)
+        self.label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        lay.addWidget(self.label, 1)
+        self.close_btn = QToolButton(self)
+        self.close_btn.setText("\u2715")
+        self.close_btn.setToolTip("Close this message")
+        self.close_btn.setAccessibleName("Close this message")
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # (the keyboard stays with the work)
+        self.close_btn.clicked.connect(self.dismiss)
+        lay.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.setToolTip(f"{WORDS[kind]}. Close it with the X (or a click). Earlier messages: the History button.")
         self.setAccessibleName(f"{kind}: {text}")
         if seconds:
             QTimer.singleShot(seconds * 1000, self.dismiss)
+
+    def text(self) -> str:
+        return self._text
 
     def mousePressEvent(self, event):  # noqa: N802 (Qt name)
         self.dismiss()
@@ -71,9 +104,9 @@ class _Toast(QLabel):
 
 
 class Toaster(QObject):
-    """The toasts of one window: stacked in its bottom right corner, newest at the bottom."""
+    """The toasts of one window: stacked from its upper left corner downwards, the newest on top."""
 
-    WIDTH, MARGIN, GAP = 360, 16, 8
+    WIDTH, MARGIN, GAP, TOP = 380, 16, 8, 48  # (TOP: under the window's own top row of buttons)
 
     def __init__(self, window: QWidget):
         super().__init__(window)
@@ -91,8 +124,8 @@ class Toaster(QObject):
         while len(self.toasts) > MAX_SHOWN:  # the oldest that is not an error goes first
             old = next((t for t in self.toasts if t.kind != "error"), self.toasts[0])
             self.remove(old)
-        self.place()
         toast.show()
+        self.place()  # (after it is shown: its size is known only once its style is applied)
         toast.raise_()
         return toast
 
@@ -105,13 +138,12 @@ class Toaster(QObject):
 
     def place(self) -> None:
         w = min(self.WIDTH, max(self.window.width() - 2 * self.MARGIN, 120))
-        y = self.window.height() - self.MARGIN
-        for t in reversed(self.toasts):
+        y = min(self.TOP, max(self.MARGIN, self.window.height() // 10))
+        for t in reversed(self.toasts):  # the newest first: at the top
             t.setFixedWidth(w)
-            t.adjustSize()
-            y -= t.height()
-            t.move(self.MARGIN, y)  # bottom left: the bottom right is where a page's submitting button is
-            y -= self.GAP
+            t.setFixedHeight(max(t.heightForWidth(w), t.sizeHint().height()))
+            t.move(self.MARGIN, y)
+            y += t.height() + self.GAP
 
     def eventFilter(self, obj, event):  # noqa: N802 (Qt name)
         if obj is self.window and event.type() == QEvent.Type.Resize and self.toasts:

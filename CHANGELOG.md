@@ -43,6 +43,9 @@
   other Bluetooth devices are in range (so this computer's Bluetooth works) and what to check on
   the mobile device. A connection that fails is tried again while the code is valid.
 - Fixed: the counts under the tools showed the automatic VRCs instead of the edited VRC mask.
+- **Toasts.** They now appear in the upper left corner of their window (the newest on top), each
+  with the symbol of its kind (i for a note, a tick for done, a warning sign, a cross for an error)
+  and an **X** that closes it; a click anywhere on one still closes it too.
 
 ## 5.17.0 — 2026-12-18
 - **Claude gets recap as a plugin file you upload.** AI setup > **Save recap's plugin for Claude**
