@@ -1,3 +1,4 @@
+# recap notebook 5.15.0 (recap replaces its own notebooks when this line changes; the old one is kept)
 import marimo
 
 __generated_with = "0.26.1"
@@ -90,7 +91,7 @@ def _(chosen, ctx, mo, nd, params, ws):
         result, error = None, str(e)
     mo.stop(error is not None, mo.callout(mo.md(f"**Could not run it:** {error}"), kind="danger"))
     _nums = mo.ui.table([{"measure": k, "value": v} for k, v in result.numbers.items()], selection=None)
-    _tab = mo.ui.table(result.table, selection=None, page_size=8) if result.table is not None else mo.md("")
+    _tab = nd.table(mo, result.table, page_size=8) if result.table is not None else mo.md("")
     mo.vstack([mo.md("### Result"), _nums, _tab])
     return (result,)
 

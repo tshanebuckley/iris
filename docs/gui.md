@@ -1,7 +1,7 @@
 # The recap desktop app
 
 > **5.11:** the app is now Home (the image list) and an image window with five steps: see
-> [guide page 12](guide/12-one-image-five-steps.md). The table below still names the earlier
+> [guide page 3](guide/3-one-image.md). The table below still names the earlier
 > tabs in places (Images = Home, Adjust masks = step 4 Masks, Statistics = step 5 Results).
 > Counting by hand, Fiji, the recap-vs-manual report and tuning were removed from recap in 5.11,
 > with their commands.

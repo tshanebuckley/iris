@@ -157,11 +157,21 @@ def dictionary(ws, module: str, analysis: str, table=None, numbers=None) -> pd.D
     return pd.DataFrame(rows, columns=["table", "column", "label", "unit", "meaning"])
 
 
+CLAUDE_NOTE = """
+Claude (Claude Desktop, Claude Code) and the other assistants that have recap added (recap >
+**AI setup**) can read and write this workspace's notebooks: ask, for example, *"add a plot of
+% active replication by batch to the analysis notebook"*. The assistant reads the data dictionary
+first, recap checks and runs what it wrote before saving it, the version it replaces is kept in
+`notebooks/.kept/`, and this page shows the new one when it is saved.
+marimo's own AI panel (the sparkle button; set its model in marimo's settings) is given the same
+dictionary through the workspace's `.marimo.toml`.
+"""
+
 IMAGES_COLUMNS = {
     "name": "The image's file name.",
     "batch": "Its staining batch; (none) if it is in none.",
     "stains": "The stains its channels are known to hold (from its channel settings).",
-    "state": "up to date, out of date (settings or counting module changed since it was counted), not run, or ignored.",
+    "state": "up to date (run), not run, or ignored.",
     "n_nuclei": "Nuclei counted by the counting method.",
     "n_icp8_pos": "Nuclei called infected (ICP8+).",
     "pct_icp8_pos": "ICP8+ nuclei as a percentage of all nuclei.",
@@ -183,6 +193,42 @@ def explain(columns: dict[str, str] | pd.DataFrame, present=None) -> pd.DataFram
         order = {c: i for i, c in enumerate(present)}
         df = df[df.column.isin(order)].sort_values("column", key=lambda s: s.map(order))
     return df.reset_index(drop=True)
+
+
+def tooltips(df: pd.DataFrame, *meanings, ws=None) -> dict[str, str]:
+    """{column: what it means} for the columns of a table, to show when the pointer rests on a
+    column's header (table()). From recap's own dictionaries (per nucleus, per image, the images
+    table, the workspace's metadata fields) and any given: a dictionary() table or {column: meaning}."""
+    known: dict[str, str] = {}
+    for r in reversed(counting_dictionary().to_dict("records")):  # (per nucleus last: it wins a shared name)
+        unit = f" [{r['unit']}]" if r.get("unit") and r["unit"] == r["unit"] else ""
+        known[str(r["column"])] = f"{r.get('label') or r['column']}{unit}: {r['meaning']}"
+    known |= IMAGES_COLUMNS
+    if ws is not None:
+        known |= {k: "Metadata: " + v for k, v in metadata_columns(ws).items()}
+    for m in meanings:
+        if isinstance(m, pd.DataFrame):
+            for r in m.to_dict("records"):
+                unit = f" [{r['unit']}]" if r.get("unit") and r["unit"] == r["unit"] else ""
+                if r.get("meaning"):
+                    known[str(r["column"])] = f"{r.get('label') or r['column']}{unit}: {r['meaning']}"
+        elif m:
+            known |= dict(m)
+    return {str(c): known[str(c)] for c in df.columns if str(c) in known}
+
+
+def table(mo, df, *meanings, ws=None, **kw):
+    """mo.ui.table(df, ...) whose column headers say what the column means when the pointer rests on
+    them (tooltips()). An older marimo without header tooltips shows the plain table."""
+    kw.setdefault("selection", None)
+    if isinstance(df, pd.DataFrame):
+        tips = tooltips(df, *meanings, ws=ws)
+        if tips:
+            try:
+                return mo.ui.table(df, header_tooltip=tips, **kw)
+            except TypeError:
+                pass
+    return mo.ui.table(df, **kw)
 
 
 def counting_dictionary() -> pd.DataFrame:

@@ -170,3 +170,57 @@ def test_an_ai_written_notebook_is_checked_before_it_is_saved(ws):
     with pytest.raises(RecapError, match="not a notebook name"):
         na.write(ws.root, "../x", good)
     assert set(notebook.available(ws.root)) == {"analysis", "measure", "icp8-by-batch"}  # (no drafts, no kept)
+
+
+def test_notebooks_explain_their_columns_and_assistants_get_the_dictionary(synth_dir):
+    """Tables in notebooks carry what each column means (header tooltips); the same dictionary is a
+    tool for Claude and the other assistants, and marimo's own AI panel is told where it is."""
+    import marimo as mo
+    import pandas as pd
+
+    from helpers import make_ws, run_cli
+    from recap import notebook
+    from recap import notebook_data as nd
+    from recap.ai import tools
+    from recap.mcp_server import CHANGING, TOOLS
+    from recap.workspace import Workspace
+
+    make_ws(synth_dir)
+    assert run_cli("run", synth_dir).exit_code == 0
+    ws = Workspace(synth_dir)
+    imgs = nd.images(ws)
+    tips = nd.tooltips(imgs, ws=ws)
+    assert "ICP8+" in tips["n_icp8_pos"] and "state" in tips and "sha256" not in tips
+    nuclei = pd.DataFrame({"label": [1], "stage": ["mid"], "icp8_mean": [3.0], "mine": [1]})
+    tips = nd.tooltips(nuclei, {"mine": "A column of my own."})
+    assert "active replication" in tips["stage"] and tips["mine"] == "A column of my own." and "icp8_mean" in tips
+    assert type(nd.table(mo, nuclei)).__name__ == "table" and type(nd.table(mo, [{"a": 1}])).__name__ == "table"
+    # the assistants' tool: every table, or the ones asked for
+    assert "data_dictionary" in TOOLS and "data_dictionary" not in CHANGING
+
+    class Ctx:
+        deps = type("D", (), {"ws": ws})()
+
+    rows = tools.data_dictionary(Ctx())
+    assert {"nuclei", "image_summary", "images"} <= {r["table"] for r in rows}
+    stage = next(r for r in tools.data_dictionary(Ctx(), "nuclei") if r["column"] == "stage")
+    assert "early" in stage["meaning"] and len(tools.data_dictionary(Ctx(), "image_summary")) < len(rows)
+    # marimo's own AI panel: rules in the workspace's .marimo.toml, written once and never over a person's file
+    f = notebook.marimo_config(synth_dir)
+    assert f == synth_dir / ".marimo.toml" and "nd.counting_dictionary()" in f.read_text(encoding="utf-8")
+    import tomllib
+
+    assert "rules" in tomllib.loads(f.read_text(encoding="utf-8"))["ai"]
+    f.write_text("# mine\n", encoding="utf-8")
+    assert notebook.marimo_config(synth_dir) is None and f.read_text(encoding="utf-8") == "# mine\n"
+    # recap's own notebooks are replaced when recap's version of them changes (the old one is kept)
+    dest = notebook.prepare(synth_dir, "analysis")
+    assert dest.read_text(encoding="utf-8").startswith("# recap notebook") and "nd.table(" in dest.read_text("utf-8")
+    dest.write_text("# recap notebook 5.0 (older)\nimport marimo\n", encoding="utf-8")
+    assert "nd.table(" in notebook.prepare(synth_dir, "analysis").read_text("utf-8")
+    assert len(list((synth_dir / "notebooks" / ".kept").glob("analysis.*.py"))) == 1
+    mine = notebook.prepare(synth_dir, "my-own")
+    mine.write_text("# mine\n", encoding="utf-8")
+    assert notebook.prepare(synth_dir, "my-own").read_text("utf-8") == "# mine\n"  # (a person's notebook: never)
+    argv = notebook.command(dest, synth_dir, edit=True)
+    assert "--watch" in argv  # (what an assistant saves is shown at once)

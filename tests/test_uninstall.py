@@ -148,3 +148,22 @@ def test_removing_the_models_also_removes_the_built_in_ais_files(tmp_path, monke
     assert p.ai_gpu == gpu.root() and "GPU build" in "\n".join(p.lines())
     u.uninstall(p)
     assert not gpu.root().exists() and not (local.models_dir() / local.MODEL.file).exists()
+
+
+def test_installing_removes_older_versions_and_the_cellpose_add_on(installed, monkeypatch):
+    """The installers run `recap remove-older` after installing: older versions next to this one go,
+    and what recap before 5.14 left inside an install; the new install and the icon stay."""
+    from helpers import run_cli
+
+    new, old, icon = installed
+    (new / "cellpose" / "env").mkdir(parents=True)
+    assert old.is_dir()
+    res = run_cli("remove-older")
+    assert res.exit_code == 0 and "removed the older" in res.output
+    assert not old.exists() and not (new / "cellpose").exists() and new.is_dir() and icon.exists()
+    assert u.remove_older() == ["no older version of recap to remove."]
+    monkeypatch.delenv("RECAP_LAUNCHER", raising=False)
+    assert "source folder" in u.remove_older()[0]
+    for script in ("install.sh", "install.ps1"):
+        text = (Path(__file__).parents[1] / "packaging" / script).read_text(encoding="utf-8")
+        assert "remove-older" in text and "RECAP_KEEP_OLDER" in text and "Replacing the recap that is in" in text

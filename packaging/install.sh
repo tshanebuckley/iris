@@ -10,6 +10,11 @@ case "$(uname -s)" in
 esac
 TARGET="${1:-$DEFAULT}"
 echo "Installing recap @VERSION@ into $TARGET (a few minutes)..."
+# a recap already in that folder (an older version installed there) is replaced, not mixed with
+if [ -f "$TARGET/recap" ] && [ -d "$TARGET/env" ]; then
+  echo "Replacing the recap that is in $TARGET..."
+  rm -rf "$TARGET"
+fi
 mkdir -p "$TARGET"
 "$HERE/recap-env.sh" -o "$TARGET" -s bash -q
 
@@ -60,6 +65,8 @@ if [ -n "$AIPART" ]; then
 fi
 echo "Checking the assistant's built-in AI (a minute or two when the model is installed)..."
 "$TARGET/recap" ai model check || echo "WARNING: the assistant's built-in AI does not work on this computer (see above)."
+# older versions next to this one are removed (RECAP_KEEP_OLDER=1 keeps them); workspaces are never touched
+if [ "${RECAP_KEEP_OLDER:-0}" != "1" ]; then "$TARGET/recap" remove-older || true; fi
 if [ "${RECAP_NO_ICON:-0}" != "1" ]; then "$TARGET/recap" desktop-icon; fi
 echo
 echo "Done. Open recap from its desktop icon, or run:  $TARGET/recap --help"

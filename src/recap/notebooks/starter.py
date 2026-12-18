@@ -1,3 +1,4 @@
+# recap notebook 5.15.0 (recap replaces its own notebooks when this line changes; the old one is kept)
 import marimo
 
 __generated_with = "0.26.1"
@@ -67,9 +68,9 @@ def _(image, mo, nd, q, widgets, ws):
 
 
 @app.cell
-def _(mo, per_nucleus, view):
+def _(mo, nd, per_nucleus, view):
     _lab = (view.value or {}).get("selected", 0)
-    mo.ui.table(per_nucleus if not _lab else per_nucleus[per_nucleus.label == _lab], selection=None)
+    nd.table(mo, per_nucleus if not _lab else per_nucleus[per_nucleus.label == _lab])
     return
 
 

@@ -1,4 +1,4 @@
-# recap 5.14.0
+# recap 5.15.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -23,7 +23,7 @@ the approved masks, and the corrected masks later train new model versions.
 
 > **5.11** removed counting by hand, Fiji, the recap-vs-manual report, the spot check and tuning
 > (`recap count`, `import-counts`, `report`, `tune`, `fiji`). Sections below that still mention the
-> earlier tabs describe 5.10; [docs/guide/12](docs/guide/12-one-image-five-steps.md) describes the
+> earlier tabs describe 5.10; [guide page 3](docs/guide/3-one-image.md) describes the
 > app as it is.
 
 recap is **modular**: that counting is the built-in module `hsv1-nuclei`, which every install
@@ -84,7 +84,7 @@ the command for every button in the app. **New to recap? Start with the
 | Path | What it is |
 |---|---|
 | `src/recap/` | The package: library modules plus a thin command line (`cli.py`) |
-| `docs/guide/` | **User guide**: the workflow step by step, organised by the test plan's user stories |
+| `docs/guide/` | **User guide**: six short pages, in the order you meet things |
 | `docs/pipeline.md` | **How recap counts**: each step of the pipeline, and the recovery step in detail |
 | `docs/modules.md` | **Writing modules**: the module format, the API, skill files, tests, versions and sharing |
 | `docs/architecture.md` | Module map and the library interface (for a GUI or scripts) |
@@ -246,7 +246,7 @@ recap's numbers are only as good as its masks, so each image's masks are checked
 app: step 3 **Settings** gives a starting point and runs the image, step 4 **Masks** is where you
 correct the nuclei and the replication compartments and press **Approve**, and step 5 **Results**
 shows counts and measurements, the automatic masks beside your corrected ones
-([docs/guide/12](docs/guide/12-one-image-five-steps.md)). To compare two methods on the same images:
+([guide page 3](docs/guide/3-one-image.md)). To compare two methods on the same images:
 
 ```bash
 pixi run recap run examples -i IMAGE        # one image, with its own settings -> processed/.../<image>/
@@ -466,7 +466,7 @@ with its buttons numbered.
 > **1 Image**, **2 Channels** (*Confirm channels*), **3 Settings** (*Run*), **4 Masks** (*Approve*)
 > and **5 Results** (counts and measurements). A step is locked until the one before it is
 > submitted. Counting by hand, the report and tuning were removed. See
-> [guide page 12](docs/guide/12-one-image-five-steps.md); the list below describes 5.10 and is
+> [guide page 3](docs/guide/3-one-image.md); the list below describes 5.10 and is
 > being rewritten.
 
 - **Top bar**: **Home**, **Add images** (files or a folder; asks which batch, or makes a new one),
@@ -552,7 +552,7 @@ recap modules new NAME; recap modules test NAME; recap modules release NAME 1.0.
 
 The app has the same in **Tools > Modules**. Modules are Python code that runs on your
 computer: add them only from people you trust. Writing one: [`docs/modules.md`](docs/modules.md);
-using them: [guide page 9](docs/guide/09-modules-and-assistant.md).
+using them: [guide page 6](docs/guide/6-models-and-modules.md).
 
 ## Measurements: spots, colocalization, localization
 
@@ -676,7 +676,7 @@ does not listen on the network, so nothing else can reach a workspace through it
 What the AI may see follows the workspace's AI policy (`recap ai policy`; numbers only by
 default: image previews only with `previews` or `anything`). The AI app's own settings decide
 which of its tool calls need your approval; tools are marked read-only, writes-results or
-changes-the-workspace so that it can ask. Details: [docs/guide/13](docs/guide/13-connect-ai-apps.md).
+changes-the-workspace so that it can ask. Details: [guide page 5](docs/guide/5-assistants.md).
 
 ## Assistant
 

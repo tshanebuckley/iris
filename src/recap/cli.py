@@ -703,6 +703,19 @@ def uninstall(
     typer.echo("recap is uninstalled. You can close this window.")
 
 
+@app.command("remove-older")
+def remove_older() -> None:
+    """Delete older installed versions of recap next to this one (the installers run this).
+
+    Also what older versions left inside this install (the Cellpose add-on, removed in 5.14). Your
+    workspaces, settings and trained models are never touched.
+    """
+    from recap import uninstall as u
+
+    for line in u.remove_older():
+        typer.echo(line)
+
+
 # ---------------------------------------------------------------- batches and settings levels
 batch_app = typer.Typer(rich_markup_mode=None)
 app.add_typer(batch_app, name="batch", help="Staining batches: images stained together share settings.")

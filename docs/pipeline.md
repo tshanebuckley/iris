@@ -1,6 +1,6 @@
 # How recap counts: the pipeline
 
-[Guide](guide/README.md) · [Guided settings](guide/04-guided-settings.md) · [Output columns](output_columns.md)
+[Guide](guide/README.md) · [Guided settings](guide/3-one-image.md) · [Output columns](output_columns.md)
 
 This page explains what recap does to one image, from the file to the counts, and why. It is
 for lab members who want to know what a setting really changes, and for developers who need to
@@ -39,7 +39,7 @@ the infection call updates almost at once
 
 Every image uses its own **resolved settings**: the workspace's (`recap.yaml`), then its staining
 batch's, then its own, the most specific winning
-([levels](guide/04-guided-settings.md#us-16-see-where-each-setting-comes-from)).
+([levels](guide/3-one-image.md)).
 
 ## 0. Load
 
@@ -49,7 +49,7 @@ batch's, then its own, the most specific winning
   projection** over Z; an RGB export (Y, X, C) is turned into channels.
 - Picks the channels named in `input:` (`dapi_channel`, `vrc_channel` = ICP8, optional
   `neuron_channel`), after the batch's and the image's own settings: images exported differently
-  can have their own channels ([US-33](guide/02-workspace.md#us-33-tell-recap-which-channel-holds-which-stain-per-image-or-batch)).
+  can have their own channels ([US-33](guide/2-workspace-and-images.md)).
   An image with fewer channels than these stops with a message naming the fix
   (`pipeline.check_channels`).
 - Sets every `input.exclude_regions` box to 0 in all channels: burned-in timestamps and scale
@@ -149,7 +149,7 @@ batch.*
 ### How to check it
 
 - In the **Settings** tab, turn on the **recovered (DAPI + ICP8)** layer in the Show bar (it is
-  off by default; see the [Settings tab picture](guide/04-guided-settings.md#us-13-adjust-settings-step-by-step)):
+  off by default; see the [Settings tab picture](guide/3-one-image.md)):
   it is exactly the combined image. It redraws instantly as you change the two
   settings. Infected nuclei should look as solid and well-edged as uninfected ones, with dark
   background between nuclei.
@@ -158,7 +158,7 @@ batch.*
   too high.
 - To try other combinations, the **Raw image** tab merges any channels the same way (each
   scaled 0 to 1, one weighted, the brightest kept) and thresholds the result with Otsu's method
-  and watershed ([US-35](guide/03-first-pass.md#us-35-look-at-every-channel-and-try-a-simple-threshold);
+  and watershed ([US-35](guide/3-one-image.md);
   `recap threshold IMG -c 2 -c 1 --weight-channel 1 --weight 1.3` in a terminal). Its ICP8 is
   scaled by its own percentiles, not `vrc_range`, so it is a guide, not the exact combined image.
 - After a run, the `high_vrc_background` flag (median scaled ICP8 outside nuclei above

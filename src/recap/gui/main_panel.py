@@ -391,7 +391,6 @@ class RecapPanel(QWidget):
             (f"Set batch...{n}", self.set_batch, True),
             (f"Set channels...{n}", self.set_channels, True),
             (f"Set metadata...{n}", self.set_metadata, True),
-            (f"Phone link (lablink): metadata from a phone...{n}", self.metadata_from_phone, True),
             ("Stop ignoring" if ignored else "Ignore", lambda: self.set_ignored(not ignored), True),
             None,
             ("Summary", self.show_summary, one),
@@ -465,14 +464,14 @@ class RecapPanel(QWidget):
             self.say("Metadata saved. " + "; ".join(d.said) + ". Every result stays up to date.")
 
     def metadata_from_phone(self) -> None:
-        """Show a QR code for the phone app; what it sends becomes the selected images' metadata, once accepted."""
+        """Phone link (lablink), for the open image only: a QR code for the lablink phone app; what it
+        sends becomes that image's metadata, once accepted. (A slide's label describes one image:
+        it is opened from the image's step 1, or the Menu, not for a selection.)"""
         from recap.gui.phone import PhoneLinkDialog
 
-        shas = self.selected_shas()
+        shas = [C.STATE.sha] if C.STATE.sha else []
         if not shas:
-            return self.say(
-                "Phone link (lablink): select the image(s) the metadata is for in the table first, then press it again."
-            )
+            return self.say("Phone link (lablink) is per image: open the image first, then step 1 > Phone link.")
         try:
             d = PhoneLinkDialog(C.STATE.workspace, shas, self)
         except (RecapError, ValueError, OSError) as e:

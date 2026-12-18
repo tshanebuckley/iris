@@ -444,7 +444,7 @@ def test_the_app_shows_recaps_logo(win):
 
 
 def test_metadata_from_a_phone(win, monkeypatch):
-    """Right-click > Metadata from a phone...: a QR code; what the phone sends is shown, and saved only on Apply."""
+    """Step 1 > Phone link (lablink)...: a QR code; what the phone sends is shown, and saved only on Apply."""
     lablink = pytest.importorskip("lablink")
     import time
 
@@ -456,7 +456,9 @@ def test_metadata_from_a_phone(win, monkeypatch):
     ws = common.STATE.workspace
     sha = _open(w, "img1.tif")
     _select(panel, ["img1.tif"])
-    assert "Phone link (lablink): metadata from a phone..." in [a.text() for a in panel.table_menu().actions()]
+    # lablink is per image: step 1 of the open image and the Menu, not a selection of images or Home
+    assert not any("phone" in a.text().lower() for a in panel.table_menu().actions())
+    assert not any("phone" in b.text().lower() for b in w.home.findChildren(QtWidgets.QPushButton)) if w.home else True
     ws.set_metadata([sha], "image", {"moi": 5})
 
     def wait(until):

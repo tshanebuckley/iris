@@ -544,6 +544,31 @@ def read_notebook(ctx: RunContext[Deps], name: str) -> str:
 
 
 @toolset_builder.tool(requires_approval=True)
+def data_dictionary(ctx: RunContext[Deps], table: str | None = None) -> list[dict]:
+    """What every column of recap's tables means: [{table, column, label, unit, meaning}]. Tables:
+    "nuclei" (one row per nucleus), "image_summary" (one row per image of a run), "images" (the
+    workspace's images, as notebooks load them: notebook_data.images) and "<module>/<analysis>" for
+    each analysis of the workspace's modules. table: only the tables whose name contains this text.
+    Read it before writing a notebook or explaining a number, instead of guessing from a name."""
+    from recap import notebook_data as nd
+
+    ws = ctx.deps.ws
+    rows = nd.counting_dictionary().to_dict("records")
+    meta = nd.metadata_columns(ws)
+    rows += [{"table": "images", "column": k, "label": k, "unit": "", "meaning": v}
+             for k, v in (nd.IMAGES_COLUMNS | meta).items()]  # fmt: skip
+    for a in nd.analyses(ws):
+        try:
+            d = nd.dictionary(ws, a["module"], a["analysis"])
+        except (RecapError, KeyError, ValueError):
+            continue
+        for r in d.to_dict("records"):
+            rows.append(r | {"table": f"{a['module']}/{a['analysis']} ({r['table']})"})
+    if table:
+        rows = [r for r in rows if table.lower() in str(r["table"]).lower()]
+    return [{k: ("" if v is None or v != v else v) for k, v in r.items()} for r in rows]
+
+
 def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
     """Write a whole marimo notebook into the workspace (new, or a changed version of one): recap
     checks it (marimo check, then a run from top to bottom on this workspace) and saves it only if

@@ -1,3 +1,4 @@
+# recap notebook 5.15.0 (recap replaces its own notebooks when this line changes; the old one is kept)
 import marimo
 
 __generated_with = "0.26.1"
@@ -43,13 +44,23 @@ def _(method, mo, nd, ws):
 @app.cell
 def _(batches, imgs, mo, nd, ws):
     shown = imgs[imgs.batch.isin(batches.value)]
-    table = mo.ui.table(
-        shown.drop(columns=["sha256"]), selection="multi", label="Images (select some to plot only them)"
+    table = nd.table(
+        mo, shown.drop(columns=["sha256"]), ws=ws, selection="multi", label="Images (select some to plot only them)"
     )
     _meanings = nd.explain(nd.IMAGES_COLUMNS | nd.metadata_columns(ws), list(shown.columns))
     mo.vstack([
         mo.md(f"## Images ({len(shown)})"), table,
         mo.accordion({"What these columns mean": mo.ui.table(_meanings, selection=None, pagination=False)}),
+        mo.accordion({
+            "Data dictionary: every column of recap's tables": mo.vstack([
+                mo.md("Rest the pointer on a column's header in any table of this notebook to read what it "
+                      "means. All of them, for the per-nucleus and per-image tables:"),
+                mo.ui.table(nd.counting_dictionary(), selection=None, page_size=15),
+                mo.download(nd.counting_dictionary().to_csv(index=False).encode(),
+                            filename="recap_data_dictionary.csv", label="Data dictionary (CSV)"),
+            ]),
+            "Working on this notebook with Claude": mo.md(nd.CLAUDE_NOTE),
+        }),
     ])  # fmt: skip
     return shown, table
 
@@ -128,7 +139,7 @@ def _(ModuleManager, measure_icp8, mo, nd, pd, shown, ws):
             how="left",
         )
     mo.vstack([
-        mo.ui.table(summary, selection=None, label="One row per image"),
+        nd.table(mo, summary, ws=ws, label="One row per image"),
         mo.accordion({"What the ICP8 numbers mean": mo.ui.table(
             nd.explain(nd.dictionary(ws, "quantify", "icp8_signal", None, icp8), list(_cols)),
             selection=None, pagination=False)}),
@@ -179,10 +190,10 @@ def _(map_image, method, mo, nd, ws):
 
 
 @app.cell
-def _(mo, nuc, view):
+def _(mo, nd, nuc, view):
     _lab = (view.value or {}).get("selected", 0)
     mo.md("_No nucleus selected._") if not _lab else mo.vstack([
-        mo.md(f"**Nucleus {_lab}**"), mo.ui.table(nuc[nuc.label == _lab], selection=None)])  # fmt: skip
+        mo.md(f"**Nucleus {_lab}**"), nd.table(mo, nuc[nuc.label == _lab])])  # fmt: skip
     return
 
 
@@ -259,11 +270,12 @@ def _(ModuleManager, add_npc, count_npc, has_npc, mo, nd, pd, shown, ws):
     npc_batch["% NPCs"] = _pct(npc_batch.npc, npc_batch.nuclei)
     _per_image = npc[["image", "batch", "state", "nuclei", "npc", "neuron", *_cols,
                       "pct_icp8_pos_of_npc", "pct_icp8_pos_of_neuron", "why"]]  # fmt: skip
+    _npc_dict = nd.dictionary(ws, "npc-neurons", "npc_neurons", None, _per_image)
     mo.vstack([
-        mo.md(f"**By batch** ({len(npc_batch)})"), mo.ui.table(npc_batch, selection=None),
-        mo.md(f"**By image** ({len(npc)})"), mo.ui.table(_per_image, selection=None),
+        mo.md(f"**By batch** ({len(npc_batch)})"), nd.table(mo, npc_batch, ws=ws),
+        mo.md(f"**By image** ({len(npc)})"), nd.table(mo, _per_image, _npc_dict, ws=ws),
         mo.accordion({"What these columns mean": mo.ui.table(
-            nd.explain(nd.dictionary(ws, "npc-neurons", "npc_neurons", None, _per_image), list(_per_image.columns)),
+            nd.explain(_npc_dict, list(_per_image.columns)),
             selection=None, pagination=False)}),
         mo.hstack([
             mo.download(npc_batch.to_csv(index=False).encode(), filename="npc_neurons_by_batch.csv",
@@ -337,10 +349,10 @@ def _(method, mo, nd, npc_image, surround, ws):
 
 
 @app.cell
-def _(mo, npc_cells, npc_view):
+def _(mo, nd, npc_cells, npc_view):
     _lab = (npc_view.value or {}).get("selected", 0)
     _t = npc_cells.table
-    mo.md("_No nucleus selected._") if not _lab else mo.ui.table(_t[_t.label == _lab], selection=None)
+    mo.md("_No nucleus selected._") if not _lab else nd.table(mo, _t[_t.label == _lab])
     return
 
 
@@ -366,10 +378,10 @@ def _(batches, mo, nd, which, ws):
     rows = rows[rows.batch.isin(batches.value)] if len(rows) else rows
     _dict = nd.dictionary(ws, _module, _analysis, rows if len(rows) else None, numbers)
     mo.vstack([
-        mo.md(f"**Per image** ({len(numbers)})"), mo.ui.table(numbers, selection=None),
+        mo.md(f"**Per image** ({len(numbers)})"), nd.table(mo, numbers, _dict, ws=ws),
         mo.accordion({"What these numbers mean": mo.ui.table(
             nd.explain(_dict[_dict.table == "numbers"]), selection=None, pagination=False)}),
-        mo.md(f"**Per object** ({len(rows)} rows)"), mo.ui.table(rows, selection=None, page_size=10),
+        mo.md(f"**Per object** ({len(rows)} rows)"), nd.table(mo, rows, _dict, ws=ws, page_size=10),
         mo.accordion({"What these columns mean": mo.ui.table(
             nd.explain(_dict[_dict.table == "table"]), selection=None, pagination=False)}),
         mo.download(_dict.to_csv(index=False).encode(), filename=f"{_module}_{_analysis}_dictionary.csv",

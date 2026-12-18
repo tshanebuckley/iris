@@ -90,6 +90,7 @@ TOOLS: dict[str, dict] = {
     "change_settings": CHANGES,
     "run_images": CHANGES,
     # notebooks: analyses that combine and plot results (checked, then saved; the old version kept)
+    "data_dictionary": READ,  # what every column of the tables means (the same text the notebooks show)
     "list_notebooks": READ,
     "read_notebook": READ,
     "write_notebook": CHANGES,

@@ -1,5 +1,25 @@
 # Changelog
 
+## 5.15.0 — 2026-12-17
+- **Phone link (lablink) is per image.** It opens from step 1 of the open image (or the Menu) and
+  applies to that image only. The Home button and the right-click entry for a selection are gone.
+- **The guide is six short pages** (install; workspace and images; one image, five steps; results
+  and notebooks; assistants; models and modules) and a glossary, all describing recap as it is
+  now. The thirteen older pages, organised by user story and partly out of date, were removed.
+- **Installing removes older versions.** After installing, the installers run the new
+  `recap remove-older`: other versions next to the new one are deleted, and the Cellpose add-on an
+  older recap left. A recap already in the target folder is replaced instead of mixed with.
+  Workspaces, settings and models are never touched; `RECAP_KEEP_OLDER=1` keeps older versions.
+- **Notebooks explain their columns.** Every table in recap's marimo notebooks says what a column
+  means when the pointer rests on its header (`notebook_data.table`), and the results notebook has
+  the whole data dictionary of recap's tables, with a CSV download. recap's own notebooks are
+  replaced by the new version on first use (the old ones are kept in `notebooks/.kept/`).
+- **Claude and the notebooks.** Assistants with recap added (Claude Desktop, Claude Code, OpenCode,
+  recap's chat) have a new `data_dictionary` tool beside the notebook tools they already had, and
+  an open notebook now reloads when an assistant saves a new version (`--watch`). marimo's own AI
+  panel gets the same knowledge through rules in a `.marimo.toml` recap writes into the workspace
+  once (an existing file is left alone).
+
 ## 5.14.0 — 2026-12-17
 One image at a time, each with its own settings.
 

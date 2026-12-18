@@ -1,6 +1,6 @@
-# 13. Connect AI apps and tools
+# 5. Assistants: Claude and other AI apps
 
-[← 12. One image, five steps](12-one-image-five-steps.md) · [Guide](README.md)
+[← 4. Results and notebooks](4-results-and-notebooks.md) · [Guide](README.md) · [6. Models and modules →](6-models-and-modules.md)
 
 recap speaks the **Model Context Protocol (MCP)** in both directions:
 
@@ -13,7 +13,7 @@ flowchart LR
 Both ways are programs started on this computer that talk over stdio. recap does not listen on
 the network: there is no HTTP server, so nothing else can reach a workspace through recap.
 
-## US-67 Choose your assistant: Claude Desktop, OpenCode, Claude Code or recap's own chat
+## Choose your assistant: Claude Desktop, OpenCode, Claude Code or recap's own chat
 
 *As a lab member, I choose the assistant I use once; from then on recap's **Assistant** button opens
 it, on the workspace I have open, and it uses recap's own tools.*
@@ -95,7 +95,7 @@ and its answer quotes numbers recap gave it.
   installed one of these files. If the Install window does not accept it, use the settings-file way
   and tell the developers what Claude Desktop said.
 
-## US-68 Give recap's assistant tools of other programs
+## Give recap's assistant tools of other programs
 
 *As a lab member, I connect another program's MCP server (a file or literature search, the lab's
 own tools) so recap's assistant can use it next to recap's tools, with whichever model I chose.*
@@ -127,3 +127,16 @@ used one after you said yes.
 - What a server does with what it is given (including sending it somewhere) is that program's own
   business. With the data policy *numbers only* the assistant has only numbers to pass, but it can
   pass those. Say no when a call is not what you asked for.
+
+## Claude and the notebooks
+
+An assistant that has recap added can work on the workspace's marimo notebooks (page 4): it lists
+and reads them, reads the **data dictionary** (what every column means) and writes a new version.
+recap checks and runs what it wrote before saving, keeps the version it replaces in
+`notebooks/.kept/`, and an open notebook shows the new version at once. Ask, for example: *"add a
+plot of % active replication by batch to the analysis notebook"*. Each write asks you first.
+
+marimo has an AI panel of its own (the sparkle button; choose its model in marimo's settings).
+recap writes a `.marimo.toml` into the workspace once, with rules that tell that panel how recap's
+data is loaded and where the dictionary is. If the workspace already has that file, it is yours and
+recap leaves it alone.

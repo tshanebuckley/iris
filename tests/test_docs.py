@@ -122,9 +122,7 @@ def test_relative_links_in_docs_resolve():
                 if anchor not in slugs:
                     bad.append(f"{md.relative_to(root)} -> {target} (no such heading)")
     assert not bad, bad
+    # the guide is six short pages and a glossary, every one of them linked from its first page
     guide = (root / "docs" / "guide" / "README.md").read_text(encoding="utf-8")
-    stories = set(re.findall(r"## (US-\d+)", "".join(p.read_text(encoding="utf-8")
-                                                     for p in (root / "docs" / "guide").glob("0*.md"))))  # fmt: skip
-    # every story has a section (pages 01-09; US-49 on are on page 10, except US-55 with the built-in model)
-    assert stories == {f"US-{i:02d}" for i in range(1, 49)} | {"US-55"}, sorted(stories)
-    assert "US-48" in guide
+    pages = sorted(p.name for p in (root / "docs" / "guide").glob("*.md") if p.name != "README.md")
+    assert len(pages) == 7 and all(f"]({name})" in guide for name in pages), pages

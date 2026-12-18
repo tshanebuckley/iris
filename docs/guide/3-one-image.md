@@ -1,11 +1,11 @@
-# 12. One image, five steps (recap 5.11)
+# 3. One image, five steps
 
-From 5.11 the app is two windows. **Home** lists the workspace's images and is where you move
-between them. The **image window** shows one image and the five steps of working on it. This page
-replaces what pages 1 to 11 say about the app's tabs and top bar; what they say about commands,
-settings files, modules and notebooks still holds.
+[← 2. Workspace and images](2-workspace-and-images.md) · [Guide](README.md) · [4. Results and notebooks →](4-results-and-notebooks.md)
 
-## US-66 Take one image from the raw file to approved results
+The app is two windows. **Home** lists the workspace's images and is where you move between them.
+The **image window** shows one image and the five steps of working on it.
+
+## Take one image from the raw file to approved results
 
 *As a lab member, I open an image and am led through it in order; I cannot skip a step, and each
 step ends with one button.*
@@ -92,9 +92,9 @@ recap runs one image at a time, in the app and in the terminal (`recap run FOLDE
 Cellpose was removed in 5.14: StarDist (which can keep overlapping nuclei) and the classical
 method remain; settings that named Cellpose load with StarDist.
 
-**Phone link (lablink).** The lablink phone app sends a slide's metadata to recap over Bluetooth:
-Home > **Phone link** (select the images first), step 1 > **Phone link (lablink)...**, or Menu >
-**Phone link (lablink)...**. Scan the QR code, check what arrived, accept.
+**Phone link (lablink).** The lablink phone app sends a slide's metadata to recap over Bluetooth,
+for the image that is open: step 1 > **Phone link (lablink)...** (or Menu > **Phone link
+(lablink)...**). Scan the QR code, check what arrived, accept.
 
 ## Overlapping nuclei and the marker mask
 
@@ -107,18 +107,3 @@ With a marker channel such as Vimentin, step 4 has a third mask: the marker mask
 under the image to see it; **Add**, **Erase** and **Delete** correct it). Nuclei that lie in it are
 NPCs, the others neurons, and step 5 counts the stages for each. Details:
 [pipeline](../pipeline.md#marker-mask-and-cell-types).
-
-## What moved
-
-| Before 5.11 | Now |
-|---|---|
-| Images tab | Home |
-| Top bar: Add images, Tools, Results, Assistant, Methods, Analyses, Showing | Home (Add images, Assistant, Modules, Results); **Menu** in the image window; Method in step 3; Analyses in step 5 |
-| 3 Count, Count in Fiji, Import counts, the recap-vs-manual report, the spot check | removed, with `recap count`, `import-counts`, `report`, `fiji` and the `validation` settings |
-| 4 Settings and 5 Run | 3 Settings (ends with Run) |
-| 6 Adjust masks, View masks | 4 Masks (the *nuclei* and *VRC* boxes under the image show each mask) |
-| 7 Statistics | 5 Results |
-| Save to: workspace / batch / this image | Run keeps the settings for the batch, or the workspace |
-| Out-of-date banner, Run out-of-date | removed from the app (`recap status` and `recap run` still know) |
-| Methods > Tuning | removed, with `recap tune` (it scored settings against manual counts; [page 5](05-tuning.md)) |
-| `recap gui --napari` | removed |

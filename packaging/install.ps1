@@ -5,6 +5,12 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = if ($args.Count -gt 0) { $args[0] } else { Join-Path $env:LOCALAPPDATA 'recap\@VERSION@' }
 Write-Host "Installing recap @VERSION@ into $target (a few minutes)..."
+# a recap already in that folder (an older version installed there) is replaced, not mixed with
+if ((Test-Path (Join-Path $target 'recap.bat')) -and (Test-Path (Join-Path $target 'env'))) {
+    Write-Host "Replacing the recap that is in $target (close it first if it is open)..."
+    try { Remove-Item -Recurse -Force $target }
+    catch { throw "The recap in $target is in use: close recap, then run this installer again." }
+}
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 # pixi-unpack reads the pack from disk (a self-extracting script this size does not fit in PowerShell)
 & (Join-Path $here 'pixi-unpack.exe') (Join-Path $here 'recap-env.tar') -o $target -s cmd -q
@@ -61,6 +67,8 @@ if ($aiPart) {
 Write-Host "Checking the assistant's built-in AI (a minute or two when the model is installed)..."
 & $launcher ai model check
 if ($LASTEXITCODE) { Write-Host "WARNING: the assistant's built-in AI does not work on this computer (see above)." }
+# older versions next to this one are removed (set RECAP_KEEP_OLDER=1 to keep them); workspaces are never touched
+if ($env:RECAP_KEEP_OLDER -ne '1') { & $launcher remove-older }
 if ($env:RECAP_NO_ICON -ne '1') { & $launcher desktop-icon }
 Write-Host ""
 Write-Host "Done. Open recap from its desktop icon, or run:  `"$launcher`" --help"

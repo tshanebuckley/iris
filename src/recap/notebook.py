@@ -57,6 +57,9 @@ def prepare(root: Path, name: str, reset: bool = False) -> Path:
     folder.mkdir(exist_ok=True)
     dest = folder / f"{name}.py"
     src = template(name if name in TEMPLATES else "starter")
+    if dest.exists() and not reset and name in TEMPLATES and name != "starter":
+        # recap's own notebook from an older recap: replaced by this recap's (the old one is kept)
+        reset = _stamp(dest) != _stamp(src)
     if dest.exists() and reset and name in TEMPLATES:
         (folder / ".kept").mkdir(exist_ok=True)
         dest.rename(folder / ".kept" / f"{name}.{dt.datetime.now():%Y%m%d_%H%M%S}.py")
@@ -65,10 +68,49 @@ def prepare(root: Path, name: str, reset: bool = False) -> Path:
     return dest
 
 
+def _stamp(path: Path) -> str:
+    """A notebook's first line when it says which recap's notebook it is ("# recap notebook ..."), else ""."""
+    try:
+        with path.open(encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return ""
+    return line if line.startswith("# recap notebook") else ""
+
+
+MARIMO_RULES = """\
+This is a recap workspace (HSV-1 nuclei: DAPI, ICP8, an optional marker such as Vimentin).
+Load data with `from recap import notebook_data as nd`: `ws = nd.find_workspace()`, `nd.images(ws)`
+(one row per image), `nd.load_analysis(ws, module, analysis)` (saved analyses), `nd.image_context(ws, name)`
+(one image's channels, mask and per-nucleus table). Column meanings: `nd.counting_dictionary()` and
+`nd.dictionary(ws, module, analysis)`; read them instead of guessing from a column's name. Show tables
+with `nd.table(mo, df, ws=ws)` so their headers explain themselves. Per nucleus: `stage` is ICP8 free,
+early, mid or late (mid + late = active replication); `icp8_pos` is the ICP8+ call; `cell_type` is NPC or
+neuron when a marker channel is set; where nuclei overlap, `*_raw` columns hold undivided intensities.
+"""
+
+
+def marimo_config(root: Path) -> Path | None:
+    """The workspace's .marimo.toml, written once if it has none: rules for marimo's own AI panel that
+    tell it how recap's data is loaded and where the data dictionary is. A file that is already
+    there is the person's: left as it is. Returns the file if it was written."""
+    f = Path(root) / ".marimo.toml"
+    if f.exists():
+        return None
+    try:
+        f.write_text('[ai]\nrules = """\n' + MARIMO_RULES + '"""\n', encoding="utf-8")
+    except OSError:
+        return None
+    return f
+
+
 def command(path: Path, root: Path, edit: bool = False, mcp: bool = False, port: int | None = None,
             browser: bool = True) -> list[str]:  # fmt: skip
     """The marimo command for a notebook of the workspace at root."""
+    marimo_config(Path(root))
     argv = [sys.executable, "-m", "marimo", "edit" if edit else "run", str(path)]
+    if Path(path).is_file():
+        argv += ["--watch"]  # a notebook an assistant (or an editor) saves is shown at once
     if port:
         argv += ["--port", str(port)]
     if not browser:

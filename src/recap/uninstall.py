@@ -176,6 +176,32 @@ def uninstall(p: Plan, wait_for_pid: int | None = None) -> list[str]:
     return done
 
 
+LEFTOVERS = ("cellpose", "cellpose-gpu", "cellpose-helper")  # add-ons of recap before 5.14, inside an install
+
+
+def remove_older(folder: Path | None = None) -> list[str]:
+    """After installing: delete the other installed versions next to this one (other_versions) and
+    what older recaps left inside this install (the Cellpose add-on). Workspaces, settings and
+    models are not touched. Returns what was done, a line each; a folder that cannot be deleted
+    (an older recap is still open) is named, with what to do."""
+    import shutil
+
+    folder = folder or install_folder()
+    if folder is None:
+        return ["recap runs from a source folder here: nothing to remove."]
+    said = []
+    for old in [*other_versions(folder), *(folder / n for n in LEFTOVERS if (folder / n).is_dir())]:
+        _close_log_files(old)
+        try:
+            shutil.rmtree(old)
+            said.append(f"removed the older {old}")
+        except OSError as e:
+            said.append(
+                f"could not remove {old} ({e.__class__.__name__}): close the older recap, then delete the folder"
+            )
+    return said or ["no older version of recap to remove."]
+
+
 def delete_later(folders: list[Path], pid: int, launch: bool = True) -> Path:
     """Write and start a script that waits for process pid to end, then deletes the folders (and
     their parent folder if that is left empty), then itself. Returns the script. On Windows it

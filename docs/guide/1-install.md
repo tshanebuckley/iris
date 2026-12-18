@@ -1,8 +1,8 @@
-# 1. Get started
+# 1. Install, open, uninstall
 
-[← Guide](README.md) · Next: [2. Workspace →](02-workspace.md)
+[← Guide](README.md) · Next: [2. Workspace →](2-workspace-and-images.md)
 
-## US-01 Install from a flash drive (Windows)
+## Install from a flash drive (Windows)
 
 *As a lab member, I install recap from a flash drive on the lab PC without admin rights or internet.*
 
@@ -30,7 +30,7 @@ drive and press **Install**: everything installs from the drive's kit, with no i
 **Done when:** the installer finished without asking for an administrator, the icon opens the
 app, it works with Wi-Fi off, and the installer's last check says *the built-in AI works on this
 computer*. Without the model parts recap installs and works the same; the assistant's model can
-be added later (US-46).
+be added later.
 
 **Watch out for:**
 - Windows may say it cannot verify the publisher ("Windows protected your PC", or *Unknown
@@ -40,7 +40,7 @@ be added later (US-46).
   3 GB more for the AI model. Unzip to
   a short path such as `C:\Users\you\recap`; very long paths can fail on Windows.
 
-## US-02 Install on a Mac
+## Install on a Mac
 
 *As a Mac user, I install and open recap the same way.*
 
@@ -55,28 +55,21 @@ be added later (US-46).
 **Developers** install from the repository instead: install [pixi](https://pixi.sh), then
 `pixi install` and `pixi run recap gui` in the recap folder (see the main README).
 
-## US-03 Open the app
+## Open the app
 
 *As a lab member, I open recap from the desktop icon and always get the same single window.*
 
 Double-click the icon (or `recap gui` in a terminal). It opens the last workspace you used; the
 very first time, the example workspace if this copy of recap has one (installs from the
 repository do), otherwise it asks you to open a folder. Double-clicking again brings the open
-window to the front instead of starting a second copy. recap opens on **Home** (the workspace
-and its images by staining, US-59); **Open images** there shows the image window: the image on
-the left and the steps of the work on the right: 1 Images, 2 Channels, 3 Count, 4 Settings, 5 Run, 6 Adjust masks, 7 Statistics (US-63; see the
-[guide's overview](README.md#the-recap-window-at-a-glance)).
+window to the front instead of starting a second copy. recap opens on **Home**: the workspace
+and its images, grouped by staining. Double-click an image to open the image window: the image on
+the left and its five steps on the right ([page 3](3-one-image.md)).
 
 **Done when:** Home, on your last workspace. If an old icon is left over after moving
 recap, run `recap desktop-icon` once: it removes recap's old icons and makes one new one.
 
-## US-04 Tell recap where Fiji is (withdrawn)
-
-recap 5.11 removed counting by hand and with it Fiji: there is nothing to set up, the installer
-does not bring Fiji, and `recap fiji` no longer exists. A Fiji location saved by an earlier
-version stays in your settings file and is ignored.
-
-## US-37 Uninstall recap
+## Uninstall recap
 
 *As a lab member, I uninstall recap (for example before installing a new version, or on a
 computer that no longer needs it) without losing any workspace.*
@@ -105,3 +98,12 @@ the folder yourself. On Windows, if the folder is still there after a few minute
 `recap-uninstall-<number>.log` in your temp folder (type `%TEMP%` in File Explorer's address bar)
 says what happened, such as a file still in use; close that program and delete the folder. Each installed version takes about 7 GB: `--all-versions` (or the tick box)
 removes old ones too.
+
+## Updating
+
+Install the new version the same way (recap Setup, or the release's zip and **Install recap**).
+The installer removes older versions of recap next to the new one, and what they left behind (the
+Cellpose add-on of recap before 5.14). If the folder you install into already holds a recap, that
+one is replaced: close recap first. Your workspaces, settings, trained models and the AI model are
+never touched. To keep an older version, set `RECAP_KEEP_OLDER=1` before running the installer;
+`recap remove-older` does the same clean-up by hand.

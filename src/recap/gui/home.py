@@ -45,9 +45,6 @@ class HomeWindow(QWidget):
              "Ask an AI about this workspace: opens the assistant chosen in AI setup (Claude Desktop by default)"),
             ("AI setup", lambda: self.win.show_connect(),
              "Which assistant the Assistant button opens, adding recap to it, and the AI of recap's own chat"),
-            ("Phone link", lambda: self.win.images.metadata_from_phone(),
-             "lablink: select images below, then scan the QR code with the lablink phone app to send the slide's "
-             "metadata (strain, MOI, age, notes) over Bluetooth. Nothing is saved before you accept it."),
             ("Modules", lambda: self.win.show_modules(),
              "The modules this workspace segments and analyses with: add, update, remove, pin"),
             ("Results", lambda: self.win.images.open_notebook("analysis"),

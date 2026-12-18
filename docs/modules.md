@@ -27,7 +27,7 @@ with the counting method's ICP8 calls (`recap.quantify.surround`, `cell_types`,
 `cell_type_counts`).
 
 For using modules (adding, pinning, sharing, the Modules window) see the user guide,
-[page 9](guide/09-modules-and-assistant.md). This page is for writing them.
+[page 6](guide/6-models-and-modules.md). This page is for writing them.
 
 ## A module's folder
 
