@@ -59,6 +59,7 @@ def bluetooth_problem(bleak=None, timeout: float = 1.5) -> str | None:
     sentence a person can act on (no adapter, switched off, not allowed). It asks Windows about the
     adapter where it can, then looks for any Bluetooth device for a moment, which fails when
     Bluetooth is off or missing. Takes about two seconds: call it outside the window's thread."""
+    ask_windows = bleak is None  # (a stand-in for bleak, in tests, has no real adapter behind it)
     try:
         if bleak is None:
             import bleak
@@ -66,7 +67,7 @@ def bluetooth_problem(bleak=None, timeout: float = 1.5) -> str | None:
         return f"Bluetooth support is not installed here ({e}). Run: pixi install"
 
     async def probe() -> str | None:
-        why = await _windows_adapter()
+        why = await _windows_adapter() if ask_windows else None
         if why:
             return why
         try:

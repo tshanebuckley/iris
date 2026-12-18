@@ -177,7 +177,7 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     file = tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
     assert plugin == home / "Downloads" / "recap.plugin" and not file.exists()
     with zipfile.ZipFile(plugin) as z:
-        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"] == ["mcp"]
+        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"][-1:] == ["mcp"]
         assert json.loads(z.read(".claude-plugin/plugin.json"))["name"] == "recap"
     assert "Upload plugin" in a.state.text() and str(plugin) in a.state.text()
     assert launch.is_added("claude-desktop") and said == []

@@ -334,8 +334,12 @@ def test_claude_gets_recap_as_a_plugin_file_the_person_uploads(synth_dir, tmp_pa
     assert not any(n.startswith("bin/") for n in names)  # (Claude refuses a plugin with a bin/ folder)
     assert skill.startswith("---\nname: recap-basics\n")
     entry = servers["mcpServers"]["recap"]
-    stable = settings_path().parent / "recap"
-    assert entry == {"command": str(stable), "args": ["mcp"]} and os.access(stable, os.X_OK)
+    if os.name == "nt":  # (a .cmd, which an AI app can only start through cmd.exe)
+        stable = settings_path().parent / "recap.cmd"
+        assert entry == {"command": "cmd.exe", "args": ["/c", str(stable), "mcp"]} and stable.is_file()
+    else:
+        stable = settings_path().parent / "recap"
+        assert entry == {"command": str(stable), "args": ["mcp"]} and os.access(stable, os.X_OK)
     # what Claude then starts: the stable launcher, which starts this recap
     from helpers import mcp_tool_names
 
@@ -343,7 +347,7 @@ def test_claude_gets_recap_as_a_plugin_file_the_person_uploads(synth_dir, tmp_pa
     # "default" is the plugin too; --to names the file or folder; only look leaves out the changing tools
     assert run_cli("mcp", "--connect", "default", "--to", tmp_path, "--read-only").exit_code == 0
     with zipfile.ZipFile(tmp_path / "recap.plugin") as z:
-        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"] == ["mcp", "--read-only"]
+        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"][-2:] == ["mcp", "--read-only"]
 
 
 def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_open_in_the_app(
