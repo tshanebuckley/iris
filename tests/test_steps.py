@@ -23,29 +23,28 @@ def _row(w, name):
 
 def test_the_steps_of_an_image_and_what_locks_them():
     steps = workflow.steps(None)
-    assert [s.key for s in steps] == ["image", "channels", "settings", "masks", "results"]
-    assert [s.state for s in steps] == ["todo", "locked", "locked", "locked", "locked"]
+    assert [s.key for s in steps] == ["image", "channels", "masks", "results"]
+    assert [s.state for s in steps] == ["todo", "locked", "locked", "locked"]
     new = {"state": "not run", "stains": "dapi, icp8"}
-    assert [s.state for s in workflow.steps(new)] == ["done", "todo", "locked", "locked", "locked"]
+    assert [s.state for s in workflow.steps(new)] == ["done", "todo", "locked", "locked"]
     assert workflow.next_step(workflow.steps(new)).key == "channels" and workflow.progress(new) == "channels"
     confirmed = new | {"channels_ok": True}
-    assert [s.state for s in workflow.steps(confirmed)] == ["done", "done", "todo", "locked", "locked"]
+    assert [s.state for s in workflow.steps(confirmed)] == ["done", "done", "todo", "locked"]
     ran = confirmed | {"state": "up to date", "n_nuclei": 4, "n_icp8_pos": 1, "review": "not reviewed"}
-    assert [s.state for s in workflow.steps(ran)] == ["done", "done", "done", "todo", "locked"]
-    stale = ran | {"state": "out of date"}  # (settings changed since, for the next image: this one stays run)
-    assert [s.state for s in workflow.steps(stale)] == ["done", "done", "done", "todo", "locked"]
+    assert [s.state for s in workflow.steps(ran)] == ["done", "done", "todo", "locked"]
     draft = ran | {"review": "approved (corrected)", "review_draft": True}
-    assert workflow.steps(draft)[3].state == "todo" and workflow.steps(draft)[4].state == "locked"
+    assert workflow.steps(draft)[2].state == "todo" and workflow.steps(draft)[3].state == "locked"
     done = ran | {"review": "approved (automatic)"}
-    assert [s.state for s in workflow.steps(done)] == ["done"] * 5 and workflow.next_step(workflow.steps(done)) is None
+    assert [s.state for s in workflow.steps(done)] == ["done"] * 4 and workflow.next_step(workflow.steps(done)) is None
     assert workflow.progress(done) == "approved" and workflow.progress({"state": "ignored"}) == "ignored"
-    assert [s.label for s in workflow.steps(done)] == [
-        "1 Image ✓",
-        "2 Channels ✓",
-        "3 Settings ✓",
-        "4 Masks ✓",
-        "5 Results",
-    ]
+    assert [s.label for s in workflow.steps(done)] == ["1 Image ✓", "2 Channels ✓", "3 Masks ✓", "4 Results"]
+    # Masks has sub-steps: the VRC and marker masks are made from the nuclei, so they wait for them
+    sub = workflow.substeps
+    assert sub({}, True, False) == {"nuclei": "todo", "vrc": "locked", "marker": "locked"}  # not run yet
+    assert sub({}, False, True) == {"nuclei": "todo", "vrc": "locked"}  # (no marker channel: no sub-step C)
+    assert sub({"nuclei": {}}, True, True) == {"nuclei": "done", "vrc": "todo", "marker": "todo"}  # either order
+    assert sub({"nuclei": {}, "marker": {}}, True, True) == {"nuclei": "done", "vrc": "todo", "marker": "done"}
+    assert sub({}, True, True, approved_all=True) == {"nuclei": "done", "vrc": "done", "marker": "done"}
 
 
 def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
@@ -54,65 +53,89 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
 
     w = win
     ws = common.STATE.workspace
-    assert TABS == ("image", "channels", "settings", "masks", "results") and w.tabs.count() == 5
+    assert TABS == ("image", "channels", "masks", "results") and w.tabs.count() == 4
     assert not hasattr(w, "count") and _tabs(w)[1:] == [
-        (f"{i} {n}", False) for i, n in ((2, "Channels"), (3, "Settings"), (4, "Masks"), (5, "Results"))
+        (f"{i} {n}", False) for i, n in ((2, "Channels"), (3, "Masks"), (4, "Results"))
     ]
     sha = _open(w, "img2.tif")  # never run: it starts at the first step, and only the next one is open
     assert w.current_tab() == "image"
-    assert _tabs(w) == [
-        ("1 Image ✓", True),
-        ("2 Channels", True),
-        ("3 Settings", False),
-        ("4 Masks", False),
-        ("5 Results", False),
-    ]
+    assert _tabs(w) == [("1 Image ✓", True), ("2 Channels", True), ("3 Masks", False), ("4 Results", False)]
     assert w.tabs.tabToolTip(2) == "Locked: Confirm the channels first."
-    for locked in ("settings", "masks", "results"):
+    for locked in ("settings", "masks", "results"):  # ("settings": the name of sub-step A's page before 5.16)
         w.show_tab(locked)
         assert w.current_tab() == "image" and w.msg.text().startswith("Locked:")
     w.tabs.setCurrentIndex(3)  # (some other way than a click: back at once)
     assert w.current_tab() == "image"
     w.image_page.next_btn.click()
     assert w.current_tab() == "channels" and w.channels_ok_btn.text() == "Confirm channels"
-    # step 2 is submitted with its button: the settings open, the masks stay locked
+    # step 2 is submitted with its button: Masks opens on its first sub-step, the nuclei
     w.channels_ok_btn.click()
-    assert w.current_tab() == "settings" and _row(w, "img2.tif")["channels_ok"]
-    assert [e for _, e in _tabs(w)] == [True, True, True, False, False] and w.channels_ok_btn.text() == "Next"
+    m, o = w.masks_step, w.outlines
+    assert w.current_tab() == "masks" and _row(w, "img2.tif")["channels_ok"] and m.sub == "nuclei"
+    assert [e for _, e in _tabs(w)] == [True, True, True, False] and w.channels_ok_btn.text() == "Next"
+    assert m.state == {"nuclei": "todo", "vrc": "locked"} and not m.buttons["vrc"].isEnabled()
+    assert m.buttons["marker"].isHidden()  # (no marker channel: no sub-step C)
     assert w.settings_step.run_btn.text() == "Run" and w.settings_step.run_btn.isEnabled()
+    shown = {n for n, box in w.guided.groups.items() if not box.isHidden()}
+    assert shown == {"Segmentation"} and not w.settings_step.run_btn.isHidden() and m.find_btn.isHidden()
     w.guided.refresh()  # (the preview's timer, at once)
     assert w.guided.previewing and "preview: VRC" in w.viewer.layers  # (not run yet: the preview is the image's masks)
-    # step 3 is submitted with Run: it saves nothing unchanged, runs this image, and goes on to its masks
+    m.buttons["vrc"].click()  # locked: stays on the nuclei
+    assert m.sub == "nuclei"
+    # A: Run makes the nuclei; they are corrected with the nucleus tools only, then accepted
     w.settings_step.run_btn.click()
     row = _row(w, "img2.tif")
     assert row["n_nuclei"] == 4 and row["review"] == "not reviewed" and w.current_tab() == "masks"
-    assert [e for _, e in _tabs(w)] == [True, True, True, True, False] and w.settings_step.run_btn.text() == "Run again"
-    assert w.outlines.approve_btn.text() == "Approve" and not w.outlines.draft_btn.isEnabled()
-    assert not w.outlines.withdraw_btn.isVisibleTo(w.outlines)
-    # step 4: a correction, then Approve saves and approves it; only then the results
-    e = w.outlines.edit
+    assert w.settings_step.run_btn.text() == "Run again" and o.approve_btn.text() == "Accept nuclei"
+    assert not o.rows["Nuclei"].isHidden() and o.rows["VRC"].isHidden() and o.rows["Marker"].isHidden()
+    assert not o.withdraw_btn.isVisibleTo(o)
+    e = o.edit
     ys, xs = np.nonzero(e.labels == int(e.labels.max()))
-    w.outlines.set_tool("delete")
-    w.outlines.finish((float(ys[0]), float(xs[0])), [], moved=False)
-    assert "unsaved" in w.outlines.state.text() and w.outlines.approve_btn.text() == "Save and approve"
+    o.set_tool("delete")
+    o.finish((float(ys[0]), float(xs[0])), [], moved=False)
+    assert "unsaved" in o.state.text()
     w.show_tab("results")
     assert w.current_tab() == "masks"
-    w.outlines.approve_btn.click()
-    assert w.current_tab() == "results" and [e for _, e in _tabs(w)] == [True] * 5
-    assert _tabs(w)[3][0] == "4 Masks ✓" and workflow.progress(_row(w, "img2.tif")) == "approved"
+    o.approve_btn.click()
+    assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "vrc" and m.state == {"nuclei": "done", "vrc": "todo"}
+    assert m.buttons["nuclei"].text() == "A Nuclei ✓" and not o.unsaved()  # (kept as a draft)
+    assert [e for _, e in _tabs(w)] == [True, True, True, False]  # the results wait for every mask
+    # B: the VRCs inside the accepted nuclei, with their own settings, Find, tools and Accept
+    shown = {n for n, box in w.guided.groups.items() if not box.isHidden()}
+    assert shown == {"ICP8 call", "VRC mask"} and w.settings_step.run_btn.isHidden() and not m.find_btn.isHidden()
+    assert o.rows["Nuclei"].isHidden() and not o.rows["VRC"].isHidden() and o.tool == "draw_vrc"
+    assert o.approve_btn.text() == "Accept VRCs" and m.find_btn.text() == "Find VRCs with these settings"
+    had = o.edit.n_vrc()
+    w.guided.rows["measurement.vrc_min_fraction"].edit.setValue(1.0)  # (no compartment fills a whole nucleus)
+    assert not w.guided.previewing and w.guided.changed_nuclei() == []  # (no preview, no run: not the nuclei)
+    m.find_btn.click()
+    assert had > 0 and o.edit.n_vrc() == 0
+    o.undo()
+    assert o.edit.n_vrc() == had
+    w.guided.rows["measurement.vrc_min_fraction"].edit.setValue(0.12)
+    o.approve_btn.click()  # the last mask accepted: the image's masks are approved, the results open
+    assert w.current_tab() == "results" and [e for _, e in _tabs(w)] == [True] * 4
+    assert _tabs(w)[2][0] == "3 Masks ✓" and workflow.progress(_row(w, "img2.tif")) == "approved"
+    assert ws.substeps(sha).keys() == {"nuclei", "vrc"} and ws.review(sha)["state"] == "approved"
     t = w.results.table
     cells = {t.item(i, 0).text(): [t.item(i, c).text() for c in range(1, t.columnCount())] for i in range(t.rowCount())}
     assert [t.horizontalHeaderItem(c).text() for c in range(1, t.columnCount())] == ["automatic", "corrected ✓"]
     assert cells["Counts"] == ["", ""] and cells["nuclei"] == ["4", "3"] and "Measurements" in cells
-    assert list(cells).index("Measurements") > list(cells).index("VRC+ nuclei")  # (counts first, then areas)
-    assert any("area" in k for k in list(cells)[list(cells).index("Measurements") :])
-    # Home lists what was approved, not what the run found
-    assert _row(w, "img2.tif")["approved_counts"]["nuclei"] == 3
-    assert ws.review(sha)["state"] == "approved"
-    # the approval withdrawn: the results lock again
+    assert _row(w, "img2.tif")["approved_counts"]["nuclei"] == 3  # Home lists what was approved
+    # going back: nuclei changed after the VRCs were accepted. B is to check again, the results lock
     w.show_tab("masks")
-    w.outlines.withdraw_btn.click()
-    assert [e for _, e in _tabs(w)] == [True, True, True, True, False] and w.outlines.approve_btn.text() == "Approve"
+    assert m.state == {"nuclei": "done", "vrc": "done"}
+    m.buttons["nuclei"].click()
+    ys, xs = np.nonzero(o.edit.labels == int(o.edit.labels.max()))
+    o.set_tool("delete")
+    o.finish((float(ys[0]), float(xs[0])), [], moved=False)
+    assert m.state == {"nuclei": "todo", "vrc": "locked"}
+    o.approve_btn.click()
+    assert ws.substeps(sha).keys() == {"nuclei"} and m.state == {"nuclei": "done", "vrc": "todo"} and m.sub == "vrc"
+    assert [e for _, e in _tabs(w)] == [True, True, True, False] and ws.review(sha)["state"] != "approved"
+    assert not (o.edit.vrc[o.edit.labels == 0]).any()  # (what still fits was kept: nothing outside a nucleus)
+    o.approve_btn.click()
+    assert w.current_tab() == "results" and _row(w, "img2.tif")["approved_counts"]["nuclei"] == 2
 
 
 def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  # noqa: F811
@@ -132,8 +155,8 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
     w.settings_step.undo_btn.click()
     assert w.guided.unsaved() == [] and not w.settings_step.undo_btn.isEnabled()
     w.guided.rows["measurement.infected_fraction"].edit.setValue(0.5)
-    w.guided.refresh()  # (the preview, once something is changed)
-    assert w.guided.previewing
+    w.guided.refresh()
+    assert not w.guided.previewing  # (the ICP8 call is made on the nuclei as they are: no preview, no run needed)
     w.settings_step.run_btn.click()
     assert w.current_tab() == "masks" and ws.image_settings(sha1)["measurement.infected_fraction"] == 0.5
     assert ws.settings().measurement.infected_fraction != 0.5  # recap.yaml is not touched: nothing for the workspace
@@ -266,7 +289,7 @@ def test_saved_masks_keep_their_numbers_and_each_step_shows_the_counts(win):  # 
     w.show_tab("settings")
     w.guided.refresh()
     assert w.guided.readout.text() == f"<b>As run:</b> {run_line}"
-    w.guided.rows["measurement.infected_fraction"].edit.setValue(0.99)
+    w.guided.rows["segmentation.diameter"].edit.setValue(41)  # (a setting that changes the nuclei: a preview)
     w.guided.refresh()
     text = w.guided.readout.text()
     assert text.startswith("<b>With these settings:</b>") and "nuclei" in text and f"As last run: {run_line}" in text

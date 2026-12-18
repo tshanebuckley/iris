@@ -1521,6 +1521,45 @@ class Workspace:
                 return values, said
         return {}, "recap.yaml"
 
+    # ---- the sub-steps of Masks: which of an image's masks a person has accepted (workflow.SUBSTEPS) ----
+    SUBSTEPS_FILE = "substeps.json"  # in the image's folder for the method
+
+    def substeps(self, sha: str, method: str | None = None) -> dict[str, dict]:
+        """{sub-step: {"by", "at"}} for the masks of the image a person accepted (nuclei, vrc, marker)."""
+        import json
+
+        try:
+            d = json.loads((self.method_folder(sha, method) / self.SUBSTEPS_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+    def accept_substep(self, sha: str, name: str, by: str | None = None, method: str | None = None,
+                       reopen: tuple[str, ...] = ()) -> dict[str, dict]:  # fmt: skip
+        """Record that a person accepted one of the image's masks; reopen: sub-steps that are to be
+        checked again because of it (nuclei changed: the masks made from them)."""
+        import json
+
+        from recap.workflow import SUBSTEPS
+
+        if name not in SUBSTEPS:
+            raise RecapError(f"no sub-step {name!r} (one of {', '.join(SUBSTEPS)})")
+        d = {k: v for k, v in self.substeps(sha, method).items() if k not in reopen}
+        d[name] = {"by": by or default_counter_name(), "at": now()}
+        f = self.method_folder(sha, method) / self.SUBSTEPS_FILE
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        return d
+
+    def reopen_substeps(self, sha: str, names: tuple[str, ...] | None = None, method: str | None = None) -> None:
+        """Take back the acceptance of sub-steps (None: all of them): they are to check again."""
+        import json
+
+        d = {} if names is None else {k: v for k, v in self.substeps(sha, method).items() if k not in names}
+        f = self.method_folder(sha, method) / self.SUBSTEPS_FILE
+        if f.parent.is_dir():
+            f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
     APPROVED_SETTINGS = "approved_settings.yaml"  # in a method's folder: the settings of its approved automatic masks
 
     def _keep_settings_with(self, sha: str, dest: Path, method: str | None = None) -> None:

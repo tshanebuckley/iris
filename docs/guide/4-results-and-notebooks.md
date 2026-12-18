@@ -1,10 +1,10 @@
 # 4. Results and notebooks
 
-[← 3. One image, five steps](3-one-image.md) · [Guide](README.md) · [5. Assistants →](5-assistants.md)
+[← 3. One image, four steps](3-one-image.md) · [Guide](README.md) · [5. Assistants →](5-assistants.md)
 
-## Step 5: an image's results
+## Step 4: an image's results
 
-Step 5 opens once the image's masks are approved. It shows the image's numbers side by side for
+Step 4 opens once the image's masks are approved. It shows the image's numbers side by side for
 each source (the automatic masks, your corrected masks, a draft), with the one in use ticked:
 
 - **Counts**: nuclei, ICP8+ and ICP8−, the stages (ICP8 free, early, mid, late), active

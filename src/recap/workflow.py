@@ -2,23 +2,46 @@
 
     1 Image      the image as it is, and what is known about it (metadata)
     2 Channels   which channel is which stain                    submitted with: Confirm channels
-    3 Settings   the method and its settings, with a preview     submitted with: Run
-    4 Masks      the nucleus and VRC masks, corrected if needed  submitted with: Approve
-    5 Results    counts and measurements from the approved masks
+    3 Masks      one mask after the other, each from the ones before it; every sub-step has its
+                 settings, its automatic mask, the tools to correct it, and its own Accept:
+                   A Nuclei              recovery, model, filters; Run; draw, delete, split, merge
+                   B VRC                 ICP8 call and VRC settings; the VRCs inside the accepted nuclei
+                   C Marker (Vimentin)   only with a marker channel; the marker mask, for cell types
+                 B and C open once A is accepted, in either order. Accepting the last one approves
+                 the image's masks. Nuclei changed after B or C were accepted: what still fits is
+                 kept, and B and C are to check again.
+    4 Results    counts and measurements from the approved masks
 
 A step is done, to do, or locked. The steps are strictly in order: a step is locked until the one
-before it has been submitted, and the first step to do is the only one that is "to do". Settings are
-a starting point, not a verdict: an image that has been run stays done when the settings change later
-(for the next image); what settles an image is the approval of its masks.
+before it has been submitted, and the first step to do is the only one that is "to do".
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-STEPS = ("image", "channels", "settings", "masks", "results")
-LABELS = {"image": "Image", "channels": "Channels", "settings": "Settings", "masks": "Masks", "results": "Results"}
-SUBMIT = {"channels": "Confirm channels", "settings": "Run", "masks": "Approve"}  # (what submits a step)
+STEPS = ("image", "channels", "masks", "results")
+LABELS = {"image": "Image", "channels": "Channels", "masks": "Masks", "results": "Results"}
+SUBMIT = {"channels": "Confirm channels", "masks": "Accept"}  # (what submits a step)
+SUBSTEPS = ("nuclei", "vrc", "marker")  # of Masks; marker only for an image with a marker channel
+SUB_LABELS = {"nuclei": "A Nuclei", "vrc": "B VRC", "marker": "C Marker"}
+ALIASES = {"settings": "masks"}  # (the Settings step of recap before 5.16 is part of Masks)
+
+
+def substeps(accepted: dict | None, has_marker: bool, ran: bool, approved_all: bool = False) -> dict[str, str]:
+    """The state of each sub-step of Masks: {"nuclei": done | todo | locked, "vrc": ..., "marker": ...}
+    (marker only with a marker channel). accepted: {sub-step: anything} for the ones a person
+    accepted (Workspace.substeps); approved_all: the image's masks are approved (all done)."""
+    names = [n for n in SUBSTEPS if n != "marker" or has_marker]
+    if approved_all:
+        return dict.fromkeys(names, "done")
+    accepted = accepted or {}
+    out = {"nuclei": "done" if "nuclei" in accepted else "todo"}
+    for n in names[1:]:
+        out[n] = "locked" if out["nuclei"] != "done" else "done" if n in accepted else "todo"
+    if not ran:
+        out = {"nuclei": "todo", **dict.fromkeys(names[1:], "locked")}
+    return out
 
 
 @dataclass
@@ -57,22 +80,18 @@ def steps(row: dict | None) -> list[Step]:
     check = "Confirmed." if ok else "Check each channel, then confirm."
     out.append(step("channels", "done" if ok else "todo", f"Stains: {row.get('stains') or 'unknown'}. {check}"))
     if not ok:
-        out.append(step("settings", "locked", "Confirm the channels first."))
-    elif ran:
-        out.append(step("settings", "done", f"Run: {row.get('n_nuclei')} nuclei, {row.get('n_icp8_pos')} ICP8+."))
-    else:
-        out.append(step("settings", "todo", "Check the preview, adjust if needed, then run."))
-    if not ran:
-        out.append(step("masks", "locked", "Run the image first."))
-    elif approved(row):
+        out.append(step("masks", "locked", "Confirm the channels first."))
+    elif ran and approved(row):
         out.append(step("masks", "done", f"Masks {row.get('review')}."))
-    else:
+    elif ran:
         draft = "A correction is saved as a draft. " if row.get("review_draft") else ""
-        out.append(step("masks", "todo", draft + "Check the masks, correct them if needed, then approve."))
+        out.append(step("masks", "todo", draft + "Check each mask, correct it if needed, and accept it."))
+    else:
+        out.append(step("masks", "todo", "A Nuclei: check the preview, adjust the settings if needed, then run."))
     if ran and approved(row):
         out.append(step("results", "done", "Counts and measurements from the approved masks."))
     else:
-        out.append(step("results", "locked", "Approve the masks first."))
+        out.append(step("results", "locked", "Accept the masks first."))
     return out
 
 

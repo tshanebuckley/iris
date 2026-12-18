@@ -12,8 +12,10 @@ from __future__ import annotations
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
+from recap import workflow
 from recap.errors import RecapError
 from recap.gui import common as C
+from recap.gui.app import MARKER_LAYER as MARKER
 
 COUNTS = (  # how many
     "nuclei",
@@ -127,6 +129,213 @@ class ImagePage(QWidget):
         C.fill(self.table, [[k.replace("_", " "), v] for k, v in meta.items()], sortable=False)
 
 
+class MasksStep(QWidget):
+    """Step 3: the image's masks, one after the other, each made from the ones before it
+    (workflow.SUBSTEPS). A sub-step has its settings, its automatic mask, the tools to correct it,
+    the counts, and its own Accept:
+
+        A Nuclei   recovery, model, filters with a preview; Run; draw, delete, split, merge
+        B VRC      ICP8 call and VRC settings; Find VRCs (inside the accepted nuclei); draw, delete, ICP8+/-
+        C Marker   (with a marker channel) marker settings; Find the mask; add, erase, delete
+
+    B and C are locked until A is accepted. Accepting the last open one approves the image's masks.
+    Nuclei changed after B or C were accepted: what still fits is kept; B and C are to check again."""
+
+    GROUPS = {
+        "nuclei": ("Recovery (combined DAPI / ICP8 image)", "Segmentation", "Fragments", "Filters"),
+        "vrc": ("ICP8 call", "VRC mask"),
+        "marker": ("Marker mask",),
+    }
+    ROWS = {"nuclei": "Nuclei", "vrc": "VRC", "marker": "Marker"}
+    FIRST_TOOL = {"nuclei": "draw", "vrc": "draw_vrc", "marker": "draw_marker"}
+    FIND = {"vrc": "Find VRCs with these settings", "marker": "Find the mask with these settings"}
+
+    def __init__(self, win, settings_step, outlines):
+        super().__init__()
+        from qtpy.QtWidgets import QButtonGroup
+
+        self.win, self.settings_step, self.outlines = win, settings_step, outlines
+        self.sub = "nuclei"
+        self.state: dict[str, str] = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        self.group = QButtonGroup(self)
+        self.buttons: dict[str, QPushButton] = {}
+        for name in workflow.SUBSTEPS:
+            b = QPushButton(workflow.SUB_LABELS[name])
+            b.setCheckable(True)
+            b.setToolTip("A mask of this image: its settings, its tools and its Accept")
+            b.clicked.connect(lambda _=False, n=name: self.show_sub(n, say=True))
+            self.group.addButton(b)
+            self.buttons[name] = b
+            bar.addWidget(b)
+        bar.addStretch()
+        lay.addLayout(bar)
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        self.hint.setStyleSheet("color: gray")
+        lay.addWidget(self.hint)
+        lay.addWidget(settings_step, 1)
+        self.find_btn = QPushButton()
+        self.find_btn.setToolTip("Make this mask again from the accepted nuclei with the settings above "
+                                 "(what was drawn by hand in it is replaced; Undo brings it back)")  # fmt: skip
+        self.find_btn.clicked.connect(self.find)
+        row = QHBoxLayout()
+        row.addWidget(self.find_btn)
+        row.addStretch()
+        lay.addLayout(row)
+        lay.addWidget(outlines)
+        outlines.approve_btn.clicked.disconnect()
+        outlines.approve_btn.clicked.connect(self.accept)
+        self.show_sub("nuclei")
+
+    # ---- where the image stands ---------------------------------------------------------------
+    def has_marker(self) -> bool:
+        return self.outlines.marker_layer() is not None
+
+    def states(self, row: dict | None) -> dict[str, str]:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if row is None or ws is None or sha is None:
+            return {"nuclei": "locked", "vrc": "locked"}
+        try:
+            accepted = ws.substeps(sha)
+        except RecapError:
+            accepted = {}
+        ran = workflow.has_run(row)
+        st = workflow.substeps(accepted, self.has_marker(), ran, workflow.approved(row) and not accepted)
+        if st.get("nuclei") == "done" and self.outlines.nuclei_changed():
+            st = {"nuclei": "todo", **dict.fromkeys([k for k in st if k != "nuclei"], "locked")}
+        return st
+
+    def refresh(self, row: dict | None = None) -> None:
+        row = row if row is not None else self.win.open_row()
+        self.state = self.states(row)
+        stain = self.outlines.heads["Marker"].text() or "Marker"
+        for name, b in self.buttons.items():
+            s = self.state.get(name)
+            b.setVisible(s is not None)
+            label = workflow.SUB_LABELS[name] if name != "marker" else f"C {stain}"
+            b.setText(label + (" ✓" if s == "done" else ""))
+            b.setEnabled(s in ("todo", "done"))
+            b.setToolTip({"locked": "Locked: accept the nuclei first.", "todo": "To check and accept.",
+                          "done": "Accepted."}.get(s or "", "Only for an image with a marker channel."))  # fmt: skip
+        if self.state.get(self.sub) in (None, "locked"):
+            self.sub = "nuclei"
+        self.show_sub(self.sub)
+
+    def show_sub(self, name: str, say: bool = False) -> None:
+        """Show one sub-step: its settings, its Find button, its tools, its Accept. A locked one
+        cannot be shown (say: tell the person why)."""
+        if self.state and self.state.get(name) in (None, "locked"):
+            if say:
+                self.win.say("Accept the nuclei first: this mask is made from them.")
+            name = "nuclei"
+        self.sub = name
+        self.buttons[name].setChecked(True)
+        own = self.win.settings.current is self.win.guided if hasattr(self.win, "settings") else True
+        self.win.guided.show_only(self.GROUPS[name])
+        # (a module's method has settings of its own for the nuclei only)
+        self.settings_step.setVisible(name == "nuclei" or own)
+        self.settings_step.run_btn.setVisible(name == "nuclei")
+        self.settings_step.method_row.setVisible(name == "nuclei")
+        self.find_btn.setVisible(name != "nuclei")
+        self.find_btn.setText(self.FIND.get(name, ""))
+        o = self.outlines
+        for title, holder in o.rows.items():
+            holder.setVisible(title == self.ROWS[name] and (title != "Marker" or self.has_marker()))
+        if o.tool not in o.GROUPS_BY_ROW[self.ROWS[name]]:
+            o.set_tool(self.FIRST_TOOL[name])
+        what = {"nuclei": "nuclei", "vrc": "VRCs", "marker": f"{o.heads['Marker'].text() or 'marker'} mask"}[name]
+        o.approve_btn.setText(f"Accept {what}")
+        then = (
+            "the masks made from them open next"
+            if name == "nuclei"
+            else "when every mask is accepted, the results open"
+        )
+        o.approve_btn.setToolTip(f"The {what} are right: keep them; {then}")
+        self.hint.setText({
+            "nuclei": "A. The nuclei: adjust the settings until the preview looks right and Run; correct what is "
+                      "left by hand; then accept. The VRC and marker masks are made from these nuclei.",
+            "vrc": "B. The VRCs inside the accepted nuclei: adjust, Find, correct by hand, accept. Counts follow.",
+            "marker": "C. Where the marker is positive: adjust, Find, correct by hand, accept. Nuclei in the mask "
+                      "are marker-positive (Vimentin: NPCs).",
+        }[name])  # fmt: skip
+        if name == "marker" and MARKER in self.win.view.extra_boxes and not self.win.view.on(MARKER):
+            self.win.view.extra_boxes[MARKER].setChecked(True)  # (the mask being worked on is shown)
+        if hasattr(self.win, "tabs"):
+            self.win._apply_tab()
+
+    # ---- making a later mask again from the nuclei ---------------------------------------------------
+    def find(self) -> None:
+        """Make the sub-step's mask again from the nuclei as they are, with the settings shown."""
+        o, ws, sha = self.outlines, C.STATE.workspace, C.STATE.sha
+        if o.edit is None or ws is None or sha is None:
+            return self.win.say("Run the image first.")
+        from recap.measure import find_marker_mask, find_vrcs
+        from recap.segment import combine
+
+        try:
+            cfg = self.win.guided.current() if self.win.guided.sha == sha else ws.resolve(sha).cfg
+            img = o.channels(sha)
+            if self.sub == "vrc":
+                _, vrc_n, _ = combine(img[cfg.input.dapi_channel], img[cfg.input.vrc_channel], cfg.normalization)
+                o.edit.set_vrc(find_vrcs(o.edit.labels, vrc_n, cfg.measurement))
+                said = f"VRCs found in {o.edit.n_vrc()} nuclei."
+            elif self.sub == "marker" and cfg.input.neuron_channel is not None:
+                o.edit.set_marker(find_marker_mask(img[cfg.input.neuron_channel], cfg.measurement))
+                said = "Marker mask found."
+            else:
+                return
+        except (RecapError, ValueError, IndexError, OSError) as e:
+            return self.win.say(f"Not found: {e}")
+        o._update()
+        self.win.say(said + " Undo brings the one before back.")
+
+    # ---- accepting ------------------------------------------------------------------------------------
+    def accept(self) -> None:
+        """Accept the mask of the sub-step shown. Its settings become the image's; the masks are saved;
+        the next sub-step opens, or, when every mask is accepted, the image's masks are approved."""
+        win, o, ws, sha = self.win, self.outlines, C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None or o.edit is None:
+            return win.say("Run the image first: there are no masks to accept yet.")
+        g = win.guided
+        if g.sha == sha and win.settings.current is g and g.unsaved():
+            if g.changed_nuclei():
+                return win.say("Settings for the nuclei were changed: Run the image with them, or Undo changes.")
+            if not g.save():
+                return
+        name = C.counter_name(win)
+        if name is None:
+            return
+        sub = self.sub
+        was = self.states(win.open_row())
+        redo = sub == "nuclei" and o.nuclei_changed()  # the masks made from them are to check again
+        try:
+            if redo and workflow.approved(win.open_row() or {}):
+                ws.withdraw_approval(sha)
+            if o.unsaved() and not o.save(approve=False):
+                return
+            now = ws.accept_substep(sha, sub, name, reopen=("vrc", "marker") if redo else ())
+        except RecapError as e:
+            return win.say(str(e))
+        o.nuclei_accepted()
+        needed = [k for k in was if k != sub]
+        if all(k in now for k in needed) and not redo:
+            done = o.save(approve=True) if o.unsaved() else approve_masks(win, o)
+            C.STATE.changed()
+            if done:
+                win.show_tab("results")
+            return
+        C.STATE.changed()
+        self.refresh()
+        nxt = next((k for k in workflow.SUBSTEPS if self.state.get(k) == "todo"), None)
+        again = " The masks made from them are to check again." if redo else ""
+        win.say(f"{workflow.SUB_LABELS[sub].split(' ', 1)[1]} accepted.{again}")
+        if nxt:
+            self.show_sub(nxt)
+
+
 class SettingsStep(QWidget):
     """Step 3: the method and its settings for this image, with a preview, and Run.
 
@@ -139,7 +348,9 @@ class SettingsStep(QWidget):
         self.win, self.tab = win, tab
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
+        self.method_row = QWidget(self)
+        row = QHBoxLayout(self.method_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(QLabel("Method"))
         row.addWidget(win.method_box, 1)
         about = QToolButton()
@@ -147,7 +358,7 @@ class SettingsStep(QWidget):
         about.setToolTip("What this method is, and its tuning and training, in a window of its own")
         about.clicked.connect(lambda: win.show_method())
         row.addWidget(about)
-        lay.addLayout(row)
+        lay.addWidget(self.method_row)
         lay.addWidget(tab, 1)
         self.scope = QLabel()
         self.scope.setStyleSheet("color: gray")

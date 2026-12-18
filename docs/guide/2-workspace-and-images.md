@@ -1,6 +1,6 @@
 # 2. Workspace and images
 
-[← 1. Install](1-install.md) · [Guide](README.md) · [3. One image, five steps →](3-one-image.md)
+[← 1. Install](1-install.md) · [Guide](README.md) · [3. One image, four steps →](3-one-image.md)
 
 ## A workspace is a folder
 
@@ -19,7 +19,7 @@ Terminal: `recap init FOLDER`, `recap status FOLDER`.
 
 ## Home
 
-Home lists every image with where it stands: its stains, its step (channels, settings, masks,
+Home lists every image with where it stands: its stains, its step (channels, masks,
 approved) and its counts once approved. Images are grouped by **staining batch**. Double-click an
 image to open it; select several and **Open** to have them side by side in the image window's tray.
 Right-click an image for: set batch, set channels, set metadata, ignore, delete.

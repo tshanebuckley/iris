@@ -78,6 +78,17 @@ class OutlineEdit:
         shared = (self.under > 0).any(0)
         return len(set(np.unique(self.labels[shared]).tolist()) | set(np.unique(self.under).tolist()) - {0})
 
+    def set_vrc(self, vrc: np.ndarray) -> None:
+        """Replace the VRC mask (found again from the nuclei with new settings); one undo step."""
+        self._push()
+        self.vrc = np.asarray(vrc).astype(np.int32, copy=True)
+        self.tidy_vrc()
+
+    def set_marker(self, marker: np.ndarray) -> None:
+        """Replace the marker mask (found again with new settings); one undo step."""
+        self._push()
+        self.marker = np.asarray(marker).astype(bool, copy=True)
+
     def draw_marker(self, path: np.ndarray) -> bool:
         """Add what a closed freehand outline encloses to the marker mask."""
         inside = self._inside(path)

@@ -61,7 +61,7 @@ def test_methods_and_analyses_open_in_their_own_windows(win):  # noqa: F811
     assert (mw.settings_table.item(i, 1).text(), mw.settings_table.item(i, 2).text()) == ("0.33", "this image")
     assert mw.training.method_id == "hsv1-nuclei" and not hasattr(mw, "tuning")
     mw.edit_settings()
-    assert w.current_tab() == "settings"
+    assert w.current_tab() == "masks" and w.masks_step.sub == "nuclei"  # (the settings of sub-step A)
     # analyses: one each, in a window of its own, for the image in the active view
     w.fill_analyses_menu()
     acts = {a.text(): a for a in w.analyses_menu.actions() if a.text()}

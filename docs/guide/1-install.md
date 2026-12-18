@@ -64,7 +64,7 @@ very first time, the example workspace if this copy of recap has one (installs f
 repository do), otherwise it asks you to open a folder. Double-clicking again brings the open
 window to the front instead of starting a second copy. recap opens on **Home**: the workspace
 and its images, grouped by staining. Double-click an image to open the image window: the image on
-the left and its five steps on the right ([page 3](3-one-image.md)).
+the left and its four steps on the right ([page 3](3-one-image.md)).
 
 **Done when:** Home, on your last workspace. If an old icon is left over after moving
 recap, run `recap desktop-icon` once: it removes recap's old icons and makes one new one.

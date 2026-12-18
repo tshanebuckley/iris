@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.16.0 — 2026-12-18
+- **Settings and Masks are one step with sub-steps.** The image window now has four steps: Image,
+  Channels, Masks, Results. Masks makes the masks one from the other: **A Nuclei**, then **B VRC**
+  and, with a marker channel, **C Vimentin**. Each sub-step has its settings, its automatic mask,
+  the tools to correct it, the counts and its own **Accept**. B and C are locked until the nuclei
+  are accepted, then open in either order; accepting the last one approves the image's masks.
+- **VRC and marker settings act on the accepted nuclei.** *Find VRCs with these settings* and *Find
+  the mask with these settings* remake that mask at once from the nuclei as they are, without a
+  preview or a run of the image. Only settings that change the nuclei show a preview and need Run.
+- **Going back keeps what fits.** Nuclei changed after B or C were accepted: on accepting them
+  again, VRCs that still lie in a nucleus are kept, B and C are to check and accept again, and the
+  approval is withdrawn until they are.
+- The ICP8+ / ICP8- marks moved to the VRC sub-step. Images approved before 5.16 count as accepted
+  in every sub-step.
+
 ## 5.15.2 — 2026-12-18
 - **Saved masks keep their numbers.** The table of a corrected mask is measured when the mask is
   saved and kept beside it (`<mask>_nuclei.csv`). Results, Home and analyses read that file, so a

@@ -150,6 +150,10 @@ HELP = {  # tooltips: what each setting does, in plain words
     "measurement.vrc_min_fraction": ("The smallest VRC, as a share of its nucleus (0.12 = 12%)."),
 }
 GUIDED_KEYS = [p.key for _, ps in STEPS for p in ps]
+# settings of the masks that are made from the nuclei (sub-steps B and C of Masks): applied to the
+# accepted nuclei with "Find ..." there, without a preview or a run of the image
+LATER_GROUPS = ("ICP8 call", "VRC mask", "Marker mask")
+LATER_KEYS = frozenset(p.key for name, params in STEPS if name in LATER_GROUPS for p in params)
 CHANNELS_GROUP = "0. Channels (which stain is in which channel)"  # (set in the Channels step, not shown here)
 ADVANCED = ("Recovery (combined DAPI / ICP8 image)", "Fragments", "Filters")  # shown on request
 PREVIEW_VRC = "preview: VRC"
@@ -320,8 +324,24 @@ class GuidedPage(QWidget):
         self.timer.timeout.connect(self.refresh)
 
     def _show_groups(self, *_) -> None:
+        only = getattr(self, "only", None)  # (the groups of the sub-step of Masks that is shown; None: all)
         for name, box in self.groups.items():
-            box.setVisible(name != CHANNELS_GROUP and (name not in ADVANCED or self.advanced.isChecked()))
+            box.setVisible(
+                name != CHANNELS_GROUP
+                and (only is None or name in only)
+                and (name not in ADVANCED or self.advanced.isChecked())
+            )
+        self.advanced.setVisible(only is None or any(n in ADVANCED for n in only))
+
+    def show_only(self, groups: tuple[str, ...] | None) -> None:
+        """Show these groups of settings only (a sub-step of Masks); None: all of them."""
+        self.only = groups
+        self._show_groups()
+
+    def changed_nuclei(self) -> list[str]:
+        """Settings changed here that change the nuclei (not those of the masks made from the
+        nuclei: the ICP8 call, the VRC mask, the marker mask). Only these need a preview and a run."""
+        return [k for k in self.unsaved() if k not in LATER_KEYS]
 
     # ---- loading -----------------------------------------------------------------------------------
     def load(self, sha: str | None, force: bool = False) -> None:
@@ -434,7 +454,7 @@ class GuidedPage(QWidget):
         if self.busy:
             self.dirty = True  # run again when the current update finishes
             return
-        if self.has_run and not self.unsaved():  # nothing changed since it was run: its saved masks are shown
+        if self.has_run and not self.changed_nuclei():  # nothing that changes the nuclei: its saved masks are shown
             if self.previewing:
                 self.previewing = False
                 self.preview_changed.emit()

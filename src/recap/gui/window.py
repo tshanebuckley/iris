@@ -74,15 +74,15 @@ KEYS_OWN = (
     QAbstractSlider,
     QMenu,
 )
-TABS = workflow.STEPS  # ("image", "channels", "settings", "masks", "results"): a page per step
+TABS = workflow.STEPS  # ("image", "channels", "masks", "results"): a page per step
 STEP_TAB = {k: k for k in TABS}  # (workflow step -> its page)
 EXTRAS = {  # layers without a layer list: a checkbox each, offered only on these pages
     "nuclei": ("masks", "results"),  # the nucleus mask's outlines
     "VRC": ("masks", "results"),  # the VRC mask (filled)
     "marker mask": ("masks", "results"),  # where the marker stain is positive (only with a marker channel)
     "excluded nuclei": ("masks",),
-    "recovered (DAPI + ICP8)": ("settings",),
-    "preview: excluded": ("settings",),
+    "recovered (DAPI + ICP8)": ("masks",),
+    "preview: excluded": ("masks",),
 }
 EXTRA_LABELS = {"excluded nuclei": "excluded", "recovered (DAPI + ICP8)": "recovered", "preview: excluded": "excluded"}
 EXTRA_TIPS = {
@@ -184,10 +184,11 @@ class OutlinesTab(QWidget):
         "delete_marker": ("Delete", "Click a piece of the marker mask to take the whole piece away."),
     }
     GROUPS = (
-        ("Nuclei", ("draw", "delete", "split", "merge", "vrc")),
-        ("VRC", ("draw_vrc", "delete_vrc")),
-        ("Marker", ("draw_marker", "erase_marker", "delete_marker")),  # (only with a marker channel)
+        ("Nuclei", ("draw", "delete", "split", "merge")),  # sub-step A of Masks
+        ("VRC", ("draw_vrc", "delete_vrc", "vrc")),  # sub-step B (with the ICP8+ / ICP8- marks)
+        ("Marker", ("draw_marker", "erase_marker", "delete_marker")),  # sub-step C (only with a marker channel)
     )
+    GROUPS_BY_ROW = dict(GROUPS)
 
     def __init__(self, win: RecapWindow):
         super().__init__()
@@ -274,7 +275,7 @@ class OutlinesTab(QWidget):
         self.draft_btn.clicked.connect(lambda: self.save(approve=False))
         self.approve_btn = QPushButton("Approve")
         self.approve_btn.setToolTip("The masks are right: save any corrections and use these masks for the results")
-        self.approve_btn.clicked.connect(self.approve)
+        self.approve_btn.clicked.connect(self.approve)  # (Masks' sub-steps connect it to their Accept: MasksStep)
         lay.addLayout(footer(undo, self.draft_btn, submit=self.approve_btn))
         C.STATE.on_changed.append(self.show_review)
         self.set_tool("draw")
@@ -347,6 +348,7 @@ class OutlinesTab(QWidget):
             self.set_tool("draw")
         self._first = None
         self._channels = None
+        self.nuclei_accepted()  # (as opened: what counts as changed is measured from here)
         ws = C.STATE.workspace
         from recap import stats
 
@@ -357,6 +359,25 @@ class OutlinesTab(QWidget):
         self.show_marks()
         self.show_review()
         self.recount()
+
+    def channels(self, sha: str) -> np.ndarray:
+        """The open image's channels (loaded once per image)."""
+        from recap.io import load_channels
+
+        if self._channels is None or self._channels[0] != sha:
+            self._channels = (sha, load_channels(C.STATE.workspace.image_path(sha)))
+        return self._channels[1]
+
+    def nuclei_changed(self) -> bool:
+        """The nuclei differ from the ones last accepted (or opened): the masks made from them are to
+        check again once these are accepted."""
+        was = getattr(self, "_accepted", None)
+        if self.edit is None or was is None:
+            return False
+        return not (np.array_equal(self.edit.labels, was[0]) and np.array_equal(self.edit.under, was[1]))
+
+    def nuclei_accepted(self) -> None:
+        self._accepted = None if self.edit is None else (self.edit.labels.copy(), self.edit.under.copy())
 
     def recount(self) -> None:
         """Measure the masks as they are now (ICP8+, stages, VRCs, cell types) and show the counts;
@@ -371,13 +392,16 @@ class OutlinesTab(QWidget):
         marks = e.current_marks()
         self.counts_now.setText("<b>Now:</b> counting...")
 
+        g = self.win.guided  # (the settings as shown: those of the ICP8 call count at once)
+        try:
+            cfg = g.current() if g.sha == sha and g.resolved is not None else ws.resolve(sha).cfg
+        except (RecapError, ValueError):
+            cfg = ws.resolve(sha).cfg
+
         def work():
             from recap import stats
-            from recap.io import load_channels
 
-            if self._channels is None or self._channels[0] != sha:
-                self._channels = (sha, load_channels(ws.image_path(sha)))
-            return stats.mask_values(labels, self._channels[1], ws.resolve(sha).cfg, marks, vrc, under, marker)
+            return stats.mask_values(labels, self.channels(sha), cfg, marks, vrc, under, marker)
 
         def done(values):
             if gen != self._count_gen:
@@ -472,6 +496,9 @@ class OutlinesTab(QWidget):
             if marker is not None and self.edit.marker is not None:
                 marker.data = self.edit.marker.astype(np.int32)
             self._count_timer.start()  # the counts follow every change
+            if hasattr(self.win, "masks_step") and self.win.masks_step.state.get("nuclei") == "done":
+                if self.nuclei_changed():
+                    self.win.masks_step.refresh()  # (the nuclei changed: the later masks are to check again)
         self.show_state()
         self.show_marks()
 
@@ -596,8 +623,8 @@ class OutlinesTab(QWidget):
         self.review.setText(f"<span style='color:{'#7bc67b' if ok else '#e8a33d'}'>Masks {r['text']}</span>")
         self.withdraw_btn.setVisible(r["state"] == "approved")
         self.draft_btn.setEnabled(changed)
-        self.approve_btn.setEnabled(r["state"] != "not run" and (changed or not ok))
-        self.approve_btn.setText("Save and approve" if changed else "Approved" if ok else "Approve")
+        # (its text says which mask it accepts: the sub-step of Masks that is shown, MasksStep.show_sub)
+        self.approve_btn.setEnabled(r["state"] != "not run")
 
     def approve(self) -> None:
         """Submit the step: save what was corrected and approve the masks, then on to the results."""
@@ -848,7 +875,7 @@ class RecapWindow(QMainWindow):
 
         from recap.gui.lightview import ImageTray
         from recap.gui.method_settings import SettingsTab
-        from recap.gui.steps import ImagePage, ResultsPage, SettingsStep
+        from recap.gui.steps import ImagePage, MasksStep, ResultsPage, SettingsStep
 
         self.setWindowTitle(TITLE)
         self.home = None  # the main menu (recap.gui.home), when the app runs with one
@@ -923,8 +950,10 @@ class RecapWindow(QMainWindow):
         self.channels_ok_btn.clicked.connect(self.confirm_channels)
         c_lay.addLayout(footer(set_channels, submit=self.channels_ok_btn))
         self.settings_step = SettingsStep(self, self.settings)
+        self.masks_step = MasksStep(self, self.settings_step, self.outlines)  # step 3: nuclei, then VRC and marker
+        self.guided.edited.connect(self.outlines._count_timer.start)  # (the counts follow the ICP8 call's settings)
         self.results = self.statistics = ResultsPage(self)
-        pages = (self.image_page, self.channels_page, self.settings_step, self.outlines, self.results)
+        pages = (self.image_page, self.channels_page, self.masks_step, self.results)
         for w, key in zip(pages, TABS, strict=True):
             self.tabs.addTab(scrolling(w), f"{TABS.index(key) + 1} {workflow.LABELS[key]}")
         self._tab = 0
@@ -1151,6 +1180,7 @@ class RecapWindow(QMainWindow):
         self.channels_ok_btn.setText("Next" if ok else "Confirm channels")
         self.image_page.refresh(row)
         self.settings_step.refresh(row)
+        self.masks_step.refresh(row)
         self.outlines.show_review()
         if self.current_tab() == "results":
             self.results.refresh()
@@ -1170,7 +1200,7 @@ class RecapWindow(QMainWindow):
             ws.confirm_channels([sha], by=name)
             C.STATE.changed()
             self.say("Channels confirmed.")
-        self.show_tab("settings")
+        self.show_tab("masks")
 
     def locked(self, tab: str) -> str | None:
         """Why a page cannot be opened yet for the open image (None: it can)."""
@@ -1183,16 +1213,24 @@ class RecapWindow(QMainWindow):
 
     def show_tab(self, name: str) -> None:
         """Go to a step's page, unless it is locked (then say why)."""
+        sub = "nuclei" if name == "settings" else None  # (before 5.16 the settings were a step of their own)
+        name = workflow.ALIASES.get(name, name)
         i = TABS.index(name)
         if not self.tabs.isTabEnabled(i):
             return self.say(self.tabs.tabToolTip(i))
         self.tabs.setCurrentIndex(i)
+        if sub:
+            self.masks_step.show_sub(sub)
 
     def _ran(self, done: bool) -> None:
         """A run ended (done: the open image has new masks): on to checking them."""
+        if done and C.STATE.sha and self.settings.current is self.guided:
+            self.guided.load(C.STATE.sha, force=True)  # its settings as run: the masks are shown, not a preview
+            self.guided.refresh()
         self.settings_step.refresh(self.open_row())
-        if done and self.current_tab() == "settings":
-            self.show_tab("masks")
+        self.masks_step.refresh(self.open_row())
+        if done:
+            self.say("Run: check the nuclei, correct them if needed, then accept them.")
 
     def _toast_window(self):
         """Where a message's toast appears: the window the person is in (this one, or Home)."""
@@ -1471,7 +1509,7 @@ class RecapWindow(QMainWindow):
         """The image's channels were saved differently: show its stains again under their new names."""
         if sha == C.STATE.sha:
             self.images.open_image(sha, keep_view=True)
-            if self.current_tab() == "settings":
+            if self.current_tab() == "masks":
                 self.guided.load(sha, force=True)
 
     def page_window(self, kind: str):
@@ -1607,10 +1645,11 @@ class RecapWindow(QMainWindow):
         self._tab = index
         if TABS[index] == "results":
             self.results.refresh()
-        if TABS[index] == "settings" and C.STATE.sha:
+        if TABS[index] == "masks" and C.STATE.sha:
             self.settings.load(C.STATE.sha)
             self.settings.schedule()
             self.settings_step.refresh(self.open_row())
+            self.masks_step.refresh(self.open_row())
         self._apply_tab()
         QTimer.singleShot(0, self.keep_on_screen)
 
@@ -1625,8 +1664,9 @@ class RecapWindow(QMainWindow):
         tab = self.current_tab()
         self.view.show_for(tab)
         self.raw.show(tab == "channels")
-        preview = tab == "settings" and self.settings.showing_preview()
-        saved = tab == "settings" and not preview  # (settings unchanged since the run: its masks)
+        # the preview of settings that change the nuclei (sub-step A), until they are run
+        preview = tab == "masks" and self.masks_step.sub == "nuclei" and self.settings.showing_preview()
+        saved = False
         for layer in self.viewer.layers:
             name = layer.name
             if _page_layer(name):
@@ -1634,9 +1674,9 @@ class RecapWindow(QMainWindow):
             if layer in self.channel_layers():
                 layer.visible = tab != "channels" and self.view.checked(name)
             elif _is_mask(name) or name.startswith(UNDER_PREFIX):
-                layer.visible = saved or (tab in EXTRAS["nuclei"] and self.view.on("nuclei"))
+                layer.visible = saved or (not preview and tab in EXTRAS["nuclei"] and self.view.on("nuclei"))
             elif name == VRC_LAYER:
-                layer.visible = saved or (tab in EXTRAS["VRC"] and self.view.on("VRC"))
+                layer.visible = saved or (not preview and tab in EXTRAS["VRC"] and self.view.on("VRC"))
             elif name in (PREVIEW_LAYERS[0], PREVIEW_LAYERS[1], PREVIEW_VRC):
                 layer.visible = preview
             elif name == PREVIEW_LAYERS[2]:
@@ -1654,7 +1694,7 @@ class RecapWindow(QMainWindow):
 
     def legend_for(self, tab: str) -> str:
         """What the colours on the image mean, on this page."""
-        if tab not in ("settings", "masks", "results"):
+        if tab not in ("masks", "results"):
             return ""
         return "  ".join(
             (
@@ -1708,6 +1748,8 @@ class RecapWindow(QMainWindow):
     def _mouse(self, viewer, event):
         if self.current_tab() != "masks" or C.STATE.sha is None:
             return
+        if self.masks_step.sub == "nuclei" and self.settings.showing_preview() and self.outlines.edit is not None:
+            return self.say("This is the preview of changed settings: Run, or Undo changes, before correcting by hand.")
         start = np.asarray(event.position[-2:], float)
         path, moved = [start], False
         drawing = self.outlines.drags()

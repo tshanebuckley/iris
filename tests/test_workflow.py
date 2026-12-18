@@ -45,9 +45,9 @@ def test_approving_masks_decides_what_analyses_use(synth_dir):
     assert ctx.source.startswith("hsv1-nuclei run") and len(ctx.table) == 4
     row = _rows(ws)["img1.tif"]
     assert row["review"] == "not reviewed" and row["review_draft"] is True and row["edited_masks"] == 1
-    masks = workflow.steps(row)[3]
+    masks = workflow.steps(row)[2]
     assert masks.key == "masks" and masks.state == "todo" and "draft" in masks.hint
-    assert workflow.steps(row)[4].state == "locked" and workflow.progress(row) == "masks"
+    assert workflow.steps(row)[3].state == "locked" and workflow.progress(row) == "masks"
     # approved: analyses, statistics and training use it
     assert ws.approve(sha, by="leo") == "img1.tif: corrected mask 1 approved"
     r = ws.review(sha)

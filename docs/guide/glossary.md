@@ -25,12 +25,12 @@
 | **ICP8+ / ICP8−** | Nuclei with / without detectable viral replication compartments (ICP8). ICP8+ nuclei are infected; an ICP8− nucleus may still be infected at an earlier stage. |
 | **manual count** | Nuclei counted by a person by clicking. Removed in 5.11: a corrected mask gives the counts and the areas. Counts made before stay in the database, unread. |
 | **corrected mask** | recap's outlines for an image after a person fixed them; what training learns from and model versions are compared on. |
-| **approved mask** | An image's masks after a person looked at them in step 4 and pressed Approve: as recap made them, or corrected. Results and training use approved masks. |
+| **approved mask** | An image's masks after a person looked at them in step 3 and accepted each: as recap made them, or corrected. Results and training use approved masks. |
 | **F1** | The score of model versions (training, `recap models compare`), 0 to 1: high when recap finds the real nuclei of the corrected masks and adds few extra ones. |
 | **telemetry** | recap's log messages and timings sent to an OpenTelemetry server the lab names (`OTEL_EXPORTER_OTLP_ENDPOINT`); off unless set. |
 | **model version** | A StarDist model trained on the workspace's corrected masks: `v1`, `v2`, ... |
 | **Raw image / Masks tabs** | Looking at an image in the app: every channel of the file (with thresholding), or the saved mask over the stains with ICP8+ and ICP8− apart. |
-| **the five steps** | How the app takes one image from file to numbers: Image, Channels, Settings, Masks, Results; a step opens when the one before is done ([page 12](3-one-image.md)). |
+| **the four steps** | How the app takes one image from file to numbers: Image, Channels, Masks (nuclei, VRC, marker), Results; a step opens when the one before is done ([page 12](3-one-image.md)). |
 | **QC flags** | Warnings per image (saturation, blur, few nuclei...) in the last column of the table and the image summary. |
 | **module** | A folder of code that adds analyses or a way of counting to recap, with its own version, skill files and tests. Every workspace has the built-in `hsv1-nuclei` (recap's DAPI + ICP8 counting) and `quantify` (measurements, [page 10](4-results-and-notebooks.md)). [Page 9](6-models-and-modules.md); writing one: [modules.md](../modules.md). |
 | **analysis** | Something a module computes from an image's results (numbers, a table), saved in the image's `modules/` folder. Never changes recap's counts. |
