@@ -11,7 +11,6 @@ from qtpy.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QLabel, QPushButto
 from recap import agentwork
 from recap.errors import RecapError
 from recap.gui import common as C
-from recap.workflow import SUB_LABELS
 
 STYLE = {
     "working": "QFrame#agent { background: #4a3a12; border: 1px solid #e8a33d; border-radius: 4px; }",
@@ -117,7 +116,7 @@ class AgentBar(QFrame):
         now, before = (self.d or {}).get("status"), (was or {}).get("status")
         if now == "review" and before != "review":
             self.win.masks_step.show_sub(self.d["step"])
-            self.win.say(f"{self.d.get('agent') or 'The agent'} finished {SUB_LABELS[self.d['step']]}: your review.")
+            self.win.say(f"{self.d.get('agent') or 'The agent'} finished {agentwork.lab(self.d)}: your review.")
         elif was is not None and self.d is None:
             self.win.say("The agent's work on this image is done.")
 
@@ -202,7 +201,7 @@ class AgentBar(QFrame):
             return
         if not isinstance(note, str):
             note, ok = QInputDialog.getMultiLineText(
-                self, "recap: send back", f"What should the agent fix in {SUB_LABELS[self.reviewing]}?"
+                self, "recap: send back", f"What should the agent fix in {agentwork.lab(self.d)}?"
             )
             if not ok:
                 return

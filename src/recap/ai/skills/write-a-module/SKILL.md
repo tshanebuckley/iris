@@ -94,6 +94,24 @@ def test_my_analysis():
     assert out["n"] == 4
 ```
 
+## A step of the masks
+
+A module can add a step to every image's masks, anywhere in the order (nuclei, icp8, vrc, marker,
+other modules' steps). A person accepts its mask like recap's own; you make and correct it in the
+mask loop (skill make-masks: `{"op": "make"}`, `draw_mask`, `erase_mask`, `delete_piece`).
+
+```python
+@MODULE.step(title="Nucleoli", after="nuclei")  # or before="vrc"; neither: last. needs=("nuclei",)
+def nucleoli(ctx):
+    """Dark DAPI holes inside each nucleus."""
+    dapi = ctx.channel("dapi")
+    return (ctx.labels > 0) & (dapi < 0.4 * dapi[ctx.labels > 0].mean())  # 2-D, the image's size
+```
+
+`ctx.labels`: the nuclei as they are now; `ctx.masks`: the other masks by step name. The step's
+name is `<module>-<function>`. Test it: `load_module_under_test().steps["nucleoli"].run(synthetic_context())`.
+Use a step when the person must look at and accept a mask; use an analysis for numbers.
+
 ## Rules
 - Deterministic, no network, no files written (return numbers and tables; recap saves them).
 - Numbers with units in their names (`area_px`, `pct_icp8_pos`).

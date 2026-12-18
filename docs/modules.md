@@ -185,6 +185,39 @@ analysis really uses: an undeclared need only shows up as an error when it runs.
 A table with `label` and `group` columns (one row per nucleus) gets an overlay in the app's
 analysis's notebook: one outline colour per group (e.g. npc-neurons' *NPC ICP8+*, *neuron ICP8-*).
 
+### A step: a mask a person accepts
+
+The masks of an image are made in steps, and every step is a component with the same interface
+(`recap.steps`): a name, a title, its place in the order, the steps it needs, a function that makes
+its mask, and the mask it leaves. recap's own steps are `nuclei`, `icp8`, `vrc` and `marker`. A
+module adds one anywhere in that order:
+
+```python
+@MODULE.step(title="Nucleoli", after="nuclei")       # or before="vrc"; neither: last
+def nucleoli(ctx: ImageContext):
+    """Dark DAPI holes inside each nucleus."""          # shown as the step's description
+    dapi = ctx.channel("dapi")
+    return (ctx.labels > 0) & (dapi < 0.4 * dapi[ctx.labels > 0].mean())
+```
+
+| | |
+|---|---|
+| Returns | A 2-D array the size of the image; what is not 0 is in the mask (a label image keeps its numbers). |
+| `after` / `before` | The step it follows or precedes: `nuclei`, `icp8`, `vrc`, `marker`, or another module's step, `<module>-<function>`. |
+| `needs` | Steps a person must have accepted before it opens. Default: `("nuclei",)`. |
+| `ctx.labels` | The image's nuclei as they are being worked on (a draft too). |
+| `ctx.masks` | The other masks by step name: `"vrc"`, `"marker"`, and module steps already made. |
+| Its name | `<module>-<function>` (underscores become dashes): `nucleoli-nucleoli`. |
+| Its mask | One file, `<image's folder>/steps/<name>.tif`; `recap.steps.load_mask(ws, sha, name)`. |
+
+In the app the step has its own button among the Masks steps (the letters follow the order: A
+Nuclei, B Nucleoli, C ICP8+, ...): **Make** runs the function, the mask is shown with white
+outlines, **Accept** takes it. The image's masks are approved only when every step is accepted. An
+assistant works on it in the same loop as on recap's steps (`edit_masks`: `make`, `draw_mask`,
+`erase_mask`, `delete_piece`), and can write the module that adds it. Drawing on a module step's
+mask by hand in the app is not there yet: send it back to the assistant with a note, or change the
+function.
+
 ### A pipeline: a counting method
 
 ```python

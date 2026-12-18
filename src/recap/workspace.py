@@ -1564,10 +1564,12 @@ class Workspace:
         checked again because of it (nuclei changed: the masks made from them)."""
         import json
 
+        from recap import steps as _steps
         from recap.workflow import SUBSTEPS
 
-        if name not in SUBSTEPS:
-            raise RecapError(f"no sub-step {name!r} (one of {', '.join(SUBSTEPS)})")
+        known = SUBSTEPS if name in SUBSTEPS else tuple(s.name for s in _steps.for_image(self, sha))
+        if name not in known:
+            raise RecapError(f"no sub-step {name!r} (one of {', '.join(known)})")
         d = {k: v for k, v in self.substeps(sha, method).items() if k not in reopen}
         d[name] = {"by": by or default_counter_name(), "at": now()}
         f = self.method_folder(sha, method) / self.SUBSTEPS_FILE

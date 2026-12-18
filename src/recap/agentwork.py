@@ -29,8 +29,9 @@ from typing import Any
 
 import numpy as np
 
+from recap import steps as _steps
 from recap.errors import RecapError
-from recap.workflow import SUB_LABELS, SUBSTEPS
+from recap.workflow import SUB_LABELS
 
 FOLDER = "agent"  # in recap-data/
 ACTIVE = ("working", "review")
@@ -123,7 +124,8 @@ def prompt_for(ws, sha: str, steps: list[str] | None = None) -> str:
     also passed to assistants on their command line)."""
     name = _name(ws, sha)
     todo = [s for s in (steps or available_steps(ws, sha)) if s not in ws.substeps(sha)] or available_steps(ws, sha)
-    names = ", ".join(SUB_LABELS[s].split(" ", 1)[1] for s in todo)
+    titles = {s.name: s.title for s in _steps.for_image(ws, sha)}
+    names = ", ".join(titles.get(s, s) for s in todo)
     return (
         f"Use recap to make the masks of the image {name} in the workspace {Path(ws.root).name}, step by step "
         f"({names}): call start_mask_work, work on each step, submit it and wait for my review in recap before the "
@@ -165,12 +167,20 @@ def _taken(ws, sha: str) -> None:
 
 # ---- the agent's side -------------------------------------------------------------------------------
 def available_steps(ws, sha: str) -> list[str]:
-    """The sub-steps of Masks this image has (marker only with a marker channel)."""
-    try:
-        marker = ws.resolve(sha).cfg.input.neuron_channel is not None
-    except (RecapError, ValueError):
-        marker = False
-    return [s for s in SUBSTEPS if s != "marker" or marker]
+    """The steps of this image's masks, in order: recap's own (the marker only with a marker channel)
+    and the ones the workspace's modules add (recap.steps)."""
+    return [s.name for s in _steps.for_image(ws, sha)]
+
+
+def lab(d: dict, step: str | None = None) -> str:
+    """A step's label for people ("B ICP8+"), as it was when the agent started on the image."""
+    step = step or d.get("step") or ""
+    return (d.get("labels") or {}).get(step) or SUB_LABELS.get(step, step)
+
+
+def ops_for(ws, sha: str, step: str) -> tuple[str, ...]:
+    """The operations of edit_masks that belong to a step."""
+    return STEP_OPS.get(step) or MODULE_STEP_OPS
 
 
 def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume_after_stop: bool = False) -> dict:
@@ -188,8 +198,12 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
     step = step or next((s for s in steps if s not in accepted), steps[0])
     if step not in steps:
         raise RecapError(f"{_name(ws, sha)} has no step {step!r}: one of {', '.join(steps)}")
-    if step != "nuclei" and "nuclei" not in accepted:
-        raise RecapError("The nuclei come first: a person accepts them before the masks made from them.")
+    spec = _steps.find(ws, sha, step)
+    missing = [n for n in spec.needs if n not in accepted]
+    if missing:
+        raise RecapError(
+            f"{spec.title} needs {', '.join(missing)} first: a person accepts them before the masks made from them."
+        )
     new = {
         "sha": sha,
         "image": _name(ws, sha),
@@ -200,10 +214,11 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
         "started": (d or {}).get("started") if d and d["status"] in ACTIVE else _now(),
         "answer": None,
         "stop": None,
+        "labels": _steps.labels(_steps.for_image(ws, sha)),
         "log": (d or {}).get("log", []) if d and d["status"] in ACTIVE else [],
     }
     new["started"] = new["started"] or _now()
-    _log(new, f"{agent} started on {SUB_LABELS[step]}.")
+    _log(new, f"{agent} started on {lab(new)}.")
     _taken(ws, sha)
     return _write(ws, sha, new)
 
@@ -220,7 +235,7 @@ def check(ws, sha: str, working: bool = True) -> dict:
         raise RecapError(f"{name}: {who} stopped your work on this image. Do not go on with it unless they ask you to.")
     if working and d["status"] == "review":
         raise RecapError(
-            f"{name}: {SUB_LABELS[d['step']]} is with the person for review. Call wait_for_review; change nothing "
+            f"{name}: {lab(d)} is with the person for review. Call wait_for_review; change nothing "
             "until they accept it or send it back."
         )
     return d
@@ -238,7 +253,7 @@ def submit(ws, sha: str, message: str = "") -> dict:
     """The agent hands the step to the person: the app unlocks the image for review."""
     d = check(ws, sha)
     d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
-    _log(d, f"Submitted {SUB_LABELS[d['step']]} for review" + (f": {message}" if message else "."))
+    _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else "."))
     return _write(ws, sha, d)
 
 
@@ -278,12 +293,14 @@ def answer(ws, sha: str, accepted: bool, note_text: str = "", by: str | None = N
     d["answer"] = {"accepted": bool(accepted), "note": str(note_text)[:1000], "by": by, "at": _now(), "step": step}
     who = by or "The person"
     if accepted:
-        done = ws.substeps(sha)
-        nxt = next((s for s in available_steps(ws, sha) if s not in done and s != step), None)
-        _log(d, f"{who} accepted {SUB_LABELS[step]}.")
+        done = {**ws.substeps(sha), step: {}}
+        order = _steps.for_image(ws, sha)
+        st = _steps.states(order, done, ran=True)
+        nxt = next((s.name for s in order if st[s.name] == "todo"), None)
+        _log(d, f"{who} accepted {lab(d, step)}.")
         d["status"], d["step"] = ("working", nxt) if nxt else ("done", step)
     else:
-        _log(d, f"{who} sent {SUB_LABELS[step]} back" + (f": {note_text}" if note_text else "."))
+        _log(d, f"{who} sent {lab(d, step)} back" + (f": {note_text}" if note_text else "."))
         d["status"] = "working"
     return _write(ws, sha, d)
 
@@ -317,7 +334,7 @@ def ago(d: dict) -> str:
 
 def headline(d: dict) -> str:
     """One line on where the agent's work on an image stands, for people."""
-    step = SUB_LABELS.get(d.get("step"), d.get("step") or "")
+    step = lab(d)
     agent = d.get("agent") or "The agent"
     if d["status"] == "working":
         return f"{agent} is working on {step} (last activity {ago(d) or '?'}). The image is locked."
@@ -402,6 +419,14 @@ def summary(ws, sha: str, edit=None, img=None, cfg=None, rows: bool = True) -> d
     }
     if edit.marker is not None:
         out["marker_mask_share"] = round(float(np.mean(edit.marker)), 4)
+    added = {}
+    for s in _steps.for_image(ws, sha):
+        if not s.own:
+            m = _steps.load_mask(ws, sha, s.name)
+            added[s.name] = {"title": s.title, "module": s.module, "made": m is not None,
+                             "pixels": int((m > 0).sum()) if m is not None else 0}  # fmt: skip
+    if added:
+        out["module_steps"] = added
     if rows:
         col = {c: c for c in t.columns}
         lab = next((c for c in ("label", "nucleus", "id") if c in col), None)
@@ -475,7 +500,43 @@ STEP_OPS = {
     "vrc": ("find_vrcs", "draw_vrc", "erase_vrc", "delete_vrc", "move_vrc", "wand_vrc"),
     "marker": ("find_marker", "draw_marker", "erase_marker", "delete_marker", "move_marker", "wand_marker"),
 }
-ALL_OPS = tuple(o for ops in STEP_OPS.values() for o in ops)
+# a step a module added: made by the module's function, then corrected as any mask
+MODULE_STEP_OPS = ("make", "draw_mask", "erase_mask", "delete_piece")
+ALL_OPS = tuple(o for ops in STEP_OPS.values() for o in ops) + MODULE_STEP_OPS
+
+
+def _module_step_op(ws, sha: str, step: str, mask, edit, op: dict):
+    """One operation on a module step's mask; returns (the mask, what happened)."""
+    from skimage import measure as _measure
+
+    kind = op.get("op")
+    if kind == "make":
+        mask = _steps.make(ws, sha, step, edit.labels, {"vrc": edit.vrc, "marker": edit.marker})
+        return (
+            mask,
+            f"made by the module: {int((mask > 0).sum())} pixels in {int(_measure.label(mask > 0).max())} pieces",
+        )
+    if mask is None:
+        raise RecapError('this mask is not made yet: {"op": "make"} first')
+    if kind in ("draw_mask", "erase_mask"):
+        region = edit._inside(_region(op))
+        if region is None or not region.any():
+            raise RecapError(f"{kind}: the shape is empty")
+        if kind == "erase_mask" and not (mask[region] > 0).any():
+            raise RecapError("erase_mask: the shape touches nothing of the mask")
+        mask = mask.copy()
+        mask[region] = (int(mask.max()) + 1) if kind == "draw_mask" else 0
+        return mask, "added to the mask" if kind == "draw_mask" else "taken out of the mask"
+    if kind == "delete_piece":
+        x, y = (float(v) for v in op.get("at") or (-1, -1))
+        r, c = int(round(y)), int(round(x))
+        if not (0 <= r < mask.shape[0] and 0 <= c < mask.shape[1]) or not mask[r, c]:
+            raise RecapError('delete_piece: "at": [x, y] must be on a piece of the mask')
+        pieces = _measure.label(mask > 0)
+        mask = mask.copy()
+        mask[pieces == pieces[r, c]] = 0
+        return mask, "piece deleted"
+    raise RecapError(f"unknown operation {kind!r}: one of {', '.join(MODULE_STEP_OPS)}")
 
 
 def _wand(edit, img, cfg, op: dict, stain: str):
@@ -625,25 +686,32 @@ def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
         raise RecapError('operations is a list like [{"op": "delete", "nucleus": 12}, ...]')
     if len(ops) > MAX_OPS:
         raise RecapError(f"at most {MAX_OPS} operations in one call")
-    allowed = STEP_OPS[d["step"]]
+    allowed = ops_for(ws, sha, d["step"])
     edit, img, cfg = load_edit(ws, sha)
     results, changed = [], 0
+    own = d["step"] in STEP_OPS  # (else a module's step: its mask is a file of its own)
+    extra = None if own else _steps.load_mask(ws, sha, d["step"])
     for k, op in enumerate(ops, 1):
         try:
             if not isinstance(op, dict) or op.get("op") not in ALL_OPS:
                 raise RecapError(f"unknown operation: one of {', '.join(allowed)}")
             if op["op"] not in allowed:
-                raise RecapError(
-                    f"{op['op']} belongs to another step; you are on {SUB_LABELS[d['step']]} ({', '.join(allowed)})"
-                )
-            results.append({"n": k, "ok": True, "result": apply_one(edit, img, cfg, op)})
+                raise RecapError(f"{op['op']} belongs to another step; you are on {lab(d)} ({', '.join(allowed)})")
+            if own:
+                said = apply_one(edit, img, cfg, op)
+            else:
+                extra, said = _module_step_op(ws, sha, d["step"], extra, edit, op)
+            results.append({"n": k, "ok": True, "result": said})
             changed += 1
         except (RecapError, ValueError, TypeError, KeyError, IndexError) as e:
             results.append({"n": k, "ok": False, "error": str(e)})
     if changed:
-        save_edit(ws, sha, edit, by)
+        if own:
+            save_edit(ws, sha, edit, by)
+        else:
+            _steps.save_mask(ws, sha, d["step"], extra)
         d = check(ws, sha)  # (the person may have stopped it meanwhile: said now, the draft is kept)
-        _log(d, f"{changed} edit(s) on {SUB_LABELS[d['step']]}: " + "; ".join(r["result"] for r in results if r["ok"]))
+        _log(d, f"{changed} edit(s) on {lab(d)}: " + "; ".join(r["result"] for r in results if r["ok"]))
         _write(ws, sha, d)
     out = summary(ws, sha, edit, img, cfg, rows=False)
     return {"done": changed, "failed": len(ops) - changed, "results": results, **out}
@@ -678,7 +746,7 @@ def segment(ws, sha: str, values: dict[str, Any] | None, by: str) -> dict:
     draft again from that run's masks."""
     d = check(ws, sha)
     if d["step"] != "nuclei":
-        raise RecapError(f"The nuclei are accepted; you are on {SUB_LABELS[d['step']]}. A person reopens the nuclei.")
+        raise RecapError(f"The nuclei are accepted; you are on {lab(d)}. A person reopens the nuclei.")
     from recap.runner import run_workspace
 
     if values:
@@ -698,7 +766,7 @@ def set_threshold(ws, sha: str, value: float, by: str) -> dict:
     """Step B: the ICP8+ threshold (mean normalised ICP8 of a nucleus, 0 to 1) as the image's setting."""
     d = check(ws, sha)
     if d["step"] != "icp8":
-        raise RecapError(f"You are on {SUB_LABELS[d['step']]}: the threshold belongs to {SUB_LABELS['icp8']}.")
+        raise RecapError(f"You are on {lab(d)}: the threshold belongs to {lab(d, 'icp8')}.")
     set_values(ws, sha, {"measurement.icp8_min_mean": float(value)}, by)
     edit, img, cfg = load_edit(ws, sha)
     save_edit(ws, sha, edit, by)  # (the draft's numbers are made again with it)
@@ -771,6 +839,10 @@ def picture(ws, sha: str, show: str = "both", region: list[float] | None = None,
                 p = plane[y0:y1, x0:x1]
                 e = find_boundaries(p, mode="inner") & (p > 0)
                 out[e & np.isin(p, list(pos))], out[e & ~np.isin(p, list(pos))] = POS, NEG
+            for s in _steps.for_image(ws, sha):  # (masks of steps that modules added: white outlines)
+                m = None if s.own else _steps.load_mask(ws, sha, s.name)
+                if m is not None:
+                    out[find_boundaries(m[y0:y1, x0:x1], mode="inner") & (m[y0:y1, x0:x1] > 0)] = (255, 255, 255)
             if ids:
                 from scipy import ndimage as ndi
 

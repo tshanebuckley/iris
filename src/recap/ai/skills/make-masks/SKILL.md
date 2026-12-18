@@ -15,6 +15,12 @@ recap's app before the next opens. You never accept: there is no tool for it.
 | `vrc` | Replication compartments inside nuclei | `find_vrcs` (an operation) | draw_vrc, erase_vrc, delete_vrc, move_vrc, wand_vrc |
 | `marker` | The marker stain's mask (only with a marker channel) | `find_marker` (an operation) | draw_marker, erase_marker, delete_marker, move_marker, wand_marker |
 
+A workspace's modules can add steps of their own anywhere in this order (start_mask_work lists the
+image's steps with their labels). Such a step is made with `{"op": "make"}` (the module's function),
+corrected with `draw_mask`, `erase_mask` (a shape) and `delete_piece` (`"at": [x, y]`), and
+submitted like the others. If the person wants a mask recap does not make, write a module with a
+step (skill write-a-module), then work on it here.
+
 ## The loop
 
 1. `start_mask_work(image, agent="<your name>")`. The image is now locked in the app: the person

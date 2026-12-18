@@ -96,6 +96,8 @@ class ImageContext:
     source: str = ""  # where labels and table come from, for people: "corrected mask 2 (ana)", "run ..."
     vrc_marks: dict[int, bool] = field(default_factory=dict)  # a person's ICP8 marks on a corrected mask
     pixel_size: float | None = None  # micrometres per pixel, where the image file says (None: unknown)
+    # for a step (@MODULE.step): the image's other masks by step name ("vrc", "marker", module steps)
+    masks: dict[str, np.ndarray] = field(default_factory=dict)
 
     def channel(self, role: str) -> np.ndarray:
         """A stain by role: "dapi", "icp8" or "marker" (from the image's channel settings), or a number."""
@@ -263,6 +265,7 @@ class Module:
         self.tuning = dict(tuning or {})
         self.preview_fn: Callable | None = None
         self.train_fn: Callable | None = None
+        self.step_places: dict[str, dict] = {}  # @step functions: {name: {title, after, before, needs}}
         if self.tuning and options is None:
             raise RecapError("Module(tuning=...) needs Module(options=...): tuning tries option values")
         for k in self.tuning:
@@ -307,6 +310,38 @@ class Module:
     def pipeline(self, fn: Callable | None = None, *, name: str | None = None, description: str | None = None):
         """fn(ctx: ImageContext) -> recap.pipeline.Result (use make_result)."""
         return self._add("pipeline", fn, name, description, None)
+
+    def step(
+        self,
+        fn: Callable | None = None,
+        *,
+        name: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+        after: str | None = None,
+        before: str | None = None,
+        needs: tuple[str, ...] | list[str] = ("nuclei",),
+    ):
+        """A step of an image's masks (recap.steps): fn(ctx: ImageContext) -> a 2-D mask the size of
+        the image (what is not 0 is in it). It appears among the Masks steps where it says: after or
+        before the step it names ("nuclei", "icp8", "vrc", "marker", or "<module>-<step>"); neither:
+        last. needs: the steps a person must have accepted before it opens. A person accepts its mask
+        like any other; an agent makes and submits it in the same loop."""
+        if after and before:
+            raise RecapError("a step says after or before, not both")
+
+        def register(f: Callable) -> Callable:
+            n = name or f.__name__
+            self._add("step", f, n, description, None)
+            self.step_places[n] = {"title": title or n.replace("_", " ").capitalize(), "after": after,
+                                   "before": before, "needs": tuple(needs)}  # fmt: skip
+            return f
+
+        return register(fn) if fn is not None else register
+
+    @property
+    def steps(self) -> dict[str, Function]:
+        return {k: f for k, f in self.functions.items() if f.kind == "step"}
 
     def analysis(
         self,

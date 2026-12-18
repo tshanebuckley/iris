@@ -159,9 +159,11 @@ class MasksStep(QWidget):
         self.win, self.settings_step, self.outlines = win, settings_step, outlines
         self.sub = "nuclei"
         self.state: dict[str, str] = {}
+        self.extra: dict = {}  # steps that modules add to this image (recap.steps.Step by name)
+        self.labels: dict[str, str] = dict(workflow.SUB_LABELS)  # each step's letter and title, in this image's order
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        bar = QHBoxLayout()
+        bar = self.bar = QHBoxLayout()
         self.group = QButtonGroup(self)
         self.buttons: dict[str, QPushButton] = {}
         for name in workflow.SUBSTEPS:
@@ -214,22 +216,70 @@ class MasksStep(QWidget):
         ran = workflow.has_run(row)
         # (approved masks: every sub-step is done, also one that did not exist when they were approved)
         st = workflow.substeps(accepted, self.has_marker(), ran, workflow.approved(row))
+        st = self._with_module_steps(ws, sha, st, accepted, ran)
         if st.get("nuclei") == "done" and self.outlines.nuclei_changed():
             st = {"nuclei": "todo", **dict.fromkeys([k for k in st if k != "nuclei"], "locked")}
         return st
 
+    def _with_module_steps(self, ws, sha: str, st: dict, accepted: dict, ran: bool) -> dict:
+        """recap's own steps' states with the steps that modules add put in, at their places. A module
+        step's mask is its own, so approved masks do not make it done: a person accepts it."""
+        from recap import steps
+
+        try:
+            order = steps.for_image(ws, sha)
+        except (RecapError, OSError, ValueError):
+            order = []
+        self.extra = {s.name: s for s in order if not s.own}
+        self.labels = {**workflow.SUB_LABELS, **steps.labels([s for s in order if s.name in st or not s.own])}
+        if not self.extra:
+            return st
+        out = {}
+        for s in order:
+            if s.own and s.name in st:
+                out[s.name] = st[s.name]
+            elif not s.own:
+                open_ = ran and all(n in accepted or (st.get(n) == "done") for n in s.needs)
+                out[s.name] = "done" if s.name in accepted else "todo" if open_ else "locked"
+        return out
+
+    def _step_buttons(self) -> None:
+        """A button for each step of this image, in its order (module steps are made when first seen)."""
+        for name, step in self.extra.items():
+            if name not in self.buttons:
+                b = QPushButton(step.title)
+                b.setCheckable(True)
+                b.clicked.connect(lambda _=False, n=name: self.show_sub(n, say=True))
+                self.group.addButton(b)
+                self.buttons[name] = b
+        for k, name in enumerate(n for n in self.state if n in self.buttons):
+            if self.bar.indexOf(self.buttons[name]) != k:
+                self.bar.insertWidget(k, self.buttons[name])
+
     def refresh(self, row: dict | None = None) -> None:
         row = row if row is not None else self.win.open_row()
         self.state = self.states(row)
+        self._step_buttons()
         stain = self.outlines.heads["Marker"].text() or "Marker"
         for name, b in self.buttons.items():
             s = self.state.get(name)
             b.setVisible(s is not None)
-            label = workflow.SUB_LABELS[name] if name != "marker" else f"D {stain}"
+            label = self.labels.get(name, name)
+            if name == "marker":
+                label = f"{label.split(' ', 1)[0]} {stain}"
+            if name in self.extra:
+                step = self.extra[name]
+                b.setToolTip(f"A step the module {step.module} adds: {step.description}")
             b.setText(label + (" ✓" if s == "done" else ""))
             b.setEnabled(s in ("todo", "done"))
-            b.setToolTip({"locked": "Locked: accept the nuclei first.", "todo": "To check and accept.",
-                          "done": "Accepted."}.get(s or "", "Only for an image with a marker channel."))  # fmt: skip
+            if name not in self.extra:
+                tips = {
+                    "locked": "Locked: accept the nuclei first.",
+                    "todo": "To check and accept.",
+                    "done": "Accepted.",
+                }
+                b.setToolTip(tips.get(s or "", "Only for an image with a marker channel."))
+        self._show_module_masks()
         if self.state.get(self.sub) in (None, "locked"):
             self.sub = "nuclei"
         self.show_sub(self.sub)
@@ -243,6 +293,8 @@ class MasksStep(QWidget):
             name = "nuclei"
         self.sub = name
         self.buttons[name].setChecked(True)
+        if name in self.extra:
+            return self._show_module_step(name)
         own = self.win.settings.current is self.win.guided if hasattr(self.win, "settings") else True
         self.win.guided.show_only(self.GROUPS[name])
         # (a module's method has settings of its own for the nuclei only)
@@ -279,12 +331,72 @@ class MasksStep(QWidget):
         if hasattr(self.win, "tabs"):
             self.win._apply_tab()
 
+    # ---- a step a module adds: its mask is made by the module, shown, and accepted like the others -----
+    def _layer_name(self, name: str) -> str:
+        return f"step: {self.extra[name].title}"
+
+    def _show_module_masks(self) -> None:
+        """One layer per module step whose mask is made (white outlines); layers of steps that are gone go."""
+        from recap import steps
+        from recap.gui.window import over_the_image
+
+        ws, sha, viewer = C.STATE.workspace, C.STATE.sha, self.win.viewer
+        want = {}
+        for name in self.extra if ws is not None and sha is not None else ():
+            mask = steps.load_mask(ws, sha, name)
+            if mask is not None:
+                want[self._layer_name(name)] = mask
+        for layer in [ly for ly in viewer.layers if ly.name.startswith("step: ") and ly.name not in want]:
+            viewer.layers.remove(layer)
+        for title, mask in want.items():
+            if title in viewer.layers:
+                viewer.layers[title].data = mask
+            else:
+                layer = viewer.add_labels(mask, name=title, opacity=0.9)
+                layer.contour = 2
+                layer.mode = "pan_zoom"
+                over_the_image(layer)
+
+    def _show_module_step(self, name: str) -> None:
+        step, o = self.extra[name], self.outlines
+        self.win.guided.show_only(())
+        self.settings_step.setVisible(False)
+        self.find_btn.setVisible(True)
+        self.find_btn.setText(f"Make {step.title} (module {step.module})")
+        for holder in o.rows.values():
+            holder.setVisible(False)
+        o.approve_btn.setText(f"Accept {step.title}")
+        o.approve_btn.setToolTip(
+            f"The {step.title} mask is right: keep it; when every mask is accepted, the results open"
+        )
+        self.hint.setText(
+            f"{self.labels.get(name, step.title)}. A step the module {step.module} adds: "
+            f"{step.description or step.title}. "
+            "Make it, look at it (white outlines), then accept. An assistant can correct it (Ask the assistant)."
+        )
+        self._show_module_masks()
+        if hasattr(self.win, "tabs"):
+            self.win._apply_tab()
+
+    def _make_module_step(self) -> None:
+        from recap import steps
+
+        o, ws, sha = self.outlines, C.STATE.workspace, C.STATE.sha
+        try:
+            mask = steps.make(ws, sha, self.sub, o.edit.labels, {"vrc": o.edit.vrc, "marker": o.edit.marker})
+        except (RecapError, ValueError, OSError) as e:
+            return self.win.say(f"Not made: {e}")
+        self._show_module_masks()
+        self.win.say(f"{self.extra[self.sub].title}: made ({int((mask > 0).sum())} pixels).")
+
     # ---- making a later mask again from the nuclei ---------------------------------------------------
     def find(self) -> None:
         """Make the sub-step's mask again from the nuclei as they are, with the settings shown."""
         o, ws, sha = self.outlines, C.STATE.workspace, C.STATE.sha
         if o.edit is None or ws is None or sha is None:
             return self.win.say("Run the image first.")
+        if self.sub in self.extra:
+            return self._make_module_step()
         from recap.measure import find_marker_mask, find_vrcs
         from recap.segment import combine
 
@@ -325,13 +437,19 @@ class MasksStep(QWidget):
             return
         sub = self.sub
         was = self.states(win.open_row())
+        if sub in self.extra:
+            from recap import steps
+
+            if steps.load_mask(ws, sha, sub) is None:
+                return win.say(f"Make the {self.extra[sub].title} mask first (the button above).")
         redo = sub == "nuclei" and o.nuclei_changed()  # the masks made from them are to check again
         try:
             if redo and workflow.approved(win.open_row() or {}):
                 ws.withdraw_approval(sha)
             if o.unsaved() and not o.save(approve=False):
                 return
-            now = ws.accept_substep(sha, sub, name, reopen=workflow.LATER if redo else ())
+            later = tuple(k for k in was if k != "nuclei")  # (recap's and the modules' masks made from the nuclei)
+            now = ws.accept_substep(sha, sub, name, reopen=later if redo else ())
         except RecapError as e:
             return win.say(str(e))
         o.nuclei_accepted()
@@ -345,9 +463,9 @@ class MasksStep(QWidget):
             return
         C.STATE.changed()
         self.refresh()
-        nxt = next((k for k in workflow.SUBSTEPS if self.state.get(k) == "todo"), None)
+        nxt = next((k for k in self.state if self.state.get(k) == "todo"), None)
         again = " The masks made from them are to check again." if redo else ""
-        win.say(f"{workflow.SUB_LABELS[sub].split(' ', 1)[1]} accepted.{again}")
+        win.say(f"{self.labels.get(sub, sub).split(' ', 1)[-1]} accepted.{again}")
         if nxt:
             self.show_sub(nxt)
 

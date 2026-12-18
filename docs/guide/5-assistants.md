@@ -153,6 +153,10 @@ through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B
 | or **you send it back** | **Send back...** and a note on what to fix. The agent works on the same step again | the note comes back from `wait_for_review` |
 | or **you stop it** | **Stop the agent** (while it works) or **Take over** (while it waits). The image is yours, with its masks so far as a draft; every tool of the agent's refuses this image until you ask it to go on | `recap agent stop IMAGE` does the same |
 
+**Steps a module adds.** A module can add a step anywhere among A to D (for example *Nucleoli* after
+the nuclei). The assistant can write such a module itself; once its tests pass, the step has its own
+button on the Masks tab and its place in the loop. [Modules](../modules.md) describes the interface.
+
 **What it did** lists every step the agent took on the image. `recap agent status` lists every
 image in work.
 

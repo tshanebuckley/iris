@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.22.0 — 2026-12-18
+- **Steps are components.** Every step of an image's masks has the same interface (`recap.steps`):
+  a name, a title, its place in the order, the steps it needs, a function that makes its mask, and
+  the mask it leaves. A module adds a step anywhere in the order with `@MODULE.step(title=...,
+  after="nuclei")` (or `before=`; `needs=`); `ctx.masks` gives it the other masks.
+- **In the app** a module's step has its own button among the Masks steps (the letters follow the
+  order), a **Make** button, its mask shown with white outlines, and **Accept**. An image's masks
+  are approved only when every step is accepted.
+- **For assistants** the mask loop walks the same list: a module step is made with `{"op": "make"}`
+  and corrected with `draw_mask`, `erase_mask`, `delete_piece`. An assistant can write the module
+  that adds the step (enabled when its tests pass) and then work on it.
+- Not yet: drawing on a module step's mask by hand in the app.
+
 ## 5.21.0 — 2026-12-18
 - **Ask the assistant** (Masks tab of an image): asks the chosen assistant to make this image's
   masks step by step. recap cannot type into another app's chat, so the request is copied and

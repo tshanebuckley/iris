@@ -955,3 +955,50 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     w.agent.tick()
     w.ask_assistant()
     assert "already" in w.msg.text() and agentwork.request(ws) is None
+
+
+def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
+    """A module's step (recap.steps) has its button among the Masks steps, at its place, with the
+    letters following the order. Its page makes the mask with the module's function, shows it, and
+    Accept takes it; the image's masks are approved only when it is accepted too."""
+    from types import SimpleNamespace
+
+    from recap import steps
+    from recap.ai import tools
+    from recap.gui import common
+    from test_agent import STEP_MODULE, STEP_TEST
+
+    w = win
+    ws = common.STATE.workspace
+    c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+    tools.create_module_draft(c, "bright-cores", "Bright cores", "A mask of the bright DAPI cores")
+    tools.write_draft_file(c, "bright-cores", "module.py", STEP_MODULE)
+    tools.write_draft_file(c, "bright-cores", "tests/test_module.py", STEP_TEST)
+    assert "enabled" in tools.test_draft(c, "bright-cores")
+    sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
+    w.images.open_image(sha)
+    w.show_tab("masks")
+    m, name = w.masks_step, "bright-cores-cores"
+    order = [n for n in m.state]
+    assert order == ["nuclei", "icp8", name, "vrc"] and m.state[name] == "locked"
+    shown = [m.bar.itemAt(k).widget().text() for k in range(4)]
+    assert shown == ["A Nuclei", "B ICP8+", "C Bright cores", "D VRC"] and not m.buttons[name].isEnabled()
+    m.accept()  # the nuclei
+    assert m.state[name] == "todo" and m.buttons[name].isEnabled() and "bright-cores" in m.buttons[name].toolTip()
+    m.show_sub(name)
+    assert m.sub == name and m.find_btn.text() == "Make Bright cores (module bright-cores)"
+    assert w.outlines.approve_btn.text() == "Accept Bright cores" and "module bright-cores adds" in m.hint.text()
+    assert all(holder.isHidden() for holder in w.outlines.rows.values()) and m.settings_step.isHidden()
+    m.accept()
+    assert "Make the Bright cores mask first" in w.msg.text() and name not in ws.substeps(sha)
+    m.find()
+    layer = w.viewer.layers["step: Bright cores"]
+    assert np.asarray(layer.data).any() and "made" in w.msg.text() and steps.load_mask(ws, sha, name) is not None
+    m.accept()
+    assert name in ws.substeps(sha) and m.buttons[name].text() == "C Bright cores ✓"
+    # the others accepted: only then are the image's masks approved
+    for sub in ("icp8", "vrc"):
+        assert ws.review(sha)["state"] != "approved"
+        m.show_sub(sub)
+        m.accept()
+    assert ws.review(sha)["state"] == "approved" and w.current_tab() == "results"

@@ -348,9 +348,11 @@ def _agent(ctx: RunContext[Deps], ws, sha: str) -> str:
 def start_mask_work(
     ctx: RunContext[Deps], image: str, agent: str = "AI agent", step: str | None = None, resume_after_stop: bool = False
 ) -> dict:
-    """Start (or go on with) making one image's masks, step by step: A nuclei, B icp8 (which nuclei
-    are ICP8+), C vrc, D marker (only with a marker channel). From now the image is locked in recap's
-    app: the person watches what you do there and can stop you at any time. agent: your name as the
+    """Start (or go on with) making one image's masks, step by step: nuclei, icp8 (which nuclei are
+    ICP8+), vrc, marker (only with a marker channel), and any step a module of the workspace adds, at
+    the place it says (the answer lists this image's steps in order, with their labels). From now the
+    image is locked in recap's app: the person watches what you do there and can stop you at any
+    time. agent: your name as the
     person knows you ("Claude", "Copilot"). You start at the first step no person has accepted
     (step: another one, e.g. "vrc" when asked to redo only that).
 
@@ -364,7 +366,8 @@ def start_mask_work(
     sha = _sha(ws, image)
     d = agentwork.begin(ws, sha, str(agent)[:40] or "AI agent", step, resume_after_stop)
     out = {"image": d["image"], "status": d["status"], "step": d["step"], "steps": agentwork.available_steps(ws, sha),
-           "operations_of_this_step": list(agentwork.STEP_OPS[d["step"]])}  # fmt: skip
+           "operations_of_this_step": list(agentwork.ops_for(ws, sha, d["step"])),
+           "step_labels": d.get("labels")}  # fmt: skip
     try:
         out.update(agentwork.summary(ws, sha, rows=False))
     except RecapError:
@@ -433,6 +436,9 @@ def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any
              {"op": "wand_vrc", "at": [x, y]}
     marker:  "find_marker", "draw_marker" / "erase_marker" with a shape, "delete_marker", "move_marker",
              "wand_marker" (with "at")
+    a step a module added (its name is "<module>-<step>"):
+             {"op": "make"} (the module's function makes the mask), "draw_mask" / "erase_mask" with a
+             shape, {"op": "delete_piece", "at": [x, y]}
 
     The result is saved as your draft and shown in recap's app at once. Look at the result
     (show_image with a region, list_nuclei) before you submit the step."""

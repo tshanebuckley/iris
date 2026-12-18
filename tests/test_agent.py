@@ -178,3 +178,101 @@ def test_the_agent_loop_through_mcp_and_the_command_line(synth_dir):
     assert (
         tools._command_kind(["agent", "status"]) == "look" and tools._command_kind(["agent", "stop", "x"]) == "change"
     )
+
+
+STEP_MODULE = """import numpy as np
+
+from recap.modules.api import Module
+
+MODULE = Module()
+
+
+@MODULE.step(title="Bright cores", after="icp8")
+def cores(ctx):
+    \"\"\"The brightest DAPI inside each nucleus.\"\"\"
+    dapi = ctx.channel("dapi")
+    inside = ctx.labels > 0
+    return inside & (dapi > np.percentile(dapi[inside], 60))
+"""
+STEP_TEST = """from recap.modules.testing import load_module_under_test, synthetic_context
+
+
+def test_cores():
+    module = load_module_under_test()
+    mask = module.steps["cores"].run(synthetic_context())
+    assert mask.any() and module.step_places["cores"]["after"] == "icp8"
+"""
+
+
+def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
+    """Steps are components (recap.steps): an assistant writes a module that declares a step and where
+    it goes; once its tests pass it is one of the image's steps, at that place, for the agent's loop
+    and the app alike: made by the module's function, corrected, submitted, accepted by a person."""
+    from recap import steps
+
+    c, sha = ctx(ws), _sha(ws)
+    assert [s.name for s in steps.for_image(ws, sha)] == ["nuclei", "icp8", "vrc"]
+    assert steps.labels(steps.for_image(ws, sha)) == {"nuclei": "A Nuclei", "icp8": "B ICP8+", "vrc": "C VRC"}
+    made = tools.create_module_draft(c, "bright-cores", "Bright cores", "A mask of the bright DAPI cores")
+    assert made["enable_when_ready"] is True
+    tools.write_draft_file(c, "bright-cores", "module.py", STEP_MODULE)
+    tools.write_draft_file(c, "bright-cores", "tests/test_module.py", STEP_TEST)
+    result = tools.test_draft(c, "bright-cores")
+    assert result["passed"] and "is now one of the workspace's modules" in result["enabled"], result
+    order = steps.for_image(ws, sha)
+    assert [s.name for s in order] == ["nuclei", "icp8", "bright-cores-cores", "vrc"]
+    new = order[2]
+    assert (new.title, new.module, new.after, new.needs) == ("Bright cores", "bright-cores", "icp8", ("nuclei",))
+    assert steps.labels(order)["bright-cores-cores"] == "C Bright cores" and steps.labels(order)["vrc"] == "D VRC"
+    # where steps go: before / after any step, recap's or another module's; neither: last
+    s = steps.Step
+    added = [s("m-a", "A", "m", after="nuclei"), s("m-b", "B", "m", before="nuclei"), s("m-c", "C", "m")]
+    added += [s("m-d", "D", "m", after="m-a"), s("m-e", "E", "m", after="nuclei")]
+    mixed = steps.ordered([*steps.BUILT_IN, *added])
+    assert [x.name for x in mixed] == ["m-b", "nuclei", "m-a", "m-d", "m-e", "icp8", "vrc", "marker", "m-c"]
+    # the loop: the new step comes up where it stands, with its own operations
+    start = tools.start_mask_work(c, "img1.tif", "Claude")
+    assert start["steps"] == ["nuclei", "icp8", "bright-cores-cores", "vrc"]
+    assert start["step_labels"]["bright-cores-cores"] == "C Bright cores"
+    tools.segment_nuclei(c, "img1.tif")
+    for step in ("nuclei", "icp8"):
+        tools.submit_step(c, "img1.tif")
+        ws.accept_substep(sha, step, "ana")
+        agentwork.answer(ws, sha, True, "", "ana")
+    assert tools.wait_for_review(c, "img1.tif", 0)["next_step"] == "bright-cores-cores"
+    assert tools.mask_work_status(c, "img1.tif")["step"] == "bright-cores-cores"
+    res = tools.edit_masks(c, "img1.tif", [{"op": "draw_mask", "circle": [20, 20, 5]}, {"op": "find_vrcs"}])
+    assert "not made yet" in res["results"][0]["error"] and "another step" in res["results"][1]["error"]
+    res = tools.edit_masks(c, "img1.tif", [{"op": "make"}, {"op": "draw_mask", "circle": [20, 20, 5]}])
+    assert [r["ok"] for r in res["results"]] == [True, True] and "made by the module" in res["results"][0]["result"]
+    info = res["module_steps"]["bright-cores-cores"]
+    assert info["made"] and info["pixels"] > 100 and info["module"] == "bright-cores"
+    mask = steps.load_mask(ws, sha, "bright-cores-cores")
+    assert mask[20, 20] > 0 and mask.shape == (200, 300)
+    res = tools.edit_masks(
+        c, "img1.tif", [{"op": "delete_piece", "at": [20, 20]}, {"op": "erase_mask", "circle": [5, 5, 2]}]
+    )
+    assert (
+        res["results"][0]["ok"]
+        and not res["results"][1]["ok"]
+        and steps.load_mask(ws, sha, "bright-cores-cores")[20, 20] == 0
+    )
+    assert tools.show_image(c, "img1.tif").data.startswith(b"\x89PNG")
+    tools.submit_step(c, "img1.tif", "Cores made by the module.")
+    assert "C Bright cores" in agentwork.headline(agentwork.state(ws, sha))
+    ws.accept_substep(sha, "bright-cores-cores", "ana")  # (a step's name the workspace knows)
+    agentwork.answer(ws, sha, True, "", "ana")
+    assert tools.wait_for_review(c, "img1.tif", 0)["next_step"] == "vrc"
+    with pytest.raises(RecapError, match="no sub-step"):
+        ws.accept_substep(sha, "nothing", "ana")
+    # a step that breaks says so (it is a module's code), and one that returns the wrong shape too
+    import numpy as np
+
+    bad = steps.Step("m-bad", "Bad", "m", make=lambda ctx: np.zeros((3, 3)))
+    monkey = steps.for_image
+    try:
+        steps.for_image = lambda w, s: [*monkey(w, s), bad]
+        with pytest.raises(RecapError, match="the size of the image"):
+            steps.make(ws, sha, "m-bad")
+    finally:
+        steps.for_image = monkey
