@@ -58,7 +58,10 @@ BUTTONS = {
     "Train new version": "Train a new version of the model on the corrected masks; the model in use stays until "
     "you choose the new one",  # fmt: skip
     # AI setup
-    "What it may see...": "The data policy: numbers only (default), previews, or anything",
+    "Stop the agent": "The AI agent stops working on this image; it is yours again, with its masks as a draft",
+    "Take over": "Stop the AI agent and go on with the image yourself",
+    "Send back...": "Tell the AI agent what to fix in the step it submitted",
+    "What it did": "Every step the AI agent took on this image",
     # channels dialog
     "Every image": "Save these channels in recap.yaml, for every image of the workspace",
     "These images only": "Save these channels for the selected images only (say why below)",

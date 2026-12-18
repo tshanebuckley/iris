@@ -1,0 +1,55 @@
+---
+name: make-masks
+description: "Make or correct one image's masks in recap step by step (nuclei, ICP8+ calls, VRCs, marker mask), with the person accepting each step in recap's app. Use when the person asks you to segment an image, fix its nuclei, set which nuclei are infected, or 'work through' an image or a batch."
+---
+
+# Masks: you propose, the person accepts
+
+An image's masks are made in four steps, in this order. Each one is accepted by a person in
+recap's app before the next opens. You never accept: there is no tool for it.
+
+| Step | What it is | Made from settings | Corrected by hand (edit_masks) |
+|---|---|---|---|
+| `nuclei` | One outline per nucleus | `segment_nuclei` (diameter, model, filters, ...) | draw, erase, delete, split, merge, move, wand |
+| `icp8` | Which nuclei are ICP8+ (infected) | `set_icp8_threshold` (mean normalised ICP8 of a nucleus) | set_call, clear_calls |
+| `vrc` | Replication compartments inside nuclei | `find_vrcs` (an operation) | draw_vrc, erase_vrc, delete_vrc, move_vrc, wand_vrc |
+| `marker` | The marker stain's mask (only with a marker channel) | `find_marker` (an operation) | draw_marker, erase_marker, delete_marker, move_marker, wand_marker |
+
+## The loop
+
+1. `start_mask_work(image, agent="<your name>")`. The image is now locked in the app: the person
+   sees what you do as you do it and can stop you. The answer says which step you are on.
+2. **Look first.** `show_image(image)` (the stains with the outlines and each nucleus's id) and
+   `list_nuclei(image)` (id, centre, area, mean ICP8, call). Zoom with
+   `region=[x0, y0, x1, y1]` where things are crowded; `channels=["dapi"]` shows one stain.
+3. **Settings before hand edits.** What a setting fixes is fixed for every nucleus and carries to
+   the next image of the batch. `get_settings(image)` lists them. For nuclei: `segment_nuclei(image,
+   {"segmentation.diameter": 45})`, look again, repeat a few times at most.
+4. **Then the few that are left**, with `edit_masks(image, [operations])`. Give several operations
+   in one call. Coordinates are image pixels, `[x, y]`, x across, y down. Ids change after an
+   edit: call `list_nuclei` again before you use ids.
+5. **Look at the result** (`show_image`, with a region around what you changed). Show the person
+   the picture in the chat when it explains what you did.
+6. `submit_step(image, "what you did; what you are unsure of")`, then `wait_for_review(image)`.
+   - `waiting`: tell the person the step waits for them in recap, and call it again.
+   - `accepted`: go on with `next_step` (none left: the image is done).
+   - `sent back`: the note says what to fix. Fix that, submit again.
+   - `stopped`: leave the image alone. Do not start it again unless the person asks you to.
+
+## Judgment
+
+- A nucleus is a whole DAPI object. Split two nuclei that were joined (a waist, two cores); merge
+  pieces of one; delete debris, fragments and what lies mostly outside the image.
+- Do not draw what you cannot see. If a region is ambiguous, leave it and say so in the note:
+  the person decides.
+- ICP8+: choose the threshold from the `icp8_mean` values (uninfected nuclei sit near the
+  background; infected ones clearly above). Use `set_call` only for the few nuclei the threshold
+  gets wrong, and say which. A nucleus with a VRC is ICP8+ whatever else.
+- VRCs are bright ICP8 compartments inside a nucleus, not single puncta.
+- Report counts that tools returned. Never state a count you did not get from a tool.
+
+## Several images
+
+One image at a time: finish (or be stopped on) one before starting the next, unless the person
+asks otherwise. While a step waits for review you may start the next image's nuclei: the person
+reviews in any order (`mask_work_status()` lists what is in work).

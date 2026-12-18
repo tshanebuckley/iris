@@ -29,25 +29,6 @@ def _who() -> str | None:
         return None
 
 
-@ai_app.command("policy")
-def ai_policy(
-    choice: Annotated[str | None, typer.Argument(help="numbers, previews or anything.")] = None,
-) -> None:
-    """What the AI may see: numbers only (default), small previews when you allow each, or anything."""
-    from recap.ai import config
-
-    s = config.load()
-    if choice is None:
-        for k, text in config.POLICY_TEXT.items():
-            typer.echo(f"{'*' if s.policy == k else ' '} {k:9} {text}")
-        return
-    if choice not in config.POLICY_TEXT:
-        _fail("choose numbers, previews or anything")
-    s.policy = choice
-    config.save(s)
-    typer.echo(f"Data policy: {config.POLICY_TEXT[choice]}.")
-
-
 @drafts_app.command("list")
 def drafts_list(workspace: Annotated[Path, typer.Option("--workspace", "-w")] = Path(".")) -> None:
     """The workspace's module drafts."""

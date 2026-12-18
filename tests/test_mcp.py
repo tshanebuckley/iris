@@ -52,7 +52,7 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
                                                    "images": [one], "params": {"channel": "icp8"}})
             )  # fmt: skip
             bad = await s.call_tool("image_summary", {"image": "nope.tif"})
-            preview = await s.call_tool("image_preview", {"image": one})
+            preview = await s.call_tool("show_image", {"image": one})
             skills = [r.uri for r in (await s.list_resources()).resources]
             return init, tools, overview, analyses, spots, bad, preview, skills
 
@@ -64,11 +64,11 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
         tools["run_images"].annotations.destructive_hint is True
         and tools["change_settings"].annotations.read_only_hint is False
     )
-    assert overview["images"] == 6 and overview["data_policy"] == "numbers" and "quantify" in overview["modules"]
+    assert overview["images"] == 6 and overview["agent_work"] == {} and "quantify" in overview["modules"]
     assert {a["analysis"] for a in analyses} >= {"spots", "colocalization", "object_colocalization", "localization"}
     assert loc[0]["numbers"]["cells"] == 4 and "nc_ratio" in loc[0]["table"]["columns"]
     assert bad.is_error and "no image" in _text(bad)
-    assert "numbers only" in _text(preview)  # (the data policy: no pixels)
+    assert preview.content[0].type == "image"  # (a picture of the image, for the AI app to look at)
     assert any(str(u).startswith("recap://skills/quantify-") for u in skills)
 
 
@@ -82,14 +82,10 @@ def test_read_only_leaves_out_tools_that_change_things(synth_dir):
     assert not names & {"write_notebook", "create_module_draft", "write_draft_file", "test_draft", "edit_module"}
 
 
-def test_previews_follow_the_data_policy_and_workspaces_can_be_opened(synth_dir, tmp_path):
-    from recap.ai import config
+def test_pictures_are_given_and_workspaces_can_be_opened(synth_dir, tmp_path):
     from recap.mcp_server import build_server
 
     root = _workspace(synth_dir)
-    s = config.load()
-    s.policy = "previews"
-    config.save(s)
     server = build_server(None)
 
     async def call(name, args):
@@ -101,14 +97,14 @@ def test_previews_follow_the_data_policy_and_workspaces_can_be_opened(synth_dir,
     async def go():
         no_ws = await call("workspace_overview", {})
         opened = await call("open_workspace", {"folder": str(root)})
-        pic = await call("image_preview", {"image": img(root, "img1.tif").name, "max_size": 128})
+        pic = await call("show_image", {"image": img(root, "img1.tif").name, "max_size": 128})
         not_ws = await call("open_workspace", {"folder": str(tmp_path / "nothing")})
         return no_ws, opened, pic, not_ws
 
     no_ws, opened, pic, not_ws = anyio.run(go)
     blob = json.dumps([c.model_dump() if hasattr(c, "model_dump") else str(c) for c in pic], default=str)
-    assert "open_workspace" in str(no_ws) and "previews" in str(opened)
-    assert "image/png" in blob  # (allowed: the client asked the person)
+    assert "open_workspace" in str(no_ws) and str(root) in str(opened)
+    assert "image/png" in blob
     assert "not a recap workspace" in str(not_ws)
 
 

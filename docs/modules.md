@@ -124,7 +124,7 @@ An analysis returns a dict of numbers, a DataFrame, or both (`numbers, table`). 
 them in the image's folder (`processed/batches/<batch>/<image>/`) as `modules/<module>/<source>/<analysis>.json` and `.csv`
 (`<source>`: `corrected`, or the counting method whose run it used; the JSON also records the
 source), shows them in the Modules window, and gives
-them to the assistant (with the *numbers only* policy, only numbers and short labels). Analyses must not change recap's results.
+them to the assistant. Analyses must not change recap's results.
 Options come from the window's JSON box, `--param KEY=VALUE` or the assistant, and are checked
 against the `params` model before the function runs. (`--param channel=2` arrives as the number
 2: a text field such as a channel takes it as `"2"` only with `model_config =

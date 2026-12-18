@@ -14,7 +14,7 @@ def test_every_control_of_the_main_window_has_a_tooltip(win):  # noqa: F811
 
 
 def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
-    from recap.gui import connect, dialogs
+    from recap.gui import dialogs
 
     w = win
     sha = _open(w, "img1.tif")
@@ -25,7 +25,6 @@ def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
         ("modules", w.show_modules),
         ("training", w.show_jobs),
         ("connect", w.show_connect),
-        ("policy", lambda: connect.PolicyDialog(None, w)),
         ("channels", lambda: dialogs.ChannelsDialog(common.STATE.workspace, [sha], w)),
         ("metadata", lambda: dialogs.MetadataDialog(common.STATE.workspace, [sha], w)),
         ("metadata table", lambda: dialogs.MetadataGrid(common.STATE.workspace, None, w)),

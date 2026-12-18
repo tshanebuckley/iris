@@ -1,0 +1,180 @@
+"""An AI agent makes an image's masks step by step and a person accepts each step (recap.agentwork):
+the engine, the MCP tools, the command line and the app's side (lock, review, send back, stop)."""
+
+import json
+
+import anyio
+import pytest
+
+from helpers import img, make_ws, run_cli
+from recap import agentwork
+from recap.ai import tools
+from recap.errors import RecapError
+from recap.workspace import Workspace
+
+
+@pytest.fixture
+def ws(synth_dir):
+    return Workspace(make_ws(synth_dir))
+
+
+def ctx(ws):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+
+
+def _sha(ws, name="img1.tif"):
+    return tools._sha(ws, name)
+
+
+def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
+    c, sha = ctx(ws), None
+    # nothing before it starts; starting locks the image and says where it stands
+    with pytest.raises(RecapError, match="start_mask_work first"):
+        tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 1}])
+    out = tools.start_mask_work(c, "img1.tif", "Claude")
+    sha = _sha(ws)
+    assert out["status"] == "working" and out["step"] == "nuclei" and out["steps"] == ["nuclei", "icp8", "vrc"]
+    assert "none yet" in out["masks"] and agentwork.locked(ws, sha) and "draw" in out["operations_of_this_step"]
+    assert tools.workspace_overview(c)["agent_work"] == {"img1.tif": "working"}
+    # step A from the settings: the image's own settings, a run, a draft from the run's masks
+    seg = tools.segment_nuclei(c, "img1.tif", {"filters.min_area": 40})
+    assert seg["counts"].startswith("4 nuclei") and ws.resolve(sha).cfg.filters.min_area == 40
+    with pytest.raises(RecapError, match="no setting"):
+        tools.segment_nuclei(c, "img1.tif", {"filters.nothing": 1})
+    listed = tools.list_nuclei(c, "img1.tif")
+    row = listed["nuclei"][0]
+    assert set(row) >= {"id", "x", "y", "area", "icp8_mean", "icp8_positive", "has_vrc"} and len(listed["nuclei"]) == 4
+    assert listed["size"] == {"width": 300, "height": 200} and listed["accepted_steps"] == []
+    # by hand: operations in order, each reported; one that fails changes nothing; other steps' are refused
+    res = tools.edit_masks(
+        c,
+        "img1.tif",
+        [
+            {"op": "draw", "circle": [30, 30, 9]},
+            {"op": "delete", "nucleus": row["id"]},
+            {"op": "set_call", "nucleus": 2, "icp8_positive": True},
+            {"op": "draw", "circle": [1, 2, 0]},
+            {"op": "paint"},
+        ],
+    )
+    assert (res["done"], res["failed"]) == (2, 3) and res["counts"].startswith("4 nuclei")
+    assert [r["ok"] for r in res["results"]] == [True, True, False, False, False]
+    assert "another step" in res["results"][2]["error"] and "radius" in res["results"][3]["error"]
+    masks = ws.image(sha)["masks"]
+    assert len(masks) == 1 and masks[0]["edited_by"] == "Claude (AI)" and not masks[0].get("approved_at")
+    ids = [n["id"] for n in tools.list_nuclei(c, "img1.tif")["nuclei"]]
+    two = [n for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if 120 < n["y"] < 180]  # the touching pair
+    res = tools.edit_masks(c, "img1.tif", [{"op": "merge", "nuclei": [n["id"] for n in two]}])
+    assert res["results"][0]["ok"] and res["counts"].startswith("3 nuclei") and len(ids) == 4
+    cut = [[(two[0]["x"] + two[1]["x"]) / 2, 110], [(two[0]["x"] + two[1]["x"]) / 2, 195]]
+    res = tools.edit_masks(
+        c, "img1.tif", [{"op": "split", "line": cut}, {"op": "move", "nucleus": 2, "dx": 2, "dy": 0}]
+    )
+    assert [r["ok"] for r in res["results"]] == [True, True] and res["counts"].startswith("4 nuclei")
+    assert len(ws.image(sha)["masks"]) == 1  # (its own draft is written over: no file per edit)
+    assert ws.review(sha)["state"] == "not reviewed"  # (a draft: nothing counts from it)
+    # submitted: with the person; the agent changes nothing meanwhile and cannot accept
+    assert tools.submit_step(c, "img1.tif", "One fragment removed.")["status"] == "review"
+    assert not agentwork.locked(ws, sha) and "waits for you" in agentwork.headline(agentwork.state(ws, sha))
+    with pytest.raises(RecapError, match="with the person for review"):
+        tools.edit_masks(c, "img1.tif", [{"op": "draw", "circle": [90, 30, 8]}])
+    with pytest.raises(RecapError, match="with the person for review"):
+        tools.run_images(c, ["img1.tif"])
+    assert tools.wait_for_review(c, "img1.tif", 0.1)["status"] == "waiting"
+    assert not any("accept" in name or "approve" in name for name in dir(tools) if not name.startswith("_"))
+    # sent back with a note: the same step again
+    agentwork.answer(ws, sha, False, "The one at 30,30 is debris.", "ana")
+    back = tools.wait_for_review(c, "img1.tif", 0)
+    assert back["status"] == "sent back" and "debris" in back["note"] and agentwork.locked(ws, sha)
+    assert tools.edit_masks(c, "img1.tif", [{"op": "delete", "at": [30, 30]}])["done"] == 1
+    tools.submit_step(c, "img1.tif", "Removed.")
+    # accepted by the person (as the app does: the sub-step, then the answer): the next step is the agent's
+    ws.accept_substep(sha, "nuclei", "ana")
+    agentwork.answer(ws, sha, True, "", "ana")
+    assert tools.wait_for_review(c, "img1.tif", 0) == {"status": "accepted", "next_step": "icp8", "note": ""}
+    with pytest.raises(RecapError, match="nuclei are accepted"):
+        tools.segment_nuclei(c, "img1.tif", None)
+    assert tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 2}])["results"][0]["ok"] is False
+    # step B: the threshold, then single calls
+    assert "1 ICP8+" in tools.set_icp8_threshold(c, "img1.tif", 0.9)["counts"]  # (the one with a VRC, whatever else)
+    assert [n["has_vrc"] for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if n["icp8_positive"]] == [True]
+    dim = next(n["id"] for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if not n["icp8_positive"])
+    res = tools.edit_masks(c, "img1.tif", [{"op": "set_call", "nucleus": dim, "icp8_positive": True}])
+    assert res["results"][0]["ok"], res
+    by_hand = [n for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if n.get("set_by_hand")]
+    assert [n["id"] for n in by_hand] == [dim] and by_hand[0]["icp8_positive"] and "2 ICP8+" in res["counts"]
+    assert tools.set_icp8_threshold(c, "img1.tif", 0.12)["icp8_threshold"] == 0.12
+    # stopped by the person: every tool refuses the image; starting again needs their word
+    assert agentwork.stop(ws, sha, "ana")["status"] == "stopped"
+    for call in (
+        lambda: tools.edit_masks(c, "img1.tif", [{"op": "clear_calls"}]),
+        lambda: tools.submit_step(c, "img1.tif"),
+        lambda: tools.start_mask_work(c, "img1.tif"),
+    ):
+        with pytest.raises(RecapError, match="stopped"):
+            call()
+    assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "stopped"
+    status = tools.mask_work_status(c, "img1.tif")
+    assert status["status"] == "stopped" and "ana stopped the agent." in status["log"]
+    again = tools.start_mask_work(c, "img1.tif", "Claude", resume_after_stop=True)
+    assert again["step"] == "icp8" and again["accepted_steps"] == ["nuclei"]
+    # the last step accepted: done, and the record no longer locks anything
+    for step in ("icp8", "vrc"):
+        if step == "vrc":
+            assert tools.edit_masks(c, "img1.tif", [{"op": "find_vrcs"}])["results"][0]["ok"]
+        tools.submit_step(c, "img1.tif")
+        ws.accept_substep(sha, step, "ana")
+        agentwork.answer(ws, sha, True, "", "ana")
+    done = tools.wait_for_review(c, "img1.tif", 0)
+    assert done["status"] == "accepted" and done["next_step"] is None and agentwork.all_states(ws) == {}
+
+
+def test_the_agent_loop_through_mcp_and_the_command_line(synth_dir):
+    """The same loop as an AI app sees it: tools with their kinds (drafts are not destructive), a
+    picture as image content, errors as tool errors; `recap agent` for the person."""
+    from recap.mcp_server import CHANGING, build_server
+
+    root = make_ws(synth_dir)
+    server = build_server(root)
+    one = img(root, "img1.tif").name
+
+    async def call(name, args):
+        try:
+            return await server.call_tool(name, args)
+        except Exception as e:  # (in-process, a tool's error is raised; a client gets it as the result)
+            return e
+
+    async def go():
+        listed = {t.name: t for t in await server.list_tools()}
+        start = await call("start_mask_work", {"image": one, "agent": "Copilot"})
+        seg = await call("segment_nuclei", {"image": one})
+        pic = await call("show_image", {"image": one, "region": [0, 0, 150, 100]})
+        bad = await call("edit_masks", {"image": one, "operations": []})
+        sub = await call("submit_step", {"image": one, "message": "As segmented."})
+        wait = await call("wait_for_review", {"image": one, "wait_seconds": 0})
+        return listed, start, seg, pic, bad, sub, wait
+
+    listed, start, seg, pic, bad, sub, wait = anyio.run(go)
+    new = {"show_image", "list_nuclei", "mask_work_status", "wait_for_review", "start_mask_work", "segment_nuclei",
+           "edit_masks", "set_icp8_threshold", "submit_step"}  # fmt: skip
+    assert new <= set(listed) and "image_preview" not in listed
+    assert listed["show_image"].annotations.read_only_hint and listed["wait_for_review"].annotations.read_only_hint
+    assert listed["edit_masks"].annotations.destructive_hint is False and "edit_masks" in CHANGING
+    assert "circle" in listed["edit_masks"].description and "accept" in listed["start_mask_work"].description
+    blob = lambda r: json.dumps([c.model_dump() for c in (r if isinstance(r, list) else r.content)], default=str)  # noqa: E731
+    assert "working" in blob(start) and "4 nuclei" in blob(seg) and "image/png" in blob(pic)
+    assert "operations is a list" in str(bad) and "review" in blob(sub) and "waiting" in blob(wait)
+    names = {t.name for t in anyio.run(build_server(root, read_only=True).list_tools)}
+    assert {"show_image", "list_nuclei", "wait_for_review"} <= names and not names & {"edit_masks", "submit_step"}
+    # the person's command line: where it stands, and stopping it
+    res = run_cli("agent", "status", root)
+    assert res.exit_code == 0 and "img1.tif: Copilot finished A Nuclei and waits for you" in res.output
+    res = run_cli("agent", "stop", img(root, "img1.tif"))
+    assert res.exit_code == 0 and "Stopped" in res.output
+    assert "No AI agent is working" in run_cli("agent", "status", root).output
+    assert "No AI agent is working on img2.tif" in run_cli("agent", "stop", img(root, "img2.tif")).output
+    assert (
+        tools._command_kind(["agent", "status"]) == "look" and tools._command_kind(["agent", "stop", "x"]) == "change"
+    )

@@ -1,4 +1,4 @@
-# recap 5.19.0
+# recap 5.20.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -62,7 +62,8 @@ recap ignore [PATH...] / unignore PATH...  # leave images or folders out (.recap
 recap delete IMG...              # take images out for good (moved to recap-data/deleted/, recoverable)
 recap threshold IMG -c N         # Otsu threshold + watershed on a channel or a merge (-c N -c M --weight-channel M)
 recap modules list|add|run|lock|sync|new|test|release|export|import|publish   # modules (docs/modules.md)
-recap ai policy|assistant|drafts   # AI apps: what they may see, which one the Assistant button opens, the modules they drafted
+recap ai assistant|drafts          # AI apps: which one the Assistant button opens, the modules they drafted
+recap agent status|stop            # an AI agent's work on images' masks: where it stands, stopping it
 recap mcp --connect claude-desktop   # add recap to Claude Desktop (also: copilot, opencode, claude-code)
 recap run --method NAME|all --jobs N   # count with another (or every) method; N images at a time
 recap gui [FOLDER]               # desktop app: everything above, plus counting, outlines and settings
@@ -655,7 +656,8 @@ recap mcp --connect opencode                   # OpenCode: recap adds itself to 
 recap mcp --connect claude-code                # Claude Code: recap runs its `claude mcp add` for you
 recap mcp --connect claude-desktop --how extension   # the older way: an extension file (.mcpb) it installs
 recap ai assistant [NAME]                      # what the Assistant button opens: claude-desktop | copilot | opencode | claude-code
-recap ai policy numbers                        # what an AI may see: numbers (default) | previews | anything
+recap agent status                             # images an AI agent is working on, or waits for your review of
+recap agent stop IMAGE                         # stop the agent on an image (it is yours again, with its draft)
 recap ai drafts list|review|enable|auto|discard   # modules an AI drafted
 recap mcp WORKSPACE --config                   # prints every app's entry instead, to paste yourself
 ```
@@ -676,8 +678,11 @@ settings file (OpenCode), it keeps everything else in it and the file as it was 
 has no HTTP server and does not listen on the network, so nothing else can reach a workspace
 through it.
 
-What the AI may see follows your data policy (`recap ai policy`, or AI setup > What it may
-see...; numbers only by default: image previews only with `previews` or `anything`). The AI
+An AI app can be shown pictures of your images and masks (the tool `show_image`): what it reads
+goes to that app's AI provider. recap's own data policy (numbers / previews / anything) was removed
+in 5.20. An agent can make an image's masks step by step (nuclei, ICP8+, VRC, marker) as drafts;
+the image is locked in the app while it works, you can stop it, and only you accept each step, in
+the app (guide page 5). The AI
 app's own settings decide which of its tool calls need your approval; tools are marked read-only,
 writes-results or changes-the-workspace so that it can ask. A module an AI drafts
 (`modules/drafts/`) runs nowhere until you review and enable it (Modules > Drafts), unless you

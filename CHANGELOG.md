@@ -1,5 +1,25 @@
 # Changelog
 
+## 5.20.0 — 2026-12-18
+- **An agent makes an image's masks; a person accepts each step.** New tools for AI apps:
+  `start_mask_work` (the image is locked in the app), `list_nuclei`, `show_image`, `segment_nuclei`
+  (settings, then a run), `edit_masks` (draw, erase, delete, split, merge, move, wand; ICP8 calls;
+  VRC and marker tools), `set_icp8_threshold`, `submit_step`, `wait_for_review`, `mask_work_status`.
+  The agent works through A Nuclei, B ICP8+, C VRC, D marker. Its masks are a draft (saved as
+  "NAME (AI)"; its own draft is written over, not one file per edit). Accepting exists only in the
+  app: no tool and no command does it.
+- **In the app:** a bar above the steps shows what the agent is doing on the open image. While it
+  works the image is locked (no drawing, no Run, no Accept) and its masks appear as it changes
+  them. A submitted step unlocks the image for review: **Accept** (the step's own button; the
+  agent goes on), **Send back...** with a note, or **Take over**. **Stop the agent** at any time;
+  **What it did** lists its steps. New skill for assistants: `make-masks`.
+- **Pictures for the agent.** `show_image` returns the stains, the masks or both, whole or a region,
+  with each nucleus's id written on it (replaces `image_preview`, which the MCP server did not
+  offer). recap's data policy (numbers / previews / anything), its dialog and `recap ai policy` are
+  removed: an AI app is given what the tools return.
+- **Command line.** New: `recap agent status`, `recap agent stop IMAGE`. Removed: `recap ai policy`.
+  `recap_command` no longer lists commands that were removed in 5.17 (`ai model`, `ai gpu`, `count`).
+
 ## 5.19.0 — 2026-12-18
 - **Merge works where you draw it.** Merge now joins every nucleus its shape touches: a small loop
   or a brush stroke across the seam between two pieces is enough, as is a lasso around them. Before,

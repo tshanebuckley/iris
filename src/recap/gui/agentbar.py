@@ -1,0 +1,239 @@
+"""The agent's work on the open image, in the image window: a bar above the steps that says what an
+AI agent is doing (recap.agentwork), locks the image while it works, shows its masks as they change,
+and carries the person's side of the loop: Stop, Send back, the list of what it did. Accepting is the
+Masks step's own Accept button: only a person presses it."""
+
+from __future__ import annotations
+
+from qtpy.QtCore import QTimer
+from qtpy.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QLabel, QPushButton, QVBoxLayout
+
+from recap import agentwork
+from recap.errors import RecapError
+from recap.gui import common as C
+from recap.workflow import SUB_LABELS
+
+STYLE = {
+    "working": "QFrame#agent { background: #4a3a12; border: 1px solid #e8a33d; border-radius: 4px; }",
+    "review": "QFrame#agent { background: #14405a; border: 1px solid #5aa9e6; border-radius: 4px; }",
+    "stopped": "QFrame#agent { background: #3a3d44; border: 1px solid #7d828c; border-radius: 4px; }",
+}
+SYMBOL = {"working": "\U0001f512", "review": "\U0001f441", "stopped": "\u25a0"}
+
+
+class AgentBar(QFrame):
+    """Hidden unless an agent works (or worked) on the open image."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.setObjectName("agent")
+        self.d: dict | None = None  # the agent's state for the open image
+        self._stamp = 0.0
+        self._masks = None  # what the image's masks were when last shown (they are shown again when it changes)
+        self._told: set[tuple[str, str]] = set()  # (sha, step) of other images said to wait for review
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 6, 8, 6)
+        self.text = QLabel("")
+        self.text.setWordWrap(True)
+        lay.addWidget(self.text)
+        row = QHBoxLayout()
+        self.stop_btn = QPushButton("Stop the agent")
+        self.stop_btn.setToolTip(
+            "The agent stops working on this image at once; the image is yours again, with its masks so far as a draft"
+        )
+        self.stop_btn.clicked.connect(self.stop)
+        self.back_btn = QPushButton("Send back...")
+        self.back_btn.setToolTip("Tell the agent what to fix in this step; it works on it again (the image is locked)")
+        self.back_btn.clicked.connect(self.send_back)
+        self.log_btn = QPushButton("What it did")
+        self.log_btn.setToolTip("Every step the agent took on this image, in order")
+        self.log_btn.clicked.connect(self.show_log)
+        self.dismiss_btn = QPushButton("Close")
+        self.dismiss_btn.setToolTip("Put this note away (the masks stay as they are)")
+        self.dismiss_btn.clicked.connect(self.dismiss)
+        for b in (self.stop_btn, self.back_btn, self.log_btn, self.dismiss_btn):
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.hide()
+        self.timer = QTimer(self)
+        self.timer.setInterval(1000)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start()
+
+    # ---- what the image's state is ----------------------------------------------------------------
+    @property
+    def locked(self) -> bool:
+        """The agent is working on the open image: the person does not edit, run or accept it."""
+        return bool(self.d) and self.d["status"] == "working"
+
+    @property
+    def reviewing(self) -> str | None:
+        """The sub-step the agent submitted and waits for, or None."""
+        return self.d["step"] if self.d and self.d["status"] == "review" else None
+
+    def _mask_key(self, ws, sha: str):
+        try:
+            info = ws.image(sha)
+        except RecapError:
+            return None
+        last = info["masks"][-1] if info["masks"] else {}
+        run = info["results"][-1] if info["results"] else {}
+        return (len(info["masks"]), last.get("edited_at"), run.get("run_id"), ws.image_settings_file(sha).is_file()
+                and ws.image_settings_file(sha).stat().st_mtime)  # fmt: skip
+
+    def image_opened(self, sha: str | None = None) -> None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        self._stamp, self.d = -1.0, None
+        self._masks = self._mask_key(ws, sha) if ws is not None and sha else None
+        self.tick()
+
+    def tick(self) -> None:
+        """Once a second: has the agent's record of the open image changed, or its masks?"""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            if self.d is not None:
+                self.d = None
+                self.show_state()
+            return
+        self._others(ws, sha)
+        stamp = agentwork.stamp(ws, sha)
+        if stamp == self._stamp:
+            if self.locked:
+                self.text.setText(self._headline())  # ("last activity ... ago" moves on)
+            return
+        self._stamp = stamp
+        was, self.d = self.d, agentwork.state(ws, sha)
+        if self.d is not None and self.d["status"] == "done":
+            self.d = None
+        if self.locked and (was is None or was["status"] != "working"):
+            self._lock_begins()
+        key = self._mask_key(ws, sha)
+        if self.d is not None and key != self._masks:
+            self._masks = key
+            self.reload()
+        self.show_state()
+        now, before = (self.d or {}).get("status"), (was or {}).get("status")
+        if now == "review" and before != "review":
+            self.win.masks_step.show_sub(self.d["step"])
+            self.win.say(f"{self.d.get('agent') or 'The agent'} finished {SUB_LABELS[self.d['step']]}: your review.")
+        elif was is not None and self.d is None:
+            self.win.say("The agent's work on this image is done.")
+
+    def _others(self, ws, sha: str) -> None:
+        """Say once when another image's step waits for the person."""
+        for other, d in agentwork.all_states(ws).items():
+            key = (other, d.get("step"))
+            if other != sha and d["status"] == "review" and key not in self._told:
+                self._told.add(key)
+                self.win.say(f"{d['image']}: {d.get('agent') or 'the agent'} waits for your review.")
+
+    def _lock_begins(self) -> None:
+        """The agent took the image: what the person had not saved is kept as a draft it starts from."""
+        o = self.win.outlines
+        if o.unsaved():
+            try:
+                o.save(approve=False)
+            except RecapError as e:
+                self.win.say(str(e))
+        o.cancel()
+        o.select(None)
+
+    def reload(self) -> None:
+        """Show the image's masks as they are on disk now, keeping the view and the step shown."""
+        from recap.gui.window import camera
+
+        win, sha = self.win, C.STATE.sha
+        cam = camera(win.viewer)
+        centre, zoom, tab, sub = tuple(cam.center), cam.zoom, win.current_tab(), win.masks_step.sub
+        stamp, d, masks = self._stamp, self.d, self._masks
+        try:
+            win.images.open_image(sha)
+        except (RecapError, OSError, ValueError) as e:
+            return win.say(f"The agent's masks could not be shown: {e}")
+        self._stamp, self.d, self._masks = stamp, d, masks  # (image_opened started over: this is still that work)
+        cam.center, cam.zoom = centre, zoom
+        if tab == "masks" or self.d is not None:
+            win.show_tab("masks")
+            want = self.d["step"] if self.d is not None else sub
+            if win.masks_step.state.get(want, "locked") != "locked":
+                win.masks_step.show_sub(want)
+
+    def _headline(self) -> str:
+        return f"{SYMBOL.get(self.d['status'], '')} {agentwork.headline(self.d)}"
+
+    def show_state(self) -> None:
+        """The bar, and what of the window is locked while the agent works."""
+        d = self.d
+        self.setVisible(d is not None)
+        win = self.win
+        locked = self.locked
+        for key in ("channels", "masks"):
+            from recap.gui.window import TABS
+
+            page = win.tabs.widget(TABS.index(key))
+            if page is not None and page.isEnabled() == locked:
+                page.setEnabled(not locked)
+        win.drawing_tool_changed()
+        if d is None:
+            return
+        self.setStyleSheet(STYLE.get(d["status"], STYLE["stopped"]))
+        self.text.setText(self._headline())
+        self.stop_btn.setVisible(d["status"] in ("working", "review"))
+        self.stop_btn.setText("Stop the agent" if d["status"] == "working" else "Take over")
+        self.back_btn.setVisible(d["status"] == "review")
+        self.dismiss_btn.setVisible(d["status"] == "stopped")
+        last = (d.get("log") or [{}])[-1].get("text", "")
+        self.text.setToolTip(f"Last: {last}" if last else "")
+
+    # ---- the person's side --------------------------------------------------------------------------
+    def stop(self) -> None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return
+        agentwork.stop(ws, sha, _who())
+        self.tick()
+        self.win.say("The agent is stopped on this image: it is yours again, with its masks so far as a draft.")
+
+    def send_back(self, note: str | None = None) -> None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None or not self.reviewing:
+            return
+        if not isinstance(note, str):
+            note, ok = QInputDialog.getMultiLineText(
+                self, "recap: send back", f"What should the agent fix in {SUB_LABELS[self.reviewing]}?"
+            )
+            if not ok:
+                return
+        o = self.win.outlines
+        if o.unsaved():  # (what the person corrected meanwhile: the agent goes on from it)
+            o.save(approve=False)
+        agentwork.answer(ws, sha, False, note.strip(), _who())
+        self.tick()
+        self.win.say("Sent back: the agent works on it again.")
+
+    def accepted(self, sub: str) -> None:
+        """The person accepted a sub-step (MasksStep.accept): the answer to the agent, if it waits for it."""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is not None and sha is not None and self.reviewing == sub:
+            agentwork.answer(ws, sha, True, "", _who())
+            self.tick()
+
+    def show_log(self) -> None:
+        from recap.gui.dialogs import text_dialog
+
+        lines = [f"{e.get('at', '')}  {e.get('text', '')}" for e in (self.d or {}).get("log", [])]
+        text_dialog(self, "recap: what the agent did", "\n".join(lines) or "(nothing yet)")
+
+    def dismiss(self) -> None:
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is not None and sha is not None:
+            agentwork.clear(ws, sha)
+        self.tick()
+
+
+def _who() -> str | None:
+    from recap.usersettings import default_counter_name
+
+    return default_counter_name()

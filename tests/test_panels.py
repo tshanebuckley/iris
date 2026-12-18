@@ -142,7 +142,7 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     import zipfile
 
     from recap import mcp_server
-    from recap.ai import config, launch
+    from recap.ai import launch
     from recap.gui import connect
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -236,8 +236,5 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     a.open_now()
     ((argv, cwd),) = started
     assert argv[-1] == str(w.root) and "code" in argv[-2] and "Copilot Chat" in a.state.text()
-    # what any AI app may see: asked here
-    monkeypatch.setattr(messages, "run", lambda dialog: QtWidgets.QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(connect.PolicyDialog, "choice", lambda self: "previews")
-    a.edit_policy()
-    assert config.load().policy == "previews" and "small preview" in a.policy.text()
+    # what an assistant is given is said on the page (the data policy and its dialog are gone)
+    assert "pictures of your images" in a.sees.text() and not hasattr(connect, "PolicyDialog")

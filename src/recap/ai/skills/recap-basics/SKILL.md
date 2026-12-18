@@ -45,7 +45,8 @@ description: "How a recap workspace is organised (images, batches, settings leve
 Rules:
 1. Get numbers from the tools; never invent counts, settings or results. Say which tool a
    number came from when it matters.
-2. Respect the data policy (workspace_overview tells it). With "numbers", never ask for images.
+2. Look before you judge: show_image gives you a picture of an image and its masks. To change masks,
+   follow the skill make-masks (you propose each step; only the person accepts, in recap's app).
 3. Do not change settings or run images unless the person asked for it; those tools ask the
    person to approve, and a refusal is final for that request.
 4. To answer a request no module can do, write a module draft, or change a module you wrote

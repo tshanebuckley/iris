@@ -839,6 +839,7 @@ class Workspace:
         vrc_labels: np.ndarray | None = None,
         under: np.ndarray | None = None,
         marker: np.ndarray | None = None,
+        replace_draft: bool = False,
     ) -> Path:
         """Save a hand-edited mask as a new file (earlier versions are kept) and record it, with the
         person's ICP8 marks ({label: True for ICP8+, False for ICP8-}; unmarked nuclei: recap's call).
@@ -847,17 +848,34 @@ class Workspace:
         vrc_labels: the VRC mask that goes with it (each VRC under its nucleus's label), saved beside
         it; a nucleus is then VRC+ exactly when it has pixels there. None: recap finds the VRCs.
         under: the parts of nuclei hidden beneath others (recap.overlap), saved beside it when there
-        are any. marker: the marker mask (e.g. Vimentin) as corrected, saved beside it."""
+        are any. marker: the marker mask (e.g. Vimentin) as corrected, saved beside it.
+        replace_draft: when the image's latest mask is a draft by the same editor, write over it
+        instead of adding a version (an agent's many small edits: recap.agentwork)."""
         from recap.corrected import clean_marks
 
         name = Path(self.image(sha)["image"]["name"]).stem
         d = self.image_folder(sha)
         d.mkdir(parents=True, exist_ok=True)
         with self.session() as s:
-            k = 1 + len(s.exec(select(MaskRow).where(MaskRow.sha256 == sha)).all())
+            rows = s.exec(select(MaskRow).where(MaskRow.sha256 == sha)).all()
+            k = 1 + len(rows)
+            last = max(rows, key=lambda r: r.id or 0) if rows else None
         from recap.layout import unique_path as unique
 
-        path = unique(d / f"{name}_corrected_{k}.tif")
+        by_now = edited_by or default_counter_name()
+        over = None  # the draft that is written over
+        if replace_draft and not approve and last is not None and not last.approved_at and last.edited_by == by_now:
+            old = self.abs(last.path)
+            if old is not None and Path(old).is_file():
+                over = last.id
+        path = Path(self.abs(last.path)) if over is not None else unique(d / f"{name}_corrected_{k}.tif")
+        if over is not None:  # (what belonged to the version written over)
+            from recap import overlap as _overlap
+            from recap.corrected import frozen_file as _frozen
+            from recap.corrected import marker_file as _marker
+
+            for stale in (path.with_name(path.stem + "_vrc.tif"), _frozen(path), _marker(path), _overlap.sidecar(path)):
+                Path(stale).unlink(missing_ok=True)
         tifffile.imwrite(path, np.asarray(labels).astype(np.uint16))
         vrc_file = None
         if vrc_labels is not None:
@@ -879,10 +897,16 @@ class Workspace:
             by = edited_by or default_counter_name()
             marks = {str(k): v for k, v in clean_marks(vrc, labels).items()} or None
             when = now()
-            s.add(MaskRow(sha256=sha, path=self.rel(path), from_run=from_run, edited_by=by, edited_at=when,
-                          n_nuclei=n, note=note, vrc=marks, approved_by=by if approve else None,
-                          vrc_path=self.rel(vrc_file) if vrc_file is not None else None,
-                          approved_at=when if approve else None))  # fmt: skip
+            row = s.get(MaskRow, over) if over is not None else None
+            if row is not None:
+                row.edited_at, row.n_nuclei, row.vrc, row.counts = when, n, marks, None
+                row.vrc_path = self.rel(vrc_file) if vrc_file is not None else None
+                s.add(row)
+            else:
+                s.add(MaskRow(sha256=sha, path=self.rel(path), from_run=from_run, edited_by=by, edited_at=when,
+                              n_nuclei=n, note=note, vrc=marks, approved_by=by if approve else None,
+                              vrc_path=self.rel(vrc_file) if vrc_file is not None else None,
+                              approved_at=when if approve else None))  # fmt: skip
             s.commit()
         try:  # its numbers are made now, once, and kept beside it (corrected.frozen_file)
             from recap.corrected import freeze

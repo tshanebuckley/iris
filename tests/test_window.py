@@ -833,3 +833,76 @@ def test_lock_button_and_keys_that_zoom_and_nudge(win):
     e.marker[5:10, 5:10] = True
     assert e.move_piece("marker", 6, 6, 10, 0) and e.marker[15:20, 5:10].all() and not e.marker[5:10, 5:10].any()
     assert "move_vrc" in o.buttons and "move_marker" in o.buttons and o.MOVES["move_vrc"] == "vrc"
+
+
+def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(win):
+    """In the image window: while the agent works the image is locked (no edits, no accept, no run)
+    and its masks appear as it changes them; a submitted step is the person's to accept (the agent
+    goes on) or send back with a note; Stop gives the image back; what it did can be read."""
+    from types import SimpleNamespace
+
+    from recap import agentwork
+    from recap.ai import tools
+    from recap.errors import RecapError
+    from recap.gui import common
+
+    def ctx(ws):
+        return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+
+    w = win
+    ws = common.STATE.workspace
+    sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
+    w.images.open_image(sha)
+    w.show_tab("masks")
+    import numpy as np
+
+    c, o, bar = ctx(ws), w.outlines, w.agent
+    assert bar.isHidden() and not bar.locked and bar.reviewing is None
+    # what the person had not saved is kept as a draft when the agent takes the image
+    o.finish((100, 260), np.array([(90, 250), (90, 270), (110, 270), (110, 250)], float), True)
+    assert o.unsaved() and o.edit.n_nuclei == 5
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    bar.tick()
+    assert bar.locked and not bar.isHidden() and "Claude is working on A Nuclei" in bar.text.text()
+    assert not o.unsaved() and len(ws.image(sha)["masks"]) == 1 and not w.tabs.widget(2).isEnabled()
+    assert not bar.stop_btn.isHidden() and bar.back_btn.isHidden() and bar.stop_btn.text() == "Stop the agent"
+    w.masks_step.accept()
+    assert "AI agent is working" in w.msg.text() and ws.substeps(sha) == {}
+    w.images.run_images("current")
+    assert "stop it there first" in w.msg.text() and not w.images.running
+    assert list(w._mouse(w.viewer, None) or []) == [] and "Stop the agent" in w.msg.text()
+    # the agent's edits appear (the step and the view stay)
+    res = tools.edit_masks(c, "img1.tif", [{"op": "delete", "at": [260, 100]}, {"op": "draw", "circle": [30, 150, 10]}])
+    assert res["done"] == 2
+    bar.tick()
+    assert o.edit.n_nuclei == 5 and o.edit.label_at(150, 30) and not o.edit.label_at(100, 260)
+    assert w.current_tab() == "masks" and w.masks_step.sub == "nuclei" and bar.locked
+    # submitted: unlocked for review, with the agent's note
+    tools.submit_step(c, "img1.tif", "Drew one at 30,150.")
+    bar.tick()
+    assert bar.reviewing == "nuclei" and not bar.locked and w.tabs.widget(2).isEnabled()
+    assert (
+        "Drew one at 30,150." in bar.text.text() and not bar.back_btn.isHidden() and bar.stop_btn.text() == "Take over"
+    )
+    bar.send_back("That one is debris.")
+    assert bar.locked and tools.wait_for_review(c, "img1.tif", 0)["note"] == "That one is debris."
+    tools.edit_masks(c, "img1.tif", [{"op": "delete", "at": [30, 150]}])
+    tools.submit_step(c, "img1.tif", "Removed.")
+    bar.tick()
+    assert o.edit.n_nuclei == 4 and bar.reviewing == "nuclei"
+    # the person accepts with the step's own button: the agent has the next step
+    w.masks_step.accept()
+    assert "nuclei" in ws.substeps(sha) and bar.locked and bar.d["step"] == "icp8"
+    assert tools.wait_for_review(c, "img1.tif", 0)["next_step"] == "icp8"
+    # stop: the image is the person's again; the log says what happened; the note can be put away
+    bar.stop()
+    assert not bar.locked and w.tabs.widget(2).isEnabled() and "was stopped" in bar.text.text()
+    assert not bar.dismiss_btn.isHidden() and bar.stop_btn.isHidden()
+    log = [e["text"] for e in bar.d["log"]]
+    assert any("sent A Nuclei back: That one is debris." in t for t in log) and any(
+        "accepted A Nuclei" in t for t in log
+    )
+    with pytest.raises(RecapError, match="stopped"):
+        tools.set_icp8_threshold(c, "img1.tif", 0.2)
+    bar.dismiss()
+    assert bar.isHidden() and agentwork.state(ws, sha) is None

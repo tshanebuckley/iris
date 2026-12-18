@@ -18,9 +18,9 @@ stdio only: the AI app starts recap on this computer and talks to it directly. r
 listen on the network (no HTTP), so nothing else can reach a workspace through it.
 
 Who decides what: the client asks the person before each call of a tool that changes something
-(each tool says whether it is read-only, so clients can tell); recap's data policy still decides
-whether pixels may leave the computer (image_preview: refused under "numbers only"; otherwise the
-client's own approval of the call is the person's yes). Nothing goes anywhere else.
+(each tool says whether it is read-only, so clients can tell). show_image gives the AI app pictures
+of images and masks (recap's own data policy was removed in 5.20). Masks an agent makes are drafts
+until a person accepts them in recap's app (recap.agentwork). Nothing goes anywhere else.
 
 stdout belongs to the MCP protocol: everything recap prints while a tool runs goes to stderr.
 """
@@ -69,17 +69,25 @@ Typical work:
    module: create_module_draft, write_draft_file, test_draft (the skill write-a-module). A person
    enables it (Modules > Drafts, or `recap ai drafts enable NAME`); then it runs like recap's own.
 
-6. Anything else recap's command line does: recap_command (["status"],
+6. The masks of one image, with the person accepting each step in recap's app (the skill
+   make-masks): start_mask_work locks the image for you; then for each step (nuclei, icp8, vrc,
+   marker) look (list_nuclei, show_image), make the mask (segment_nuclei with settings first,
+   edit_masks for what is left, set_icp8_threshold), submit_step, wait_for_review. The person
+   watches in the app, can stop you, and is the only one who accepts.
+7. Anything else recap's command line does: recap_command (["status"],
    ["COMMAND", "--help"]); it runs in the workspace's folder.
 
 Rules: report numbers that tools returned; never invent values. Settings changes and runs need
-the person's approval. Channels are named by role (dapi, icp8, marker) or number: check
+the person's approval. show_image returns pictures: look at them before and after you change masks,
+and show the person the ones that explain what you did. Channels are named by role (dapi, icp8, marker) or number: check
 get_settings or image_statistics before choosing. The skills (resources recap://skills/...)
 explain recap's methods and good practice; read the relevant one before advising.
 """
 
 READ = {"read_only_hint": True, "open_world_hint": False}
 WRITES_RESULTS = {"read_only_hint": False, "destructive_hint": False, "idempotent_hint": True, "open_world_hint": False}
+# changes only the agent's own draft masks of an image it started on (nothing counts until a person accepts)
+DRAFTS = {"read_only_hint": False, "destructive_hint": False, "idempotent_hint": False, "open_world_hint": False}
 CHANGES = {"read_only_hint": False, "destructive_hint": True, "idempotent_hint": False, "open_world_hint": False}
 
 # the assistant's tools offered here, and what each does to the workspace
@@ -96,6 +104,16 @@ TOOLS: dict[str, dict] = {
     "run_analysis": WRITES_RESULTS,
     "change_settings": CHANGES,
     "run_images": CHANGES,
+    # the masks of one image, step by step, a person accepting each step in the app (recap.agentwork)
+    "show_image": READ,
+    "list_nuclei": READ,
+    "mask_work_status": READ,
+    "wait_for_review": READ,
+    "start_mask_work": DRAFTS,
+    "segment_nuclei": DRAFTS,
+    "edit_masks": DRAFTS,
+    "set_icp8_threshold": DRAFTS,
+    "submit_step": DRAFTS,
     # notebooks: analyses that combine and plot results (checked, then saved; the old version kept)
     "data_dictionary": READ,  # what every column of the tables means (the same text the notebooks show)
     "list_notebooks": READ,
@@ -113,7 +131,8 @@ TOOLS: dict[str, dict] = {
     "recap_command": CHANGES,
 }
 CHANGING = {"change_settings", "run_images", "write_notebook", "create_module_draft", "edit_module",
-            "write_draft_file", "test_draft", "recap_command"}  # fmt: skip
+            "write_draft_file", "test_draft", "recap_command", "start_mask_work", "segment_nuclei", "edit_masks",
+            "set_icp8_threshold", "submit_step"}  # fmt: skip
 
 
 class _Ctx:
@@ -153,7 +172,7 @@ class Session:
                 pass  # (keep the one in use)
 
     def open(self, root: Path) -> dict:
-        from recap.ai import config, tools
+        from recap.ai import tools
         from recap.usersettings import default_counter_name
         from recap.workspace import Workspace
 
@@ -161,12 +180,8 @@ class Session:
         if not (root / "recap.yaml").is_file():
             raise RecapError(f"{root} is not a recap workspace (no recap.yaml): `recap init` makes one")
         ws = Workspace(root)
-        policy = config.load().policy or "numbers"  # (not chosen yet: the safe default)
-        self.root, self._deps = (
-            root,
-            tools.Deps(ws=ws, policy=policy, allow_preview=lambda image: True, who=default_counter_name()),
-        )
-        return {"workspace": str(root), "data_policy": policy}
+        self.root, self._deps = root, tools.Deps(ws=ws, who=default_counter_name())
+        return {"workspace": str(root)}
 
     @property
     def deps(self):
@@ -217,8 +232,7 @@ def _wrap(name: str, session: Session):
     params = [p.replace(annotation=hints.get(p.name, Any)) for p in list(inspect.signature(fn).parameters.values())[1:]]
 
     def call(**kwargs):
-        out = fn(_Ctx(session.deps), **kwargs)
-        return _image(out) if name == "image_preview" else out
+        return _image(fn(_Ctx(session.deps), **kwargs))
 
     call.__name__, call.__doc__ = name, fn.__doc__
     call.__signature__ = inspect.Signature(params, return_annotation=hints.get("return", Any))
@@ -226,8 +240,10 @@ def _wrap(name: str, session: Session):
 
 
 def _image(out):
-    """image_preview's picture as MCP image content (its refusals stay text)."""
-    if isinstance(out, str):
+    """A tool's picture (show_image) as MCP image content; anything else as it is."""
+    from recap.ai import tools
+
+    if not isinstance(out, tools.Image):
         return out
     from mcp.server.mcpserver import Image
 
@@ -246,21 +262,11 @@ def build_server(root: Path | None = None, read_only: bool = False):
             continue
         server.tool(name=name, annotations=ToolAnnotations(**hint))(_wrap(name, session))
 
-    @server.tool(annotations=ToolAnnotations(**READ))
-    @_quiet
-    def image_preview(image: str, max_size: int = 512):
-        """A small picture of an image (DAPI blue, ICP8 green, marker red), if the person's data
-        policy allows images (it may be numbers only). Your client asks the person first."""
-        from recap.ai import tools
-
-        return _image(tools.image_preview(_Ctx(session.deps), image, max_size))
-
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
     @_quiet
     def open_workspace(folder: str) -> dict:
-        """Work on another recap workspace (a folder with a recap.yaml). Returns its path and the
-        person's data policy. (Without it, recap works on the workspace it was started on, else on the
-        one open in recap's app.)"""
+        """Work on another recap workspace (a folder with a recap.yaml). Returns its path.
+        (Without it, recap works on the workspace it was started on, else on the one open in recap's app.)"""
         session.follow = False  # (the person asked for this one: stay on it)
         return session.open(Path(folder))
 
@@ -596,9 +602,8 @@ PLUGIN_README = """\
 Made by recap {version} on this computer, for this computer.
 
 - **Tools**: recap's own (`recap mcp`), started by Claude on this computer through `{command}`.
-  They work on the workspace open in recap's app. Claude asks before each tool that changes something;
-  recap's data policy (numbers only, unless you chose otherwise in recap: Menu > AI setup) decides whether
-  a picture of an image may be shown to Claude.
+  They work on the workspace open in recap's app. Claude asks before each tool that changes something.
+  Claude can be shown pictures of your images and masks (the tool show_image).
 - **Skills**: how a workspace is organised, writing a module, writing a notebook.
 
 The tools run where Claude runs on this computer (Claude's desktop app). In a web browser Claude

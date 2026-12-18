@@ -1,7 +1,7 @@
 """AI setup (Menu > AI setup...; the Assistant button until an assistant is ready).
 
 One page: which assistant the Assistant button opens (Claude, the default; OpenCode; Claude Code),
-adding recap to it, and what any AI app may see of the images (the data policy).
+and adding recap to it.
 
     Claude        recap saves a plugin file (recap.plugin, in Downloads) and shows it in its folder; the
                   person uploads it in Claude (Customize > Plugins > Add plugin > Upload plugin). Nothing of
@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from qtpy.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -28,13 +27,12 @@ from qtpy.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
-    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
 
 from recap import mcp_server
-from recap.ai import config, launch
+from recap.ai import launch
 from recap.errors import RecapError
 from recap.gui import common as C
 from recap.gui import messages
@@ -45,47 +43,6 @@ def _button(text: str, tip: str, fn) -> QPushButton:
     b.setToolTip(tip)
     b.clicked.connect(fn)
     return b
-
-
-class PolicyDialog(QDialog):
-    """What AI apps may see of the images (changeable any time)."""
-
-    def __init__(self, current: str | None, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("recap: what may the AI see?")
-        lay = QVBoxLayout(self)
-        intro = QLabel(
-            "An AI app sends what it reads through recap to its AI provider. Choose what it may read. recap "
-            "enforces this in its tools."
-        )
-        intro.setWordWrap(True)
-        lay.addWidget(intro)
-        self.group = QButtonGroup(self)
-        for k, text in config.POLICY_TEXT.items():
-            b = QRadioButton(text + (" (recommended)" if k == "numbers" else ""))
-            b.setToolTip(text)
-            b.setProperty("policy", k)
-            b.setChecked(k == (current or "numbers"))
-            self.group.addButton(b)
-            lay.addWidget(b)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        lay.addWidget(buttons)
-
-    def choice(self) -> str:
-        return self.group.checkedButton().property("policy")
-
-
-def ask_policy(parent) -> bool:
-    """Ask what the AI may see (the data policy) and save it. False if the person cancelled."""
-    s = config.load()
-    d = PolicyDialog(s.policy, parent)
-    if not messages.run(d):
-        return False
-    s.policy = d.choice()
-    config.save(s)
-    return True
 
 
 BY_HAND = {"claude-desktop": "claude-desktop", "copilot": "copilot", "opencode": "opencode",
@@ -165,19 +122,13 @@ class AssistantTab(QWidget):
         self.details.setVisible(False)
         self.more_btn.toggled.connect(self.details.setVisible)
         lay.addStretch(0)
-        line = QHBoxLayout()
-        self.policy = QLabel("")
-        self.policy.setWordWrap(True)
-        self.policy.setStyleSheet("color: gray")
-        line.addWidget(self.policy, 1)
-        line.addWidget(
-            _button(
-                "What it may see...",
-                "What any assistant may see of your images: numbers only, previews, or anything",
-                self.edit_policy,
-            )  # fmt: skip
+        self.sees = QLabel(
+            "An assistant can look at pictures of your images and masks and edit masks as drafts; what it reads "
+            "goes to the AI provider of the app you chose. Only you accept masks, in recap."
         )
-        lay.addLayout(line)
+        self.sees.setWordWrap(True)
+        self.sees.setStyleSheet("color: gray")
+        lay.addWidget(self.sees)
         self.app.currentIndexChanged.connect(self._chosen)
         self.read_only.toggled.connect(lambda *_: self.refresh())
         self.refresh()
@@ -224,11 +175,6 @@ class AssistantTab(QWidget):
             else:
                 said = "One step: press the button. Until then the Assistant button brings you here."
         self.state.setText(said)
-        s = config.load()
-        self.policy.setText(
-            "What any assistant may see: "
-            + (config.POLICY_TEXT[s.policy].lower() if s.policy else "numbers only (not chosen yet)")
-        )
 
     def _found(self, name: str) -> str:
         """What recap found of this app's settings file, before anything is written."""
@@ -298,12 +244,6 @@ class AssistantTab(QWidget):
             messages.warning(self, "recap", str(e))
         launch.mark_added(name, False)
         self.refresh()
-
-    def edit_policy(self) -> None:
-        ask_policy(self)
-        self.refresh()
-        if self.changed:
-            self.changed()
 
     def copy(self) -> None:
         QApplication.clipboard().setText(self.text.toPlainText())

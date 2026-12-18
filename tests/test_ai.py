@@ -3,6 +3,7 @@ drafts workflow. (recap's own chat was removed in 5.17: these tests drove the to
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from helpers import img, make_ws, run_cli
@@ -19,9 +20,9 @@ def ws(synth_dir):
     return Workspace(synth_dir)
 
 
-def ctx(ws, policy="numbers", approved=True, allow=lambda i: False, decide=lambda *a: False):
+def ctx(ws, approved=True, decide=lambda *a: False):
     """What a tool is called with."""
-    deps = Deps(ws=ws, policy=policy, allow_preview=allow, decide_draft=decide)
+    deps = Deps(ws=ws, decide_draft=decide)
     return SimpleNamespace(deps=deps, tool_call_approved=approved)
 
 
@@ -31,7 +32,7 @@ def test_tools_answer_about_the_workspace(ws):
         overview["images"] == 6
         and overview["active_method"] == "hsv1-nuclei"
         and overview["methods"] == ["hsv1-nuclei"]
-        and overview["data_policy"] == "numbers"
+        and overview["agent_work"] == {}
     )
     summary = tools.image_summary(ctx(ws), "img1.tif")
     assert summary["results"][-1]["n_nuclei"] == 4 and summary["state"] == "up to date"
@@ -49,14 +50,25 @@ def test_tools_that_change_something_are_marked_and_work(ws):
     assert describe_request("change_settings", args) == "change settings (image img1.tif): a.b = 1 (reason: dim)"
 
 
-def test_the_data_policy_decides_whether_pixels_leave(ws):
-    for policy, allow, expect in (("numbers", True, "numbers only"), ("previews", False, "did not allow"),
-                                  ("previews", True, None), ("anything", False, None)):  # fmt: skip
-        out = tools.image_preview(ctx(ws, policy=policy, allow=lambda i, a=allow: a), "img1.tif")
-        if expect:
-            assert isinstance(out, str) and expect in out
-        else:
-            assert isinstance(out, tools.Image) and out.data.startswith(b"\x89PNG")
+def test_pictures_of_an_image_and_its_masks(ws):
+    """show_image gives a PNG of the stains, the masks or both, whole or a region (recap's data
+    policy, which could refuse it, was removed in 5.20)."""
+    import io
+
+    from PIL import Image as PILImage
+
+    both = tools.show_image(ctx(ws), "img1.tif")
+    assert isinstance(both, tools.Image) and both.data.startswith(b"\x89PNG")
+    whole = PILImage.open(io.BytesIO(both.data))
+    assert max(whole.size) >= 512  # (a small image is enlarged)
+    part = PILImage.open(io.BytesIO(tools.show_image(ctx(ws), "img1.tif", "masks", [20, 20, 90, 90]).data))
+    assert part.size[0] == part.size[1] and np.asarray(part.convert("RGB")).max() == 255  # (outlines)
+    plain = tools.show_image(ctx(ws), "img1.tif", "image", None, ["dapi"], 256, False)
+    rgb = np.asarray(PILImage.open(io.BytesIO(plain.data)).convert("RGB")).astype(int)
+    assert rgb[..., 2].max() > 200 and rgb[..., 1].max() < rgb[..., 2].max()  # (DAPI alone: blue)
+    with pytest.raises(RecapError, match="region"):
+        tools.show_image(ctx(ws), "img1.tif", "both", [5, 5, 5, 5])
+    assert isinstance(tools.image_preview(ctx(ws), "img1.tif"), tools.Image)
     stats = tools.image_statistics(ctx(ws), "img1.tif")
     assert [s["role"] for s in stats] == ["DAPI", "ICP8"] and stats[0]["max"] > stats[0]["p50"]
 
@@ -100,8 +112,7 @@ def test_an_ai_writes_a_module_draft_and_a_person_enables_it(ws):
 
 
 def test_ai_commands(ws):
-    assert run_cli("ai", "policy", "previews").exit_code == 0
-    assert "* previews" in run_cli("ai", "policy").output
+    assert run_cli("ai", "policy").exit_code != 0  # (removed in 5.20)
     out = run_cli("ai", "assistant").output
     assert "claude-desktop" in out and "opencode" in out and "recap's own chat" not in out
     assert run_cli("ai", "assistant", "recap").exit_code != 0  # (recap's own chat: removed in 5.17)
@@ -188,20 +199,12 @@ def test_draft_choices_in_the_terminal(ws):
 # ---- the built-in model -----------------------------------------------------------------------------------
 
 
-def test_numbers_only_also_holds_for_what_modules_return():
-    from recap.ai.tools import _numbers_only
-
-    out = _numbers_only({"n": 4, "pct": 25.0, "ok": True, "note": "short", "blob": "x" * 500, "pixels": [1, 2]})
-    assert out["n"] == 4 and out["pct"] == 25.0 and out["ok"] is True and out["note"] == "short"
-    assert out["blob"].startswith("(held back") and out["pixels"].startswith("(held back")
-
-
 def test_an_ai_runs_recap_commands(ws):
     from recap.ai.tools import _command_kind, recap_command
 
     assert _command_kind(["status"]) == "look" and _command_kind(["modules", "list"]) == "look"
     assert _command_kind(["run", "--help"]) == "look" and _command_kind(["modules", "lock", "--update", "quantify"])
-    assert _command_kind(["uninstall", "--yes"]) == "refused" and _command_kind(["ai", "policy"]) == "refused"
+    assert _command_kind(["uninstall", "--yes"]) == "refused" and _command_kind(["ai", "assistant"]) == "refused"
     assert _command_kind(["run", "--out-of-date"]) == "change"
     c = ctx(ws, approved=False)
     out = recap_command(c, ["status"])

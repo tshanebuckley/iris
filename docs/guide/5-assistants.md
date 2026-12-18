@@ -47,8 +47,8 @@ What step 3 does, and reports line by line:
 
 **Using it:** press **Assistant** in recap (it opens Claude), or open Claude yourself. Claude works
 on the workspace that is open in recap and follows you when you open another. It asks you before
-each tool that changes something. What it may see follows your data policy (**What it may see...**
-in AI setup, or `recap ai policy`): numbers only unless you chose more. Tick *Only look* before
+each tool that changes something. It can look at pictures of your images and masks; what it reads
+goes to the AI provider of the app. Tick *Only look* before
 adding to leave out recap's tools that change things.
 
 **Done when:** Claude lists recap's tools (workspace_overview, list_images, run_images, ...) and
@@ -131,6 +131,45 @@ every app's entry (VS Code too). Two older ways for Claude Desktop are kept ther
   again after that.
 
 Use one way only: the plugin, or one of these.
+
+## An agent makes the masks, you accept each step
+
+*As a lab member, I let an assistant work through an image's settings and masks, and I decide at
+each step whether its result stands.*
+
+Ask the assistant, for example: *"Make the masks of img3.tif in recap, step by step."* It then works
+through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B ICP8+**, **C VRC**,
+**D marker**.
+
+| What happens | In recap's app | What the agent uses |
+|---|---|---|
+| The agent takes the image | A bar above the steps: *"Claude is working on A Nuclei. The image is locked."* The Channels and Masks pages are greyed; drawing, Run and Accept are off. Anything you had not saved is kept as a draft first | `start_mask_work` |
+| It looks | | `show_image` (a picture with the outlines and each nucleus's number; a region to zoom), `list_nuclei` (per nucleus: centre, area, mean ICP8, call) |
+| It makes the mask | The masks on screen change as it works (your view and the step stay) | `segment_nuclei` (settings, then a run), `edit_masks` (draw, erase, delete, split, merge, move, wand; ICP8 calls; VRC and marker tools), `set_icp8_threshold` |
+| It submits the step | The bar turns blue: *"Claude finished A Nuclei and waits for you"*, with its note. The image is unlocked: look, correct by hand if you like | `submit_step`, then `wait_for_review` |
+| **You accept** | The step's own **Accept** button. The agent goes on with the next step and the image locks again | (none: the agent cannot accept) |
+| or **you send it back** | **Send back...** and a note on what to fix. The agent works on the same step again | the note comes back from `wait_for_review` |
+| or **you stop it** | **Stop the agent** (while it works) or **Take over** (while it waits). The image is yours, with its masks so far as a draft; every tool of the agent's refuses this image until you ask it to go on | `recap agent stop IMAGE` does the same |
+
+**What it did** lists every step the agent took on the image. `recap agent status` lists every
+image in work.
+
+**Done when:** every sub-step is accepted (the image's masks are approved, as when you do it
+yourself) and the bar is gone.
+
+**Watch out for:**
+
+- **Nothing counts until you accept.** The agent's masks are a draft saved under its name with
+  "(AI)"; statistics, analyses and training go on using the last approved masks.
+- **The agent sees pictures of the image.** They go to the AI provider of the app you chose.
+- **The bar says how long ago the agent last did something.** An agent that went away (its chat
+  was closed) leaves the image locked: press **Stop the agent**.
+- **The AI app may ask you to allow each tool.** In Claude and Copilot you can allow recap's mask
+  tools for the chat; they only change the agent's own draft.
+- The agent and you are two programs on the same workspace: the app looks for the agent's changes
+  once a second. Another image's step that waits for you is said once in the messages.
+- Not tried with a real AI app by the developers yet: the loop is tested with the tools called
+  directly and through recap's MCP server.
 
 ## Claude and the notebooks
 

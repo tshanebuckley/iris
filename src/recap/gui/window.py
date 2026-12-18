@@ -1465,6 +1465,10 @@ class RecapWindow(QMainWindow):
             self.tabs.addTab(scrolling(w), f"{TABS.index(key) + 1} {workflow.LABELS[key]}")
         self._tab = 0
         self.tabs.currentChanged.connect(self._tab_changed)
+        from recap.gui.agentbar import AgentBar
+
+        self.agent = AgentBar(self)  # an AI agent's work on the open image (locks it while it works)
+        r_lay.addWidget(self.agent)  # (just above the steps)
         r_lay.addWidget(self.tabs, 1)
         self.msg = QLabel("")  # the latest message, on one line (all of them: Menu > Messages)
         self.msg.setObjectName("status")
@@ -1970,6 +1974,7 @@ class RecapWindow(QMainWindow):
         if C.STATE.workspace is not None:
             C.remember_image(C.STATE.workspace.root, sha)
         self.settings.load(sha, force=True)  # (its settings; the preview only once something is changed)
+        self.agent.image_opened(sha)
         self.update_steps()
         nxt = self.next_step.key if self.next_step is not None else "results"
         self.show_tab("image" if nxt == "channels" else nxt)  # where the work is (a new image: from the start)
@@ -2082,7 +2087,8 @@ class RecapWindow(QMainWindow):
             from qtpy.QtWidgets import QApplication
 
             if (
-                QApplication.activeWindow() is self
+                not self.agent.locked
+                and QApplication.activeWindow() is self
                 and QApplication.activePopupWidget() is None
                 and not isinstance(QApplication.focusWidget(), KEYS_OWN)
                 and self.current_tab() == "masks"
@@ -2104,7 +2110,7 @@ class RecapWindow(QMainWindow):
             alt, shift = Qt.KeyboardModifier.AltModifier, Qt.KeyboardModifier.ShiftModifier
             if here and mods == Qt.KeyboardModifier.ControlModifier and self.zoom_by_key(event.key()):
                 return True
-            if here and mods in (alt, alt | shift) and self.current_tab() == "masks":
+            if here and mods in (alt, alt | shift) and self.current_tab() == "masks" and not self.agent.locked:
                 self.outlines.nudge = 5 if mods & shift else 1
                 if self.outlines.key(event.key()):
                     return True
@@ -2234,14 +2240,15 @@ class RecapWindow(QMainWindow):
         if hasattr(self, "outlines") and hasattr(self, "tabs"):
             cam = camera(self.viewer)
             locked = self.view.locked
-            pan = not locked and not (self.current_tab() == "masks" and self.outlines.drags())
+            agent = getattr(self, "agent", None) is not None and self.agent.locked  # (the mouse only looks)
+            pan = not locked and (agent or not (self.current_tab() == "masks" and self.outlines.drags()))
             if cam.mouse_pan != pan:
                 cam.mouse_pan = pan
             if cam.mouse_zoom == locked:
                 cam.mouse_zoom = not locked
 
     def undo(self) -> None:
-        if self.current_tab() == "masks":
+        if self.current_tab() == "masks" and not self.agent.locked:
             self.outlines.undo()
 
     def say(self, text: str) -> None:
@@ -2274,6 +2281,8 @@ class RecapWindow(QMainWindow):
     def _mouse(self, viewer, event):
         if self.current_tab() != "masks" or C.STATE.sha is None:
             return
+        if self.agent.locked:
+            return self.say("An AI agent is working on this image: Stop the agent (above the steps) to edit it.")
         if self.masks_step.sub == "nuclei" and self.settings.showing_preview() and self.outlines.edit is not None:
             return self.say("This is the preview of changed settings: Run, or Undo changes, before correcting by hand.")
         yield from self.outlines.mouse(viewer, event)

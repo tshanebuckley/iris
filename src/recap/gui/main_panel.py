@@ -614,6 +614,12 @@ class RecapPanel(QWidget):
         shas = self.selected_shas() if which == "selected" else [C.STATE.sha] if C.STATE.sha else []
         if not shas:
             return self.say("Open an image first.")
+        from recap import agentwork
+
+        busy = [s for s in shas if agentwork.locked(ws, s)]
+        if busy:
+            names = ", ".join(ws.image(s)["image"]["name"] for s in busy[:3])
+            return self.say(f"An AI agent is working on {names}: stop it there first (open the image).")
         paths = [ws.image_path(s) for s in shas]
         self._cancel = False
         self._running(True)

@@ -49,7 +49,8 @@
 | **N/C ratio** | A signal's mean in the nucleus over its mean in a ring of cytoplasm around it, after background ([US-49](4-results-and-notebooks.md)). |
 | **marimo notebook** | A reactive Python notebook, stored as a plain `.py` file, that opens in a window of its own: the workspace's results and your own analyses (the app's Results button, `recap notebook`; [US-50](4-results-and-notebooks.md)). |
 | **MCP** | Model Context Protocol: how AI apps such as Claude, OpenCode, Claude Code or VS Code use other programs' functions. `recap mcp` offers recap's to them ([page 5](5-assistants.md)). |
-| **data policy** | What an AI app may see through recap: numbers only (default), small previews, or anything. Set in AI setup > What it may see... |
+| **agent work** | An AI agent making one image's masks step by step. The image is locked in the app while it works; each step it submits waits for a person, who accepts it or sends it back. Its masks are drafts until accepted. |
+| **data policy** | Removed in 5.20 (it limited an AI app to numbers, previews or anything). An AI app is now given what recap's tools return, pictures included. |
 | **approval** | Your Yes or No, asked by the AI app, when it wants to change settings, run images or write a notebook; it waits for it. |
 | **skill file** | `SKILL.md`: instructions an AI reads to know when and how to use something (recap's own, and each module's). |
 | **draft** | A module the assistant is writing or changing, in `modules/drafts/`. It runs nowhere until it is enabled: by you after reviewing it (Modules > Drafts), or automatically when its tests pass if you chose that for the draft (`recap ai drafts auto`). |

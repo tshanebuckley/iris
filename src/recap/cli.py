@@ -1315,6 +1315,40 @@ from recap.cli_ai import ai_app  # noqa: E402
 app.add_typer(ai_app, name="ai", help="AI apps: what they may see, which one the Assistant button opens, drafts.")
 
 
+agent_app = typer.Typer(no_args_is_help=True)
+app.add_typer(agent_app, name="agent", help="An AI agent's work on images' masks: where it stands, stopping it.")
+
+
+@agent_app.command("status")
+def agent_status(target: WsArg = Path(".")) -> None:
+    """Every image an AI agent is working on, or has submitted a step of for your review."""
+    from recap import agentwork
+
+    ws = _ws(target, settings=False)
+    work = agentwork.all_states(ws)
+    if not work:
+        typer.echo("No AI agent is working on an image of this workspace.")
+        return
+    for d in work.values():
+        typer.echo(f"{d['image']}: {agentwork.headline(d)}")
+    typer.echo("Accept or send back a step in the app (open the image). `recap agent stop IMAGE` stops the agent.")
+
+
+@agent_app.command("stop")
+def agent_stop(image: Annotated[Path, typer.Argument(dir_okay=False, help="An image of a workspace.")]) -> None:
+    """Stop the AI agent's work on an image: it is yours again, with the agent's masks so far as a draft."""
+    from recap import agentwork
+    from recap.usersettings import default_counter_name
+
+    ws = _ws(image, settings=False)
+    sha = _sha(ws, image)
+    d = agentwork.stop(ws, sha, default_counter_name())
+    if d is None or d["status"] != "stopped":
+        typer.echo(f"No AI agent is working on {image.name}.")
+        return
+    typer.echo(f"Stopped: {agentwork.headline(d)}")
+
+
 @app.command("mcp")
 def mcp_cmd(
     workspace: Annotated[
@@ -1371,8 +1405,9 @@ def mcp_cmd(
     recap mcp --config                      print the entries instead, to paste yourself
 
     The app starts recap on this computer (stdio; recap does not listen on the network) and asks you
-    before each tool call that changes something; your data policy (`recap ai policy`) decides
-    whether image previews may be sent. recap's skills come as resources (and inside the plugin)."""
+    before each tool call that changes something. Its tools can show it pictures of images and
+    masks, and let it make masks as drafts that only a person accepts (in the app). recap's skills
+    come as resources (and inside the plugin)."""
     import os
 
     from recap import mcp_server

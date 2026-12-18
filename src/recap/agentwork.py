@@ -1,0 +1,743 @@
+"""An AI agent's work on one image's masks, step by step, with a person accepting each step.
+
+The agent (an AI app, through recap's MCP tools) and the person (in recap's app) are two programs
+on the same workspace. What ties them together is one small file per image,
+recap-data/agent/<sha>.json:
+
+    status   working    the agent is on a step: the app shows the image locked (no editing, no runs)
+             review     the agent submitted the step: the person looks, corrects if they like, then
+                        accepts it (the next step opens for the agent) or sends it back with a note
+             stopped    the person stopped the agent: every tool of the agent's refuses this image
+             done       every step was accepted (the image's masks are approved)
+    step     the sub-step of Masks the agent is on (recap.workflow.SUBSTEPS)
+    answer   the person's answer to the last submitted step: {accepted, note, by, at, step}
+    log      what the agent did, newest last (shown in the app)
+    beat     when the agent last did something (the app shows how long ago)
+
+The agent's masks are always a draft (Workspace.save_mask(approve=False)): nothing counts until a
+person accepts. Only the app accepts: there is no tool and no command that does.
+
+Everything here is plain numpy and files (no Qt): the MCP tools, the command line and the app use it.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from recap.errors import RecapError
+from recap.workflow import SUB_LABELS, SUBSTEPS
+
+FOLDER = "agent"  # in recap-data/
+ACTIVE = ("working", "review")
+LOG_KEPT = 60
+MAX_OPS = 200  # operations in one edit call
+MAX_ROWS = 400  # nuclei listed in one answer
+
+
+# ---- the file ------------------------------------------------------------------------------------
+def _file(ws, sha: str) -> Path:
+    from recap.workspace import DATA_DIR
+
+    return Path(ws.root) / DATA_DIR / FOLDER / f"{sha}.json"
+
+
+def _now() -> str:
+    from recap.workspace import now
+
+    return now()
+
+
+def state(ws, sha: str) -> dict | None:
+    """The agent's work on an image as recorded, or None if there is none."""
+    try:
+        d = json.loads(_file(ws, sha).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and d.get("status") else None
+
+
+def _write(ws, sha: str, d: dict) -> dict:
+    f = _file(ws, sha)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    d["log"] = list(d.get("log") or [])[-LOG_KEPT:]
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    for _ in range(5):  # (Windows: the other program may be reading it this instant)
+        try:
+            tmp.replace(f)
+            break
+        except PermissionError:
+            time.sleep(0.05)
+    return d
+
+
+def stamp(ws, sha: str) -> float:
+    """When the image's agent file last changed (0: there is none). The app watches this."""
+    try:
+        return _file(ws, sha).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def all_states(ws) -> dict[str, dict]:
+    """{sha: state} of every image an agent is on now (working, or waiting for a person)."""
+    from recap.workspace import DATA_DIR
+
+    out = {}
+    folder = Path(ws.root) / DATA_DIR / FOLDER
+    for f in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        d = state(ws, f.stem)
+        if d and d["status"] in ACTIVE:
+            out[f.stem] = d
+    return out
+
+
+def locked(ws, sha: str) -> bool:
+    """The agent is working on the image now: a person does not edit or run it (they can stop it)."""
+    d = state(ws, sha)
+    return bool(d) and d["status"] == "working"
+
+
+def _name(ws, sha: str) -> str:
+    return ws.image(sha)["image"]["name"]
+
+
+def _log(d: dict, text: str) -> None:
+    d.setdefault("log", []).append({"at": _now(), "text": " ".join(str(text).split())[:300]})
+    d["beat"] = _now()
+
+
+# ---- the agent's side -------------------------------------------------------------------------------
+def available_steps(ws, sha: str) -> list[str]:
+    """The sub-steps of Masks this image has (marker only with a marker channel)."""
+    try:
+        marker = ws.resolve(sha).cfg.input.neuron_channel is not None
+    except (RecapError, ValueError):
+        marker = False
+    return [s for s in SUBSTEPS if s != "marker" or marker]
+
+
+def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume_after_stop: bool = False) -> dict:
+    """The agent starts (or goes on with) an image: it is locked in the app from now. step: where to
+    start (default: the first sub-step no person has accepted). A person stopped the agent on this
+    image: refused unless resume_after_stop (the person asked for it)."""
+    d = state(ws, sha)
+    if d and d["status"] == "stopped" and not resume_after_stop:
+        raise RecapError(
+            f"{_name(ws, sha)}: {d.get('stop', {}).get('by') or 'the person'} stopped the agent's work on this image. "
+            "Go on with it only if they ask you to (then: resume_after_stop=true)."
+        )
+    steps = available_steps(ws, sha)
+    accepted = ws.substeps(sha)
+    step = step or next((s for s in steps if s not in accepted), steps[0])
+    if step not in steps:
+        raise RecapError(f"{_name(ws, sha)} has no step {step!r}: one of {', '.join(steps)}")
+    if step != "nuclei" and "nuclei" not in accepted:
+        raise RecapError("The nuclei come first: a person accepts them before the masks made from them.")
+    new = {
+        "sha": sha,
+        "image": _name(ws, sha),
+        "agent": agent,
+        "status": "working",
+        "step": step,
+        "note": "",
+        "started": (d or {}).get("started") if d and d["status"] in ACTIVE else _now(),
+        "answer": None,
+        "stop": None,
+        "log": (d or {}).get("log", []) if d and d["status"] in ACTIVE else [],
+    }
+    new["started"] = new["started"] or _now()
+    _log(new, f"{agent} started on {SUB_LABELS[step]}.")
+    return _write(ws, sha, new)
+
+
+def check(ws, sha: str, working: bool = True) -> dict:
+    """The agent's state for an image it is about to change; RecapError when it may not go on (not
+    started, stopped by the person, or waiting for the person's answer)."""
+    d = state(ws, sha)
+    name = _name(ws, sha)
+    if d is None or d["status"] == "done":
+        raise RecapError(f"{name}: call start_mask_work first (the image is then locked for the person).")
+    if d["status"] == "stopped":
+        who = (d.get("stop") or {}).get("by") or "The person"
+        raise RecapError(f"{name}: {who} stopped your work on this image. Do not go on with it unless they ask you to.")
+    if working and d["status"] == "review":
+        raise RecapError(
+            f"{name}: {SUB_LABELS[d['step']]} is with the person for review. Call wait_for_review; change nothing "
+            "until they accept it or send it back."
+        )
+    return d
+
+
+def note(ws, sha: str, text: str) -> None:
+    """Record what the agent did (the app shows it)."""
+    d = state(ws, sha)
+    if d:
+        _log(d, text)
+        _write(ws, sha, d)
+
+
+def submit(ws, sha: str, message: str = "") -> dict:
+    """The agent hands the step to the person: the app unlocks the image for review."""
+    d = check(ws, sha)
+    d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
+    _log(d, f"Submitted {SUB_LABELS[d['step']]} for review" + (f": {message}" if message else "."))
+    return _write(ws, sha, d)
+
+
+def review(ws, sha: str, wait_s: float = 0, tick: float = 0.5) -> dict:
+    """What the person answered to the submitted step, waiting up to wait_s seconds for it:
+    {"status": "waiting"} | {"status": "accepted", "next_step": ... or None (all done)} |
+    {"status": "sent back", "note": ...} | {"status": "stopped"}."""
+    end = time.monotonic() + max(0.0, float(wait_s))
+    while True:
+        d = state(ws, sha)
+        if d is None:
+            raise RecapError(f"{_name(ws, sha)}: no agent work is recorded for this image.")
+        if d["status"] == "stopped":
+            return {"status": "stopped", "by": (d.get("stop") or {}).get("by"), "do": "Stop working on this image."}
+        a = d.get("answer")
+        if d["status"] == "done":
+            return {"status": "accepted", "next_step": None, "note": (a or {}).get("note", ""), "all_done": True}
+        if d["status"] == "working" and a:
+            if a.get("accepted"):
+                return {"status": "accepted", "next_step": d["step"], "note": a.get("note", "")}
+            return {"status": "sent back", "step": d["step"], "note": a.get("note", ""), "do": "Fix it, submit again."}
+        if d["status"] == "working":
+            return {"status": "working", "step": d["step"], "do": "Nothing is submitted: work, then submit_step."}
+        if time.monotonic() >= end:
+            return {"status": "waiting", "step": d["step"], "do": "The person has not answered yet: call again."}
+        time.sleep(tick)
+
+
+# ---- the person's side (the app, or `recap agent`) ---------------------------------------------------
+def answer(ws, sha: str, accepted: bool, note_text: str = "", by: str | None = None) -> dict | None:
+    """The person's answer to the step in review. Accepted: the agent goes on with the next sub-step
+    no person has accepted (none left: done). Sent back: the agent works on the same step again."""
+    d = state(ws, sha)
+    if d is None or d["status"] != "review":
+        return d
+    step = d["step"]
+    d["answer"] = {"accepted": bool(accepted), "note": str(note_text)[:1000], "by": by, "at": _now(), "step": step}
+    who = by or "The person"
+    if accepted:
+        done = ws.substeps(sha)
+        nxt = next((s for s in available_steps(ws, sha) if s not in done and s != step), None)
+        _log(d, f"{who} accepted {SUB_LABELS[step]}.")
+        d["status"], d["step"] = ("working", nxt) if nxt else ("done", step)
+    else:
+        _log(d, f"{who} sent {SUB_LABELS[step]} back" + (f": {note_text}" if note_text else "."))
+        d["status"] = "working"
+    return _write(ws, sha, d)
+
+
+def stop(ws, sha: str, by: str | None = None) -> dict | None:
+    """The person stops the agent on an image: it is theirs again, with the agent's draft as it is."""
+    d = state(ws, sha)
+    if d is None or d["status"] not in ACTIVE:
+        return d
+    d["status"], d["stop"] = "stopped", {"by": by, "at": _now()}
+    _log(d, f"{by or 'The person'} stopped the agent.")
+    return _write(ws, sha, d)
+
+
+def clear(ws, sha: str) -> None:
+    """Forget the agent's record for an image (its masks stay)."""
+    _file(ws, sha).unlink(missing_ok=True)
+
+
+def ago(d: dict) -> str:
+    """How long ago the agent last did something, for people."""
+    from datetime import datetime
+
+    try:
+        s = (datetime.now() - datetime.fromisoformat(str(d.get("beat")).replace("Z", ""))).total_seconds()
+    except (TypeError, ValueError):
+        return ""
+    s = max(0, int(s))
+    return "just now" if s < 20 else f"{s} s ago" if s < 120 else f"{s // 60} min ago"
+
+
+def headline(d: dict) -> str:
+    """One line on where the agent's work on an image stands, for people."""
+    step = SUB_LABELS.get(d.get("step"), d.get("step") or "")
+    agent = d.get("agent") or "The agent"
+    if d["status"] == "working":
+        return f"{agent} is working on {step} (last activity {ago(d) or '?'}). The image is locked."
+    if d["status"] == "review":
+        said = f' It says: "{d["note"]}"' if d.get("note") else ""
+        return f"{agent} finished {step} and waits for you: look, correct if needed, then accept or send back.{said}"
+    if d["status"] == "stopped":
+        return f"{agent} was stopped on {step}. Its masks are a draft you can go on from."
+    return f"{agent}'s work on this image is done."
+
+
+# ---- the masks, without the app ---------------------------------------------------------------------
+def _channels(ws, sha: str) -> np.ndarray:
+    from recap.io import load_channels
+
+    return load_channels(ws.image_path(sha))
+
+
+def load_edit(ws, sha: str, source: str = "latest"):
+    """(OutlineEdit, channels, cfg) of the image's masks as the app's editor would open them: the
+    latest correction (a draft too), else the counting method's run. source "run": the run's own
+    masks, whatever was corrected since (after the image was run again). RecapError: not run yet."""
+    import tifffile
+
+    from recap import overlap
+    from recap.corrected import mask_extras, saved_marker, vrc_mask
+    from recap.gui.editing import OutlineEdit
+
+    cfg = ws.resolve(sha).cfg
+    img = _channels(ws, sha)
+    edited, program, _ = ws.latest_masks(sha)
+    info = ws.corrected_mask(sha, drafts=True) if source != "run" else None
+    if info is not None and Path(info["path"]).is_file():
+        path, marks = Path(info["path"]), dict(info["vrc"])
+        vrc = vrc_mask(ws, sha, img, cfg, drafts=True)
+        under, marker = mask_extras(ws, sha, img, cfg)
+    elif program is not None and Path(program).is_file():
+        path, marks = Path(program), {}
+        vrc = vrc_mask(ws, sha, img, cfg, source="run")
+        under, marker = overlap.load(path), saved_marker(path)
+        if marker is None and cfg.input.neuron_channel is not None and cfg.input.neuron_channel < len(img):
+            from recap.measure import find_marker_mask
+
+            marker = find_marker_mask(img[cfg.input.neuron_channel], cfg.measurement)
+    else:
+        raise RecapError(f"{_name(ws, sha)} has no masks yet: segment it first (segment_nuclei).")
+    labels = np.asarray(tifffile.imread(path)).astype(np.int32)
+    edit = OutlineEdit(labels, marks, vrc, under, marker)
+    edit.allow_overlap = True
+    return edit, img, cfg
+
+
+def save_edit(ws, sha: str, edit, by: str) -> Path:
+    """Save the agent's masks as a draft (not used until a person accepts). The agent's own latest
+    draft is replaced, so a session does not leave a file per edit."""
+    edit.tidy_vrc()
+    return ws.save_mask(sha, edit.labels, edited_by=by, vrc=edit.current_marks(), approve=False, vrc_labels=edit.vrc,
+                        under=edit.under, marker=edit.marker, replace_draft=True)  # fmt: skip
+
+
+def table(edit, img, cfg):
+    from recap import stats
+
+    return stats.mask_table(edit.labels, img, cfg, edit.current_marks(), edit.vrc, edit.under, edit.marker)
+
+
+def summary(ws, sha: str, edit=None, img=None, cfg=None, rows: bool = True) -> dict:
+    """The image's masks in numbers: counts, and one row per nucleus (id, centre x / y, area in pixels,
+    mean normalised ICP8, ICP8+?, set by hand?, has a VRC?)."""
+    from recap import stats
+
+    if edit is None:
+        edit, img, cfg = load_edit(ws, sha)
+    t = table(edit, img, cfg)
+    marks = edit.current_marks()
+    out: dict[str, Any] = {
+        "image": _name(ws, sha),
+        "size": {"width": int(edit.labels.shape[1]), "height": int(edit.labels.shape[0])},
+        "counts": stats.count_line(stats.of_table(t)),
+        "icp8_threshold": float(cfg.measurement.icp8_min_mean),
+        "accepted_steps": sorted(ws.substeps(sha)),
+    }
+    if edit.marker is not None:
+        out["marker_mask_share"] = round(float(np.mean(edit.marker)), 4)
+    if rows:
+        col = {c: c for c in t.columns}
+        lab = next((c for c in ("label", "nucleus", "id") if c in col), None)
+        listed = []
+        for _, r in t.head(MAX_ROWS).iterrows():
+            i = int(r[lab]) if lab else len(listed) + 1
+            row = {"id": i}
+            for key, names in (("x", ("x", "centroid_x")), ("y", ("y", "centroid_y")), ("area", ("area", "area_px"))):
+                c = next((n for n in names if n in col), None)
+                if c is not None:
+                    row[key] = round(float(r[c]), 1)
+            if "icp8_mean_norm" in col:
+                row["icp8_mean"] = round(float(r["icp8_mean_norm"]), 4)
+            if "icp8_pos" in col:
+                row["icp8_positive"] = bool(r["icp8_pos"])
+            if i in marks:
+                row["set_by_hand"] = True
+            if "has_vrc" in col:
+                row["has_vrc"] = bool(r["has_vrc"])
+            listed.append(row)
+        out["nuclei"] = listed
+        if len(t) > MAX_ROWS:
+            out["note"] = f"the first {MAX_ROWS} of {len(t)} nuclei are listed"
+    return out
+
+
+# ---- operations ---------------------------------------------------------------------------------------
+def _yx(points) -> np.ndarray:
+    """[[x, y], ...] (as the agent gives them: x across, y down, pixels) as the editor's [(y, x), ...]."""
+    a = np.asarray(points, float)
+    if a.ndim != 2 or a.shape[1] != 2 or len(a) < 2:
+        raise RecapError("points are [[x, y], [x, y], ...] in image pixels (x across, y down), at least two")
+    return a[:, ::-1]
+
+
+def _region(op: dict, need: int = 3) -> np.ndarray:
+    """The closed shape of an operation: "points" (a polygon) or "circle": [x, y, radius]."""
+    if op.get("circle") is not None:
+        x, y, r = (float(v) for v in op["circle"])
+        if r <= 0:
+            raise RecapError("circle is [x, y, radius] with a radius above 0")
+        a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+        return np.column_stack([y + r * np.sin(a), x + r * np.cos(a)])
+    if op.get("points") is None:
+        raise RecapError(f'{op.get("op")}: give "points": [[x, y], ...] or "circle": [x, y, radius]')
+    pts = _yx(op["points"])
+    if len(pts) < need:
+        raise RecapError(f"{op.get('op')}: a shape needs at least {need} points")
+    return pts
+
+
+def _at(edit, op: dict) -> tuple[float, float]:
+    """The (y, x) an operation points at: "at": [x, y], or a pixel of "nucleus": id."""
+    if op.get("at") is not None:
+        x, y = (float(v) for v in op["at"])
+        return y, x
+    lab = op.get("nucleus")
+    if lab is None:
+        raise RecapError(f'{op.get("op")}: give "nucleus": id or "at": [x, y]')
+    yx = np.argwhere(edit.labels == int(lab))
+    if not len(yx):
+        raise RecapError(f"there is no nucleus {lab} (ids change after edits: list the nuclei again)")
+    y, x = yx[len(yx) // 2]
+    return float(y), float(x)
+
+
+NUCLEI_OPS = ("draw", "erase", "delete", "split", "merge", "move", "wand")
+STEP_OPS = {
+    "nuclei": NUCLEI_OPS,
+    "icp8": ("set_call", "clear_calls"),
+    "vrc": ("find_vrcs", "draw_vrc", "erase_vrc", "delete_vrc", "move_vrc", "wand_vrc"),
+    "marker": ("find_marker", "draw_marker", "erase_marker", "delete_marker", "move_marker", "wand_marker"),
+}
+ALL_OPS = tuple(o for ops in STEP_OPS.values() for o in ops)
+
+
+def _wand(edit, img, cfg, op: dict, stain: str):
+    from recap.gui.editing import wand
+
+    inp = cfg.input
+    index = {"dapi": inp.dapi_channel, "icp8": inp.vrc_channel, "marker": inp.neuron_channel}[stain]
+    if index is None or index >= len(img):
+        raise RecapError(f"this image has no {stain} channel")
+    y, x = _at(edit, op)
+    region = wand(img[index], y, x, float(op.get("tolerance", 0.5)))
+    if region is None:
+        raise RecapError(f"wand at x={x:.0f}, y={y:.0f}: nothing bright there")
+    if region.sum() > 0.2 * region.size:
+        raise RecapError("wand: that takes in a large part of the image; lower the tolerance")
+    return region
+
+
+def apply_one(edit, img, cfg, op: dict) -> str:
+    """Do one operation on the masks; returns what happened (RecapError: nothing was changed)."""
+    from recap.segment import combine
+
+    kind = op.get("op")
+    if kind == "draw":
+        lab = edit.draw(_region(op))
+        if not lab:
+            raise RecapError("draw: nothing was added (the shape is empty, or lies on a nucleus)")
+        return f"nucleus {lab} drawn"
+    if kind == "erase":
+        n = edit.erase(_region(op))
+        if not n:
+            raise RecapError("erase: the shape touches no nucleus")
+        return f"erased from {n} nuclei"
+    if kind == "delete":
+        if op.get("nuclei") is not None:
+            gone = [edit.delete_at(*_at(edit, {"op": kind, "nucleus": i})) for i in op["nuclei"]]
+            return f"deleted nuclei {', '.join(str(g) for g in gone)}"
+        if op.get("points") is not None or op.get("circle") is not None:
+            n = edit.delete_in(_region(op))
+            if not n:
+                raise RecapError("delete: no nucleus lies mostly inside the shape")
+            return f"deleted {n} nuclei"
+        lab = edit.delete_at(*_at(edit, op))
+        if not lab:
+            raise RecapError("delete: there is no nucleus there")
+        return f"deleted nucleus {lab}"
+    if kind == "split":
+        if op.get("line") is not None:
+            new = edit.split(_yx(op["line"]))
+        else:
+            new = edit.split_lasso(_region(op))
+        if not new:
+            raise RecapError('split: nothing was cut ("line" must cross the nucleus from outside to outside)')
+        return f"split: new nuclei {', '.join(str(n) for n in new)}"
+    if kind == "merge":
+        if op.get("nuclei") is not None:
+            ids = [int(i) for i in op["nuclei"]]
+            if len(set(ids)) < 2 or any(not (edit.labels == i).any() for i in ids):
+                raise RecapError("merge: give at least two ids of nuclei that exist")
+            edit._push()
+            return f"merged into nucleus {edit._join(ids)}"
+        lab = edit.merge_lasso(_region(op))
+        if not lab:
+            raise RecapError("merge: the shape has to touch at least two nuclei")
+        return f"merged into nucleus {lab}"
+    if kind == "move":
+        lab = int(op.get("nucleus") or 0)
+        if not edit.move(lab, float(op.get("dy", 0)), float(op.get("dx", 0))):
+            raise RecapError("move: give a nucleus id and dx / dy in pixels (not both 0)")
+        return f"nucleus {lab} moved"
+    if kind == "wand":
+        y, x = _at(edit, op)
+        if edit.label_at(y, x):
+            raise RecapError("wand: that spot is outlined already")
+        lab = edit.draw(_wand(edit, img, cfg, op, "dapi"))
+        if not lab:
+            raise RecapError("wand: nothing was added")
+        return f"nucleus {lab} outlined by the wand"
+    if kind == "set_call":
+        lab = int(op.get("nucleus") or 0)
+        if not (edit.labels == lab).any():
+            raise RecapError(f"set_call: there is no nucleus {lab}")
+        value = op.get("icp8_positive")
+        if value is None:
+            edit.marks.pop(lab, None)
+            return f"nucleus {lab}: the threshold decides again"
+        edit.marks[lab] = bool(value)
+        return f"nucleus {lab} set to ICP8{'+' if value else '-'}"
+    if kind == "clear_calls":
+        return f"{edit.clear_marks()} calls set by hand cleared: the threshold decides all"
+    if kind == "find_vrcs":
+        from recap.measure import find_vrcs
+
+        _, vrc_n, _ = combine(img[cfg.input.dapi_channel], img[cfg.input.vrc_channel], cfg.normalization)
+        edit.set_vrc(find_vrcs(edit.labels, vrc_n, cfg.measurement))
+        return f"VRCs found in {edit.n_vrc()} nuclei"
+    if kind == "find_marker":
+        from recap.measure import find_marker_mask
+
+        if cfg.input.neuron_channel is None:
+            raise RecapError("this image has no marker channel")
+        edit.set_marker(find_marker_mask(img[cfg.input.neuron_channel], cfg.measurement))
+        return "marker mask found"
+    if kind in ("draw_vrc", "wand_vrc"):
+        lab = edit.draw_vrc(_region(op) if kind == "draw_vrc" else _wand(edit, img, cfg, op, "icp8"))
+        if not lab:
+            raise RecapError(f"{kind}: the shape is on no nucleus (a VRC lies inside a nucleus)")
+        return f"VRC added to nucleus {lab}"
+    if kind == "erase_vrc":
+        if not edit.erase_vrc(_region(op)):
+            raise RecapError("erase_vrc: the shape touches no VRC")
+        return "VRC erased there"
+    if kind == "delete_vrc":
+        lab = edit.delete_vrc(*_at(edit, op))
+        if not lab:
+            raise RecapError("delete_vrc: no nucleus with a VRC there")
+        return f"VRC of nucleus {lab} deleted"
+    if kind in ("move_vrc", "move_marker"):
+        y, x = _at(edit, op)
+        if not edit.move_piece(kind[5:], y, x, float(op.get("dy", 0)), float(op.get("dx", 0))):
+            raise RecapError(f'{kind}: "at" must be on the piece, with dx / dy in pixels (a VRC stays in its nucleus)')
+        return "piece moved"
+    if kind in ("draw_marker", "wand_marker"):
+        if edit.marker is None:
+            raise RecapError("this image has no marker mask")
+        if not edit.draw_marker(_region(op) if kind == "draw_marker" else _wand(edit, img, cfg, op, "marker")):
+            raise RecapError(f"{kind}: nothing was added")
+        return "added to the marker mask"
+    if kind == "erase_marker":
+        if edit.marker is None or not edit.erase_marker(_region(op)):
+            raise RecapError("erase_marker: the shape touches no marker mask")
+        return "taken out of the marker mask"
+    if kind == "delete_marker":
+        y, x = _at(edit, op)
+        if not edit.delete_marker(y, x):
+            raise RecapError("delete_marker: no piece of the marker mask there")
+        return "piece of the marker mask deleted"
+    raise RecapError(f"unknown operation {kind!r}: one of {', '.join(ALL_OPS)}")
+
+
+def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
+    """Apply the agent's operations to the image's draft masks, in order; each one's result is
+    reported, and one that fails changes nothing and does not stop the others. Only operations of
+    the step the agent is on are taken (nuclei are not changed while it works on the VRCs)."""
+    d = check(ws, sha)
+    if not isinstance(ops, list) or not ops:
+        raise RecapError('operations is a list like [{"op": "delete", "nucleus": 12}, ...]')
+    if len(ops) > MAX_OPS:
+        raise RecapError(f"at most {MAX_OPS} operations in one call")
+    allowed = STEP_OPS[d["step"]]
+    edit, img, cfg = load_edit(ws, sha)
+    results, changed = [], 0
+    for k, op in enumerate(ops, 1):
+        try:
+            if not isinstance(op, dict) or op.get("op") not in ALL_OPS:
+                raise RecapError(f"unknown operation: one of {', '.join(allowed)}")
+            if op["op"] not in allowed:
+                raise RecapError(
+                    f"{op['op']} belongs to another step; you are on {SUB_LABELS[d['step']]} ({', '.join(allowed)})"
+                )
+            results.append({"n": k, "ok": True, "result": apply_one(edit, img, cfg, op)})
+            changed += 1
+        except (RecapError, ValueError, TypeError, KeyError, IndexError) as e:
+            results.append({"n": k, "ok": False, "error": str(e)})
+    if changed:
+        save_edit(ws, sha, edit, by)
+        d = check(ws, sha)  # (the person may have stopped it meanwhile: said now, the draft is kept)
+        _log(d, f"{changed} edit(s) on {SUB_LABELS[d['step']]}: " + "; ".join(r["result"] for r in results if r["ok"]))
+        _write(ws, sha, d)
+    out = summary(ws, sha, edit, img, cfg, rows=False)
+    return {"done": changed, "failed": len(ops) - changed, "results": results, **out}
+
+
+def set_values(ws, sha: str, values: dict[str, Any], by: str):
+    """Make some settings the image's own (as the app's settings page does); returns the settings."""
+    from recap.config import PipelineConfig
+
+    cfg = ws.resolve(sha).cfg
+    d = cfg.model_dump(mode="json")
+    for key, value in (values or {}).items():
+        node = d
+        parts = str(key).split(".")
+        for p in parts[:-1]:
+            if not isinstance(node.get(p), dict):
+                raise RecapError(f"no setting {key!r} (get_settings lists them)")
+            node = node[p]
+        if parts[-1] not in node:
+            raise RecapError(f"no setting {key!r} (get_settings lists them)")
+        node[parts[-1]] = value
+    try:
+        new = PipelineConfig.model_validate(d)
+    except ValueError as e:
+        raise RecapError(f"those values are not valid: {e}") from e
+    ws.save_image_settings(sha, new, by=by)
+    return new
+
+
+def segment(ws, sha: str, values: dict[str, Any] | None, by: str) -> dict:
+    """Step A from the settings: make `values` the image's own settings, run the image, and start the
+    draft again from that run's masks."""
+    d = check(ws, sha)
+    if d["step"] != "nuclei":
+        raise RecapError(f"The nuclei are accepted; you are on {SUB_LABELS[d['step']]}. A person reopens the nuclei.")
+    from recap.runner import run_workspace
+
+    if values:
+        set_values(ws, sha, values, by)
+    _log(d, "Segmenting the image" + (f" with {values}" if values else "") + "...")
+    _write(ws, sha, d)
+    res = run_workspace(ws, images=[ws.image_path(sha)])
+    edit, img, cfg = load_edit(ws, sha, source="run")
+    save_edit(ws, sha, edit, by)
+    d = check(ws, sha)
+    _log(d, f"Segmented: {edit.n_nuclei} nuclei.")
+    _write(ws, sha, d)
+    return {"run": getattr(res, "status", "done"), **summary(ws, sha, edit, img, cfg, rows=False)}
+
+
+def set_threshold(ws, sha: str, value: float, by: str) -> dict:
+    """Step B: the ICP8+ threshold (mean normalised ICP8 of a nucleus, 0 to 1) as the image's setting."""
+    d = check(ws, sha)
+    if d["step"] != "icp8":
+        raise RecapError(f"You are on {SUB_LABELS[d['step']]}: the threshold belongs to {SUB_LABELS['icp8']}.")
+    set_values(ws, sha, {"measurement.icp8_min_mean": float(value)}, by)
+    edit, img, cfg = load_edit(ws, sha)
+    save_edit(ws, sha, edit, by)  # (the draft's numbers are made again with it)
+    _log(d, f"ICP8+ threshold set to {float(value):g}.")
+    _write(ws, sha, d)
+    return summary(ws, sha, edit, img, cfg, rows=False)
+
+
+# ---- pictures -----------------------------------------------------------------------------------------
+COLOURS = {"dapi": (60, 110, 255), "icp8": (60, 255, 90), "marker": (255, 70, 70)}
+POS, NEG, VRC, MARK = (255, 0, 255), (0, 255, 255), (255, 170, 0), (255, 255, 0)
+
+
+def picture(ws, sha: str, show: str = "both", region: list[float] | None = None, channels: list[str] | None = None,
+            max_size: int = 1024, ids: bool = True) -> bytes:  # fmt: skip
+    """A PNG of the image and/or its masks as the app would show them. show: "image", "masks" (the
+    masks over black) or "both". region: [x0, y0, x1, y1] in image pixels (default: the whole image).
+    channels: which stains ("dapi", "icp8", "marker"; default all). Outlines: magenta ICP8+, cyan
+    ICP8-, orange VRC (filled), yellow marker mask; ids: each nucleus's id written on it."""
+    import io
+
+    from PIL import Image, ImageDraw
+    from skimage.segmentation import find_boundaries
+
+    if show not in ("image", "masks", "both"):
+        raise RecapError('show is "image", "masks" or "both"')
+    cfg = ws.resolve(sha).cfg
+    img = _channels(ws, sha)
+    h, w = img.shape[1:]
+    x0, y0, x1, y1 = (0, 0, w, h) if not region else (int(round(float(v))) for v in region)
+    x0, y0, x1, y1 = max(0, min(x0, x1)), max(0, min(y0, y1)), min(w, max(x0, x1)), min(h, max(y0, y1))
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        raise RecapError(f"region is [x0, y0, x1, y1] inside the image ({w} x {h} pixels)")
+    rgb = np.zeros((y1 - y0, x1 - x0, 3), np.float32)
+    if show != "masks":
+        inp = cfg.input
+        index = {"dapi": inp.dapi_channel, "icp8": inp.vrc_channel, "marker": inp.neuron_channel}
+        for stain in channels or list(COLOURS):
+            k = index.get(stain)
+            if k is None or k >= len(img):
+                continue
+            ch = img[k].astype(np.float32)
+            lo, hi = np.percentile(ch, (0.5, 99.8))  # (of the whole image: a region looks as it does in the app)
+            part = np.clip((ch[y0:y1, x0:x1] - lo) / max(hi - lo, 1e-6), 0, 1)
+            rgb += part[..., None] * (np.asarray(COLOURS[stain], np.float32) / 255)
+    out = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+    scale = min(1.0, max(64, min(int(max_size), 1568)) / max(out.shape[:2]))
+    centres = []
+    if show != "image":
+        try:
+            edit, _, _ = load_edit(ws, sha)
+        except RecapError:
+            edit = None
+        if edit is not None:
+            t = table(edit, img, cfg)
+            pos = (
+                set(t.loc[t["icp8_pos"].astype(bool), "label"].astype(int))
+                if "icp8_pos" in t and "label" in t
+                else set()
+            )
+            lab = edit.labels[y0:y1, x0:x1]
+            if edit.marker is not None:
+                out[find_boundaries(edit.marker[y0:y1, x0:x1], mode="inner")] = MARK
+            vrc = edit.vrc[y0:y1, x0:x1] > 0
+            out[vrc] = (0.45 * out[vrc] + 0.55 * np.asarray(VRC)).astype(np.uint8)
+            edge = find_boundaries(lab, mode="inner") & (lab > 0)
+            is_pos = np.isin(lab, list(pos))
+            out[edge & is_pos], out[edge & ~is_pos] = POS, NEG
+            for plane in edit.under:  # (the hidden parts of overlapping nuclei: their outlines too)
+                p = plane[y0:y1, x0:x1]
+                e = find_boundaries(p, mode="inner") & (p > 0)
+                out[e & np.isin(p, list(pos))], out[e & ~np.isin(p, list(pos))] = POS, NEG
+            if ids:
+                from scipy import ndimage as ndi
+
+                found = [int(v) for v in np.unique(lab) if v]
+                for i, (cy, cx) in zip(found, ndi.center_of_mass(lab > 0, lab, found), strict=True):
+                    centres.append((i, cx * scale, cy * scale))
+    im = Image.fromarray(out)
+    if max(out.shape[:2]) < 512:  # (a small image: enlarged, so outlines and ids can be told apart)
+        scale = float(max(2, 512 // max(out.shape[:2])))
+        centres = [(i, cx * scale, cy * scale) for i, cx, cy in centres]
+        im = im.resize((round(out.shape[1] * scale), round(out.shape[0] * scale)), Image.NEAREST)
+    if scale < 1:
+        im = im.resize((max(1, round(out.shape[1] * scale)), max(1, round(out.shape[0] * scale))), Image.LANCZOS)
+    if centres and len(centres) <= 400:
+        pen = ImageDraw.Draw(im)
+        for i, cx, cy in centres:
+            pen.text(
+                (cx - 3 * len(str(i)), cy - 5), str(i), fill=(255, 255, 255), stroke_width=1, stroke_fill=(0, 0, 0)
+            )
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()

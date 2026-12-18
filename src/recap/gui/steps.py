@@ -305,6 +305,8 @@ class MasksStep(QWidget):
         win, o, ws, sha = self.win, self.outlines, C.STATE.workspace, C.STATE.sha
         if ws is None or sha is None or o.edit is None:
             return win.say("Run the image first: there are no masks to accept yet.")
+        if win.agent.locked:
+            return win.say("An AI agent is working on this image: it submits the step for you to accept.")
         g = win.guided
         if g.sha == sha and win.settings.current is g and g.unsaved():
             if g.changed_nuclei():
@@ -326,6 +328,7 @@ class MasksStep(QWidget):
         except RecapError as e:
             return win.say(str(e))
         o.nuclei_accepted()
+        win.agent.accepted(sub)  # (an agent waiting for this step goes on with the next one)
         needed = [k for k in was if k != sub]
         if all(k in now for k in needed) and not redo:
             done = o.save(approve=True) if o.unsaved() else approve_masks(win, o)

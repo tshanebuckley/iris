@@ -1,7 +1,7 @@
 """recap's tools for AI apps (given to them by recap.mcp_server): what they can look at and do in a workspace.
 
-Every tool returns numbers and text. Pixels leave the computer only through image_preview, and
-only when the person's data policy allows it (and, for "previews", when they say yes each time).
+Tools return numbers and text; show_image returns a picture of an image and its masks (recap's
+data policy was removed in 5.20: what the AI app is given is what its tools return).
 The AI app asks the person before each call of a tool that changes the workspace (settings, runs;
 recap.mcp_server marks them). Module drafts are enabled by a person (Modules > Drafts), unless they
 chose automatic enabling for that draft.
@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from recap import agentwork
 from recap.ai import drafts
 from recap.compat import read_table
 from recap.errors import RecapError
@@ -23,8 +24,6 @@ from recap.errors import RecapError
 @dataclass
 class Deps:
     ws: Any  # recap.workspace.Workspace
-    policy: str = "numbers"
-    allow_preview: Callable[[str], bool] = field(default=lambda image: False)  # asks the person (policy "previews")
     who: str | None = None
     # asks the person, when a draft is started: enable it automatically once its tests pass?
     # (name, title, what it does, the module it changes or None) -> bool
@@ -32,7 +31,7 @@ class Deps:
 
 
 class RunContext:
-    """What a tool is called with: `deps` (the workspace, the data policy) and whether the person
+    """What a tool is called with: `deps` (the workspace) and whether the person
     approved this call (recap.mcp_server's calls are: the AI app asked them)."""
 
     deps: Deps
@@ -152,7 +151,7 @@ def workspace_overview(ctx: RunContext[Deps]) -> dict:
         "default_method": mm.default_method(),
         "methods": [m.id for m in mm.methods()],
         "modules": [m["name"] for m in mm.status()],
-        "data_policy": ctx.deps.policy,
+        "agent_work": {d["image"]: d["status"] for d in agentwork.all_states(ws).values()},
     }
 
 
@@ -247,6 +246,10 @@ def run_images(ctx: RunContext[Deps], images: list[str] | None = None, method: s
     from recap.runner import run_workspace
 
     ws = ctx.deps.ws
+    for i in images or []:  # (an image a person is reviewing, or stopped you on, is theirs)
+        d = agentwork.state(ws, _sha(ws, i))
+        if d and d["status"] in ("review", "stopped"):
+            agentwork.check(ws, _sha(ws, i))
     paths = [ws.image_path(_sha(ws, i)) for i in images] if images else None
     if paths is None:
         paths = [ws.image_path(r["sha256"]) for r in ws.status(method) if r["state"] in ("out of date", "not run")]
@@ -307,35 +310,162 @@ def image_statistics(ctx: RunContext[Deps], image: str) -> list[dict]:
 
 
 @toolset_builder.tool
+def show_image(
+    ctx: RunContext[Deps],
+    image: str,
+    show: str = "both",
+    region: list[float] | None = None,
+    channels: list[str] | None = None,
+    max_size: int = 1024,
+    ids: bool = True,
+):
+    """A picture of an image and its masks, for you to look at (and to show the person in the chat,
+    to compare with what recap's app shows). show: "image" (the stains: DAPI blue, ICP8 green, marker
+    red), "masks" (the outlines over black) or "both". region: [x0, y0, x1, y1] in image pixels to
+    look closely at a part (x across, y down; default: the whole image, downsized to max_size).
+    channels: which stains, e.g. ["dapi"]. Outlines: magenta = ICP8+ nucleus, cyan = ICP8-, orange =
+    VRC, yellow = marker mask; ids: each nucleus's id is written on it (the ids of list_nuclei and
+    edit_masks). The masks are the ones being worked on (a draft too)."""
+    ws = ctx.deps.ws
+    return Image(agentwork.picture(ws, _sha(ws, image), show, region, channels, max_size, ids))
+
+
 def image_preview(ctx: RunContext[Deps], image: str, max_size: int = 512):
-    """A small picture of an image (DAPI blue, ICP8 green, marker red), if the data policy allows
-    it. Returns an image for you to look at, or an explanation of why not."""
-    import io
+    """The image's stains as a small picture (the name of show_image before recap 5.20)."""
+    return show_image(ctx, image, "image", None, None, max_size, False)
 
-    from PIL import Image as PILImage
 
-    from recap.modules.manager import image_context
+# ---- the masks, step by step, with a person accepting each step (recap.agentwork) -------------------
+def _agent(ctx: RunContext[Deps], ws, sha: str) -> str:
+    """Who the masks are saved by: the agent's name as it gave it when it started."""
+    d = agentwork.state(ws, sha) or {}
+    return f"{d.get('agent') or 'AI agent'} (AI)"
 
-    policy = ctx.deps.policy
-    if policy == "numbers":
-        return "Not allowed: this person's data policy is numbers only (no images). Use the statistics tools."
-    if policy == "previews" and not ctx.deps.allow_preview(image):
-        return "The person did not allow a preview of this image. Use the statistics tools."
-    c = image_context(ctx.deps.ws, _sha(ctx.deps.ws, image))
-    rgb = np.zeros((*c.channels.shape[1:], 3), np.float32)
-    order = {"marker": 0, "icp8": 1, "dapi": 2}
-    for role, k in order.items():
-        try:
-            ch = c.channel(role).astype(np.float32)
-        except RecapError:
-            continue
-        lo, hi = np.percentile(ch, (0.5, 99.8))
-        rgb[..., k] = np.clip((ch - lo) / max(hi - lo, 1e-6), 0, 1)
-    im = PILImage.fromarray((rgb * 255).astype(np.uint8))
-    im.thumbnail((max(64, min(max_size, 1024)),) * 2)
-    buf = io.BytesIO()
-    im.save(buf, "PNG")
-    return Image(buf.getvalue())
+
+@toolset_builder.tool
+def start_mask_work(
+    ctx: RunContext[Deps], image: str, agent: str = "AI agent", step: str | None = None, resume_after_stop: bool = False
+) -> dict:
+    """Start (or go on with) making one image's masks, step by step: A nuclei, B icp8 (which nuclei
+    are ICP8+), C vrc, D marker (only with a marker channel). From now the image is locked in recap's
+    app: the person watches what you do there and can stop you at any time. agent: your name as the
+    person knows you ("Claude", "Copilot"). You start at the first step no person has accepted
+    (step: another one, e.g. "vrc" when asked to redo only that).
+
+    The loop, for each step: look (list_nuclei, show_image), make the mask (segment_nuclei with
+    settings first; then edit_masks for what the settings leave wrong), look again, then submit_step
+    with a short note on what you did and what you are unsure of. wait_for_review tells you the
+    person's answer: accepted (go on with next_step), sent back with a note (fix it, submit again) or
+    stopped (leave the image alone). Only the person accepts, in recap's app: you cannot. Your masks
+    are a draft until then: nothing is counted from them."""
+    ws = ctx.deps.ws
+    sha = _sha(ws, image)
+    d = agentwork.begin(ws, sha, str(agent)[:40] or "AI agent", step, resume_after_stop)
+    out = {"image": d["image"], "status": d["status"], "step": d["step"], "steps": agentwork.available_steps(ws, sha),
+           "operations_of_this_step": list(agentwork.STEP_OPS[d["step"]])}  # fmt: skip
+    try:
+        out.update(agentwork.summary(ws, sha, rows=False))
+    except RecapError:
+        out["masks"] = "none yet: segment_nuclei makes them"
+    return out
+
+
+@toolset_builder.tool
+def mask_work_status(ctx: RunContext[Deps], image: str | None = None) -> dict:
+    """Where the agent's work stands: for one image {status: working | review | stopped | done, step,
+    the person's last answer, what was done}, or, without an image, every image in work."""
+    ws = ctx.deps.ws
+    if image is None:
+        work = agentwork.all_states(ws).values()
+        return {"in_work": [{k: d.get(k) for k in ("image", "status", "step")} for d in work]}
+    d = agentwork.state(ws, _sha(ws, image))
+    if d is None:
+        return {"image": image, "status": "none"}
+    return {k: d.get(k) for k in ("image", "agent", "status", "step", "note", "answer", "stop")} | {
+        "log": [e["text"] for e in (d.get("log") or [])[-12:]]
+    }
+
+
+@toolset_builder.tool
+def list_nuclei(ctx: RunContext[Deps], image: str) -> dict:
+    """The image's masks in numbers, as they are now (a draft too): the counts, the ICP8+ threshold,
+    the steps a person accepted, and one row per nucleus: id, x / y of its centre (image pixels, x
+    across, y down), area (pixels), icp8_mean (its mean normalised ICP8, 0 to 1), icp8_positive,
+    set_by_hand (its call was set, not left to the threshold), has_vrc. Ids change after edits: list
+    again before you use them."""
+    ws = ctx.deps.ws
+    return agentwork.summary(ws, _sha(ws, image))
+
+
+@toolset_builder.tool(requires_approval=True)
+def segment_nuclei(ctx: RunContext[Deps], image: str, settings: dict[str, Any] | None = None) -> dict:
+    """Step A from the settings: make `settings` this image's own (e.g. {"segmentation.diameter": 45,
+    "filters.min_area": 80}; get_settings lists them with their values), segment the image (can take
+    a minute) and start the draft from the new masks. Try settings before editing by hand: what the
+    settings get right needs no edits, and they carry over to the next image of the batch. Hand
+    edits made before are replaced by the new run's masks. Needs start_mask_work first."""
+    ws = ctx.deps.ws
+    sha = _sha(ws, image)
+    return agentwork.segment(ws, sha, settings, _agent(ctx, ws, sha))
+
+
+@toolset_builder.tool(requires_approval=True)
+def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any]]) -> dict:
+    """Correct the image's masks by hand, as a person does with the drawing tools: a list of
+    operations, done in order (each reports what it did; one that fails changes nothing). Coordinates
+    are image pixels, [x, y] with x across and y down. A closed shape is "points": [[x, y], ...] (a
+    polygon) or "circle": [x, y, radius]. Only the operations of the step you are on are taken:
+
+    nuclei:  {"op": "draw", shape}                    what the shape encloses becomes a nucleus
+             {"op": "erase", shape}                   taken away from the nuclei it touches
+             {"op": "delete", "nucleus": id}          or "nuclei": [ids], or a shape around several
+             {"op": "split", "line": [[x, y], ...]}   cut along a line from outside to outside; or a
+                                                      shape: what it encloses becomes its own nucleus
+             {"op": "merge", "nuclei": [id, id]}      or a shape touching the pieces
+             {"op": "move", "nucleus": id, "dx": 3, "dy": -2}
+             {"op": "wand", "at": [x, y], "tolerance": 0.5}   outline the bright DAPI object there
+    icp8:    {"op": "set_call", "nucleus": id, "icp8_positive": true | false | null (the threshold)}
+             {"op": "clear_calls"}                    (the threshold itself: set_icp8_threshold)
+    vrc:     {"op": "find_vrcs"} (from the settings), "draw_vrc" / "erase_vrc" with a shape,
+             {"op": "delete_vrc", "at": [x, y]}, {"op": "move_vrc", "at": [x, y], "dx": .., "dy": ..},
+             {"op": "wand_vrc", "at": [x, y]}
+    marker:  "find_marker", "draw_marker" / "erase_marker" with a shape, "delete_marker", "move_marker",
+             "wand_marker" (with "at")
+
+    The result is saved as your draft and shown in recap's app at once. Look at the result
+    (show_image with a region, list_nuclei) before you submit the step."""
+    ws = ctx.deps.ws
+    sha = _sha(ws, image)
+    return agentwork.edit_masks(ws, sha, operations, _agent(ctx, ws, sha))
+
+
+@toolset_builder.tool(requires_approval=True)
+def set_icp8_threshold(ctx: RunContext[Deps], image: str, threshold: float) -> dict:
+    """Step B: a nucleus is ICP8+ when its mean normalised ICP8 (icp8_mean in list_nuclei, 0 to 1)
+    is at least this. Set the threshold that fits most nuclei, then set_call (edit_masks) for the
+    few it gets wrong. A nucleus with a VRC is ICP8+ whatever else."""
+    ws = ctx.deps.ws
+    sha = _sha(ws, image)
+    return agentwork.set_threshold(ws, sha, threshold, _agent(ctx, ws, sha))
+
+
+@toolset_builder.tool(requires_approval=True)
+def submit_step(ctx: RunContext[Deps], image: str, message: str = "") -> dict:
+    """Hand the step you are on to the person: recap's app shows it to them for review with your
+    message (what you did, what you are unsure of: one or two sentences). Then call wait_for_review."""
+    ws = ctx.deps.ws
+    d = agentwork.submit(ws, _sha(ws, image), message)
+    return {"image": d["image"], "status": "review", "step": d["step"], "do": "Call wait_for_review."}
+
+
+@toolset_builder.tool
+def wait_for_review(ctx: RunContext[Deps], image: str, wait_seconds: float = 40) -> dict:
+    """The person's answer to the step you submitted, waiting up to wait_seconds (at most 50) for
+    it: "waiting" (call again; tell the person in the chat that the step waits for them in recap),
+    "accepted" (next_step: go on with it; none: every mask is accepted, the image is done), "sent
+    back" (note: what to fix; fix it and submit again) or "stopped" (leave the image alone)."""
+    ws = ctx.deps.ws
+    return agentwork.review(ws, _sha(ws, image), min(max(float(wait_seconds), 0.0), 50.0))
 
 
 @toolset_builder.tool
@@ -395,11 +525,10 @@ def run_analysis(
 
     ws = ctx.deps.ws
     out = ModuleManager(ws.root).run_analysis(ws, module, analysis, [_sha(ws, i) for i in images], params)
-    keep = _numbers_only if ctx.deps.policy == "numbers" else (lambda d: d)
     return [
         {"image": r["image"], "skipped": r["skipped"], "fix": r.get("fix")}
         if "skipped" in r
-        else {"image": r["image"], "numbers": keep(r["numbers"]), "table": _table_info(ws, r.get("table"))}
+        else {"image": r["image"], "numbers": r["numbers"], "table": _table_info(ws, r.get("table"))}
         for r in out
     ]
 
@@ -414,18 +543,6 @@ def _table_info(ws, rel: str | None) -> dict | None:
     except (OSError, ValueError):
         return {"file": rel}
     return {"file": rel, "rows": len(t), "columns": [str(c) for c in t.columns]}
-
-
-def _numbers_only(numbers: dict) -> dict:
-    """The data policy "numbers", enforced on what a module returns: numbers, yes/no and short
-    labels pass; anything else (long text, lists, encoded data) is held back."""
-    out = {}
-    for k, v in numbers.items():
-        if v is None or isinstance(v, bool | int | float) or (isinstance(v, str) and len(v) <= 80):
-            out[str(k)[:80]] = v
-        else:
-            out[str(k)[:80]] = "(held back: not a number; data policy is numbers only)"
-    return out
 
 
 @toolset_builder.tool
@@ -581,11 +698,10 @@ def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
 # ---- recap's command line ----------------------------------------------------------------------------
 # Commands that only look (run without asking); every other one asks the person first.
 LOOK_ONLY = {("status",), ("validate",), ("modules", "list"), ("settings", "show"), ("batch", "list"),
-             ("models", "list"), ("ai", "drafts", "list"), ("ai", "model", "status"),
-             ("ai", "gpu", "status")}  # fmt: skip
+             ("models", "list"), ("ai", "drafts", "list"), ("metadata", "show"), ("agent", "status")}  # fmt: skip
 # Commands the assistant cannot run: they open windows or servers, sign in, or remove recap itself.
 NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "template"}
-NOT_FOR_THE_AI_AI = {"policy", "assistant"}  # (recap ai ...: the person's own settings)
+NOT_FOR_THE_AI_AI = {"assistant"}  # (recap ai ...: the person's own settings)
 COMMAND_TIMEOUT_S = 1800
 
 
@@ -608,8 +724,9 @@ def recap_command(ctx: RunContext[Deps], args: list[str]) -> dict:
     ["modules", "lock", "--update", "quantify"], ["run", "--out-of-date"],
     ["modules", "run", "quantify", "icp8_signal", "--param", "channel=icp8"]. ["COMMAND", "--help"]
     shows a command's options. Commands that only look run at once; others ask the person first
-    (say what it will do). Not available: gui, notebook, mcp, count, uninstall, desktop-icon, and the
-    person's own AI settings (ai policy, ai assistant). Use the dedicated tools when there is one."""
+    (say what it will do). Not available: gui, notebook, mcp, template, uninstall, desktop-icon, and
+    the person's own choice of assistant (ai assistant). Use the dedicated tools when there is one
+    (masks: start_mask_work and the tools it names; there is no command that accepts masks)."""
     args = [str(a) for a in args]
     if args[:1] == ["recap"]:
         args = args[1:]
