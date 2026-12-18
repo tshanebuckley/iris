@@ -47,7 +47,7 @@ FILTERS = {  # (ignored images only under "ignored images")
 
 
 class RecapPanel(QWidget):
-    COLUMNS = ["image", "staining", "batch", "nuclei", "ICP8+", "step"]
+    COLUMNS = ["image", "staining", "batch", "nuclei", "ICP8+", "step", "date"]
     GROUPS = ("no grouping", "staining", "batch", "step")  # (then one entry per metadata field)
 
     def __init__(self, napari_viewer, guided: GuidedPage | None = None):
@@ -71,6 +71,15 @@ class RecapPanel(QWidget):
         self.filter.currentIndexChanged.connect(self.refresh)
         self.filter.setToolTip("Which images are listed: all, those with a step still to do, the approved ones")
         frow = QHBoxLayout()
+        self.stain_filter = QComboBox()
+        self.stain_filter.setToolTip(
+            "The stains to work on: the combinations found in the loaded images. Unknown: images whose channels "
+            "are not named yet (open one: step 2, Channels). With a combination chosen, the list is in two "
+            "halves, To do and Analyzed, newest first"
+        )
+        self.stain_filter.addItem("all stains", None)
+        self.stain_filter.activated.connect(self.refresh)
+        frow.addWidget(self.stain_filter, 1)
         frow.addWidget(self.filter, 1)
         self.meta_filter = QComboBox()
         self.meta_filter.setToolTip("List only the images with one metadata value (for example moi = 1)")
@@ -84,8 +93,13 @@ class RecapPanel(QWidget):
         self.group_by.activated.connect(self.refresh)
         frow.addWidget(self.group_by, 1)
         lay.addLayout(frow)
+        self.applies = QLabel("")  # what fits the chosen stains: methods and analyses
+        self.applies.setWordWrap(True)
+        self.applies.setVisible(False)
+        lay.addWidget(self.applies)
         self.folded: set[str] = set()  # group headings folded shut
         self.table = C.table(self.COLUMNS, multi=True)
+        self.table.horizontalHeader().setSortIndicator(self.COLUMNS.index("date"), Qt.SortOrder.DescendingOrder)
         self.table.doubleClicked.connect(lambda *_: self.open_selected())
         self.table.cellClicked.connect(self._cell_clicked)
         self.table.itemSelectionChanged.connect(self._buttons)
@@ -207,8 +221,13 @@ class RecapPanel(QWidget):
         ws = C.STATE.workspace
         if ws is None:
             return
+        from recap import stains
+
         all_rows = ws.status()
         for r in all_rows:
+            found = stains.of_image(ws, r)
+            r["stain_group"], r["date"] = found["key"], found["date"]
+            r["progress"] = "Analyzed" if workflow.progress(r) == "approved" else "To do"
             r["staining"] = r.get("stains") or ""
             r["step"] = workflow.progress(r)
             said = r.get("approved_counts") or {}  # (an approved correction's numbers, not the run's)
@@ -216,6 +235,11 @@ class RecapPanel(QWidget):
             r["shown_icp8"] = said["icp8_pos"] if "icp8_pos" in said else None if said else r["n_icp8_pos"]
         keep = list(FILTERS.values())[max(self.filter.currentIndex(), 0)]
         rows = [r for r in all_rows if keep(r)]
+        rows.sort(key=lambda r: r.get("date") or "", reverse=True)  # (newest first; the same date: as listed)
+        stain = self._fill_stains(rows)
+        if stain is not None:
+            rows = [r for r in rows if r["stain_group"] == stain]
+        self._show_applies(ws, stain, rows)
         fields = ws.metadata_fields()
         self._fill_choices(rows, fields)
         self.meta_filter.setVisible(bool(fields))
@@ -231,7 +255,8 @@ class RecapPanel(QWidget):
         tips = ("The image file", "The stains its channels hold (named in step 2, Channels)",
                 "Its staining batch: images stained together share their settings",
                 f"Nuclei found by {ws.active_method()} (from its approved masks once there are any)",
-                "Nuclei called ICP8+", "The step the image is waiting at, or approved")  # fmt: skip
+                "Nuclei called ICP8+", "The step the image is waiting at, or approved",
+                "When the image was taken (as its file says), else the file's date. Newest first")  # fmt: skip
         for k, tip in enumerate(tips):
             self.table.horizontalHeaderItem(k).setToolTip(tip)
         for k, f in enumerate(fields):
@@ -239,6 +264,8 @@ class RecapPanel(QWidget):
                 "Metadata: " + METADATA_SUGGESTED.get(f, "what the lab recorded about the image.")
             )
         group = self.group_by.currentText() if self.group_by.currentIndex() > 0 else None
+        if group is None and stain is not None:
+            group = "progress"  # (a stain combination is chosen: two halves, To do and Analyzed)
         rows, heads = self._grouped(rows, group)
         self.table.clearSpans()
         C.fill(
@@ -246,7 +273,7 @@ class RecapPanel(QWidget):
             [[r["name"], r["staining"], r["batch"] or "",
               "" if r["shown_nuclei"] is None else r["shown_nuclei"],
               "" if r["shown_icp8"] is None else r["shown_icp8"],
-              r["step"],
+              r["step"], (r.get("date") or "")[:16].replace("T", " "),
               *("" if (v := (r.get("metadata") or {}).get(f)) is None else v for f in fields)]
              if r.get("sha256") else [r["name"]] + [""] * (base + len(fields) - 1)
              for r in rows],
@@ -275,6 +302,43 @@ class RecapPanel(QWidget):
         self._buttons()
 
     # ---- metadata in the table: a filter by value, groups with their own totals ---------------------
+    def _fill_stains(self, rows: list[dict]) -> str | None:
+        """The stain combinations of the listed images in the stain box (Unknown last), keeping what is
+        chosen. Returns the chosen combination, or None for all."""
+        from recap import stains
+
+        chosen = self.stain_filter.currentData()
+        counts: dict[str, int] = {}
+        for r in rows:
+            counts[r["stain_group"]] = counts.get(r["stain_group"], 0) + 1
+        self.stain_filter.blockSignals(True)
+        self.stain_filter.clear()
+        self.stain_filter.addItem("all stains", None)
+        for key in sorted(counts, key=lambda k: (k == stains.UNKNOWN, -counts[k], k)):
+            self.stain_filter.addItem(f"{key} ({counts[key]})", key)
+        i = self.stain_filter.findData(chosen)
+        self.stain_filter.setCurrentIndex(i if i >= 0 else 0)
+        self.stain_filter.blockSignals(False)
+        return self.stain_filter.currentData()
+
+    def _show_applies(self, ws, stain: str | None, rows: list[dict]) -> None:
+        """Under the filters: the methods and analyses that fit the chosen stain combination."""
+        from recap import stains
+
+        if stain is None or not rows:
+            return self.applies.setVisible(False)
+        if stain == stains.UNKNOWN:
+            text = "Unknown stains: open an image and name its channels (step 2); it then joins its stains' group."
+        else:
+            try:
+                fit = stains.applies(ws, rows[0]["sha256"])
+                text = (f"<b>{stain}</b> · methods: {', '.join(fit['methods']) or 'none'} · analyses: "
+                        f"{', '.join(fit['analyses']) or 'none'}")  # fmt: skip
+            except (RecapError, OSError, ValueError) as e:
+                text = f"{stain}: {e}"
+        self.applies.setText(text)
+        self.applies.setVisible(True)
+
     def _fill_choices(self, rows: list[dict], fields: list[str]) -> None:
         """The metadata filter's values and the fields to group by, keeping what is chosen."""
         values: dict[str, list] = {}
@@ -306,16 +370,21 @@ class RecapPanel(QWidget):
         if group is None:
             return rows, {}
         buckets: dict[str, list[dict]] = {}
+        own = ("batch", "staining", "step", "progress")
         for r in rows:
-            v = r.get(group) if group in ("batch", "staining", "step") else (r.get("metadata") or {}).get(group)
+            v = r.get(group) if group in own else (r.get("metadata") or {}).get(group)
             buckets.setdefault("(none)" if v in (None, "") else str(v), []).append(r)
+        if group == "progress":  # (always both halves, To do first)
+            buckets = {k: buckets.get(k, []) for k in ("To do", "Analyzed")}
         out, heads = [], {}
-        for key in sorted(buckets, key=lambda k: (k == "(none)", k)):
+        for key in buckets if group == "progress" else sorted(buckets, key=lambda k: (k == "(none)", k)):
             members = buckets[key]
             n = sum(r.get("shown_nuclei") or 0 for r in members)
             pos = sum(r.get("shown_icp8") or 0 for r in members)
             counted = sum(r.get("shown_nuclei") is not None for r in members)
             text = f"{group.replace('_', ' ')}: {key}  ·  {len(members)} image(s)"
+            if group == "progress":
+                text = f"{key}  ·  {len(members)} image(s)"
             if counted:
                 text += f"  ·  {n} nuclei, {pos} ICP8+" + (f" ({100 * pos / n:.1f}%)" if n else "")
                 text += f" in {counted} run" if counted < len(members) else ""

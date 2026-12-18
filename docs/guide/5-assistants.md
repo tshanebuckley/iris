@@ -155,7 +155,7 @@ through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B
 
 **Steps a module adds.** A module can add a step anywhere among A to D (for example *Nucleoli* after
 the nuclei). The assistant can write such a module itself; once its tests pass, the step has its own
-button on the Masks tab and its place in the loop. [Modules](../modules.md) describes the interface.
+button on the Masks tab (with its own settings form and Add / Erase / Delete) and its place in the loop. [Modules](../modules.md) describes the interface.
 
 **What it did** lists every step the agent took on the image. `recap agent status` lists every
 image in work.

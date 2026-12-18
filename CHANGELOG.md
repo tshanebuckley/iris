@@ -1,5 +1,27 @@
 # Changelog
 
+## 6.0.0 — 2026-12-18
+**Breaking.** recap is in development: a workspace made with 5.x opens, but see the first point.
+
+- **Settings belong to images. There is no batch level.** A `batches:` entry of an older
+  `recap.yaml` keeps its note but its values are no longer read: set them for the images.
+  `recap settings set --batch`, `Workspace.update_level("batch", ...)`, `set_channels(..., "batch")`
+  and `save_effective("batch", ...)` are refused with that message. The Channels and Metadata
+  dialogs offer *These images* or *The starting values of new images (recap.yaml)*. Metadata set
+  "for a batch" (the Metadata table, a metadata file) is written to each of its images. A staining
+  batch is now only a label for grouping. `recap.yaml` gives an image its starting values.
+- **Home groups images by their stains.** A stain box lists the stain combinations of the loaded
+  images. An image's stains are known when a person confirmed its channels (or it was run), or
+  when the file names its channels (OME-TIFF, ImageJ TIFF, ND2); otherwise it is in **Unknown**
+  until its channels are named. With a combination chosen the list is in two halves, **To do** and
+  **Analyzed**, and the methods and analyses that fit those stains are named above it. A new
+  **date** column (when the image was taken, else the file's date); newest first by default.
+- **A module step can be drawn on by hand** in the app: Add, Erase (with any shape) and Delete (a
+  click), with Undo. A mask changed after it was accepted is to accept again.
+- **A module step has settings.** The module's own options (`Module(options=...)`) are shown as a
+  form on the step's page with this image's values; **Make** uses them. Assistants see them with
+  the step (`modules.<module>.<option>`) and change them with `change_settings`.
+
 ## 5.22.0 — 2026-12-18
 - **Steps are components.** Every step of an image's masks has the same interface (`recap.steps`):
   a name, a title, its place in the order, the steps it needs, a function that makes its mask, and

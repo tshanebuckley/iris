@@ -1040,3 +1040,68 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
         m.show_sub(sub)
         m.accept()
     assert ws.review(sha)["state"] == "approved" and w.current_tab() == "results"
+
+
+def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir):
+    """The image list's stain box holds the stain combinations of the loaded images: known when a
+    person confirmed the channels (or the image was run) or when the file names its channels; else
+    Unknown. With a combination chosen the list is in two halves, To do and Analyzed, newest first,
+    and the methods and analyses that fit those stains are named."""
+    import os
+
+    import tifffile
+
+    from conftest import make_synthetic
+    from recap import stains
+    from recap.gui import common
+
+    w = win
+    ws = common.STATE.workspace
+    assert stains.stain_of("DAPI (405 nm)") == "dapi" and stains.stain_of("ICP8-488") == "icp8"
+    assert stains.stain_of("Vimentin Cy5") == "vimentin" and stains.stain_of("GFP") == "gfp"
+    # a file that names its channels (ImageJ TIFF), taken long ago
+    named = synth_dir / "named.tif"
+    tifffile.imwrite(named, make_synthetic(seed=9), imagej=True, metadata={"axes": "CYX", "Labels": ["ICP8", "DAPI"]})
+    os.utime(named, (1_000_000_000, 1_000_000_000))
+    assert stains.file_info(named)["channels"] == ["ICP8", "DAPI"] and stains.file_info(named)["date"] is None
+    ws.scan()
+    p = w.images
+    p.refresh()
+    rows = {r["name"]: r for r in ws.status()}
+    found = {name: stains.of_image(ws, r) for name, r in rows.items()}
+    assert found["img1.tif"]["key"] == "dapi, icp8" and found["img1.tif"]["from"] == "confirmed"  # (it was run)
+    assert found["img2.tif"] == {"key": "Unknown", "from": "", "date": found["img2.tif"]["date"]}
+    assert found["named.tif"]["key"] == "icp8, dapi" and found["named.tif"]["from"] == "file"
+    assert (
+        found["named.tif"]["date"].startswith("2001-09-0")
+        and list(stains.groups(ws, list(rows.values())))[-1] == "Unknown"
+    )
+    box = p.stain_filter
+    items = [box.itemText(i) for i in range(box.count())]
+    assert items == ["all stains", "dapi, icp8 (1)", "icp8, dapi (1)", "Unknown (5)"] and p.applies.isHidden()
+    names = lambda: [p.table.item(i, 0).text() for i in range(p.table.rowCount())]  # noqa: E731
+    assert names()[-1] == "named.tif" and len(names()) == 7  # (all stains: one list, newest first)
+    # a combination chosen: two halves, and what fits those stains
+    box.setCurrentIndex(box.findData("dapi, icp8"))
+    p.refresh()
+    shown = names()
+    assert shown[0].startswith("▾ To do  ·  1 image(s)") and shown[1] == "img1.tif" and len(shown) == 3
+    assert shown[2].startswith("▾ Analyzed  ·  0 image(s)")
+    assert "<b>dapi, icp8</b>" in p.applies.text() and "methods: hsv1-nuclei" in p.applies.text()
+    assert "quantify / spots" in p.applies.text() and not p.applies.isHidden()
+    sha = rows["img1.tif"]["sha256"]
+    ws.approve(sha, by="ana")
+    common.STATE.changed()
+    shown = names()
+    assert shown[0].startswith("▾ To do  ·  0 image(s)") and shown[1].startswith("▾ Analyzed  ·  1 image(s)")
+    assert shown[2] == "img1.tif"
+    box.setCurrentIndex(box.findData("Unknown"))
+    p.refresh()
+    assert names()[0].startswith("▾ To do  ·  5 image(s)") and "name its channels" in p.applies.text()
+    # channels confirmed: the image joins its stains' group
+    ws.confirm_channels([rows["img2.tif"]["sha256"]], by="ana")
+    p.refresh()
+    assert [box.itemText(i) for i in range(box.count())][1] == "dapi, icp8 (2)"
+    box.setCurrentIndex(0)
+    p.refresh()
+    assert len(names()) == 7 and p.applies.isHidden()

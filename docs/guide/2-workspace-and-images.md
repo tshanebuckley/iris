@@ -20,24 +20,40 @@ Terminal: `recap init FOLDER`, `recap status FOLDER`.
 ## Home
 
 Home lists every image with where it stands: its stains, its step (channels, masks,
-approved) and its counts once approved. Images are grouped by **staining batch**. Double-click an
+approved), its counts once approved and its date (when it was taken, else the file's date; newest
+first).
+
+**Find images by their stains.** The stain box above the list holds every stain combination among
+the loaded images, with how many images each has:
+
+| In the stain box | Which images |
+|---|---|
+| `dapi, icp8 (12)` and the like | Images whose stains are known: you confirmed their channels (step 2) or ran them, or the file itself names its channels (OME-TIFF, ImageJ TIFF, ND2) |
+| `Unknown (5)` | Images whose channels nobody has named yet. Open one and name its channels (step 2): it joins its stains' group |
+| `all stains` | Every image, in one list |
+
+With a combination chosen, the list is in two halves: **To do** (a step is still open) and
+**Analyzed** (every mask accepted), and the line above it names the counting methods and analyses
+that fit those stains. Open an image; its **Method** box (Masks, A Nuclei) offers the methods.
+You can still group by staining batch, step or a metadata field. Double-click an
 image to open it; select several and **Open** to have them side by side in the image window's tray.
 Right-click an image for: set batch, set channels, set metadata, ignore, delete.
 
 ## Staining batches
 
-A staining batch records which images were stained together. It groups them on Home and in the
-folders, and it is where a new image looks first for its starting settings: the settings last run
+A staining batch is a label for images that were stained together. It can group them on Home and
+in the folders, and it is where a new image looks first for its starting settings: the settings last run
 on an image of the same batch ([page 3](3-one-image.md#settings-belong-to-the-image)). Select
 images > right-click > **Set batch...** (terminal: `recap batch assign NAME IMAGE...`). A batch
-holds no processing settings of its own.
+holds no settings of its own (since 6.0: none at all; settings belong to images).
 
 ## Channels and stains
 
 recap needs to know which channel holds DAPI, which ICP8 and, if there is one, the marker (for
 example Vimentin). Step 2 of an image shows every channel and asks you to confirm; right-click >
-**Set channels...** sets them for several images or a whole batch at once.
-Terminal: `recap settings set --batch NAME input.dapi_channel=2 input.vrc_channel=1 input.neuron_channel=0`.
+**Set channels...** sets them for several selected images at once (each image keeps its own), or
+as the starting values of new images (recap.yaml).
+Terminal: `recap settings set --image IMAGE input.dapi_channel=2 input.vrc_channel=1 input.neuron_channel=0`.
 
 ## Metadata, and the mobile device link (lablink)
 

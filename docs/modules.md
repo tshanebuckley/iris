@@ -206,6 +206,7 @@ def nucleoli(ctx: ImageContext):
 | `after` / `before` | The step it follows or precedes: `nuclei`, `icp8`, `vrc`, `marker`, or another module's step, `<module>-<function>`. |
 | `needs` | Steps a person must have accepted before it opens. Default: `("nuclei",)`. |
 | `ctx.labels` | The image's nuclei as they are being worked on (a draft too). |
+| `ctx.options` | The module's settings for this image (None if the module has none). |
 | `ctx.masks` | The other masks by step name: `"vrc"`, `"marker"`, and module steps already made. |
 | Its name | `<module>-<function>` (underscores become dashes): `nucleoli-nucleoli`. |
 | Its mask | One file, `<image's folder>/steps/<name>.tif`; `recap.steps.load_mask(ws, sha, name)`. |
@@ -214,9 +215,12 @@ In the app the step has its own button among the Masks steps (the letters follow
 Nuclei, B Nucleoli, C ICP8+, ...): **Make** runs the function, the mask is shown with white
 outlines, **Accept** takes it. The image's masks are approved only when every step is accepted. An
 assistant works on it in the same loop as on recap's steps (`edit_masks`: `make`, `draw_mask`,
-`erase_mask`, `delete_piece`), and can write the module that adds it. Drawing on a module step's
-mask by hand in the app is not there yet: send it back to the assistant with a note, or change the
-function.
+`erase_mask`, `delete_piece`), and can write the module that adds it. In the app its mask is
+corrected with **Add**, **Erase** (any shape) and **Delete** (a click), with Undo.
+
+A module with settings (`MODULE = Module(options=Options)`, a pydantic model) gets a form on the
+step's page with this image's values; **Make** saves what the form says as the image's own
+(`modules.<module>.<option>`) and runs the function, which reads them from `ctx.options`.
 
 ### A pipeline: a counting method
 

@@ -249,7 +249,7 @@ def test_home_lists_the_images_and_opens_one(win):  # noqa: F811
     home = w.show_home()
     panel = home.panel
     assert panel is w.images and panel.parentWidget() is home and home.windowTitle().startswith("recap: ")
-    assert panel.COLUMNS == ["image", "staining", "batch", "nuclei", "ICP8+", "step"]
+    assert panel.COLUMNS == ["image", "staining", "batch", "nuclei", "ICP8+", "step", "date"]
     t = panel.table
     rows = {t.item(i, 0).text(): [t.item(i, c).text() for c in range(1, 6)] for i in range(t.rowCount())}
     assert rows["img1.tif"] == ["dapi, icp8", "", "4", "1", "masks"] and rows["img2.tif"] == [

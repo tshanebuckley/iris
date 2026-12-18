@@ -1,4 +1,7 @@
-"""Settings in levels: workspace → staining batch → image.
+"""Settings: recap.yaml (an image's starting values) → the image. (Until 6.0 there was a staining-batch
+level between them; a `batches:` entry is still read for its note, not for values.)
+
+Before 6.0 this read: settings in levels: workspace → staining batch → image.
 
 All three live in the workspace's recap.yaml. Its sections (input:, filters:, ...) are the
 workspace level, the defaults for every image. Two more sections hold the levels below it, each
