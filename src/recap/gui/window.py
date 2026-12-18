@@ -1,7 +1,7 @@
 """recap's image window: one image, the steps of working on it, nothing else.
 
 Left: the image (napari's canvas without napari's menus, layer list or layer controls) and one row
-under it for what is shown: the stains, the masks, and a View menu (brightness, outline width, lock).
+under it for what is shown: the lock, the stains, the masks, and a View menu (brightness, outline width).
 Right: the five steps of recap.workflow as tabs, in order. A step is locked until the one before it
 has been submitted; each page ends with the one button that submits it.
 
@@ -187,12 +187,17 @@ class OutlinesTab(QWidget):
         "wand": ("Wand", "Click a nucleus that was missed: recap outlines the bright object around the click."),
         "select": (
             "Select",
-            "Click a nucleus to select it. Drag it to move it, drag a corner point to reshape it, Delete removes "
-            "it, Esc lets go. The list below selects by number.",
+            "Click a nucleus to select it. Drag it to move it (Alt + arrow keys: one pixel at a time; with Shift, "
+            "five), drag a corner point to reshape it, Delete removes it, Esc lets go. The list below selects by "
+            "number.",
         ),
-        "delete": ("Delete", "Click an object that is not a nucleus (debris, a fragment)."),
-        "split": ("Split", "Enclose the part to cut off: it becomes a nucleus of its own."),
-        "merge": ("Merge", "Enclose the pieces of one nucleus: they become one. (Or click one piece, then the other.)"),
+        "delete": ("Delete", "Click an object that is not a nucleus (debris, a fragment), or enclose several."),
+        "split": ("Split", "Cut a nucleus in two: draw a line across it, or enclose the part to cut off."),
+        "merge": (
+            "Merge",
+            "Join the pieces of one nucleus: enclose them, or draw across the seam between them (any nucleus the "
+            "shape touches is joined). Or click one piece, then the other.",
+        ),
         "toggle": (
             "Flip ICP8+ / ICP8-",
             "Click a nucleus to flip it: ICP8+ becomes ICP8-, ICP8- becomes ICP8+. A dot marks the ones you set "
@@ -205,22 +210,39 @@ class OutlinesTab(QWidget):
             "Click a compartment: recap outlines the bright ICP8 around the click, inside its nucleus.",
         ),
         "delete_vrc": ("Delete", "Click a VRC to take it away (click the nucleus beside its VRCs: all of them)."),
+        "move_vrc": ("Move", "Drag a VRC to where it belongs. It stays inside its nucleus."),
         "draw_marker": ("Add", "Enclose an area: it is added to the marker mask."),
         "erase_marker": ("Erase", "Enclose an area: it is taken out of the marker mask."),
         "wand_marker": ("Wand", "Click a bright area of the marker: the connected bright area is added to the mask."),
         "delete_marker": ("Delete", "Click a piece of the marker mask to take the whole piece away."),
+        "move_marker": ("Move", "Drag a piece of the marker mask to where it belongs."),
     }
     GROUPS = (
         ("Nuclei", ("draw", "erase", "wand", "select", "delete", "split", "merge")),  # sub-step A of Masks
         ("ICP8", ("toggle",)),  # sub-step B: ICP8+ / ICP8- from the threshold, flipped by a click
-        ("VRC", ("draw_vrc", "erase_vrc", "wand_vrc", "delete_vrc")),  # sub-step C
-        ("Marker", ("draw_marker", "erase_marker", "wand_marker", "delete_marker")),  # sub-step D (marker channel)
+        ("VRC", ("draw_vrc", "erase_vrc", "wand_vrc", "move_vrc", "delete_vrc")),  # sub-step C
+        # sub-step D (marker channel)
+        ("Marker", ("draw_marker", "erase_marker", "wand_marker", "move_marker", "delete_marker")),
     )
     GROUPS_BY_ROW = dict(GROUPS)
     # tools that act on what a shape encloses, and the shapes (as in Fiji: freehand, polygon, oval, brush)
-    REGION = ("draw", "erase", "split", "merge", "draw_vrc", "erase_vrc", "draw_marker", "erase_marker")
+    REGION = ("draw", "erase", "delete", "split", "merge", "draw_vrc", "erase_vrc", "draw_marker", "erase_marker")
+    # which of Fiji's selection shapes each tool takes (the first is the one it starts with). A shape is
+    # left out where it has no sensible meaning: a line encloses nothing (it only cuts), a brush stroke
+    # is no way to say "all of these" or "this part becomes a nucleus of its own".
+    ALL_SHAPES = ("lasso", "polygon", "oval", "brush")
+    SHAPES_FOR = {
+        "draw": ALL_SHAPES,  # what is enclosed (or painted) becomes a nucleus
+        "erase": ("brush", "lasso", "polygon", "oval"),  # what is enclosed (or painted over) is taken away
+        # (Delete and Merge also act on a plain click, so they leave the polygon out: its clicks are corners)
+        "delete": ("lasso", "oval"),  # a click deletes one; a shape, every nucleus mostly inside it
+        "split": ("line", "lasso", "polygon"),  # a line cuts along itself; a closed shape cuts off what is inside
+        "merge": ("lasso", "oval", "brush"),  # every nucleus the shape touches becomes one (or two clicks)
+    }
+    MOVES = {"move_vrc": "vrc", "move_marker": "marker"}  # tools that drag one piece of a mask
     WANDS = {"wand": "dapi", "wand_vrc": "icp8", "wand_marker": "marker"}  # tool: the stain it looks at
     SHAPES = {
+        "line": ("Line", "Line: drag across the nucleus, from outside it to outside it (Shift: a straight line)."),
         "lasso": ("Lasso", "Lasso: drag around it; it closes when you let go."),
         "polygon": (
             "Polygon",
@@ -238,6 +260,7 @@ class OutlinesTab(QWidget):
         self.edit: OutlineEdit | None = None
         self.saved_labels: np.ndarray | None = None  # the mask as last saved (Discard goes back to it)
         self.tool, self.shape = "draw", "lasso"
+        self.nudge = 1  # pixels the selected nucleus moves per Alt + arrow key (Alt + Shift: 5)
         self._first: int | None = None
         self.poly: list[np.ndarray] = []  # the corners of a polygon being clicked
         self.selected: int | None = None  # the nucleus the Select tool holds
@@ -588,10 +611,17 @@ class OutlinesTab(QWidget):
         if tool != "select":
             self.select(None)
         self.buttons[tool].setChecked(True)
+        if tool in self.REGION and self.shape not in self.shapes_for(tool):
+            self.shape = self.shapes_for(tool)[0]  # (the shape in use has no meaning for this tool)
+            self.shape_btns[self.shape].setChecked(True)
         self._show_options()
         if hasattr(self, "state"):
             self.show_state()
         self.win.drawing_tool_changed()
+
+    def shapes_for(self, tool: str) -> tuple[str, ...]:
+        """The shapes a tool takes (the VRC and marker tools: every closed shape and the brush)."""
+        return self.SHAPES_FOR.get(tool, self.ALL_SHAPES)
 
     def set_shape(self, shape: str) -> None:
         self.shape = shape
@@ -602,8 +632,9 @@ class OutlinesTab(QWidget):
     def _show_options(self) -> None:
         """Only the options of the tool in use are offered, and the line under them says how to use it."""
         region, wand = self.tool in self.REGION, self.tool in self.WANDS
-        for w in (self.shape_label, *self.shape_btns.values()):
-            w.setVisible(region)
+        self.shape_label.setVisible(region)
+        for name, b in self.shape_btns.items():
+            b.setVisible(region and name in self.shapes_for(self.tool))
         self.brush_size.setVisible(region and self.shape == "brush")
         self.tolerance.setVisible(wand)
         self.overlap_box.setVisible(self.tool == "draw")
@@ -618,7 +649,7 @@ class OutlinesTab(QWidget):
 
     def drags(self) -> bool:
         """The tool uses dragging (so dragging must not pan the image)."""
-        return self.tool in self.REGION or self.tool == "select"
+        return self.tool in self.REGION or self.tool == "select" or self.tool in self.MOVES
 
     def cancel(self) -> None:
         """Drop a shape that is being made (a polygon's corners so far)."""
@@ -798,6 +829,24 @@ class OutlinesTab(QWidget):
                 if lab != self.selected:
                     self.select(lab or None)
                 grab = "move" if lab else None
+        if tool in self.MOVES and self.edit is not None:  # drag one VRC or one piece of the marker mask
+            from recap.gui.editing import outline_of
+
+            piece = self.edit.piece_at(self.MOVES[tool], *start)
+            ghost = None if piece is None else outline_of(piece)
+            if ghost is None:
+                return self.win.say("Press on the piece to move, and drag it.")
+            yield
+            while event.type == "mouse_move":
+                self.show_path(ghost + (np.asarray(event.position[-2:], float) - start), closed=True)
+                yield
+            self.show_path([])
+            dy, dx = np.asarray(event.position[-2:], float) - start
+            ok = self.edit.move_piece(self.MOVES[tool], *start, dy, dx)
+            self.win.say("Moved." if ok else "Not moved: drag it further, and keep a VRC inside its nucleus.")
+            if ok:
+                self._update()
+            return
         path, moved = [start], False
         base = None if self.handles is None else self.handles.copy()
         if shape == "brush":
@@ -807,12 +856,15 @@ class OutlinesTab(QWidget):
             p = np.asarray(event.position[-2:], float)
             if np.hypot(*(p - start)) * zoom > 4:  # more than about 4 screen pixels: a drag
                 moved = True
-            if shape in ("lasso", "brush") and np.hypot(*(p - path[-1])) * zoom >= 1.5:  # (a point every 1.5 px)
+            if shape == "line" and "shift" in _mods(event) and moved:
+                path = [start, p]  # (a straight line)
+                self.show_path(path)
+            elif shape in ("lasso", "brush", "line") and np.hypot(*(p - path[-1])) * zoom >= 1.5:  # (every 1.5 px)
                 path.append(p)
                 if shape == "brush":
                     self.show_path(path, width=2 * self.brush_size.value())
                 else:
-                    self.show_path(path, closed=True)
+                    self.show_path(path, closed=shape == "lasso")
             elif shape == "oval" and moved:
                 from recap.gui.editing import oval
 
@@ -837,12 +889,12 @@ class OutlinesTab(QWidget):
             return
         if shape == "polygon":
             return self.polygon_click(start)
-        if shape == "brush":
+        if shape == "brush" and not (tool in ("merge", "delete") and not moved):  # (those two: a click is a click)
             from recap.gui.editing import stroke
 
             shape_of = self.edit.labels.shape if self.edit is not None else (1, 1)
             return self.finish(start, stroke(path, self.brush_size.value(), shape_of), True, brush=True)
-        self.finish(start, path, moved, ("Shift",) if shift else (), 2 if right else 1)
+        self.finish(start, path, moved, ("Shift",) if shift else (), 2 if right else 1, line=shape == "line")
 
     def polygon_click(self, p: np.ndarray) -> None:
         """A click with the polygon: one more corner; on the first corner again, the polygon is finished."""
@@ -880,6 +932,13 @@ class OutlinesTab(QWidget):
             self.cancel()
             self.select(None)
             return True
+        if key in ARROWS and self.tool == "select" and self.selected is not None:  # (Alt + arrow: see eventFilter)
+            dy, dx = ARROWS[key]
+            lab = self.selected
+            if self.edit.move(lab, dy * self.nudge, dx * self.nudge):
+                self.select(lab)
+                self._update()
+            return True
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.tool == "select" and self.selected is not None:
             ys, xs = np.nonzero(self.edit.labels == self.selected)
             if len(ys) and self.edit.delete_at(ys[0], xs[0]):
@@ -910,9 +969,11 @@ class OutlinesTab(QWidget):
             return self.win.say("That takes in a large part of the image: click on the object, or lower the tolerance.")
         return region
 
-    def finish(self, start, path, moved: bool, modifiers: tuple = (), button: int = 1, brush: bool = False) -> None:
+    def finish(
+        self, start, path, moved: bool, modifiers: tuple = (), button: int = 1, brush: bool = False, line: bool = False
+    ) -> None:
         """A click (moved=False) or a finished shape (path: an outline [(y, x), ...] or a bool image;
-        brush: it was painted), with the current tool."""
+        brush: it was painted; line: an open line, which only Split takes), with the current tool."""
         self.show_path([])
         if self.edit is None:
             return self.win.say("No outlines to edit: run this image first.")
@@ -931,16 +992,28 @@ class OutlinesTab(QWidget):
             n = self.edit.erase(region)
             self.win.say(f"Erased from {n} {'nucleus' if n == 1 else 'nuclei'}." if n else "Nothing erased.")
         elif self.tool == "split" and moved:
-            new = self.edit.split_lasso(region)
-            self.win.say(
-                f"Split: {len(new)} new {'nucleus' if len(new) == 1 else 'nuclei'}."
-                if new
+            new = self.edit.split(region) if line else self.edit.split_lasso(region)
+            nothing = (
+                "Nothing split: draw the line right across a nucleus, from outside it to outside it."
+                if line
                 else "Nothing split: enclose the part of a nucleus to cut off."
             )
+            self.win.say(f"Split: {len(new)} new {'nucleus' if len(new) == 1 else 'nuclei'}." if new else nothing)
         elif self.tool == "merge" and moved:
             lab = self.edit.merge_lasso(region)
             self._first = None
-            self.win.say("Merged." if lab else "Nothing merged: enclose at least two pieces.")
+            self.win.say(
+                "Merged."
+                if lab
+                else "Nothing merged: the shape has to touch at least two nuclei (or click one, then the other)."
+            )
+        elif self.tool == "delete" and moved:
+            n = self.edit.delete_in(region)
+            self.win.say(
+                f"Deleted {n} {'nucleus' if n == 1 else 'nuclei'}."
+                if n
+                else "Nothing deleted: enclose whole nuclei (or click one)."
+            )
         elif self.tool == "delete" and not moved:
             if not self.edit.delete_at(y, x):
                 self.win.say("Click inside an outline to delete it.")
@@ -1094,12 +1167,13 @@ class OutlinesTab(QWidget):
 # =============================================================================================
 class ViewBar(QWidget):
     """One row under the image: each stain on or off, each mask on or off and filled or outlined,
-    what the colours mean, and a View menu (brightness of each stain, outline width, a lock against
+    what the colours mean, and a View menu (brightness of each stain, outline width; the lock against
     panning and zooming, the arrow keys' step). Every widget is made with this bar as its parent: a
     widget shown before it has a parent becomes a window of its own."""
 
     FILLED_BY_DEFAULT = {"nuclei": False, "VRC": True, "marker mask": False}  # (filled or outlined)
     STEPS = (("Small steps", 0.05), ("Medium steps", 0.15), ("Large steps", 0.4))  # share of the view per press
+    LOCK_TEXT = {True: "\U0001f512 Locked", False: "\U0001f513 Lock"}  # (the button says what the view is now)
     FILL_TEXT = {True: "\u25a0 Filled", False: "\u25a1 Outline"}  # (the switch says what the mask is shown as now)
 
     def __init__(self, win: RecapWindow):
@@ -1110,6 +1184,17 @@ class ViewBar(QWidget):
         outer.setSpacing(2)
         lay = QHBoxLayout()  # the stains and the masks, each on or off (a mask: filled or outlines)
         outer.addLayout(lay)
+        # the lock: always the first thing in the row, whatever stains and masks follow it
+        self.lock = QPushButton(self.LOCK_TEXT[False], self)
+        self.lock.setObjectName("switch")
+        self.lock.setCheckable(True)
+        self.lock.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.lock.setToolTip(
+            "Lock the view: the mouse no longer pans or zooms the image (clicks still draw). The arrow keys still "
+            "move it, and Ctrl + Up / Ctrl + Down still zoom in and out."
+        )
+        self.lock.toggled.connect(self._lock_toggled)
+        lay.addWidget(self.lock)
         self.box_row = QHBoxLayout()
         lay.addLayout(self.box_row)
         lay.addStretch()
@@ -1126,9 +1211,7 @@ class ViewBar(QWidget):
         self._slider_actions: list[QWidgetAction] = []
         self.menu_btn = QToolButton(self)
         self.menu_btn.setText("View")
-        self.menu_btn.setToolTip(
-            "Brightness of each stain, outline width, a lock against panning and zooming, and the arrow keys' step"
-        )
+        self.menu_btn.setToolTip("Brightness of each stain, outline width, and the arrow keys' step")
         self.menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = menu = QMenu(self.menu_btn)
         self.slider = self._slider(menu, "Brightness of all the stains together")  # (all of them at once)
@@ -1142,10 +1225,6 @@ class ViewBar(QWidget):
         self.width.setToolTip("Width of the outlines of a mask that is shown as outlines")
         self.width.valueChanged.connect(self.win.set_outline_width)
         menu.addAction(self._row(menu, "Outline width", self.width))
-        self.lock = menu.addAction("Lock pan and zoom")
-        self.lock.setCheckable(True)
-        self.lock.setToolTip("Stop the mouse panning and zooming (clicks still draw; the arrow keys still move)")
-        self.lock.toggled.connect(lambda on: self.win.drawing_tool_changed())
         menu.addSeparator()
         self.step = QComboBox(menu)
         for label, _ in self.STEPS:
@@ -1177,6 +1256,10 @@ class ViewBar(QWidget):
         action.setText(label)
         action.setToolTip(widget.toolTip())
         return action
+
+    def _lock_toggled(self, on: bool) -> None:
+        self.lock.setText(self.LOCK_TEXT[on])
+        self.win.drawing_tool_changed()
 
     @property
     def locked(self) -> bool:
@@ -1981,9 +2064,20 @@ class RecapWindow(QMainWindow):
         cam.center = tuple(c)
         return True
 
+    def zoom_by_key(self, key) -> bool:
+        """Ctrl + Up zooms in, Ctrl + Down out (a quarter each press), around the middle of the view,
+        whether or not the view is locked. True if it zoomed."""
+        step = {Qt.Key.Key_Up: 1.25, Qt.Key.Key_Down: 0.8}.get(key)
+        if step is None or C.STATE.sha is None:
+            return False
+        cam = camera(self.viewer)
+        cam.zoom = float(np.clip(float(getattr(cam, "zoom", 1.0) or 1.0) * step, 0.01, 200.0))
+        return True
+
     def eventFilter(self, obj, event):  # noqa: N802 (Qt name)
         """Arrow keys move the image while this window is in front, except in a field that uses
-        them itself (text, numbers, lists, sliders, menus)."""
+        them itself (text, numbers, lists, sliders, menus). Ctrl + Up / Down zoom; Alt + an arrow
+        moves the nucleus the Select tool holds."""
         if event.type() == QEvent.Type.KeyPress and event.key() in TOOL_KEYS:
             from qtpy.QtWidgets import QApplication
 
@@ -2001,6 +2095,19 @@ class RecapWindow(QMainWindow):
             mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
             plain = mods in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier)
             focus = QApplication.focusWidget()
+            here = (
+                QApplication.activeWindow() is self
+                and QApplication.activePopupWidget() is None
+                and not isinstance(focus, KEYS_OWN)
+                and self.current_tab() != "channels"
+            )
+            alt, shift = Qt.KeyboardModifier.AltModifier, Qt.KeyboardModifier.ShiftModifier
+            if here and mods == Qt.KeyboardModifier.ControlModifier and self.zoom_by_key(event.key()):
+                return True
+            if here and mods in (alt, alt | shift) and self.current_tab() == "masks":
+                self.outlines.nudge = 5 if mods & shift else 1
+                if self.outlines.key(event.key()):
+                    return True
             if (
                 plain
                 and QApplication.activeWindow() is self

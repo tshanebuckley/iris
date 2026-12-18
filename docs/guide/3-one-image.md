@@ -27,8 +27,8 @@ settings, its automatic mask, the tools to correct that mask, the counts, and it
 |---|---|---|---|---|
 | **A Nuclei** | Method, model, nucleus size; recovery, fragments and filters under *Advanced* | A changed setting shows a preview; **Run** segments the image | Draw, Erase, Wand, Select, Delete, Split, Merge | **Accept nuclei** |
 | **B ICP8+** | One threshold: *ICP8+ when mean ICP8 is at least* | Nothing to press: the colours (magenta ICP8+, cyan ICP8-) and the counts follow the threshold | **Flip ICP8+ / ICP8-**: click a nucleus | **Accept ICP8+ calls** |
-| **C VRC** | VRC mask | **Find VRCs with these settings**: instant, inside the nuclei as they are | Draw, Erase, Wand, Delete | **Accept VRCs** |
-| **D Vimentin** (only with a marker channel) | Marker mask | **Find the mask with these settings** | Add, Erase, Wand, Delete | **Accept ... mask** |
+| **C VRC** | VRC mask | **Find VRCs with these settings**: instant, inside the nuclei as they are | Draw, Erase, Wand, Move, Delete | **Accept VRCs** |
+| **D Vimentin** (only with a marker channel) | Marker mask | **Find the mask with these settings** | Add, Erase, Wand, Move, Delete | **Accept ... mask** |
 
 - **B, C and D are locked until A is accepted**, then open in any order. A tick on a sub-step's
   button means it is accepted.
@@ -57,14 +57,26 @@ is still measured. Images approved before 5.18 keep their numbers.
 
 ### Drawing tools
 
-The tools that enclose something (Draw, Erase, Split, Merge, and the VRC and marker tools) work
-with any **Shape**, as selections do in Fiji:
+The tools that enclose something work with a **Shape**, as selections do in Fiji. Each tool offers
+only the shapes that mean something for it:
+
+| Tool | Lasso | Polygon | Oval | Brush | Line | A click |
+|---|---|---|---|---|---|---|
+| **Draw** (and Draw / Add for VRC and marker) | yes | yes | yes | yes | | |
+| **Erase** | yes | yes | yes | yes | | |
+| **Delete** | every nucleus mostly inside | | the same | | | deletes that one |
+| **Split** | cuts off what is inside | the same | | | cuts along the line | |
+| **Merge** | joins every nucleus it touches | | the same | the same | | one piece, then the other |
+
+Delete and Merge leave the polygon out because they also act on a plain click, and a polygon's
+clicks are its corners.
 
 | Shape | How |
 |---|---|
 | **Lasso** | Drag around it; it closes when you let go. |
 | **Polygon** | Click its corners; double-click, click the first corner again, or press Enter to finish. Esc starts over. |
 | **Oval** | Drag from one corner of its box to the opposite one. Shift makes a circle. |
+| **Line** (Split only) | Drag across the nucleus, from outside it to outside it. Shift makes it straight. |
 | **Brush** | Paint over it (set the brush's size beside it). With Draw, a stroke that starts inside a nucleus grows that nucleus; one that starts on empty space makes a new one. |
 
 | Tool | What it does |
@@ -72,11 +84,18 @@ with any **Shape**, as selections do in Fiji:
 | **Draw** | What you enclose becomes a nucleus (*may overlap*: it may lie over another one). |
 | **Erase** | What you enclose is taken away from the nuclei it touches. |
 | **Wand** | Click a bright object: recap outlines the connected bright area around the click. *Tolerance* sets how much dimmer than the clicked point still belongs. In sub-step C it looks at ICP8, in D at the marker. |
-| **Select** | Click a nucleus to hold it: drag it to move it, drag one of its corner points to reshape it, Delete removes it, Esc lets go. The list under the tools shows every nucleus by number with its size and ICP8 call (as Fiji's ROI Manager lists selections): click a row to select that nucleus and go to it. |
-| **Delete**, **Split**, **Merge** | As before: click an object to delete it; enclose the part to cut off; enclose the pieces to join. |
+| **Select** | Click a nucleus to hold it: drag it to move it, drag one of its corner points to reshape it, **Alt + an arrow key** moves it one pixel (with Shift: five), for a drawing that is a little off or a piece to line up after a split; Delete removes it, Esc lets go. The list under the tools shows every nucleus by number with its size and ICP8 call (as Fiji's ROI Manager lists selections): click a row to select that nucleus and go to it. |
+| **Delete** | Click an object to delete it, or enclose several (lasso or oval): every nucleus that lies mostly inside goes, in one step. |
+| **Split** | Draw a line across a nucleus to cut it in two, or enclose the part to cut off (lasso or polygon): it becomes a nucleus of its own. |
+| **Merge** | Enclose the pieces, or just draw a small loop or a brush stroke across the seam between them: every nucleus the shape touches becomes one. Or click one piece, then the other. (Before 5.19 a lasso had to go around at least half of each piece, so a loop over the seam did nothing.) |
+| **Move** (VRC and marker) | Drag one VRC, or one piece of the marker mask, to where it belongs. A VRC stays inside its nucleus. |
 
 While a tool that drags is in use, dragging does not move the image: use the arrow keys, the
-scroll wheel, or a tool that only clicks (Delete, Wand). Ctrl+Z undoes any of them.
+scroll wheel, or a tool that only clicks (Wand). Ctrl+Z undoes any of them.
+
+**The view.** The **Lock** button is the first thing in the row under the image, always in the same
+place: locked, the mouse no longer pans or zooms (clicks still draw). The arrow keys still move the
+image (Shift: three times as far), and **Ctrl + Up** zooms in and **Ctrl + Down** zooms out, locked or not.
 
 Under the image, each mask has a switch that says how it is shown, **Filled** or **Outline**:
 click it to change.

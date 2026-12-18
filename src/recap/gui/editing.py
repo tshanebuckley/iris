@@ -198,6 +198,50 @@ class OutlineEdit:
         self.marker[pieces == pieces[r, c]] = False
         return True
 
+    def piece_at(self, kind: str, y: float, x: float) -> np.ndarray | None:
+        """The connected piece of a mask at a point, as a bool image: kind "vrc" (one VRC of the nucleus
+        there) or "marker". None where there is none."""
+        r, c = int(round(y)), int(round(x))
+        if not (0 <= r < self.labels.shape[0] and 0 <= c < self.labels.shape[1]):
+            return None
+        if kind == "vrc":
+            own = (self.vrc == self.vrc[r, c]) if self.vrc[r, c] else None
+        else:
+            own = self.marker if self.marker is not None and self.marker[r, c] else None
+        if own is None:
+            return None
+        pieces = measure.label(own)
+        return pieces == pieces[r, c]
+
+    def move_piece(self, kind: str, y: float, x: float, dy: float, dx: float) -> bool:
+        """Move the piece of a mask at (y, x) by (dy, dx) pixels. A VRC stays a VRC of its nucleus:
+        what would leave the nucleus is cut off (and nothing moves if all of it would). What would
+        leave the image is cut off."""
+        piece = self.piece_at(kind, y, x)
+        dy, dx = int(round(dy)), int(round(dx))
+        if piece is None or (dy == 0 and dx == 0):
+            return False
+        moved = np.zeros_like(piece)
+        h, w = piece.shape
+        ys, xs = slice(max(dy, 0), min(h + dy, h)), slice(max(dx, 0), min(w + dx, w))
+        yo, xo = slice(max(-dy, 0), min(h - dy, h)), slice(max(-dx, 0), min(w - dx, w))
+        moved[ys, xs] = piece[yo, xo]
+        if kind == "vrc":
+            lab = int(self.vrc[int(round(y)), int(round(x))])
+            moved &= self.full(lab)
+            if moved.sum() < 3:
+                return False
+            self._push()
+            self.vrc[piece] = 0
+            self.vrc[moved] = lab
+        else:
+            if moved.sum() < 3:
+                return False
+            self._push()
+            self.marker[piece] = False
+            self.marker[moved] = True
+        return True
+
     def n_vrc(self) -> int:
         """Nuclei that hold at least one VRC."""
         return int(len(np.unique(self.vrc)) - (1 if (self.vrc == 0).any() else 0))
@@ -491,6 +535,32 @@ class OutlineEdit:
             self.under = overlap.tidy(self.labels, self.under)
         return lab
 
+    def delete_in(self, path: np.ndarray) -> int:
+        """Delete every nucleus that lies mostly (at least half of what shows of it) inside a region.
+        One step to undo. Returns how many were deleted."""
+        from recap import overlap
+
+        inside = self._inside(path)
+        if inside is None:
+            return 0
+        hit, n_in = np.unique(self.labels[inside], return_counts=True)
+        total = np.bincount(self.labels.ravel())
+        labs = [int(v) for v, n in zip(hit, n_in, strict=True) if v and n >= 0.5 * total[v]]
+        if not labs:
+            return 0
+        self._push()
+        gone = np.isin(self.labels, labs)
+        self.labels[gone] = 0
+        if len(self.under):
+            self.under[np.isin(self.under, labs)] = 0
+            for k in range(len(self.under)):  # the nuclei hidden under them come to the top
+                up = gone & (self.labels == 0) & (self.under[k] > 0)
+                self.labels[up] = self.under[k][up]
+                self.under[k][up] = 0
+            self.under = overlap.tidy(self.labels, self.under)
+        self.tidy_vrc()
+        return len(labs)
+
     def split(self, line: np.ndarray, width: int = 1) -> list[int]:
         """Cut every nucleus the drawn line [(y, x), ...] crosses. The largest piece keeps the
         nucleus's label, the others get new ones; the cut itself becomes background.
@@ -600,15 +670,17 @@ class OutlineEdit:
         return True
 
     def merge_lasso(self, path: np.ndarray) -> int | None:
-        """Make one nucleus of the pieces a closed freehand outline [(y, x), ...] goes around: every
-        nucleus with at least half its area inside it. The background between them, inside the
-        outline, is filled. Returns the nucleus's label, or None with fewer than two pieces inside."""
+        """Make one nucleus of the pieces a region touches: every nucleus with at least min(5 pixels,
+        half its area) inside it, so a small loop or a brush stroke across the seam between two pieces
+        joins them, as a lasso around both does. The background between them, inside the region, is
+        filled. Returns the nucleus's label, or None with fewer than two pieces touched. (Before 5.19
+        a piece needed half its area inside: a loop across the seam did nothing.)"""
         inside = self._inside(path)
         if inside is None:
             return None
         hit, n_in = np.unique(self.labels[inside], return_counts=True)
         total = np.bincount(self.labels.ravel())
-        labs = [int(v) for v, n in zip(hit, n_in, strict=True) if v and n >= 0.5 * total[v]]
+        labs = [int(v) for v, n in zip(hit, n_in, strict=True) if v and n >= min(5, 0.5 * total[v])]
         if len(labs) < 2:
             return None
         self._push()

@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.19.0 — 2026-12-18
+- **Merge works where you draw it.** Merge now joins every nucleus its shape touches: a small loop
+  or a brush stroke across the seam between two pieces is enough, as is a lasso around them. Before,
+  a lasso had to enclose at least half of each piece, so the natural gesture did nothing. Two
+  clicks (one piece, then the other) work with any shape chosen; with the polygon or the brush
+  chosen they did not.
+- **Each tool offers only its own shapes.** Draw and Erase: lasso, polygon, oval, brush. Delete: a
+  click, or a lasso or oval around several (every nucleus mostly inside goes, one step to undo).
+  Split: a **line** across the nucleus (new; Shift makes it straight), or a lasso or polygon around
+  the part to cut off. Merge: lasso, oval, brush, or two clicks. The table is in guide page 3.
+- **Moving a mask.** With Select, Alt + an arrow key moves the held nucleus one pixel (with Shift:
+  five), besides dragging it. New **Move** tools for the VRC and marker sub-steps drag one VRC (it
+  stays inside its nucleus) or one piece of the marker mask.
+- **Lock and zoom.** The lock is a button, first in the row under the image, no longer in the View
+  menu. Ctrl + Up zooms in and Ctrl + Down zooms out, whether or not the view is locked.
+
 ## 5.18.0 — 2026-12-18
 - **ICP8+ is one threshold.** A nucleus is ICP8+ when its mean ICP8 (normalised, 0 to 1; new column
   `icp8_mean_norm`) is at least `measurement.icp8_min_mean` (default 0.12). The old rule (a pixel

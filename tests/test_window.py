@@ -567,7 +567,7 @@ def test_drawing_goes_on_after_the_first_shape(win):
     assert not cam.mouse_pan
     o.finish((100, 260), np.array([(90, 250), (90, 270), (110, 270), (110, 250)], float), True)
     assert not cam.mouse_pan and o.edit.n_nuclei == 5
-    o.set_tool("delete")  # a tool that only clicks: dragging pans again
+    o.set_tool("wand")  # a tool that only clicks: dragging pans again
     assert cam.mouse_pan
     w.view.lock.setChecked(True)
     assert not cam.mouse_pan and not cam.mouse_zoom
@@ -590,7 +590,7 @@ def test_shapes_wand_erase_and_select_as_in_fiji(win):
     w.show_tab("masks")
     o = w.outlines
     n0 = o.edit.n_nuclei
-    assert list(o.SHAPES) == ["lasso", "polygon", "oval", "brush"] and o.shape == "lasso"
+    assert list(o.SHAPES) == ["line", "lasso", "polygon", "oval", "brush"] and o.shape == "lasso"
     assert not o.shape_btns["lasso"].isHidden() and o.brush_size.isHidden() and o.tolerance.isHidden()
     # oval: the outline in the dragged box (Shift: a circle)
     ring = E.oval((90, 240), (110, 280))
@@ -711,3 +711,125 @@ def test_editing_regions_grow_erase_reshape_move():
         if not e.undo():
             break
     assert np.array_equal(e.labels, lab) and e.marks == {1: True}
+
+
+def test_each_tool_has_its_shapes_and_merge_split_delete_work_with_them(win):
+    """Draw and Erase take every closed shape and the brush; Split a line, a lasso or a polygon; Merge a
+    lasso, an oval or a brush (whatever the shape touches is joined, a small loop over the seam
+    included: before 5.19 that did nothing) or two clicks; Delete a click, or a lasso or oval around
+    several. Only a tool's own shapes are offered."""
+    import numpy as np
+
+    from recap.gui import editing as E
+
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    o = w.outlines
+    offered = lambda: [n for n, b in o.shape_btns.items() if not b.isHidden()]  # noqa: E731
+    want = {
+        "draw": ["lasso", "polygon", "oval", "brush"],
+        "erase": ["lasso", "polygon", "oval", "brush"],
+        "delete": ["lasso", "oval"],
+        "split": ["line", "lasso", "polygon"],
+        "merge": ["lasso", "oval", "brush"],
+    }
+    for tool, shapes in want.items():
+        o.set_tool(tool)
+        assert offered() == shapes and o.shape in shapes, tool
+    o.set_tool("split")
+    o.set_shape("polygon")
+    o.set_tool("merge")  # (no polygon for Merge: it falls back to Merge's first shape)
+    assert o.shape == "lasso" and o.shape_btns["lasso"].isChecked()
+    # a nucleus to work on, and a line across it
+    lab = int(np.bincount(o.edit.labels.ravel())[1:].argmax()) + 1
+    ys, xs = np.nonzero(o.edit.labels == lab)
+    cy, cx, n0 = float(ys.mean()), float(xs.mean()), o.edit.n_nuclei
+    line = [(ys.min() - 4, cx), (ys.max() + 4, cx)]
+
+    def cut():
+        o.set_tool("split")
+        o.finish(line[0], line, True, line=True)
+        assert o.edit.n_nuclei == n0 + 1
+
+    cut()
+    left, right = o.edit.label_at(cy, cx - 4), o.edit.label_at(cy, cx + 4)
+    assert left and right and left != right
+    # Merge: a small loop over the seam
+    o.set_tool("merge")
+    o.finish((cy, cx), E.oval((cy - 4, cx - 4), (cy + 4, cx + 4)), True)
+    assert o.edit.n_nuclei == n0 and o.edit.label_at(cy, cx - 4) == o.edit.label_at(cy, cx + 4)
+    # ... a brush stroke across it
+    cut()
+    o.set_tool("merge")
+    o.finish((cy, cx - 5), E.stroke([(cy, cx - 5), (cy, cx + 5)], 3, o.edit.labels.shape), True, brush=True)
+    assert o.edit.n_nuclei == n0
+    # ... two clicks
+    cut()
+    o.set_tool("merge")
+    o.finish((cy, cx - 4), [(cy, cx - 4)], False)
+    o.finish((cy, cx + 4), [(cy, cx + 4)], False)
+    assert o.edit.n_nuclei == n0
+    # a shape on one nucleus only merges nothing, and says so
+    o.finish((cy, cx - 6), E.oval((cy - 2, cx - 8), (cy + 2, cx - 4)), True)
+    assert o.edit.n_nuclei == n0 and "at least two" in w.msg.text()
+    # Delete: around the nucleus (one step to undo), or a click
+    o.set_tool("delete")
+    o.finish((cy, cx), E.oval((ys.min() - 3, xs.min() - 3), (ys.max() + 3, xs.max() + 3)), True)
+    assert o.edit.n_nuclei == n0 - 1 and "Deleted 1 nucleus" in w.msg.text()
+    o.undo()
+    assert o.edit.n_nuclei == n0
+    o.finish((cy, cx), [(cy, cx)], False)
+    assert o.edit.n_nuclei == n0 - 1
+    o.undo()
+
+
+def test_lock_button_and_keys_that_zoom_and_nudge(win):
+    """The lock is a button, first in the row under the image (not in the View menu). Ctrl + Up / Down
+    zoom whether or not it is on. Alt + an arrow moves the nucleus the Select tool holds by a pixel
+    (with Shift: five); one VRC, or one piece of the marker mask, is moved by dragging it."""
+    import numpy as np
+    from qtpy.QtCore import Qt
+
+    from recap.gui.window import camera
+
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    v, cam = w.view, camera(w.viewer)
+    assert v.layout().itemAt(0).layout().itemAt(0).widget() is v.lock
+    assert not any("ock" in a.text() for a in v.menu.actions())
+    v.lock.setChecked(True)
+    assert v.locked and "Locked" in v.lock.text() and not cam.mouse_zoom and not cam.mouse_pan
+    z, centre = cam.zoom, tuple(cam.center)
+    assert w.zoom_by_key(Qt.Key.Key_Up) and cam.zoom > z * 1.2 and tuple(cam.center) == centre
+    assert w.zoom_by_key(Qt.Key.Key_Down) and abs(cam.zoom - z) < 1e-6
+    assert not w.zoom_by_key(Qt.Key.Key_Left) and not cam.mouse_zoom  # (the mouse stays locked)
+    v.lock.setChecked(False)
+    assert cam.mouse_zoom and "Locked" not in v.lock.text()
+    # Select, then the arrow keys (as eventFilter passes them on with Alt)
+    o = w.outlines
+    o.set_tool("select")
+    lab = int(np.bincount(o.edit.labels.ravel())[1:].argmax()) + 1
+    o.select(lab)
+    c0 = np.argwhere(o.edit.labels == lab).mean(0)
+    o.nudge = 1
+    assert o.key(Qt.Key.Key_Right)
+    o.nudge = 5
+    assert o.key(Qt.Key.Key_Down)
+    assert np.allclose(np.argwhere(o.edit.labels == lab).mean(0) - c0, (5, 1), atol=0.6) and o.selected == lab
+    o.undo()
+    o.undo()
+    # one VRC moves inside its nucleus; one piece of the marker mask moves freely
+    e = o.edit
+    ys, xs = np.nonzero(e.labels == lab)
+    cy, cx = int(ys.mean()), int(xs.mean())
+    e.vrc[e.vrc == lab] = 0
+    e.vrc[cy - 2 : cy + 2, cx - 2 : cx + 2] = lab
+    assert e.move_piece("vrc", cy, cx, 2, 1) and e.vrc[cy + 3, cx + 2] == lab and e.vrc[cy - 2, cx - 2] == 0
+    assert not e.move_piece("vrc", cy + 2, cx + 1, 500, 0)  # (out of its nucleus: nothing moves)
+    assert (e.labels[e.vrc == lab] == lab).all() and e.piece_at("vrc", 0, 0) is None
+    e.marker = np.zeros(e.labels.shape, bool)
+    e.marker[5:10, 5:10] = True
+    assert e.move_piece("marker", 6, 6, 10, 0) and e.marker[15:20, 5:10].all() and not e.marker[5:10, 5:10].any()
+    assert "move_vrc" in o.buttons and "move_marker" in o.buttons and o.MOVES["move_vrc"] == "vrc"

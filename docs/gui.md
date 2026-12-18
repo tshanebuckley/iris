@@ -112,11 +112,11 @@ window and canvas of its own that follows the open image.
 **Mouse.** Scroll zooms, dragging pans; the **lock** in the Show bar turns both off (clicks
 still count and draw). Count: click = ICP8−, Shift+click = ICP8+, right-click
 removes the nearest point (within about 12 screen pixels); a drag still pans. Fix outlines:
-Draw, Split and Merge are lassos and use the drag (panning with the mouse is off while they are
-chosen; switch to Delete to pan, or use the arrow keys, which always move the image); Delete uses
-clicks. Under the image, each stain and each mask has an on/off box, each mask an outline / filled
-button, and the View menu holds each stain's brightness, the outline width, the lock and the
-arrow keys' step.
+the drawing tools use the drag (panning with the mouse is off while one is chosen; the arrow keys
+always move the image, and Ctrl + Up / Ctrl + Down zoom in and out, locked or not; Alt + an arrow
+moves the nucleus that Select holds). Under the image: the Lock button first, then each stain and
+each mask with an on/off box, each mask an outline / filled button; the View menu holds each
+stain's brightness, the outline width and the arrow keys' step.
 
 **Keys.** Ctrl+1 to Ctrl+6 switch tabs; Ctrl+Z undoes the last point (Count) or edit (Fix
 outlines).
