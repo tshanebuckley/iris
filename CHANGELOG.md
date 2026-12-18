@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **Fixed: the mobile device link never looked for the phone.** It stopped at once with "Bluetooth
+  cannot be used on this computer: callback must be callable with 2 parameters": bleak 3 takes a scan
+  callback of exactly two parameters (device, advertisement), and recap's had four. Any computer was
+  affected; the phone (LabelForge) went on waiting. The tests' stand-in for bleak now checks this too.
+
 ## 5.18.0 — 2026-12-18
 - **ICP8+ is one threshold.** A nucleus is ICP8+ when its mean ICP8 (normalised, 0 to 1; new column
   `icp8_mean_norm`) is at least `measurement.icp8_min_mean` (default 0.12). The old rule (a pixel
