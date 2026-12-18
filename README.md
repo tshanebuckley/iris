@@ -36,8 +36,8 @@ changes anything, and can draft new modules that you review and enable.
 For measuring, the built-in module `quantify` counts spots and measures colocalization (pixel-
 and object-based) and nuclear/cytoplasmic localization; [marimo](https://marimo.io) notebooks
 show a workspace's results and let you measure one image interactively; and `recap mcp` lets AI
-apps such as Claude, OpenCode, Claude Code or VS Code use recap's functions directly (for Claude,
-`recap mcp --plugin` saves a plugin file that you upload there).
+apps such as Claude, GitHub Copilot in VS Code, OpenCode or Claude Code use recap's functions
+directly (`recap mcp --connect APP` adds recap to the app's settings file for you).
 
 A **workspace** is a folder of images with one settings file, `recap.yaml`, and one database,
 `recap-data/recap.db`. The command line and the app work on the same workspace and call the same
@@ -63,7 +63,7 @@ recap delete IMG...              # take images out for good (moved to recap-data
 recap threshold IMG -c N         # Otsu threshold + watershed on a channel or a merge (-c N -c M --weight-channel M)
 recap modules list|add|run|lock|sync|new|test|release|export|import|publish   # modules (docs/modules.md)
 recap ai policy|assistant|drafts   # AI apps: what they may see, which one the Assistant button opens, the modules they drafted
-recap mcp --plugin               # Claude: save recap's plugin file, to upload in Claude
+recap mcp --connect claude-desktop   # add recap to Claude Desktop (also: copilot, opencode, claude-code)
 recap run --method NAME|all --jobs N   # count with another (or every) method; N images at a time
 recap gui [FOLDER]               # desktop app: everything above, plus counting, outlines and settings
 recap uninstall                  # remove the installed program, icons, Apps entry (never workspaces)
@@ -648,22 +648,23 @@ the only way to ask an AI about a workspace: recap's own chat window, its built-
 v5.16.0).
 
 ```bash
-recap mcp --plugin                             # Claude: saves recap.plugin in Downloads; upload it in Claude
+recap mcp --connect claude-desktop             # Claude Desktop: finds its settings file, keeps a copy, removes old recap entries, adds recap
+recap mcp --connect copilot                    # GitHub Copilot in VS Code (free for students): the same, in ~/.copilot/mcp-config.json
+recap mcp --plugin                             # Claude the other way: saves recap.plugin, to upload in Claude
 recap mcp --connect opencode                   # OpenCode: recap adds itself to ~/.config/opencode/opencode.json
 recap mcp --connect claude-code                # Claude Code: recap runs its `claude mcp add` for you
-recap mcp --connect claude-desktop             # Claude Desktop the older way: an extension file (.mcpb) it installs
-recap ai assistant [NAME]                      # what the Assistant button opens: claude-desktop | opencode | claude-code
+recap mcp --connect claude-desktop --how extension   # the older way: an extension file (.mcpb) it installs
+recap ai assistant [NAME]                      # what the Assistant button opens: claude-desktop | copilot | opencode | claude-code
 recap ai policy numbers                        # what an AI may see: numbers (default) | previews | anything
 recap ai drafts list|review|enable|auto|discard   # modules an AI drafted
 recap mcp WORKSPACE --config                   # prints every app's entry instead, to paste yourself
 ```
 
-**Claude.** In the app: **AI setup** (Home, or Menu) > **Save recap's plugin for Claude**. recap
-saves `recap.plugin` in your Downloads folder and shows it there; in Claude's desktop app choose
-**Customize > Plugins > Add plugin > Upload plugin** and pick that file. recap opens and edits
-nothing of Claude's. The plugin tells Claude how to start this computer's recap and carries
-recap's skills. It starts recap through a small script in recap's settings folder that each new
-version's installer points at itself, so **updating recap does not need a new plugin** (the same
+**Claude and Copilot.** In the app: **AI setup** (Home, or Menu) > **Add recap to Claude** (or to
+GitHub Copilot). recap finds the app's settings file, keeps a dated copy beside it, takes out old
+recap entries, writes the current one and says what to do next (quit Claude completely and start it
+again; reload VS Code). Guide page 5 has the steps. The entry starts recap through a small script in recap's settings folder that each new
+version's installer points at itself, so **updating recap does not need it again** (the same
 holds for OpenCode, Claude Code and the older Claude Desktop ways). Claude starts the tools where
 it runs on this computer (its desktop app); in a web browser it has the skills only.
 

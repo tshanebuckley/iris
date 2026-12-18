@@ -166,7 +166,7 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     claude.parent.mkdir(parents=True)
     claude.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}), encoding="utf-8")
     res = run_cli("mcp", root, "--connect", "claude-desktop", "--how", "settings", "--read-only")
-    assert res.exit_code == 0 and str(claude) in res.output and "start it again" in res.output
+    assert res.exit_code == 0 and str(claude) in res.output and "Start Claude Desktop again" in res.output
     data = json.loads(claude.read_text(encoding="utf-8"))
     entry = data["mcpServers"]["recap"]
     assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}  # (the rest is kept)
@@ -205,7 +205,7 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert run_cli("mcp", "--connect", "vscode").exit_code == 1 and run_cli("mcp", "--connect", "nope").exit_code == 1
     out = run_cli("mcp", root, "--config").output
     assert "Claude Desktop" in out and "OpenCode" in out and "opencode mcp add recap --global --" in out
-    assert "recap mcp --plugin" in out
+    assert "recap mcp --connect claude-desktop | copilot" in out and "Copilot Global" in out
     assert "claude mcp add recap --" in out and '"type": "stdio"' in out
 
 
@@ -259,7 +259,7 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     monkeypatch.setattr(mcp_server, "open_file", lambda path: opened.append(path) or True)
     monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path / "home")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    res = run_cli("mcp", root, "--connect", "claude-desktop")
+    res = run_cli("mcp", root, "--connect", "claude-desktop", "--how", "extension")
     assert res.exit_code == 0 and "press Install there" in res.output
     (path,) = opened
     assert path.name == "recap-for-claude-desktop.mcpb" and not list(
@@ -300,8 +300,12 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     assert "run_images" in unfilled and "open_workspace" in unfilled
     # nothing opens the file: said, with what to do, and the settings-file way named
     monkeypatch.setattr(mcp_server, "open_file", lambda path: False)
-    res = run_cli("mcp", "--connect", "claude-desktop")
-    assert res.exit_code == 1 and "Nothing on this computer opens" in res.output and "--how settings" in res.output
+    res = run_cli("mcp", "--connect", "claude-desktop", "--how", "extension")
+    assert (
+        res.exit_code == 1
+        and "Nothing on this computer opens" in res.output
+        and "--connect claude-desktop" in res.output
+    )
     assert run_cli("mcp", "--connect", "claude-desktop", "--how", "magic").exit_code == 1
 
 
@@ -422,3 +426,98 @@ def test_ai_apps_reach_marimo_through_recap(synth_dir):
         notebook.stop_all()
     with pytest.raises(Exception, match="No notebook is open for editing"):
         notebook.live_server(synth_dir, start=False)
+
+
+def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_recap_entries_out(tmp_path, monkeypatch):
+    """`recap mcp --connect claude-desktop` (and AI setup's button): the settings file of the Claude
+    Desktop in use is found, a dated copy is kept beside it, every old entry of recap's goes (by name
+    or by what it starts), the current one is written, and the steps that follow are said. A file that
+    is not plain JSON is left alone. GitHub Copilot gets its own file, and VS Code's older one is cleaned."""
+    import os
+    import time
+
+    from recap import mcp_server
+    from recap.errors import RecapError
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
+    monkeypatch.setattr(mcp_server, "_system", lambda: "windows")
+    monkeypatch.setattr(mcp_server, "claude_desktop_running", lambda: True)
+    monkeypatch.setenv("APPDATA", str(home / "AppData" / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
+    monkeypatch.delenv("COPILOT_HOME", raising=False)
+    plain = home / "AppData" / "Roaming" / "Claude" / "claude_desktop_config.json"
+    store = home / "AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/claude_desktop_config.json"
+    # no Claude Desktop: said, nothing written
+    with pytest.raises(RecapError, match="start it once"):
+        mcp_server.setup("claude-desktop")
+    assert not plain.exists() and mcp_server.claude_desktop_active() is None
+    # two installs' folders: both are written; the one last used is named as the one in use
+    for f in (plain, store):
+        f.parent.mkdir(parents=True)
+    past = time.time() - 86400
+    os.utime(plain.parent, (past, past))
+    (store.parent / "config.json").write_text("{}", encoding="utf-8")
+    assert mcp_server.claude_desktop_active() == store
+    old = {
+        "preferences": {"sidebarMode": "chat"},
+        "mcpServers": {
+            "recap": {"command": "C:\\recap\\5.14.0\\recap.bat", "args": ["mcp"]},
+            "recap-5.16": {
+                "command": "cmd.exe",
+                "args": ["/c", "C:\\Users\\t\\recap\\5.16.0\\recap.bat", "mcp", "D:\\ws"],
+            },
+            "nuclei": {"command": "C:/py/python.exe", "args": ["-m", "recap", "mcp", "--read-only"]},
+            "recapture": {"command": "recapture.exe", "args": ["mcp"]},
+            "files": {"command": "npx", "args": ["-y", "server-filesystem", "C:/recap/mcp"]},
+        },
+    }
+    store.write_text(json.dumps(old), encoding="utf-8")
+    done = mcp_server.setup("claude-desktop", None, read_only=True)
+    assert done.files == [store, plain] and done.active == store and done.changed == {store: True, plain: True}
+    data = json.loads(store.read_text(encoding="utf-8"))
+    assert set(data["mcpServers"]) == {"recap", "recapture", "files"} and data["preferences"] == old["preferences"]
+    assert data["mcpServers"]["recap"] == mcp_server.client_config(None, True)
+    assert data["mcpServers"]["recap"]["args"][-2:] == ["mcp", "--read-only"]
+    assert sorted(done.removed[store]) == ["nuclei", "recap-5.16"] and done.removed[plain] == []
+    backup = done.backups[store]
+    assert backup.name.startswith("claude_desktop_config.recap-backup-") and json.loads(backup.read_text()) == old
+    assert json.loads((store.parent / (store.name + ".before-recap")).read_text()) == old
+    assert done.backups[plain] is None  # (there was no file to copy)
+    text = done.text()
+    assert "(the Claude Desktop in use)" in text and "old recap entries taken out: " in text and str(backup) in text
+    assert "1. Claude Desktop is running now. Quit Claude Desktop completely: right-click" in text
+    assert "2. Start Claude Desktop again." in text and "mcp-server-recap.log" in text and "<ol><li>" in done.html()
+    # again: nothing to change, no new copy
+    again = mcp_server.setup("claude-desktop", None, read_only=True)
+    assert again.changed == {store: False, plain: False} and "already right" in again.text()
+    assert len(list(store.parent.glob("*.recap-backup-*.json"))) == 1
+    # each change keeps a dated copy; only the newest few stay (the first, .before-recap, always)
+    for i in range(mcp_server.BACKUPS_KEPT + 3):
+        mcp_server.setup("claude-desktop", None, read_only=i % 2 == 0)
+    assert len(list(store.parent.glob("*.recap-backup-*.json"))) == mcp_server.BACKUPS_KEPT
+    assert json.loads((store.parent / (store.name + ".before-recap")).read_text()) == old
+    # a file that is not plain JSON is left exactly as it is
+    plain.write_text('{"mcpServers": {  // mine\n}}', encoding="utf-8")
+    with pytest.raises(RecapError, match="not plain JSON"):
+        mcp_server.setup("claude-desktop")
+    assert "// mine" in plain.read_text(encoding="utf-8")
+    plain.unlink()
+    # recap's older extension inside Claude Desktop is pointed out
+    (store.parent / "Claude Extensions" / "local.mcpb.shane-buckley.recap").mkdir(parents=True)
+    assert any("older extension" in n for n in mcp_server.setup("claude-desktop").notes)
+    # out again: every entry of recap's
+    assert mcp_server.disconnect("claude-desktop") == [store, plain]
+    assert set(json.loads(store.read_text())["mcpServers"]) == {"recapture", "files"}
+    # GitHub Copilot: its own file; VS Code's older per-user file loses its recap entry (with a copy)
+    profile = home / "AppData" / "Roaming" / "Code" / "User" / "mcp.json"
+    profile.parent.mkdir(parents=True)
+    profile.write_text(json.dumps({"servers": {"recap": {"type": "stdio", "command": "x"}, "gh": {"url": "u"}}}))
+    res = run_cli("mcp", "--connect", "copilot")
+    file = home / ".copilot" / "mcp-config.json"
+    assert res.exit_code == 0 and str(file) in res.output and "Developer: Reload Window" in res.output
+    entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["recap"]
+    assert entry == {"type": "stdio", **mcp_server.client_config(None), "tools": ["*"]}
+    assert json.loads(profile.read_text()) == {"servers": {"gh": {"url": "u"}}} and str(profile) in res.output
+    assert mcp_server.connected("copilot")[0][0] == file and "copilot" in mcp_server.CONNECT
+    assert "Copilot Global" in mcp_server.client_text("copilot", None)

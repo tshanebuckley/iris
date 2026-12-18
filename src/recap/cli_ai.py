@@ -151,4 +151,4 @@ def ai_assistant(
         mark = "*" if key == launch.chosen() else " "
         added = "  (recap added)" if launch.is_added(key) else "  (recap not added yet)"
         typer.echo(f" {mark} {key:15} {label}{added}")
-    typer.echo("Add recap to one: recap mcp --plugin (Claude), or recap mcp --connect NAME")
+    typer.echo("Add recap to one: recap mcp --connect claude-desktop | copilot | opencode | claude-code")

@@ -88,7 +88,8 @@ def ask_policy(parent) -> bool:
     return True
 
 
-BY_HAND = {"claude-desktop": "claude-desktop", "opencode": "opencode", "claude-code": "claude-code"}
+BY_HAND = {"claude-desktop": "claude-desktop", "copilot": "copilot", "opencode": "opencode",
+           "claude-code": "claude-code"}  # fmt: skip
 
 
 class AssistantTab(QWidget):
@@ -126,7 +127,7 @@ class AssistantTab(QWidget):
         self.state.setWordWrap(True)
         lay.addWidget(self.state)
         self.more_btn = QCheckBox("Show the other ways (by hand)")
-        self.more_btn.setToolTip("The entry itself, to copy; for Claude also its extension file and its settings file")
+        self.more_btn.setToolTip("The entry itself, to copy; for Claude also its plugin file and its extension file")
         lay.addWidget(self.more_btn)
         self.details = QWidget()
         dl = QVBoxLayout(self.details)
@@ -143,12 +144,18 @@ class AssistantTab(QWidget):
             self.open_extension,
         )
         drow.addWidget(self.extension_btn)
-        self.settings_btn = _button(
-            "Write its settings file instead",
-            "Put recap into Claude Desktop's settings file (the file as it was is kept beside it)",
-            self.write_settings,
+        self.plugin_btn = _button(
+            "Save its plugin file instead",
+            "The other way: recap saves recap.plugin and you upload it in Claude (Customize > Plugins). An "
+            "organization can switch plugin uploads off",
+            self.save_plugin,
         )
-        drow.addWidget(self.settings_btn)
+        drow.addWidget(self.plugin_btn)
+        self.folder_btn = _button(
+            "Show its settings file", "Open the folder of this AI app's settings file (with the copies recap kept)",
+            self.show_file,
+        )  # fmt: skip
+        drow.addWidget(self.folder_btn)
         self.disconnect_btn = _button("Remove from its settings file", "Take recap out of this AI app's settings file",
                                       self.disconnect)  # fmt: skip
         drow.addWidget(self.disconnect_btn)
@@ -193,15 +200,11 @@ class AssistantTab(QWidget):
         claude = name == "claude-desktop"
         added = launch.is_added(name)
         self.about.setText(launch.ABOUT[name])
-        if claude:
-            self.connect_btn.setText("Save recap's plugin for Claude" + (" again" if added else ""))
-            self.connect_btn.setToolTip(
-                f"Saves {mcp_server.default_plugin_path()} and shows it in its folder. In Claude: Customize > "
-                "Plugins > Add plugin > Upload plugin, and choose that file"
-            )
-        else:
-            self.connect_btn.setText(f"Add recap to {label}" + (" again" if added else ""))
-            self.connect_btn.setToolTip(f"Add recap to {label}'s own settings, keeping everything else in them")
+        self.connect_btn.setText(f"Add recap to {label}" + (" again" if added else ""))
+        self.connect_btn.setToolTip(
+            f"Add recap to {label}'s own settings file: a copy of the file is kept beside it, old recap entries "
+            "are taken out, everything else in it stays"
+        )
         self.open_btn.setText(f"Open {label}")
         self.details.setVisible(self.more_btn.isChecked())
         try:
@@ -209,18 +212,15 @@ class AssistantTab(QWidget):
         except RecapError as e:
             self.text.setPlainText(str(e))
         self.extension_btn.setVisible(claude)
-        self.settings_btn.setVisible(claude)
+        self.plugin_btn.setVisible(claude)
+        self.folder_btn.setVisible(name in mcp_server.CONNECT)
         self.disconnect_btn.setVisible(name in mcp_server.CONNECT)
         self.disconnect_btn.setEnabled(bool(self._in_file(name)))
         if said is None:
             if added:
                 said = f"recap was added to {label} from here. The Assistant button opens {label}."
-            elif claude:
-                said = (
-                    "Two steps: press the button (recap saves its plugin file), then in Claude choose Customize > "
-                    "Plugins > Add plugin > Upload plugin and pick that file. Until then the Assistant button "
-                    "brings you here."
-                )
+            elif name in mcp_server.CONNECT:
+                said = self._found(name) + " Press the button. Until then the Assistant button brings you here."
             else:
                 said = "One step: press the button. Until then the Assistant button brings you here."
         self.state.setText(said)
@@ -229,6 +229,34 @@ class AssistantTab(QWidget):
             "What any assistant may see: "
             + (config.POLICY_TEXT[s.policy].lower() if s.policy else "numbers only (not chosen yet)")
         )
+
+    def _found(self, name: str) -> str:
+        """What recap found of this app's settings file, before anything is written."""
+        try:
+            if name == "claude-desktop":
+                active = mcp_server.claude_desktop_active()
+                if active is None:
+                    return "recap found no Claude Desktop on this computer: install it and start it once."
+                old = [k for k, v in (mcp_server._read_json(active).get("mcpServers") or {}).items()
+                       if mcp_server._is_recap(k, v)]  # fmt: skip
+                has = f" It holds recap already ({', '.join(old)}): that is replaced." if old else ""
+                return f"Claude Desktop's settings file: <b>{active}</b>." + has
+            file = mcp_server.client_files(name)[0]
+            return f"{launch.ASSISTANTS[name]}'s settings file: <b>{file}</b>" + ("." if file.is_file() else " (new).")
+        except RecapError as e:
+            return str(e)
+
+    def show_file(self) -> None:
+        name = self.app.currentData()
+        file = (mcp_server.claude_desktop_active() if name == "claude-desktop" else None) or mcp_server.client_files(
+            name
+        )[0]
+        target = file if file.exists() else file.parent
+        if not target.exists() or not (self.opener or mcp_server.show_in_folder)(target):
+            self.refresh(f"Its settings file would be {file}; that folder does not exist yet.")
+
+    def save_plugin(self) -> None:
+        self.refresh(launch.save_plugin(self.read_only.isChecked(), self.opener))
 
     def connect(self) -> None:
         """Add recap to the chosen app."""
@@ -261,19 +289,6 @@ class AssistantTab(QWidget):
                 f"Nothing on this computer opened {path}. In Claude Desktop: Settings > Extensions > Advanced "
                 "settings > Install Extension..., and choose that file."
             )
-
-    def write_settings(self) -> None:
-        """Claude Desktop the other way: its settings file."""
-        try:
-            files = mcp_server.connect("claude-desktop", None, self.read_only.isChecked())
-        except RecapError as e:
-            messages.warning(self, "recap", str(e))
-            return
-        launch.mark_added("claude-desktop")
-        self.refresh(
-            f"recap is in Claude Desktop's settings ({', '.join(str(f) for f in files)}). Quit Claude Desktop "
-            "completely (also from the system tray) and start it again."
-        )
 
     def disconnect(self) -> None:
         name = self.app.currentData()

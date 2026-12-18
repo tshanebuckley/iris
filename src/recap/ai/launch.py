@@ -24,12 +24,16 @@ from recap.errors import RecapError
 
 ASSISTANTS = {
     "claude-desktop": "Claude",
+    "copilot": "GitHub Copilot (VS Code)",
     "opencode": "OpenCode",
     "claude-code": "Claude Code",
 }
 PROGRAM = {"opencode": "opencode", "claude-code": "claude"}  # the terminal assistants' commands
 ABOUT = {
-    "claude-desktop": "Anthropic's desktop app. recap saves a plugin file; you upload it in Claude once.",
+    "claude-desktop": "Anthropic's desktop app. recap finds its settings file, keeps a copy of it, and adds itself "
+    "(old recap entries are taken out). You then quit Claude and start it again.",
+    "copilot": "GitHub's assistant inside VS Code; free for verified students (GitHub Education). recap adds "
+    "itself to Copilot's settings; VS Code opens in the workspace's folder.",
     "opencode": "A terminal assistant that works with many AI models. It opens in the workspace's folder.",
     "claude-code": "Anthropic's terminal assistant. It opens in the workspace's folder.",
 }
@@ -83,18 +87,10 @@ def add(name: str, read_only: bool = False, opener=None, runner=None) -> str:
     person; RecapError (with what to do instead) when it could not be done."""
     from recap import mcp_server
 
-    if name == "claude-desktop":
-        path = mcp_server.write_plugin(None, read_only)
-        if opener is not None:
-            opener(path)
-        else:
-            mcp_server.show_in_folder(path)
+    if name in ("claude-desktop", "copilot"):
+        done = mcp_server.setup(name, None, read_only)
         mark_added(name)
-        return (
-            f"recap's plugin is saved: <b>{path}</b>. In Claude: <b>Customize &gt; Plugins &gt; Add plugin &gt; "
-            "Upload plugin</b>, and choose that file (once: updating recap does not need it again). "
-            "From then on the Assistant button opens Claude, and it works on the workspace open in recap."
-        )
+        return done.html()
     if name == "opencode":
         files = mcp_server.connect("opencode", None, read_only)
         mark_added(name)
@@ -118,6 +114,41 @@ def add(name: str, read_only: bool = False, opener=None, runner=None) -> str:
         mark_added(name)
         return "recap is added to Claude Code (for every folder). The Assistant button now opens Claude Code."
     raise RecapError(f"unknown assistant {name!r}")
+
+
+def save_plugin(read_only: bool = False, opener=None) -> str:
+    """Claude the other way: recap's plugin file, saved for the person to upload in Claude (an
+    organization can switch plugin uploads off). Returns what to tell them."""
+    from recap import mcp_server
+
+    path = mcp_server.write_plugin(None, read_only)
+    (opener or mcp_server.show_in_folder)(path)
+    mark_added("claude-desktop")
+    return (
+        f"recap's plugin is saved: <b>{path}</b>. In Claude: <b>Customize &gt; Plugins &gt; Add plugin &gt; "
+        "Upload plugin</b>, and choose that file."
+    )
+
+
+def vscode_command() -> str | None:
+    """VS Code's `code` command on this computer, or None."""
+    exe = shutil.which("code") or shutil.which("code-insiders")
+    if exe:
+        return exe
+    home = Path.home()
+    spots = {
+        "windows": [
+            Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+            / "Programs/Microsoft VS Code/bin/code.cmd",
+            Path(os.environ.get("PROGRAMFILES") or "C:/Program Files") / "Microsoft VS Code/bin/code.cmd",
+        ],
+        "mac": [
+            Path("/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"),
+            home / "Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+        ],
+        "linux": [Path("/usr/bin/code"), Path("/snap/bin/code")],
+    }[_system()]
+    return next((str(s) for s in spots if s.is_file()), None)
 
 
 def _system() -> str:
@@ -188,6 +219,17 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
                 "works on the workspace open here."
             )
         cwd = None
+    elif name == "copilot":
+        if folder is None:
+            raise RecapError("Open a workspace first: VS Code opens its folder.")
+        code = vscode_command()
+        if code is None:
+            raise RecapError(
+                "VS Code was not found on this computer. Install it (code.visualstudio.com), sign in to GitHub in "
+                "it, and press this again."
+            )
+        argv = (["cmd.exe", "/c"] if code.lower().endswith((".cmd", ".bat")) else []) + [code, str(folder)]
+        cwd = str(folder)
     elif name in PROGRAM:
         if folder is None:
             raise RecapError(f"Open a workspace first: {label} starts in its folder.")
@@ -206,5 +248,10 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
         start(argv, cwd)
     except OSError as e:
         raise RecapError(f"{label} did not open ({e}). Open it yourself: recap is in its tools.") from e
+    if name == "copilot":
+        return (
+            f"VS Code is opening {Path(folder).name}. Open Copilot Chat there, choose Agent, and ask about this "
+            "workspace."
+        )
     where = f" in {Path(folder).name}" if name in PROGRAM else ""
     return f"{label} is opening{where}. Ask it about this workspace: it uses recap's tools."

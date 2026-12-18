@@ -1361,7 +1361,10 @@ def mcp_cmd(
     """Let AI apps work with a workspace: recap as an MCP server (Claude Desktop, OpenCode, Claude Code...).
 
     \b
-    recap mcp --plugin                      Claude: saves recap.plugin in Downloads; upload it in Claude
+    recap mcp --connect claude-desktop      Claude Desktop: finds its settings file, keeps a copy, removes old
+                                            recap entries, adds recap (then quit Claude and start it again)
+    recap mcp --connect copilot             GitHub Copilot in VS Code (free for students), the same way
+    recap mcp --plugin                      Claude, the other way: saves recap.plugin to upload in Claude
                                             (Customize > Plugins > Add plugin > Upload plugin)
     recap mcp --connect opencode            OpenCode, with whichever model you use there
     recap mcp WORKSPACE --connect APP       ... and opens that workspace straight away
@@ -1412,7 +1415,7 @@ def mcp_cmd(
         if connect == "claude-code":
             typer.echo(launch.add("claude-code", read_only))
             return
-        if connect == "claude-desktop" and (how or "extension") == "extension":
+        if connect == "claude-desktop" and how == "extension":
             path, opened = mcp_server.add_to_claude_desktop(root, read_only)
             if opened:
                 launch.mark_added("claude-desktop")
@@ -1427,12 +1430,9 @@ def mcp_cmd(
                 raise typer.Exit(1)
             return
         if connect:
-            files = mcp_server.connect(connect, root, read_only=read_only, fmt=opencode_format)
+            done = mcp_server.setup(connect, root, read_only=read_only, fmt=opencode_format)
             launch.mark_added(connect)
-            name = mcp_server.CLIENTS[connect]
-            for f in files:
-                typer.echo(f"recap added to {f}")
-            typer.echo(f"Quit {name} completely and start it again: recap's tools are then in its list.")
+            typer.echo(done.text())
             if not root:
                 typer.echo(
                     "No workspace was named: it works on the folder it starts in, else on the one open in recap."
@@ -1442,7 +1442,7 @@ def mcp_cmd(
             for client in mcp_server.CLIENTS:
                 fmt = opencode_format if client == "opencode" else None
                 typer.echo(mcp_server.client_text(client, root, read_only, fmt) + "\n")
-            typer.echo("Or let recap do it: recap mcp --plugin (Claude), recap mcp --connect opencode")
+            typer.echo("Or let recap do it: recap mcp --connect claude-desktop | copilot | opencode | claude-code")
             return
     except RecapError as e:
         _fail(str(e))

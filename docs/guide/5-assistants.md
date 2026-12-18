@@ -7,52 +7,96 @@ app uses recap's tools through the **Model Context Protocol (MCP)**:
 
 ```mermaid
 flowchart LR
-    A["Claude, OpenCode,<br/>Claude Code, VS Code<br/>(any model)"] -- "start recap, use its tools" --> R["recap<br/>(recap mcp)"]
+    A["Claude, Copilot (VS Code),<br/>OpenCode, Claude Code<br/>(any model)"] -- "start recap, use its tools" --> R["recap<br/>(recap mcp)"]
 ```
 
 recap is a program the AI app starts on this computer and talks to over stdio. recap does not
 listen on the network: there is no HTTP server, so nothing else can reach a workspace through recap.
 
-## Add recap to Claude: one file you upload
+## Add recap to Claude Desktop: recap edits its settings file for you
 
-*As a lab member, I let Claude work with my recap workspace: recap gives me a plugin file and I
-give that file to Claude.*
+*As a lab member, I let Claude work with my recap workspace without editing a JSON file myself.*
+
+Claude Desktop lists the programs it may start in one file, `claude_desktop_config.json`. recap
+finds that file, keeps a copy, and writes its own entry.
 
 | Step | In the app | In a terminal |
 |---|---|---|
-| 1 | **AI setup** (Home, or **Menu > AI setup...**) > **Save recap's plugin for Claude** | `recap mcp --plugin` |
-| 2 | recap saves `recap.plugin` in your **Downloads** folder and shows it there | `recap mcp --plugin --to FOLDER` saves it elsewhere |
-| 3 | In Claude's desktop app: **Customize > Plugins > Add plugin > Upload plugin**, and choose `recap.plugin` | |
+| 1 | Install Claude Desktop, start it once and sign in | |
+| 2 | **AI setup** (Home, or **Menu > AI setup...**): the page names the settings file it found, and any recap entry already in it | |
+| 3 | **Add recap to Claude** | `recap mcp --connect claude-desktop` |
+| 4 | **Quit Claude Desktop completely** (Windows: right-click its icon in the system tray > Quit; Mac: Cmd+Q). Closing the window is not enough | |
+| 5 | Start Claude Desktop again and ask, in a new chat, *"What is open in recap?"* | |
 
-That is all: recap opens nothing of Claude's and edits none of its files. The plugin holds
-recap's tools (how Claude starts this computer's recap) and recap's skills (how a workspace is
-organised, writing a module, writing a notebook). Tick *Only look* before saving to leave out
-recap's tools that change things.
+What step 3 does, and reports line by line:
 
-**Using it:** press **Assistant** in recap (it opens Claude once the plugin was saved), or open
-Claude yourself, and ask, for example, *"Which images of this workspace are not approved yet?"*.
-Claude works on the workspace that is open in recap and follows you when you open another. It asks
-you before each tool that changes something (settings, runs, notebooks). What it may see follows
-your data policy (**What it may see...** in AI setup, or `recap ai policy`): numbers only unless
-you chose more.
+- **Finds the file.** Windows: `%APPDATA%\Claude\` and, for Claude from the Microsoft Store,
+  `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\`; Mac:
+  `~/Library/Application Support/Claude/`; Linux: `~/.config/Claude/`. With two installs, both files
+  are written and the one last used is marked *the Claude Desktop in use*.
+- **Keeps a copy** beside it before every change: `claude_desktop_config.recap-backup-<date>-<time>.json`
+  (the newest 5 are kept) and, once, `claude_desktop_config.json.before-recap` (the file as it was
+  before recap first touched it). To go back, quit Claude and copy one of them over the file.
+- **Takes old recap entries out**: any server named `recap`, `recap-...` or `recap_...`, and any
+  server that starts a program called recap with `mcp` (for example one that points at an older
+  version's folder). Two recap entries would show every tool twice, and one that points at a removed
+  folder fails when Claude starts. Other servers and every other setting stay as they are.
+- **Writes the current entry** and reads the file back to check it is valid JSON.
+- Says so if recap's older **extension** is also installed in Claude (remove it there: Settings >
+  Extensions), and if Claude is running now.
+
+**Using it:** press **Assistant** in recap (it opens Claude), or open Claude yourself. Claude works
+on the workspace that is open in recap and follows you when you open another. It asks you before
+each tool that changes something. What it may see follows your data policy (**What it may see...**
+in AI setup, or `recap ai policy`): numbers only unless you chose more. Tick *Only look* before
+adding to leave out recap's tools that change things.
 
 **Done when:** Claude lists recap's tools (workspace_overview, list_images, run_images, ...) and
 its answer quotes numbers recap gave it.
 
 **Watch out for:**
 
-- **Updating recap does not need a new plugin.** The plugin starts recap through a small script in
+- **Updating recap does not need this again.** The entry starts recap through a small script in
   recap's settings folder (`recap.cmd` on Windows, `recap` elsewhere), and each new version's
-  installer points that script at itself. Save and upload the plugin again only on another
-  computer, or after uninstalling recap with its settings.
-- The tools run where Claude runs **on this computer** (Claude's desktop app). Claude in a web
-  browser or on a phone gets the skills but cannot start recap.
-- If Claude's file chooser does not show `recap.plugin`, make a copy named `recap.zip` and choose
-  that: it is a zip file.
-- Not tried with the real app yet by the developers: recap's server starts and answers when
-  started the way the plugin says, but tell the developers what Claude says if it does not take it.
+  installer points that script at itself.
+- **recap is missing in Claude:** it was not quit completely (step 4), or Settings > Developer shows
+  recap with an error; *Open Logs Folder* there has `mcp-server-recap.log`.
+- **The file is not plain JSON** (a comment, a missing comma): recap leaves it exactly as it is and
+  says so. Fix it in Claude (Settings > Developer > Edit Config) or restore a copy, then try again.
+- **Show its settings file** (under *the other ways*) opens the folder with the file and its copies;
+  **Remove from its settings file** takes every recap entry out.
+- The tools run where Claude runs **on this computer** (Claude's desktop app), not in a web browser.
+- **Other ways** (under *Show the other ways*): *Save its plugin file instead* (`recap mcp --plugin`:
+  you upload `recap.plugin` in Claude under Customize > Plugins; an organization can switch that
+  off) and *Open its extension file instead* (`recap mcp --connect claude-desktop --how extension`).
+- Not tried with the real app by the developers on every system: tell them what Claude says if it
+  does not show recap.
+
+## GitHub Copilot in VS Code
+
+*As a student, I use the assistant my GitHub account already includes.*
+
+GitHub Copilot is free for verified students (GitHub Education) and runs inside VS Code; its
+*Agent* mode can use recap's tools.
+
+| Step | In the app | In a terminal |
+|---|---|---|
+| 1 | Install VS Code and sign in to GitHub in it with the account that has Copilot | |
+| 2 | **AI setup**, *The Assistant button opens:* GitHub Copilot (VS Code) > **Add recap to GitHub Copilot (VS Code)** | `recap mcp --connect copilot` |
+| 3 | In VS Code: Ctrl+Shift+P > **Developer: Reload Window** | |
+| 4 | **Assistant** in recap opens VS Code in the workspace's folder; open Copilot Chat, choose **Agent**, and ask *"What is open in recap?"* | |
+
+recap writes Copilot's own settings file, `~/.copilot/mcp-config.json` (or `$COPILOT_HOME`), the same
+way as Claude's: a dated copy, old recap entries out, everything else kept. A recap entry left in
+VS Code's older per-user `mcp.json` is taken out too (with a copy), so the tools do not appear
+twice. If recap is missing in the chat: Ctrl+Shift+P > **MCP: List Servers** > recap > Start, whose
+output says why. An older VS Code that does not read Copilot's file: `recap mcp --config` prints
+the entry for `.vscode/mcp.json`. Not tried with the real VS Code by the developers yet.
 
 ## OpenCode and Claude Code
+
+OpenCode works with many models, including one that runs on this computer, so nothing has to leave it.
+
 
 | In the app | In a terminal |
 |---|---|
@@ -65,8 +109,8 @@ its answer quotes numbers recap gave it.
 says so and shows the command to copy.
 
 **OpenCode.** recap adds one entry named `recap` to `~/.config/opencode/opencode.json` (or the file
-named by `OPENCODE_CONFIG`) and leaves everything else in it alone; the file as it was is kept as
-`<name>.before-recap`. OpenCode has two settings shapes: servers under `mcp.servers` (OpenCode 2)
+named by `OPENCODE_CONFIG`) and leaves everything else in it alone; a copy of the file is kept
+before each change, as for Claude, and old recap entries are taken out. OpenCode has two settings shapes: servers under `mcp.servers` (OpenCode 2)
 or directly under `mcp` (OpenCode 1). recap keeps the shape the file already has; for a new file it
 asks the installed `opencode --version`, and writes the newer shape when OpenCode is not found
 (`--opencode-format v1` or `v2` says which). `recap mcp --disconnect opencode` takes it out. A

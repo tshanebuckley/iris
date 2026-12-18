@@ -13,6 +13,18 @@
 - **Moving a mask.** With Select, Alt + an arrow key moves the held nucleus one pixel (with Shift:
   five), besides dragging it. New **Move** tools for the VRC and marker sub-steps drag one VRC (it
   stays inside its nucleus) or one piece of the marker mask.
+- **AI setup writes the settings file for you.** *Add recap to Claude* now finds Claude Desktop's
+  `claude_desktop_config.json` (every install on the computer; the one in use is named), keeps a
+  dated copy beside it before each change (newest 5, plus the first as `.before-recap`), takes out
+  old recap entries (by name, or by what they start), writes the current entry, reads it back, and
+  lists the next steps (quit Claude completely, start it again, what to ask, where the log is). The
+  page shows the file it found before you press. A file that is not plain JSON is left alone.
+  `recap mcp --connect claude-desktop` does the same (the extension is now `--how extension`); the
+  plugin file is under *the other ways*.
+- **GitHub Copilot in VS Code** is a new assistant (free for verified students): `recap mcp
+  --connect copilot` or AI setup writes `~/.copilot/mcp-config.json` the same way, cleans a recap
+  entry out of VS Code's older `mcp.json`, and the Assistant button opens VS Code in the workspace's
+  folder. OpenCode and Claude Code stay; OpenCode gets the same copies and clean-up.
 - **Lock and zoom.** The lock is a button, first in the row under the image, no longer in the View
   menu. Ctrl + Up zooms in and Ctrl + Down zooms out, whether or not the view is locked.
 

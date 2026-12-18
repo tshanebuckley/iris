@@ -377,9 +377,10 @@ CLIENTS = {
     "claude-desktop": "Claude Desktop",
     "opencode": "OpenCode",
     "claude-code": "Claude Code",
-    "vscode": "VS Code",
+    "copilot": "GitHub Copilot (VS Code)",
+    "vscode": "VS Code (its older mcp.json)",
 }
-CONNECT = ("claude-desktop", "opencode")  # recap writes these apps' files (`recap mcp --connect`)
+CONNECT = ("claude-desktop", "opencode", "copilot")  # recap writes these apps' files (`recap mcp --connect`)
 DEFAULT_CLIENT = "claude-desktop"  # the AI app recap offers first, everywhere
 OPENCODE_SCHEMA = "https://opencode.ai/config.json"
 
@@ -422,6 +423,8 @@ def client_files(client: str) -> list[Path]:
         folder = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "opencode"
         jsonc = folder / "opencode.jsonc"
         return [jsonc if jsonc.is_file() and not (folder / "opencode.json").is_file() else folder / "opencode.json"]
+    if client == "copilot":  # Copilot's own file, read by VS Code's Copilot sessions and by Copilot's CLI
+        return [Path(os.environ.get("COPILOT_HOME") or home / ".copilot") / "mcp-config.json"]
     raise RecapError(f"recap does not write {CLIENTS[client]}'s settings: use `recap mcp --config {client}` and paste")
 
 
@@ -445,17 +448,44 @@ def _read_json(path: Path) -> dict:
     return data
 
 
-def _write_json(path: Path, data: dict) -> None:
+BACKUPS_KEPT = 5  # dated copies recap keeps of a settings file it changed (besides the first, .before-recap)
+
+
+def _write_json(path: Path, data: dict) -> Path | None:
+    """Write an AI app's settings file. Before it is changed, the file as it is now is copied beside
+    it: <name>.before-recap the first time (never overwritten), and <stem>.recap-backup-<date_time>.json
+    every time (the newest BACKUPS_KEPT are kept). Nothing is written, and None returned, when the
+    file already holds exactly this. Returns the dated copy, or None if there was no file before."""
     import json
     import shutil
+    from datetime import datetime
 
+    text = json.dumps(data, indent=2) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    backup = path.with_name(path.name + ".before-recap")
-    if path.is_file() and not backup.exists():  # (the file as it was before recap first changed it)
+    backup = None
+    if path.is_file():
+        try:
+            if json.loads(path.read_text(encoding="utf-8-sig") or "{}") == data:
+                return None
+        except ValueError:
+            pass
+        first = path.with_name(path.name + ".before-recap")
+        if not first.exists():  # (the file as it was before recap first changed it)
+            shutil.copy2(path, first)
+        backup = path.with_name(f"{path.stem}.recap-backup-{datetime.now():%Y%m%d-%H%M%S}.json")
+        n = 1
+        while backup.exists():  # (two changes within a second)
+            n += 1
+            backup = path.with_name(f"{path.stem}.recap-backup-{datetime.now():%Y%m%d-%H%M%S}-{n}.json")
         shutil.copy2(path, backup)
+        old = sorted(path.parent.glob(f"{path.stem}.recap-backup-*.json"), key=lambda f: f.stat().st_mtime)
+        for f in old[:-BACKUPS_KEPT]:
+            f.unlink(missing_ok=True)
     tmp = path.with_name(path.name + ".recap-tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
+    json.loads(path.read_text(encoding="utf-8"))  # (what was written is read back: it is valid JSON)
+    return backup
 
 
 def opencode_format(data: dict | None = None) -> str:
@@ -490,6 +520,8 @@ def client_entry(client: str, root: Path | None, read_only: bool = False, fmt: s
         return {"mcpServers": {"recap": c}}
     if client == "vscode":
         return {"servers": {"recap": {"type": "stdio"} | c}}
+    if client == "copilot":
+        return {"mcpServers": {"recap": {"type": "stdio"} | c | {"tools": ["*"]}}}
     line = [c["command"], *c["args"]]
     if (fmt or "v2") == "v1":
         return {"$schema": OPENCODE_SCHEMA, "mcp": {"recap": {"type": "local", "command": line, "enabled": True}}}
@@ -506,8 +538,13 @@ def client_text(client: str, root: Path | None, read_only: bool = False, fmt: st
     if _client(client) == "claude-desktop":
         where = " or ".join(str(f) for f in client_files(client))
         return (
-            "Claude Desktop, by hand (simpler: the plugin, recap mcp --plugin). Quit it, put this "
-            f"entry into {where} (Settings > Developer > Edit Config), start it again:\n{block}"
+            "Claude Desktop, by hand (recap does this for you: recap mcp --connect claude-desktop). Quit it, put "
+            f"this entry into {where} (Settings > Developer > Edit Config), start it again:\n{block}"
+        )
+    if client == "copilot":
+        return (
+            f"GitHub Copilot in VS Code, by hand: merge this into {client_files(client)[0]} (in VS Code: MCP: Add "
+            f"Server > Global > Copilot Global), then reload VS Code:\n{block}"
         )
     if client == "opencode":
         return (
@@ -517,7 +554,7 @@ def client_text(client: str, root: Path | None, read_only: bool = False, fmt: st
         )
     if client == "claude-code":
         return f"Claude Code:\n  claude mcp add recap -- {quoted}"
-    return f"VS Code (.vscode/mcp.json):\n{block}"
+    return f"VS Code, older versions (.vscode/mcp.json in a folder, or MCP: Open User Configuration):\n{block}"
 
 
 # ---- a plugin for Claude --------------------------------------------------------------------------
@@ -731,43 +768,242 @@ def add_to_claude_desktop(root: Path | None = None, read_only: bool = False, ope
     return path, bool((opener or open_file)(path))
 
 
-def connect(client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None) -> list[Path]:
-    """Write recap's server into an AI app's own settings (CONNECT), keeping everything else in the
-    file; the file as it was is kept as <name>.before-recap. Returns the files written."""
+# ---- recap's entry in an AI app's settings file: found, backed up, old ones removed, written ------------
+def _is_recap(key: str, entry) -> bool:
+    """Whether a server entry of an AI app's settings is recap's: by its name (recap, recap-5.16,
+    recap_old, ...) or by what it starts (a program or script named recap, followed by `mcp`; or
+    `-m recap ... mcp`). An entry of an older recap version points at a folder that an update may have
+    removed, and two recap entries give the app every tool twice: both are taken out before the
+    current entry is written."""
+    import re
+
+    if re.fullmatch(r"recap([ ._-].*)?", str(key).strip().lower()):
+        return True
+    if not isinstance(entry, dict):
+        return False
+    cmd = entry.get("command")
+    line = [str(c) for c in (cmd if isinstance(cmd, list) else [cmd, *(entry.get("args") or [])]) if c]
+    for i, token in enumerate(line):
+        name = token.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        stem = name.rsplit(".", 1)[0] if name.rsplit(".", 1)[-1] in ("exe", "cmd", "bat", "sh", "py") else name
+        if "mcp" in line[i + 1 :] and (stem == "recap" or (token == "-m" and line[i + 1 : i + 2] == ["recap"])):
+            return True
+    return False
+
+
+def _places(client: str, data: dict, make: bool = False) -> list[dict]:
+    """The objects of a settings file that hold MCP servers by name (made if `make`)."""
+    if client == "opencode":
+        mcp = data.setdefault("mcp", {}) if make else data.get("mcp")
+        if not isinstance(mcp, dict):
+            return []
+        servers = mcp.get("servers")
+        v2 = isinstance(servers, dict) and "type" not in servers and "command" not in servers
+        return [mcp, servers] if v2 else [mcp]
+    key = "servers" if client == "vscode" else "mcpServers"
+    place = data.setdefault(key, {}) if make else data.get(key)
+    return [place] if isinstance(place, dict) else []
+
+
+def _take_out(client: str, data: dict) -> list[str]:
+    """Remove every entry of recap's from a settings object. Returns their names."""
+    gone = []
+    for place in _places(client, data):
+        for key in [k for k, v in place.items() if k != "servers" or client != "opencode" if _is_recap(k, v)]:
+            del place[key]
+            gone.append(key)
+    return gone
+
+
+def vscode_profile_files() -> list[Path]:
+    """VS Code's older per-user mcp.json files that exist on this computer (VS Code and Insiders)."""
+    import os
+
+    home = Path.home()
+    base = {
+        "windows": Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming"),
+        "mac": home / "Library" / "Application Support",
+        "linux": Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config"),
+    }[_system()]
+    return [f for f in (base / n / "User" / "mcp.json" for n in ("Code", "Code - Insiders")) if f.is_file()]
+
+
+def claude_desktop_active() -> Path | None:
+    """The settings file of the Claude Desktop that is in use on this computer: of the folders that
+    exist, the one something was last written in (the app writes its own files and logs there). None
+    if Claude Desktop has no settings folder here (not installed, or never started)."""
+
+    def last(folder: Path) -> float:
+        try:
+            return max([folder.stat().st_mtime, *(f.stat().st_mtime for f in folder.iterdir())])
+        except OSError:
+            return 0.0
+
+    found = [f for f in client_files("claude-desktop") if f.parent.is_dir()]
+    return max(found, key=lambda f: last(f.parent)) if found else None
+
+
+def claude_desktop_running() -> bool | None:
+    """Whether Claude Desktop is running now (None: recap could not tell)."""
+    import subprocess
+
+    try:
+        if _system() == "windows":
+            out = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq claude.exe", "/NH"], capture_output=True, text=True, timeout=10
+            ).stdout
+            return "claude.exe" in out.lower()
+        if _system() == "mac":
+            return subprocess.run(["pgrep", "-x", "Claude"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def claude_extension_folders() -> list[Path]:
+    """Folders of recap's older extension (.mcpb) inside Claude Desktop's settings folders, if any."""
+    out = []
+    for f in client_files("claude-desktop"):
+        for ext in f.parent.glob("Claude Extensions*") if f.parent.is_dir() else []:
+            out += [p for p in ext.iterdir() if p.is_dir() and "recap" in p.name.lower()]
+    return out
+
+
+class Setup:
+    """What recap did to an AI app's settings: for each file, whether it changed, the copy kept of
+    it and the old recap entries taken out; and what the person does next."""
+
+    def __init__(self, client: str):
+        self.client = client
+        self.files: list[Path] = []  # written (or already right)
+        self.changed: dict[Path, bool] = {}
+        self.backups: dict[Path, Path | None] = {}
+        self.removed: dict[Path, list[str]] = {}  # old entries of recap's taken out (other than "recap")
+        self.active: Path | None = None  # Claude Desktop: the file of the app in use
+        self.notes: list[str] = []
+        self.steps: list[str] = []  # what the person does next, in order
+
+    def lines(self) -> list[str]:
+        out = []
+        for f in self.files:
+            mark = " (the Claude Desktop in use)" if f == self.active and len(self.files) > 1 else ""
+            if not self.changed.get(f):
+                out.append(f"{f}{mark}: recap's entry was already right; nothing changed.")
+                continue
+            out.append(f"recap added to {f}{mark}")
+            if self.backups.get(f):
+                out.append(f"  the file as it was: {self.backups[f]}")
+            if self.removed.get(f):
+                out.append(f"  old recap entries taken out: {', '.join(self.removed[f])}")
+        return out + self.notes
+
+    def text(self) -> str:
+        steps = [f"{i}. {s}" for i, s in enumerate(self.steps, 1)]
+        return "\n".join([*self.lines(), *(["Next:"] if steps else []), *steps])
+
+    def html(self) -> str:
+        from html import escape
+
+        steps = "".join(f"<li>{escape(s)}</li>" for s in self.steps)
+        return "<br>".join(escape(line) for line in self.lines()) + (f"<ol>{steps}</ol>" if steps else "")
+
+
+def setup(client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None) -> Setup:
+    """Put recap's server into an AI app's own settings file (CONNECT): the file is found (Claude
+    Desktop: every settings folder it has here; the one in use is named), a copy of it is kept, every
+    old entry of recap's is taken out, the current one is written and read back; everything else in
+    the file stays. RecapError, with what to do, when the file cannot be found or is not plain JSON."""
+    import copy
+
+    out = Setup(_client(client))
     files = client_files(client)
-    written = []
+    if client == "claude-desktop":
+        looked = files
+        files = [f for f in files if f.parent.is_dir()]
+        if not files:
+            raise RecapError(
+                "recap found no Claude Desktop settings folder on this computer (looked for "
+                + " and ".join(str(f.parent) for f in looked)
+                + "). Install Claude Desktop, start it once and sign in, then do this again."
+            )
+        out.active = claude_desktop_active()
     for path in files:
         data = _read_json(path)
+        before = copy.deepcopy(data)
         use = fmt or (opencode_format(data) if client == "opencode" else None)
         entry = client_entry(client, root, read_only, use)
-        if client == "claude-desktop":
-            data.setdefault("mcpServers", {})["recap"] = entry["mcpServers"]["recap"]
-        else:
+        out.removed[path] = [k for k in _take_out(client, data) if k != "recap"]
+        if client == "opencode":
             data.setdefault("$schema", OPENCODE_SCHEMA)
             mcp = data.setdefault("mcp", {})
             if use == "v1":
                 mcp["recap"] = entry["mcp"]["recap"]
             else:
                 mcp.setdefault("servers", {})["recap"] = entry["mcp"]["servers"]["recap"]
-        _write_json(path, data)
-        written.append(path)
-    return written
+        else:
+            data.setdefault("mcpServers", {})["recap"] = entry["mcpServers"]["recap"]
+        out.changed[path] = data != before or not path.is_file()
+        out.backups[path] = _write_json(path, data) if out.changed[path] else None
+        out.files.append(path)
+    c = client_config(None)
+    launcher = Path(c["args"][1] if c["command"] == "cmd.exe" else c["command"])
+    if not launcher.exists():
+        out.notes.append(f"Note: recap's launcher {launcher} does not exist yet; install recap with its installer.")
+    if client == "copilot":
+        for path in vscode_profile_files():  # (an older entry there would show recap's tools twice)
+            try:
+                data = _read_json(path)
+            except RecapError:
+                out.notes.append(f"{path} may hold an older recap entry; recap could not read it (comments).")
+                continue
+            gone = _take_out("vscode", data)
+            if gone:
+                backup = _write_json(path, data)
+                out.notes.append(f"Older recap entries taken out of {path}: {', '.join(gone)} (copy: {backup})")
+        out.steps = [
+            "In VS Code, sign in to GitHub with the account that has Copilot (students: GitHub Education).",
+            "Reload VS Code: Ctrl+Shift+P (Mac: Cmd+Shift+P), then 'Developer: Reload Window'.",
+            "Open Copilot Chat, choose Agent, and ask: 'What is open in recap?'. Allow recap's tools when asked.",
+            "If recap is missing: Ctrl+Shift+P, 'MCP: List Servers', choose recap, Start (its output shows why not).",
+        ]
+    elif client == "claude-desktop":
+        if claude_extension_folders():
+            out.notes.append(
+                "recap's older extension is also installed in Claude Desktop: remove it there (Settings > "
+                "Extensions > recap > Uninstall), or every tool appears twice."
+            )
+        running = claude_desktop_running()
+        quit_how = (
+            "right-click Claude's icon in the system tray (bottom right, perhaps under the ^ arrow) and choose Quit"
+            if _system() == "windows"
+            else "choose Claude > Quit Claude (Cmd+Q)"
+            if _system() == "mac"
+            else "quit it from its menu or tray icon"
+        )
+        out.steps = [
+            ("Claude Desktop is running now. " if running else "")
+            + f"Quit Claude Desktop completely: {quit_how}. Closing its window is not enough.",
+            "Start Claude Desktop again.",
+            "In a new chat, ask: 'What is open in recap?'. Allow recap's tools when Claude asks.",
+            "If recap is missing: Settings > Developer lists recap with its error, and Open Logs Folder has "
+            "mcp-server-recap.log.",
+        ]
+    else:
+        out.steps = ["Start OpenCode again (in the workspace's folder): recap's tools are in its list."]
+    return out
+
+
+def connect(client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None) -> list[Path]:
+    """As setup(); returns only the files."""
+    return setup(client, root, read_only, fmt).files
 
 
 def disconnect(client: str) -> list[Path]:
-    """Take recap's server out of an AI app's settings. Returns the files changed."""
+    """Take recap's server (every entry of recap's) out of an AI app's settings. Returns the files changed."""
     changed = []
     for path in client_files(client):
         data = _read_json(path)
-        places = [data.get("mcpServers")] if client == "claude-desktop" else [
-            data.get("mcp"), (data.get("mcp") or {}).get("servers") if isinstance(data.get("mcp"), dict) else None
-        ]  # fmt: skip
-        hit = False
-        for place in places:
-            if isinstance(place, dict) and isinstance(place.get("recap"), dict):
-                del place["recap"]
-                hit = True
-        if hit:
+        if _take_out(client, data):
             _write_json(path, data)
             changed.append(path)
     return changed

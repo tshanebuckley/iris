@@ -167,29 +167,41 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     )
     a = d.apps
     assert not hasattr(d, "tabs") and not hasattr(d, "own")  # (one page: recap's own chat is gone)
-    assert [a.app.itemData(i) for i in range(a.app.count())] == ["claude-desktop", "opencode", "claude-code"]
-    # Claude first: one button saves the plugin file and shows it; the person uploads it in Claude
+    assert [a.app.itemData(i) for i in range(a.app.count())] == ["claude-desktop", "copilot", "opencode", "claude-code"]
+    # Claude first: with no Claude Desktop on the computer, the page says so and nothing is written
     assert a.app.currentData() == "claude-desktop" == launch.chosen() and not launch.is_added("claude-desktop")
-    assert a.connect_btn.text() == "Save recap's plugin for Claude" and "brings you here" in a.state.text()
+    assert a.connect_btn.text() == "Add recap to Claude" and "found no Claude Desktop" in a.state.text()
     assert a.details.isHidden() and not a.more_btn.isChecked()
-    a.connect()
-    (plugin,) = opened  # shown in its folder: nothing of Claude's was opened or written
     file = tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
-    assert plugin == home / "Downloads" / "recap.plugin" and not file.exists()
+    a.connect()
+    assert "start it once" in a.state.text() and not file.exists() and not launch.is_added("claude-desktop")
+    # with one: the file is named before anything is written (and the old recap entry in it); one button
+    # keeps a copy, takes old recap entries out, writes the current one and says what to do next
+    file.parent.mkdir(parents=True)
+    old = {"mcpServers": {"recap-5.16": {"command": "C:/old/5.16.0/recap.bat", "args": ["mcp"]}, "x": {"command": "y"}}}
+    file.write_text(json.dumps(old), encoding="utf-8")
+    a.refresh()
+    assert str(file) in a.state.text() and "recap-5.16" in a.state.text() and "brings you here" in a.state.text()
+    a.connect()
+    servers = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
+    assert set(servers) == {"recap", "x"} and servers["recap"]["args"][-1] == "mcp" and said == []
+    text = a.state.text()
+    assert "recap-5.16" in text and "recap-backup-" in text and "Quit Claude Desktop completely" in text
+    assert launch.is_added("claude-desktop") and a.connect_btn.text() == "Add recap to Claude again"
+    assert a.disconnect_btn.isEnabled() and not a.folder_btn.isHidden()
+    a.show_file()
+    assert opened[-1] == file
+    # the other ways for Claude: its plugin file (to upload) and its extension file (.mcpb)
+    a.more_btn.setChecked(True)
+    assert not a.details.isHidden() and '"mcpServers"' in a.text.toPlainText() and not a.plugin_btn.isHidden()
+    a.save_plugin()
+    plugin = opened[-1]
+    assert plugin == home / "Downloads" / "recap.plugin" and "Upload plugin" in a.state.text()
     with zipfile.ZipFile(plugin) as z:
         assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"][-1:] == ["mcp"]
         assert json.loads(z.read(".claude-plugin/plugin.json"))["name"] == "recap"
-    assert "Upload plugin" in a.state.text() and str(plugin) in a.state.text()
-    assert launch.is_added("claude-desktop") and said == []
-    assert a.connect_btn.text() == "Save recap's plugin for Claude again"
-    # the other ways for Claude: its extension file (.mcpb), its settings file, and out of it again
-    a.more_btn.setChecked(True)
-    assert not a.details.isHidden() and '"mcpServers"' in a.text.toPlainText() and not a.settings_btn.isHidden()
     a.open_extension()
     assert opened[-1].name == "recap-for-claude-desktop.mcpb" and "press <b>Install</b>" in a.state.text()
-    a.write_settings()
-    entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["recap"]
-    assert entry["args"][-1] == "mcp" and "start it again" in a.state.text() and a.disconnect_btn.isEnabled()
     a.disconnect()
     assert "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
     assert not launch.is_added("claude-desktop")
@@ -212,7 +224,18 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     assert ran[0][1:5] == ["mcp", "remove", "--scope", "user"]
     assert ran[1][1:7] == ["mcp", "add", "--scope", "user", "recap", "--"] and ran[1][-1] == "mcp"
     assert launch.is_added("claude-code") and "added to Claude Code" in a.state.text()
-    assert a.extension_btn.isHidden() and a.settings_btn.isHidden()  # (Claude's own ways only)
+    assert a.extension_btn.isHidden() and a.plugin_btn.isHidden()  # (Claude's own ways only)
+    # GitHub Copilot in VS Code: Copilot's own settings file; Open starts VS Code in the workspace's folder
+    a.app.setCurrentIndex(a.app.findData("copilot"))
+    assert a.connect_btn.text() == "Add recap to GitHub Copilot (VS Code)" and "mcp-config.json" in a.state.text()
+    a.connect()
+    cp = json.loads((home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"]["recap"]
+    assert cp["type"] == "stdio" and cp["args"][-1] == "mcp" and cp["tools"] == ["*"]
+    assert "Reload Window" in a.state.text() and launch.is_added("copilot")
+    started.clear()
+    a.open_now()
+    ((argv, cwd),) = started
+    assert argv[-1] == str(w.root) and "code" in argv[-2] and "Copilot Chat" in a.state.text()
     # what any AI app may see: asked here
     monkeypatch.setattr(messages, "run", lambda dialog: QtWidgets.QDialog.DialogCode.Accepted)
     monkeypatch.setattr(connect.PolicyDialog, "choice", lambda self: "previews")

@@ -41,7 +41,7 @@
 | **.recapmod file** | A module packed as one file (with its hash), to share without GitHub or internet. |
 | **release** | A version of a module (`1.2.0`): tests pass, then a commit and a git tag `v1.2.0`. |
 | **assistant** | An AI app you ask about a workspace: Claude (the default), OpenCode or Claude Code. It works through recap's tools and asks before changing anything. recap has no chat of its own since 5.17 ([page 5](5-assistants.md)). |
-| **plugin (for Claude)** | `recap.plugin`: one file recap saves (AI setup > Save recap's plugin for Claude) and you upload in Claude (Customize > Plugins > Add plugin > Upload plugin). It tells Claude how to start this computer's recap and carries recap's skills. |
+| **plugin (for Claude)** | `recap.plugin`: one file recap saves (AI setup > the other ways > Save its plugin file instead) and you upload in Claude (Customize > Plugins > Add plugin > Upload plugin). It tells Claude how to start this computer's recap and carries recap's skills. |
 | **VRC (viral replication compartment)** | The place in an infected nucleus where HSV-1 replicates its DNA, seen as ICP8 staining: early on as scattered **puncta**, later as one large compartment. recap calls a nucleus ICP8+ when enough of it is ICP8-positive, and `quantify / vrc_per_nucleus` says which of the two patterns each nucleus shows ([US-58](4-results-and-notebooks.md)). |
 | **ND2** | The file Nikon's NIS-Elements writes. recap reads .nd2 files like TIFFs ([US-57](4-results-and-notebooks.md)). |
 | **NPC** | Neural progenitor cell: in recap (module npc-neurons), a nucleus that the marker channel (Vimentin) surrounds. Every other nucleus is counted as a **neuron** ([US-56](4-results-and-notebooks.md)). |
