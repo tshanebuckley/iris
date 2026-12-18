@@ -240,15 +240,20 @@ nothing.
 
 `measure.measure_nuclei` · Settings tab step 5 · `measurement:`
 
-A pixel is ICP8+ when its **scaled** ICP8 (`vrc_n`, from step 1) is above
-`measurement.vrc_threshold` (default 0.3). A nucleus is **ICP8+** when at least
-`measurement.infected_fraction` (default 0.05, i.e. 5%) of its pixels are ICP8+; otherwise ICP8−.
-Because the call uses the scaled ICP8, the ICP8 range from step 1 affects it too: changing the
-range changes both which nuclei are found and which are called infected. Check both after
-changing it.
+A nucleus is **ICP8+** when the mean of its **scaled** ICP8 (`vrc_n`, from step 1; column
+`icp8_mean_norm`, 0 to 1) is at least `measurement.icp8_min_mean` (default 0.12); otherwise ICP8−.
+One threshold, set in Masks > B ICP8+, where single nuclei can also be flipped by hand
+(`icp8_marked`; `icp8_call` keeps what the threshold said). A nucleus that holds a VRC (below) is
+ICP8+ whatever else. Because the call uses the scaled ICP8, the ICP8 range from step 1 affects it
+too: check both after changing the range.
 
-A nucleus is also ICP8+ when it holds at least `measurement.early_min_puncta` (default 5) ICP8
-puncta, however small their area, and when it holds a VRC (below).
+Before 5.18 the call was "at least `infected_fraction` of the nucleus's pixels above
+`vrc_threshold`, or at least `early_min_puncta` puncta". Those two settings are no longer used
+for the call (`vrc_threshold` still defines `icp8_area_fraction` and which pixels can hold
+puncta). A nucleus with a few small puncta and little ICP8 otherwise has a low mean, so whether it
+is ICP8+ (early) now depends on the threshold; `icp8_puncta` is still counted. The default (0.12)
+is not validated against a person's calls: set it per image. Results made before 5.18 keep the
+call they were made with until the image is run or its masks are saved again.
 
 ### Stages of infection
 

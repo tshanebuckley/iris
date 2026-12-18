@@ -184,12 +184,14 @@ def test_vrcs_one_per_nucleus_found_saved_and_drawn(synth_dir):
 
 def test_stages_of_a_nucleus_from_puncta_and_vrcs():
     """ICP8 free; early = ICP8+ without a VRC (puncta, counted); mid = one to a few VRCs; late = a VRC
-    that fills the nucleus. Mid and late are active replication."""
+    that fills the nucleus. Mid and late are active replication. ICP8+ is one threshold on the
+    nucleus's mean ICP8 (5.18): a nucleus with only small puncta has a low mean, so the threshold
+    decides whether it is early or ICP8 free."""
     from recap import stats
     from recap.config import MeasurementConfig
     from recap.measure import EARLY, FREE, LATE, MID, find_vrcs, measure_nuclei, vrc_columns, with_stage
 
-    meas = MeasurementConfig()
+    meas = MeasurementConfig(icp8_min_mean=0.05)
     labels = np.zeros((40, 160), np.int32)
     for k in range(4):
         labels[4:36, 4 + 40 * k : 36 + 40 * k] = k + 1  # four nuclei of 32 x 32
@@ -203,6 +205,12 @@ def test_stages_of_a_nucleus_from_puncta_and_vrcs():
     dapi = np.where(labels > 0, 0.5, 0.0).astype(np.float32)
     t = measure_nuclei(labels, dapi, icp8 * 1000, icp8, meas)
     assert t.icp8_puncta.tolist()[:2] == [0, 12] and t.icp8_pos.tolist() == [False, True, True, True]
+    assert 0.05 < t.icp8_mean_norm.iloc[1] < 0.12 < t.icp8_mean_norm.iloc[2]  # (twelve puncta: a low mean)
+    strict = measure_nuclei(labels, dapi, icp8 * 1000, icp8, MeasurementConfig())  # (the default, 0.12)
+    assert strict.icp8_pos.tolist() == [False, False, True, True] and strict.icp8_puncta.iloc[1] == 12
+    from recap.measure import call_icp8
+
+    assert call_icp8(strict, meas).icp8_pos.tolist() == [False, True, True, True]  # (the call made again)
     assert t.icp8_mean.iloc[0] < 1e-6 and t.icp8_mean.iloc[3] > t.icp8_mean.iloc[2] > t.icp8_mean.iloc[1] > 0
     t = vrc_columns(t, find_vrcs(labels, icp8, meas), meas)
     assert t.stage.tolist() == [FREE, EARLY, MID, LATE]

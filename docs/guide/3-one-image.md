@@ -12,10 +12,10 @@ step ends with one button.*
 
 | Step | What you do | The button that submits it |
 |---|---|---|
-| **1 Image** | Look at the image as it is. Optionally record what you know about it (**Edit metadata...**, or **Phone link (lablink)...**). | **Next** |
+| **1 Image** | Look at the image as it is. Optionally record what you know about it (**Edit metadata...**, or **Mobile device link (lablink)...**). | **Next** |
 | **2 Channels** | Switch each channel on and off; check that DAPI, ICP8 and the marker are where their names say. **Set channels...** renames them. | **Confirm channels** |
 | **3 Masks** | Make the image's masks one after the other (below). | **Accept**, once per mask |
-| **4 Results** | Read the counts and the measurements. **Export CSV...**; **Analyses** opens further measurements. | (the last step) |
+| **4 Results** | Read the counts and the measurements. **Export CSV...**; **Analyses** opens further measurements, each as a notebook. | (the last step) |
 
 ### Step 3: the masks, one from the other
 
@@ -25,20 +25,61 @@ settings, its automatic mask, the tools to correct that mask, the counts, and it
 
 | Sub-step | Settings | Making the mask | Tools | Accept |
 |---|---|---|---|---|
-| **A Nuclei** | Method, model, nucleus size; recovery, fragments and filters under *Advanced* | A changed setting shows a preview; **Run** segments the image | Draw, Delete, Split, Merge | **Accept nuclei** |
-| **B VRC** | ICP8 call, VRC mask | **Find VRCs with these settings**: instant, inside the nuclei as they are | Draw, Delete, ICP8+/- | **Accept VRCs** |
-| **C Vimentin** (only with a marker channel) | Marker mask | **Find the mask with these settings** | Add, Erase, Delete | **Accept ... mask** |
+| **A Nuclei** | Method, model, nucleus size; recovery, fragments and filters under *Advanced* | A changed setting shows a preview; **Run** segments the image | Draw, Erase, Wand, Select, Delete, Split, Merge | **Accept nuclei** |
+| **B ICP8+** | One threshold: *ICP8+ when mean ICP8 is at least* | Nothing to press: the colours (magenta ICP8+, cyan ICP8-) and the counts follow the threshold | **Flip ICP8+ / ICP8-**: click a nucleus | **Accept ICP8+ calls** |
+| **C VRC** | VRC mask | **Find VRCs with these settings**: instant, inside the nuclei as they are | Draw, Erase, Wand, Delete | **Accept VRCs** |
+| **D Vimentin** (only with a marker channel) | Marker mask | **Find the mask with these settings** | Add, Erase, Wand, Delete | **Accept ... mask** |
 
-- **B and C are locked until A is accepted**, then open in either order. A tick on a sub-step's
+- **B, C and D are locked until A is accepted**, then open in any order. A tick on a sub-step's
   button means it is accepted.
 - **Accepting the last one approves the image's masks** and opens the results.
 - **Find** replaces that mask, hand-drawn parts included; **Undo** brings the one before back.
-- **Going back.** You can change the nuclei after B or C were accepted. When you accept the nuclei
-  again, the VRCs that still lie in a nucleus are kept, B and C are to check and accept again, and
-  the results lock until they are.
+- **Going back.** You can change the nuclei after the others were accepted. When you accept the
+  nuclei again, the VRCs that still lie in a nucleus are kept, B, C and D are to check and accept
+  again, and the results lock until they are.
 - While a changed nuclei setting shows its preview, the drawing tools wait: **Run**, or **Undo
   changes**, first.
 - **Save draft** keeps unfinished corrections; **Withdraw** takes an approval back.
+
+### ICP8+ and ICP8- (sub-step B)
+
+A nucleus is **ICP8+** when its **mean ICP8** reaches one threshold, and ICP8- below it. The mean
+is on a scale of 0 to 1 (0: the image's dark level, 1: its bright level). Under the tools recap
+shows the lowest, middle and highest mean of the image's nuclei, to choose the threshold by. Where
+the threshold is wrong for a nucleus, click it with **Flip ICP8+ / ICP8-**: a dot marks every
+nucleus you set yourself (orange ICP8+, blue ICP8-); right-click one, or **Threshold decides all**,
+to let the threshold decide again. A nucleus that holds a VRC is ICP8+ whatever else.
+
+The hand-marking button of recap before 5.18 and its two settings (pixel threshold and area
+fraction) are gone. A nucleus with only a few small puncta has a low mean: whether it counts as
+ICP8+ (early stage) now depends on where you set the threshold. The number of puncta per nucleus
+is still measured. Images approved before 5.18 keep their numbers.
+
+### Drawing tools
+
+The tools that enclose something (Draw, Erase, Split, Merge, and the VRC and marker tools) work
+with any **Shape**, as selections do in Fiji:
+
+| Shape | How |
+|---|---|
+| **Lasso** | Drag around it; it closes when you let go. |
+| **Polygon** | Click its corners; double-click, click the first corner again, or press Enter to finish. Esc starts over. |
+| **Oval** | Drag from one corner of its box to the opposite one. Shift makes a circle. |
+| **Brush** | Paint over it (set the brush's size beside it). With Draw, a stroke that starts inside a nucleus grows that nucleus; one that starts on empty space makes a new one. |
+
+| Tool | What it does |
+|---|---|
+| **Draw** | What you enclose becomes a nucleus (*may overlap*: it may lie over another one). |
+| **Erase** | What you enclose is taken away from the nuclei it touches. |
+| **Wand** | Click a bright object: recap outlines the connected bright area around the click. *Tolerance* sets how much dimmer than the clicked point still belongs. In sub-step C it looks at ICP8, in D at the marker. |
+| **Select** | Click a nucleus to hold it: drag it to move it, drag one of its corner points to reshape it, Delete removes it, Esc lets go. The list under the tools shows every nucleus by number with its size and ICP8 call (as Fiji's ROI Manager lists selections): click a row to select that nucleus and go to it. |
+| **Delete**, **Split**, **Merge** | As before: click an object to delete it; enclose the part to cut off; enclose the pieces to join. |
+
+While a tool that drags is in use, dragging does not move the image: use the arrow keys, the
+scroll wheel, or a tool that only clicks (Delete, Wand). Ctrl+Z undoes any of them.
+
+Under the image, each mask has a switch that says how it is shown, **Filled** or **Outline**:
+click it to change.
 
 On **Home**, the *step* column shows where every image stands (channels, masks, approved), and
 *nuclei* and *ICP8+* show an approved image's approved numbers.
@@ -94,9 +135,10 @@ recap runs one image at a time, in the app and in the terminal (`recap run FOLDE
 Cellpose was removed in 5.14: StarDist (which can keep overlapping nuclei) and the classical
 method remain; settings that named Cellpose load with StarDist.
 
-**Phone link (lablink).** The lablink phone app sends a slide's metadata to recap over Bluetooth,
-for the image that is open: step 1 > **Phone link (lablink)...** (or Menu > **Phone link
-(lablink)...**). Scan the QR code, check what arrived, accept.
+**Mobile device link (lablink).** The lablink app on a phone or a tablet sends a slide's metadata to
+recap over Bluetooth, for the image that is open: step 1 > **Mobile device link (lablink)...** (or
+the Menu). recap checks this computer's Bluetooth, shows the QR code, says when the device is
+connected, and shows what arrived for you to accept ([page 2](2-workspace-and-images.md)).
 
 ## Counts while you work
 

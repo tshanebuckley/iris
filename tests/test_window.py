@@ -194,11 +194,18 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     m.table.horizontalHeader().setSortIndicator(0, Qt.SortOrder.AscendingOrder)  # (as Mac and Windows had it)
     m.refresh()
     assert m.table.item(0, 0).text() == "★ hsv1-nuclei"  # (the workspace's order, not sorted by name)
+    # an analysis opens as a notebook of its own (marimo); the window runs none itself
+    from recap import notebook
+
+    served = []
+    monkeypatch.setattr(notebook, "serve", lambda root, name=None, **k: served.append(name) or "http://x")
+    monkeypatch.setattr(notebook, "show", lambda url: True)
     m.module_box.setCurrentIndex(m.module_box.findText("hsv1-nuclei"))
     m.analysis_box.setCurrentText("infection_summary")
-    m.on_box.setCurrentIndex(0)  # the open image
-    m.run_analysis()
-    assert m.results.rowCount() == 1 and "nuclei=4" in m.results.item(0, 1).text()
+    assert m.open_btn.text() == "Open its notebook" and not hasattr(m, "on_box") and not hasattr(m, "run_analysis")
+    m.open_btn.click()
+    assert served == ["hsv1-nuclei-infection_summary"]
+    assert (ws.root / "notebooks" / "hsv1-nuclei-infection_summary.py").is_file()
     # Add > Comes with recap: the optional built-in modules not in the workspace yet
     m._fill_built_in()
     assert any(a.text().startswith("npc-neurons: NPCs and neurons") for a in m._built_in_menu.actions())
@@ -437,11 +444,13 @@ def test_masks_lie_over_the_image_the_lasso_shows_and_arrow_keys_move_it(win):
     nuclei = w.outlines.mask_layer()
     assert nuclei.contour == 2 and nuclei.opacity == 1.0 and "nuclei" in w.view.fill_btns  # outlines to begin with
     w.view.fill_btns["nuclei"].setChecked(True)
-    assert nuclei.contour == 0 and 0 < nuclei.opacity < 0.5 and w.view.fill_btns["nuclei"].text() == "filled"
+    switch = w.view.fill_btns["nuclei"]  # (a button that looks like one: it says what the mask is shown as)
+    assert nuclei.contour == 0 and 0 < nuclei.opacity < 0.5 and switch.text().endswith("Filled")
+    assert switch.objectName() == "switch" and isinstance(switch, QtWidgets.QPushButton) and switch.toolTip()
     w.view.width.setValue(4)  # (the outline width leaves a filled mask filled)
     assert nuclei.contour == 0
     w.view.fill_btns["nuclei"].setChecked(False)
-    assert nuclei.contour == 4 and nuclei.opacity == 1.0
+    assert nuclei.contour == 4 and nuclei.opacity == 1.0 and switch.text().endswith("Outline")
     vrc = w.outlines.vrc_layer()
     if vrc is not None:
         assert vrc.name == VRC_LAYER and vrc.contour == 0  # filled to begin with
@@ -535,3 +544,170 @@ def test_nuclei_may_overlap_each_one_whole_and_the_overlap_is_shared():
     assert (overlap.remap(under, raw, after) == 1).sum() == 64
     assert len(overlap.remap(under, raw, np.where(raw == 9, 1, 0))) == 0  # nucleus 5 was dropped
     assert len(overlap.remap(under, raw, np.where(raw == 5, 1, 0))) == 0  # nothing hides under background
+
+
+def test_drawing_goes_on_after_the_first_shape(win):
+    """Reported on 5.17: Draw was highlighted but dragging drew nothing. napari switches panning with
+    the mouse back on whenever the active layer changes (the line being drawn is a layer), so after one
+    shape a drag moved the image instead of drawing. The tool in use now decides again at once."""
+    import numpy as np
+
+    from recap.gui.window import camera
+
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    o, cam = w.outlines, camera(w.viewer)
+    assert o.tool == "draw" and o.buttons["draw"].isChecked() and not cam.mouse_pan
+    o.show_path([(5, 5), (5, 30), (30, 30)])  # (the lasso's line: a new layer, which napari makes active)
+    assert not cam.mouse_pan
+    w.viewer.layers.selection.active = w.outlines.mask_layer()  # (napari: the active layer changes)
+    assert not cam.mouse_pan
+    cam.mouse_pan = True  # (anything that switches it on while a drawing tool is in use)
+    assert not cam.mouse_pan
+    o.finish((100, 260), np.array([(90, 250), (90, 270), (110, 270), (110, 250)], float), True)
+    assert not cam.mouse_pan and o.edit.n_nuclei == 5
+    o.set_tool("delete")  # a tool that only clicks: dragging pans again
+    assert cam.mouse_pan
+    w.view.lock.setChecked(True)
+    assert not cam.mouse_pan and not cam.mouse_zoom
+    w.view.lock.setChecked(False)
+    w.show_tab("results" if w.tabs.isTabEnabled(3) else "image")
+    assert cam.mouse_pan  # (other pages: the mouse moves the image)
+
+
+def test_shapes_wand_erase_and_select_as_in_fiji(win):
+    """The tools that enclose something work with any shape (lasso, polygon, oval, brush); the wand
+    outlines the bright object at a click; Erase takes a part away; Select moves and reshapes."""
+    import numpy as np
+    from qtpy.QtCore import Qt
+
+    from recap.gui import editing as E
+    from recap.gui.window import HANDLE_LAYER, SELECT_LAYER
+
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    o = w.outlines
+    n0 = o.edit.n_nuclei
+    assert list(o.SHAPES) == ["lasso", "polygon", "oval", "brush"] and o.shape == "lasso"
+    assert not o.shape_btns["lasso"].isHidden() and o.brush_size.isHidden() and o.tolerance.isHidden()
+    # oval: the outline in the dragged box (Shift: a circle)
+    ring = E.oval((90, 240), (110, 280))
+    assert abs(ring[:, 0].min() - 90) < 0.5 and abs(ring[:, 1].max() - 280) < 0.5
+    circle = E.oval((90, 240), (110, 280), circle=True)
+    assert abs(np.ptp(circle[:, 0]) - np.ptp(circle[:, 1])) < 1e-6
+    o.set_shape("oval")
+    o.finish((90, 240), ring, True)
+    assert o.edit.n_nuclei == n0 + 1 and "Oval" in o.how.text()
+    # polygon: a corner per click, finished on the first corner again (or Enter, or a double-click); Esc drops it
+    o.set_shape("polygon")
+    for p in ((20, 230), (20, 260), (45, 260)):
+        o.polygon_click(np.array(p, float))
+    assert len(o.poly) == 3 and w.viewer.layers["drawing"].nshapes == 1
+    assert o.key(Qt.Key.Key_Escape) and o.poly == [] and o.edit.n_nuclei == n0 + 1
+    for p in ((20, 230), (20, 260), (45, 260), (45, 230)):
+        o.polygon_click(np.array(p, float))
+    o.polygon_click(np.array((20, 230), float))  # the first corner again
+    assert o.poly == [] and o.edit.n_nuclei == n0 + 2
+    for p in ((160, 200), (160, 230), (185, 230)):
+        o.polygon_click(np.array(p, float))
+    assert o.key(Qt.Key.Key_Return) and o.edit.n_nuclei == n0 + 3
+    # brush: a painted stroke is a new nucleus; started inside a nucleus, it grows that nucleus
+    o.set_shape("brush")
+    assert not o.brush_size.isHidden()
+    stroke = E.stroke([(100, 20), (110, 40)], 6, o.edit.labels.shape)
+    assert stroke.dtype == bool and 300 < stroke.sum() < 500
+    o.finish((100, 20), stroke, True, brush=True)
+    assert o.edit.n_nuclei == n0 + 4
+    lab = o.edit.label_at(50, 50)
+    area = int((o.edit.labels == lab).sum())
+    o.finish((50, 60), E.stroke([(50, 60), (50, 85)], 6, o.edit.labels.shape), True, brush=True)
+    grown = int((o.edit.labels == lab).sum())
+    assert grown > area and o.edit.n_nuclei == n0 + 4
+    # erase: what is enclosed is taken away from the nucleus
+    o.set_tool("erase")
+    o.finish((50, 80), E.stroke([(50, 80), (50, 90)], 6, o.edit.labels.shape), True, brush=True)
+    assert area <= int((o.edit.labels == lab).sum()) < grown
+    # wand: a click on a bright object that has no outline finds it
+    o.set_tool("delete")
+    o.finish((150, 60), [], False)
+    o.set_tool("wand")
+    assert not o.tolerance.isHidden() and o.shape_btns["lasso"].isHidden()
+    o.finish((150, 60), [], False)
+    found = o.edit.label_at(150, 60)
+    assert found and 1000 < int((o.edit.labels == found).sum()) < 1500 and o.edit.n_nuclei == n0 + 4
+    o.finish((150, 60), [], False)
+    assert "outlined already" in w.msg.text()
+    o.finish((5, 5), [], False)  # (background: the wand refuses most of the image)
+    assert o.edit.n_nuclei == n0 + 4
+    # select: the nucleus is held (its outline and corner points), listed, moved, reshaped, deleted
+    o.set_tool("select")
+    assert not o.nuclei_list.isHidden() and o.nuclei_list.count() == o.edit.n_nuclei and o.drags()
+    o.select(lab)
+    assert (
+        o.selected == lab
+        and len(o.handles) >= 4
+        and {SELECT_LAYER, HANDLE_LAYER} <= {ly.name for ly in w.viewer.layers}
+    )
+    assert o.nuclei_list.currentItem().data(Qt.ItemDataRole.UserRole) == lab
+    c0 = np.argwhere(o.edit.labels == lab).mean(0)
+    assert o.edit.move(lab, -12, 9)
+    o._update()
+    c1 = np.argwhere(o.edit.labels == lab).mean(0)
+    assert np.allclose(c1 - c0, (-12, 9), atol=0.5) and o.selected == lab
+    pts = o.handles.copy()
+    pts[:, 1] = pts[:, 1].mean() + 1.5 * (pts[:, 1] - pts[:, 1].mean())  # (stretched sideways)
+    before = int((o.edit.labels == lab).sum())
+    assert o.edit.reshape(lab, pts) and int((o.edit.labels == lab).sum()) > 1.3 * before
+    o._update()
+    o._list_clicked(o.nuclei_list.item(0))
+    assert o.selected == o.nuclei_list.item(0).data(Qt.ItemDataRole.UserRole)
+    held = o.selected
+    assert o.key(Qt.Key.Key_Delete) and o.selected is None and not (o.edit.labels == held).any()
+    assert SELECT_LAYER not in {ly.name for ly in w.viewer.layers}
+    for _ in range(40):
+        o.undo()
+    assert o.edit.n_nuclei == n0
+
+
+def test_editing_regions_grow_erase_reshape_move():
+    """The edits behind the new tools, without Qt."""
+    import numpy as np
+
+    from recap.gui import editing as E
+
+    lab = np.zeros((80, 100), np.int32)
+    lab[20:40, 20:40] = 1
+    lab[20:40, 50:70] = 2
+    vrc = np.zeros_like(lab)
+    vrc[25:30, 25:30] = 1
+    e = E.OutlineEdit(lab, {1: True}, vrc)
+    assert e.grow(1, E.stroke([(40, 25), (46, 25)], 3, lab.shape)) and (e.labels == 1).sum() > 400
+    assert not e.grow(1, E.stroke([(30, 55), (30, 60)], 2, lab.shape))  # (never into another nucleus)
+    assert e.erase(E.stroke([(30, 15), (30, 45)], 2, lab.shape)) == 1  # cut across nucleus 1: two pieces
+    pieces = sorted(int(v) for v in np.unique(e.labels) if v)
+    assert len(pieces) == 3 and e.marks[pieces[-1]] is True  # (the piece cut off keeps the person's ICP8 choice)
+    assert (e.vrc[e.labels == 0] == 0).all()
+    assert e.erase(np.zeros(lab.shape, bool)) == 0
+    square = E.outline_of(e.full(2))
+    assert (
+        len(square) == 4 and e.reshape(2, square) and (e.labels == 2).sum() == 400
+    )  # the same outline: the same nucleus
+    assert e.move(2, 5, 8) and np.argwhere(e.labels == 2).min(0).tolist() == [25, 58]
+    assert not e.move(2, 0, 0) and not e.move(2, 500, 0)  # (nothing to do; it would leave the image)
+    image = np.zeros((80, 100), np.float32)
+    yy, xx = np.mgrid[:80, :100]
+    image[(yy - 60) ** 2 + (xx - 50) ** 2 < 100] = 1000
+    image += np.random.default_rng(0).normal(50, 5, image.shape).astype(np.float32)
+    found = E.wand(image, 60, 50, 0.5)
+    assert 280 < found.sum() < 340 and E.wand(image, 500, 5) is None
+    new = e.draw(found)
+    assert new and e.erase_vrc(np.ones(lab.shape, bool)) in (True, False)
+    calls = {int(v): False for v in np.unique(e.labels) if v}
+    assert e.toggle(60, 50, calls) == (new, True) and e.marks[new] is True
+    assert e.clear_marks() >= 1 and e.current_marks() == {}
+    for _ in range(40):
+        if not e.undo():
+            break
+    assert np.array_equal(e.labels, lab) and e.marks == {1: True}

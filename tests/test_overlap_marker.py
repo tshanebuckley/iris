@@ -110,7 +110,8 @@ def test_the_app_saves_overlapping_nuclei_and_the_marker_mask(marker_dir, monkey
             marker is not None and marker.name == MARKER_LAYER and not marker.visible
         )  # there, hidden until asked for
         m = w.masks_step
-        assert m.state == {"nuclei": "todo", "vrc": "locked", "marker": "locked"} and o.rows["Marker"].isHidden()
+        assert m.state == {"nuclei": "todo", "icp8": "locked", "vrc": "locked", "marker": "locked"}
+        assert o.rows["Marker"].isHidden()
         assert MARKER_LAYER in w.view.extra_boxes and o.edit.marker is not None
         n0, lab = o.edit.n_nuclei, o.edit.label_at(50, 50)
         assert lab and o.under_layers() == []
@@ -131,10 +132,10 @@ def test_the_app_saves_overlapping_nuclei_and_the_marker_mask(marker_dir, monkey
         m.buttons["marker"].click()
         assert m.sub == "nuclei"
         m.accept()
-        assert m.state == {"nuclei": "done", "vrc": "todo", "marker": "todo"}
-        m.buttons["marker"].click()  # (B and C in either order)
+        assert m.state == {"nuclei": "done", "icp8": "todo", "vrc": "todo", "marker": "todo"}
+        m.buttons["marker"].click()  # (B, C and D in any order)
         assert m.sub == "marker" and not o.rows["Marker"].isHidden() and o.rows["Nuclei"].isHidden()
-        assert m.buttons["marker"].text() == "C Vimentin" or m.buttons["marker"].text().startswith("C ")
+        assert m.buttons["marker"].text() == "D Vimentin" or m.buttons["marker"].text().startswith("D ")
         assert o.approve_btn.text().endswith("mask") and m.find_btn.text() == "Find the mask with these settings"
         assert {n for n, b in w.guided.groups.items() if not b.isHidden()} == {"Marker mask"}
         before = int(o.edit.marker.sum())

@@ -39,12 +39,25 @@ example Vimentin). Step 2 of an image shows every channel and asks you to confir
 **Set channels...** sets them for several images or a whole batch at once.
 Terminal: `recap settings set --batch NAME input.dapi_channel=2 input.vrc_channel=1 input.neuron_channel=0`.
 
-## Metadata, and the phone link (lablink)
+## Metadata, and the mobile device link (lablink)
 
 Metadata is what you know about an image that the pixels do not say: viral strain, MOI, organoid
 age, treatment. It is shown on Home, in step 1 and in every results table, and never changes a
-result. Step 1 > **Edit metadata...** types it in. **Phone link (lablink)...** (step 1, or the
-Menu) takes it from the lablink phone app instead, for the image that is open: recap shows a QR
-code, the phone scans it and then the slide's label, and what it sends is shown for you to accept
-or discard. Nothing is saved before you accept. The link is Bluetooth, between the phone and this
-computer only.
+result. Step 1 > **Edit metadata...** types it in. **Mobile device link (lablink)...** (step 1, or
+the Menu) takes it from the lablink app on a phone or a tablet instead, for the image that is open:
+
+1. recap first checks this computer's Bluetooth (about two seconds). If it cannot be used (no
+   adapter, switched off, not allowed), the window says so and shows **no code**; switch it on and
+   press **Check again**.
+2. With Bluetooth ready, recap shows a QR code. Scan it with the mobile device, then scan the
+   slide's label.
+3. The line above the code says how far the connection is: *waiting for the mobile device*,
+   *found: connecting*, *Bluetooth connection made*, and in green **Connected to the mobile
+   device**. The list under the code keeps every step with its time; the same lines are in
+   recap's log (Menu > Logs folder).
+4. What the device sends is shown for you to accept or discard. Nothing is saved before you accept.
+
+The link is Bluetooth Low Energy, between the mobile device and this computer only. If the line
+stays at *waiting* although the device scanned the code, the list says whether Bluetooth sees other
+devices (then this computer is fine): on the mobile device keep the lablink screen open, with
+Bluetooth on and the app allowed to use Bluetooth (nearby devices). computer only.

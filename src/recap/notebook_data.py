@@ -46,6 +46,19 @@ def find_workspace(given: str | None = None, notebook_dir: str | Path | None = N
     raise RecapError("no recap workspace found: open this notebook with `recap notebook -w <workspace>`")
 
 
+def open_image(ws) -> str | None:
+    """The name of the image open in recap's app for this workspace (or opened there last), if any."""
+    from recap.usersettings import load_settings
+
+    sha = (load_settings().get("last_images") or {}).get(str(ws.root))
+    if not sha:
+        return None
+    try:
+        return ws.image_path(sha).name
+    except (RecapError, KeyError, OSError):
+        return None
+
+
 def images(ws, method: str | None = None) -> pd.DataFrame:
     """One row per image of a counting method (default: the active one)."""
     rows = ws.status(method)

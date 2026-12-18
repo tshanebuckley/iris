@@ -464,14 +464,16 @@ class RecapPanel(QWidget):
             self.say("Metadata saved. " + "; ".join(d.said) + ". Every result stays up to date.")
 
     def metadata_from_phone(self) -> None:
-        """Phone link (lablink), for the open image only: a QR code for the lablink phone app; what it
-        sends becomes that image's metadata, once accepted. (A slide's label describes one image:
+        """Mobile device link (lablink), for the open image only: a QR code for the lablink app on a phone
+        or a tablet; what it sends becomes that image's metadata, once accepted. (A slide's label describes one image:
         it is opened from the image's step 1, or the Menu, not for a selection.)"""
         from recap.gui.phone import PhoneLinkDialog
 
         shas = [C.STATE.sha] if C.STATE.sha else []
         if not shas:
-            return self.say("Phone link (lablink) is per image: open the image first, then step 1 > Phone link.")
+            return self.say(
+                "The mobile device link is per image: open the image first, then step 1 > Mobile device link."
+            )
         try:
             d = PhoneLinkDialog(C.STATE.workspace, shas, self)
         except (RecapError, ValueError, OSError) as e:
@@ -479,7 +481,7 @@ class RecapPanel(QWidget):
         messages.run(d)
         if d.applied:
             self._settings_changed(shas)
-            self.say("Metadata from the phone saved. " + "; ".join(d.said) + ". Every result stays up to date.")
+            self.say("Metadata from the mobile device saved. " + "; ".join(d.said) + ". Every result stays up to date.")
 
     def _settings_changed(self, shas: list[str]) -> None:
         self.refresh()

@@ -82,8 +82,7 @@ STEPS: list[tuple[str, list[Param]]] = [
         Param("filters.border_max_missing", "Border: max missing", "float", 0.0, 0.9, 0.05, nullable=True),
     ]),
     ("ICP8 call", [
-        Param("measurement.vrc_threshold", "ICP8+ pixel threshold", "float", 0.0, 1.0, 0.025),
-        Param("measurement.infected_fraction", "ICP8+ area fraction", "float", 0.0, 1.0, 0.01),
+        Param("measurement.icp8_min_mean", "ICP8+ when mean ICP8 is at least", "float", 0.0, 1.0, 0.01),
     ]),
     ("VRC mask", [
         Param("measurement.vrc_level", "VRC brightness", "float", 0.0, 1.0, 0.025),
@@ -138,8 +137,11 @@ HELP = {  # tooltips: what each setting does, in plain words
     "filters.border_max_missing": (
         "Keep border nuclei missing at most this share (0.15 = 15%); off = drop all border nuclei."
     ),
-    "measurement.vrc_threshold": ("ICP8 brightness (0 to 1) that counts as viral replication in a pixel."),
-    "measurement.infected_fraction": ("Share of a nucleus that must be above the pixel threshold to call it ICP8+."),
+    "measurement.icp8_min_mean": (
+        "The one threshold of the ICP8 call: a nucleus whose mean ICP8 (0 = the image's dark level, 1 = its "
+        "bright level) is at or above it is ICP8+ (magenta), below it ICP8- (cyan). The colours and counts "
+        "follow as you change it."
+    ),
     "measurement.vrc_level": (
         "How bright (0 to 1, after smoothing) ICP8 must be to be part of a replication compartment. Raise it "
         "when puncta are outlined as VRCs; lower it when clear compartments are missed."

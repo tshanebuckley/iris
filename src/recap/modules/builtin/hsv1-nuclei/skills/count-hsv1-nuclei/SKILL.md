@@ -15,8 +15,8 @@ pixel (`normalization.vrc_weight`, ICP8 scaled by `normalization.vrc_range`). Th
 2. **Merge fragments** of one nucleus (`segmentation.fragment_merge`).
 3. **Filter** debris and unusable nuclei: `filters.min_focus`, `min_circularity`, `min_area`,
    `max_area`, clipped border nuclei (`border_max_missing`).
-4. **Call infection**: a nucleus is ICP8+ when at least `measurement.infected_fraction` of its
-   area is above `measurement.vrc_threshold` in the scaled ICP8 channel.
+4. **Call infection**: a nucleus is ICP8+ when its mean scaled ICP8 (`icp8_mean_norm`, 0 to 1) is at
+   least `measurement.icp8_min_mean`; a person can flip single nuclei in the app (Masks, B ICP8+).
 
 Answering questions:
 - Use the tools to get numbers (counts, settings, per-nucleus statistics, QC flags); do not guess.

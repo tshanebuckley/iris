@@ -19,8 +19,8 @@ module's own.
 
 Conventions
 
-- **infected = ICP8+**: a nucleus with detectable viral replication compartments (ICP8 above
-  threshold over at least `measurement.infected_fraction` of its area). It does not capture
+- **infected = ICP8+**: a nucleus whose mean ICP8 reaches one threshold (`measurement.icp8_min_mean`,
+  on the normalised 0 to 1 scale), or that a person set to ICP8+, or that holds a VRC. It does not capture
   immediate-early or latent infection. Files written before 5.10 call it `infected` or `vrc_pos`; recap reads them under the new name.
 - Coordinates and areas are in **pixels**; `y` runs down from the top edge, `x` to the right.
 - Intensities called *raw* are in the units of the image file; *normalised* values are 0–1 after
@@ -50,11 +50,12 @@ One row per counted nucleus (kept by all filters). Written by `recap run`.
 | `icp8_integrated_raw` | Sum of raw ICP8, undivided. |
 | `icp8_mean_raw` | Mean raw ICP8, undivided. |
 | `overlap_area` | Pixels of the nucleus shared with another nucleus (0: none). `area` is the whole nucleus, shared pixels included. |
+| `icp8_mean_norm` | Mean of normalised ICP8 (0 to 1; `normalization.vrc_range`) over the nucleus: what the ICP8+ call is made from. Results from before 5.18 do not have it. |
 | `icp8_area_fraction` | Fraction of nucleus pixels with normalised ICP8 above `measurement.vrc_threshold`. |
 | `icp8_puncta` | ICP8 puncta in the nucleus (prereplicative sites): local maxima of band-passed ICP8 (`measurement.puncta_sigma`) at least `measurement.puncta_contrast` above their surroundings, on ICP8+ pixels. Counted, not masked. |
 | `dapi_rim_ratio` | Mean DAPI in the nucleus's outer band over mean DAPI in its core; above 1 when chromatin is pushed to the edge, as late replication compartments do. |
 | `n_chromatin_fragments` | Separate bright DAPI regions inside the nucleus (marginalised chromatin gives several). |
-| `icp8_pos` | True if the nucleus is ICP8+ (infected): `icp8_area_fraction` >= `measurement.infected_fraction`, or at least `measurement.early_min_puncta` puncta, or it holds a VRC. False: ICP8− (ICP8 free). |
+| `icp8_pos` | True if the nucleus is ICP8+ (infected): `icp8_mean_norm` >= `measurement.icp8_min_mean`, or a person set it to ICP8+ (Masks, sub-step B), or it holds a VRC. False: ICP8− (ICP8 free). Results from before 5.18 keep the call they were made with (the share of ICP8-bright pixels, or the number of puncta). |
 | `has_vrc` | True if the nucleus holds at least one VRC: solid domains of bright ICP8 (smoothed by `measurement.vrc_sigma`, at or above `measurement.vrc_level`, each at least `measurement.vrc_min_area` px) that together cover at least `measurement.vrc_min_fraction` of it; at most `measurement.vrc_max_objects` count. Or a person drew one. |
 | `vrc_area` | Area of the nucleus's VRCs together in px (0: none). |
 | `vrc_objects` | How many separate VRCs the nucleus holds. |
@@ -146,7 +147,7 @@ One row per image. Written by `recap run`.
 | `n_overlapping` | Nuclei that share pixels with another nucleus. |
 | `n_nuclei_low` | Lowest count when each filter cutoff is moved down/up by the `qc` deltas (one at a time). |
 | `n_nuclei_high` | Highest count over the same variations. |
-| `n_icp8_pos_low` | Lowest ICP8+ count over the variations (including `infected_fraction` ÷/× `qc.infected_fraction_factor`). |
+| `n_icp8_pos_low` | Lowest ICP8+ count over the variations (including `icp8_min_mean` ÷/× `qc.infected_fraction_factor`). |
 | `n_icp8_pos_high` | Highest ICP8+ count over the variations. |
 | `qc_flags` | Warnings, semicolon-separated (empty = none): `saturated_dapi`, `saturated_vrc`, `few_nuclei`, `high_exclusion`, `many_out_of_focus`, `high_vrc_background`, `vrc_range_not_fixed`, `blurry_vs_batch`. Thresholds in the `qc` settings. |
 | `n_small_bodies` | Objects below `segmentation.min_area`, removed before the filters (mostly apoptotic or pyknotic bodies). |

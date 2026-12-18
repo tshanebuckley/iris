@@ -73,6 +73,39 @@ def test_each_notebook_runs_top_to_bottom(ws, name, monkeypatch):
         assert defs["result"].numbers and defs["error"] is None
 
 
+@pytest.mark.parametrize(("module", "analysis"), [("quantify", "spots"), ("hsv1-nuclei", "infection_summary")])
+def test_every_analysis_has_a_notebook_of_its_own(ws, module, analysis, monkeypatch):
+    """An analysis opens as a marimo notebook (recap has no analysis window): recap's template with the
+    module and the analysis written in, made in the workspace's notebooks/ folder. It runs the analysis
+    on an image with its parameters as controls, and shows what is saved for every image."""
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    path = notebook.prepare_analysis(ws.root, module, analysis)
+    assert path == ws.root / "notebooks" / f"{module}-{analysis}.py"
+    text = path.read_text(encoding="utf-8")
+    assert (
+        f"MODULE, ANALYSIS = {module!r}, {analysis!r}" in text and f'app_title="recap: {module} / {analysis}"' in text
+    )
+    assert notebook.available(ws.root)[path.stem] == f"the analysis {module} / {analysis}"
+    monkeypatch.setattr(sys, "argv", [path.name, "--workspace", str(ws.root)])
+    spec = importlib.util.spec_from_file_location("nb_" + path.stem.replace("-", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _, defs = mod.app.run()  # (a cell that fails raises here)
+    assert defs["ws"].root == ws.root and defs["result"].numbers and defs["error"] is None
+    assert defs["chosen"]["module"] == module and defs["image"].value in set(defs["ready"].name)
+    # a person's changes to it are kept when recap's template changes (the old one goes to .kept/)
+    path.write_text(text.replace("5.18.0", "5.17.9", 1) + "\n# mine\n", encoding="utf-8")
+    again = notebook.prepare_analysis(ws.root, module, analysis)
+    assert "# mine" not in again.read_text(encoding="utf-8")
+    kept = list((ws.root / "notebooks" / ".kept").glob(f"{path.stem}.*.py"))
+    assert len(kept) == 1 and "# mine" in kept[0].read_text(encoding="utf-8")
+    assert notebook.prepare_analysis(ws.root, module, analysis).read_text(encoding="utf-8") == again.read_text(
+        encoding="utf-8"
+    )
+    with pytest.raises(RecapError, match="not a notebook name"):
+        notebook.prepare_analysis(ws.root, "bad name", "x")
+
+
 def test_opening_notebooks(ws, monkeypatch):
     root = ws.root
     assert set(notebook.available(root)) == {"analysis", "measure"}

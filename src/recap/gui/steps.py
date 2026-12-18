@@ -98,10 +98,10 @@ class ImagePage(QWidget):
         edit = QPushButton("Edit metadata...")
         edit.setToolTip("Record what is known about this image: viral strain, MOI, organoid age, any field")
         edit.clicked.connect(lambda: win.for_open(win.images.set_metadata))
-        phone = QPushButton("Phone link (lablink)...")
+        phone = QPushButton("Mobile device link (lablink)...")
         phone.setToolTip(
-            "lablink: show a QR code; the lablink phone app scans it and sends the slide's metadata over Bluetooth. "
-            "Nothing is saved before you accept it."
+            "lablink: show a QR code; the lablink app on a mobile device (a phone or a tablet) scans it and sends "
+            "the slide's metadata over Bluetooth. Nothing is saved before you accept it."
         )
         phone.clicked.connect(lambda: win.for_open(win.images.metadata_from_phone))
         self.next_btn = QPushButton("Next")
@@ -134,20 +134,22 @@ class MasksStep(QWidget):
     (workflow.SUBSTEPS). A sub-step has its settings, its automatic mask, the tools to correct it,
     the counts, and its own Accept:
 
-        A Nuclei   recovery, model, filters with a preview; Run; draw, delete, split, merge
-        B VRC      ICP8 call and VRC settings; Find VRCs (inside the accepted nuclei); draw, delete, ICP8+/-
-        C Marker   (with a marker channel) marker settings; Find the mask; add, erase, delete
+        A Nuclei   recovery, model, filters with a preview; Run; draw, erase, wand, select, delete, split, merge
+        B ICP8+    the threshold on each nucleus's mean ICP8 (colours and counts follow it); click a nucleus to flip it
+        C VRC      VRC settings; Find VRCs (inside the accepted nuclei); draw, erase, wand, delete
+        D Marker   (with a marker channel) marker settings; Find the mask; add, erase, wand, delete
 
-    B and C are locked until A is accepted. Accepting the last open one approves the image's masks.
-    Nuclei changed after B or C were accepted: what still fits is kept; B and C are to check again."""
+    B, C and D are locked until A is accepted. Accepting the last open one approves the image's masks.
+    Nuclei changed after the others were accepted: what still fits is kept; they are to check again."""
 
     GROUPS = {
         "nuclei": ("Recovery (combined DAPI / ICP8 image)", "Segmentation", "Fragments", "Filters"),
-        "vrc": ("ICP8 call", "VRC mask"),
+        "icp8": ("ICP8 call",),
+        "vrc": ("VRC mask",),
         "marker": ("Marker mask",),
     }
-    ROWS = {"nuclei": "Nuclei", "vrc": "VRC", "marker": "Marker"}
-    FIRST_TOOL = {"nuclei": "draw", "vrc": "draw_vrc", "marker": "draw_marker"}
+    ROWS = {"nuclei": "Nuclei", "icp8": "ICP8", "vrc": "VRC", "marker": "Marker"}
+    FIRST_TOOL = {"nuclei": "draw", "icp8": "toggle", "vrc": "draw_vrc", "marker": "draw_marker"}
     FIND = {"vrc": "Find VRCs with these settings", "marker": "Find the mask with these settings"}
 
     def __init__(self, win, settings_step, outlines):
@@ -197,13 +199,14 @@ class MasksStep(QWidget):
     def states(self, row: dict | None) -> dict[str, str]:
         ws, sha = C.STATE.workspace, C.STATE.sha
         if row is None or ws is None or sha is None:
-            return {"nuclei": "locked", "vrc": "locked"}
+            return {"nuclei": "locked", "icp8": "locked", "vrc": "locked"}
         try:
             accepted = ws.substeps(sha)
         except RecapError:
             accepted = {}
         ran = workflow.has_run(row)
-        st = workflow.substeps(accepted, self.has_marker(), ran, workflow.approved(row) and not accepted)
+        # (approved masks: every sub-step is done, also one that did not exist when they were approved)
+        st = workflow.substeps(accepted, self.has_marker(), ran, workflow.approved(row))
         if st.get("nuclei") == "done" and self.outlines.nuclei_changed():
             st = {"nuclei": "todo", **dict.fromkeys([k for k in st if k != "nuclei"], "locked")}
         return st
@@ -215,7 +218,7 @@ class MasksStep(QWidget):
         for name, b in self.buttons.items():
             s = self.state.get(name)
             b.setVisible(s is not None)
-            label = workflow.SUB_LABELS[name] if name != "marker" else f"C {stain}"
+            label = workflow.SUB_LABELS[name] if name != "marker" else f"D {stain}"
             b.setText(label + (" ✓" if s == "done" else ""))
             b.setEnabled(s in ("todo", "done"))
             b.setToolTip({"locked": "Locked: accept the nuclei first.", "todo": "To check and accept.",
@@ -239,14 +242,15 @@ class MasksStep(QWidget):
         self.settings_step.setVisible(name == "nuclei" or own)
         self.settings_step.run_btn.setVisible(name == "nuclei")
         self.settings_step.method_row.setVisible(name == "nuclei")
-        self.find_btn.setVisible(name != "nuclei")
+        self.find_btn.setVisible(name in self.FIND)
         self.find_btn.setText(self.FIND.get(name, ""))
         o = self.outlines
         for title, holder in o.rows.items():
             holder.setVisible(title == self.ROWS[name] and (title != "Marker" or self.has_marker()))
         if o.tool not in o.GROUPS_BY_ROW[self.ROWS[name]]:
             o.set_tool(self.FIRST_TOOL[name])
-        what = {"nuclei": "nuclei", "vrc": "VRCs", "marker": f"{o.heads['Marker'].text() or 'marker'} mask"}[name]
+        what = {"nuclei": "nuclei", "icp8": "ICP8+ calls", "vrc": "VRCs",
+                "marker": f"{o.heads['Marker'].text() or 'marker'} mask"}[name]  # fmt: skip
         o.approve_btn.setText(f"Accept {what}")
         then = (
             "the masks made from them open next"
@@ -256,9 +260,11 @@ class MasksStep(QWidget):
         o.approve_btn.setToolTip(f"The {what} are right: keep them; {then}")
         self.hint.setText({
             "nuclei": "A. The nuclei: adjust the settings until the preview looks right and Run; correct what is "
-                      "left by hand; then accept. The VRC and marker masks are made from these nuclei.",
-            "vrc": "B. The VRCs inside the accepted nuclei: adjust, Find, correct by hand, accept. Counts follow.",
-            "marker": "C. Where the marker is positive: adjust, Find, correct by hand, accept. Nuclei in the mask "
+                      "left by hand; then accept. The ICP8 call and the other masks are made from these nuclei.",
+            "icp8": "B. Which nuclei are ICP8+: set the threshold (magenta is ICP8+, cyan ICP8-; the colours "
+                    "follow it), click a nucleus to flip it where the threshold is wrong, then accept.",
+            "vrc": "C. The VRCs inside the accepted nuclei: adjust, Find, correct by hand, accept. Counts follow.",
+            "marker": "D. Where the marker is positive: adjust, Find, correct by hand, accept. Nuclei in the mask "
                       "are marker-positive (Vimentin: NPCs).",
         }[name])  # fmt: skip
         if name == "marker" and MARKER in self.win.view.extra_boxes and not self.win.view.on(MARKER):
@@ -316,7 +322,7 @@ class MasksStep(QWidget):
                 ws.withdraw_approval(sha)
             if o.unsaved() and not o.save(approve=False):
                 return
-            now = ws.accept_substep(sha, sub, name, reopen=("vrc", "marker") if redo else ())
+            now = ws.accept_substep(sha, sub, name, reopen=workflow.LATER if redo else ())
         except RecapError as e:
             return win.say(str(e))
         o.nuclei_accepted()

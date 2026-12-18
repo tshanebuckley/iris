@@ -4,12 +4,13 @@
     2 Channels   which channel is which stain                    submitted with: Confirm channels
     3 Masks      one mask after the other, each from the ones before it; every sub-step has its
                  settings, its automatic mask, the tools to correct it, and its own Accept:
-                   A Nuclei              recovery, model, filters; Run; draw, delete, split, merge
-                   B VRC                 ICP8 call and VRC settings; the VRCs inside the accepted nuclei
-                   C Marker (Vimentin)   only with a marker channel; the marker mask, for cell types
-                 B and C open once A is accepted, in either order. Accepting the last one approves
-                 the image's masks. Nuclei changed after B or C were accepted: what still fits is
-                 kept, and B and C are to check again.
+                   A Nuclei              recovery, model, filters; Run; draw, erase, wand, select, split, merge
+                   B ICP8+               one threshold on each nucleus's mean ICP8; single nuclei flipped by a click
+                   C VRC                 VRC settings; the VRCs inside the accepted nuclei
+                   D Marker (Vimentin)   only with a marker channel; the marker mask, for cell types
+                 B, C and D open once A is accepted, in any order. Accepting the last one approves
+                 the image's masks. Nuclei changed after the others were accepted: what still fits is
+                 kept, and they are to check again.
     4 Results    counts and measurements from the approved masks
 
 A step is done, to do, or locked. The steps are strictly in order: a step is locked until the one
@@ -23,15 +24,16 @@ from dataclasses import dataclass
 STEPS = ("image", "channels", "masks", "results")
 LABELS = {"image": "Image", "channels": "Channels", "masks": "Masks", "results": "Results"}
 SUBMIT = {"channels": "Confirm channels", "masks": "Accept"}  # (what submits a step)
-SUBSTEPS = ("nuclei", "vrc", "marker")  # of Masks; marker only for an image with a marker channel
-SUB_LABELS = {"nuclei": "A Nuclei", "vrc": "B VRC", "marker": "C Marker"}
+SUBSTEPS = ("nuclei", "icp8", "vrc", "marker")  # of Masks; marker only for an image with a marker channel
+SUB_LABELS = {"nuclei": "A Nuclei", "icp8": "B ICP8+", "vrc": "C VRC", "marker": "D Marker"}
+LATER = SUBSTEPS[1:]  # the ones made from the nuclei: to check again when the nuclei change
 ALIASES = {"settings": "masks"}  # (the Settings step of recap before 5.16 is part of Masks)
 
 
 def substeps(accepted: dict | None, has_marker: bool, ran: bool, approved_all: bool = False) -> dict[str, str]:
-    """The state of each sub-step of Masks: {"nuclei": done | todo | locked, "vrc": ..., "marker": ...}
-    (marker only with a marker channel). accepted: {sub-step: anything} for the ones a person
-    accepted (Workspace.substeps); approved_all: the image's masks are approved (all done)."""
+    """The state of each sub-step of Masks: {"nuclei": done | todo | locked, "icp8": ..., "vrc": ...,
+    "marker": ...} (marker only with a marker channel). accepted: {sub-step: anything} for the ones a
+    person accepted (Workspace.substeps); approved_all: the image's masks are approved (all done)."""
     names = [n for n in SUBSTEPS if n != "marker" or has_marker]
     if approved_all:
         return dict.fromkeys(names, "done")

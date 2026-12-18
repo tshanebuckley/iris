@@ -4,7 +4,6 @@ Each button calls the library (recap.modules, recap.ai.drafts), like `recap modu
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from qtpy.QtWidgets import (
@@ -14,7 +13,6 @@ from qtpy.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QLineEdit,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
@@ -347,56 +345,43 @@ class ModulesWindow(QDialog):
 
     # ---- analyses ----------------------------------------------------------------------------------
     def _analysis_box(self) -> QGroupBox:
-        box = QGroupBox("Run an analysis")
+        """The analyses of the workspace's modules: each opens as a marimo notebook of its own (its
+        parameters as controls, its result on the image, Save, Run on every image)."""
+        box = QGroupBox("Analyses (each opens as a notebook)")
         lay = QVBoxLayout(box)
         row = QHBoxLayout()
         self.module_box = QComboBox()
+        self.module_box.setToolTip("The module whose analysis to open")
         self.module_box.currentIndexChanged.connect(self._fill_analyses)
         self.analysis_box = QComboBox()
-        self.on_box = QComboBox()
-        self.on_box.addItems(["the open image", "images selected in the Images tab", "every image with results"])
-        self.params = QLineEdit()
-        self.params.setPlaceholderText('parameters (JSON), e.g. {"min_area": 50}')
-        run = QPushButton("Run")
-        run.clicked.connect(self.run_analysis)
-        for w in (self.module_box, self.analysis_box, QLabel("on"), self.on_box, run):
+        self.analysis_box.setToolTip("The analysis to open as a notebook")
+        self.open_btn = QPushButton("Open its notebook")
+        self.open_btn.setToolTip(
+            "Open this analysis as a marimo notebook in a window of its own: set its parameters there, see the "
+            "result on an image, save it, or run it on every image"
+        )
+        self.open_btn.clicked.connect(self.open_analysis)
+        for w in (self.module_box, self.analysis_box, self.open_btn):
             row.addWidget(w)
+        row.addStretch()
         lay.addLayout(row)
-        lay.addWidget(self.params)
-        self.results = C.table(["image", "numbers"])
-        lay.addWidget(self.results)
+        note = QLabel("In a terminal: recap modules run MODULE ANALYSIS, or recap notebook --analysis MODULE ANALYSIS.")
+        note.setStyleSheet("color: gray")
+        note.setWordWrap(True)
+        lay.addWidget(note)
         return box
 
     def _fill_analyses(self, *_) -> None:
         self.analysis_box.clear()
         self.analysis_box.addItems(self.module_box.currentData() or [])
 
-    def shas(self) -> list[str]:
-        on = self.on_box.currentIndex()
-        if on == 0:
-            return [C.STATE.sha] if C.STATE.sha else []
-        if on == 1:
-            win = self.parent()
-            return win.images.selected_shas() if win is not None and hasattr(win, "images") else []
-        return [r["sha256"] for r in self.ws.status() if r["state"] in ("up to date", "out of date")]
+    def open_analysis(self) -> None:
+        from recap.gui.results import open_analysis
 
-    def run_analysis(self) -> None:
-        shas = self.shas()
-        if not shas:
-            return self.say("No image to run it on.")
-        try:
-            params = json.loads(self.params.text()) if self.params.text().strip() else {}
-            out = self.mm().run_analysis(
-                self.ws, self.module_box.currentText(), self.analysis_box.currentText(), shas, params
-            )
-        except (RecapError, ValueError) as e:
-            return self.say(f"Not run: {e}")
-        C.fill(self.results, [
-            [r["image"], f"skipped: {r['skipped']}" if "skipped" in r else
-             ", ".join(f"{k}={v}" for k, v in r["numbers"].items())] for r in out])  # fmt: skip
-        skipped = [r for r in out if "skipped" in r]
-        self.say(f"Done: saved next to each image's results (modules/{self.module_box.currentText()}/)."
-                 + (f" {len(skipped)} image(s) skipped: not ready (see the list)." if skipped else ""))  # fmt: skip
+        module, analysis = self.module_box.currentText(), self.analysis_box.currentText()
+        if not module or not analysis:
+            return self.say("Choose a module and one of its analyses.")
+        open_analysis(self, module, analysis)
 
     # ---- drafts ------------------------------------------------------------------------------------
     def _drafts_box(self) -> QGroupBox:

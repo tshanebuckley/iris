@@ -38,13 +38,20 @@ def test_the_steps_of_an_image_and_what_locks_them():
     assert [s.state for s in workflow.steps(done)] == ["done"] * 4 and workflow.next_step(workflow.steps(done)) is None
     assert workflow.progress(done) == "approved" and workflow.progress({"state": "ignored"}) == "ignored"
     assert [s.label for s in workflow.steps(done)] == ["1 Image ✓", "2 Channels ✓", "3 Masks ✓", "4 Results"]
-    # Masks has sub-steps: the VRC and marker masks are made from the nuclei, so they wait for them
+    # Masks has sub-steps: the ICP8 call, the VRC and the marker masks are made from the nuclei, so they wait
     sub = workflow.substeps
-    assert sub({}, True, False) == {"nuclei": "todo", "vrc": "locked", "marker": "locked"}  # not run yet
-    assert sub({}, False, True) == {"nuclei": "todo", "vrc": "locked"}  # (no marker channel: no sub-step C)
-    assert sub({"nuclei": {}}, True, True) == {"nuclei": "done", "vrc": "todo", "marker": "todo"}  # either order
-    assert sub({"nuclei": {}, "marker": {}}, True, True) == {"nuclei": "done", "vrc": "todo", "marker": "done"}
-    assert sub({}, True, True, approved_all=True) == {"nuclei": "done", "vrc": "done", "marker": "done"}
+    locked = {"nuclei": "todo", "icp8": "locked", "vrc": "locked"}
+    assert sub({}, True, False) == locked | {"marker": "locked"}  # not run yet
+    assert sub({}, False, True) == locked  # (no marker channel: no sub-step D)
+    assert sub({"nuclei": {}}, True, True) == {"nuclei": "done", "icp8": "todo", "vrc": "todo", "marker": "todo"}
+    assert sub({"nuclei": {}, "marker": {}}, True, True) == {
+        "nuclei": "done",
+        "icp8": "todo",
+        "vrc": "todo",
+        "marker": "done",
+    }  # fmt: skip  (any order)
+    assert workflow.SUB_LABELS["icp8"] == "B ICP8+" and workflow.LATER == ("icp8", "vrc", "marker")
+    assert sub({}, True, True, approved_all=True) == dict.fromkeys(("nuclei", "icp8", "vrc", "marker"), "done")
 
 
 def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
@@ -73,8 +80,8 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     m, o = w.masks_step, w.outlines
     assert w.current_tab() == "masks" and _row(w, "img2.tif")["channels_ok"] and m.sub == "nuclei"
     assert [e for _, e in _tabs(w)] == [True, True, True, False] and w.channels_ok_btn.text() == "Next"
-    assert m.state == {"nuclei": "todo", "vrc": "locked"} and not m.buttons["vrc"].isEnabled()
-    assert m.buttons["marker"].isHidden()  # (no marker channel: no sub-step C)
+    assert m.state == {"nuclei": "todo", "icp8": "locked", "vrc": "locked"} and not m.buttons["vrc"].isEnabled()
+    assert m.buttons["marker"].isHidden() and not m.buttons["icp8"].isEnabled()  # (no marker channel: no sub-step D)
     assert w.settings_step.run_btn.text() == "Run" and w.settings_step.run_btn.isEnabled()
     shown = {n for n, box in w.guided.groups.items() if not box.isHidden()}
     assert shown == {"Segmentation"} and not w.settings_step.run_btn.isHidden() and m.find_btn.isHidden()
@@ -88,7 +95,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     assert row["n_nuclei"] == 4 and row["review"] == "not reviewed" and w.current_tab() == "masks"
     assert w.settings_step.run_btn.text() == "Run again" and o.approve_btn.text() == "Accept nuclei"
     assert not o.rows["Nuclei"].isHidden() and o.rows["VRC"].isHidden() and o.rows["Marker"].isHidden()
-    assert not o.withdraw_btn.isVisibleTo(o)
+    assert o.rows["ICP8"].isHidden() and not o.withdraw_btn.isVisibleTo(o)
     e = o.edit
     ys, xs = np.nonzero(e.labels == int(e.labels.max()))
     o.set_tool("delete")
@@ -97,12 +104,47 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     w.show_tab("results")
     assert w.current_tab() == "masks"
     o.approve_btn.click()
-    assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "vrc" and m.state == {"nuclei": "done", "vrc": "todo"}
+    assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "icp8"
+    assert m.state == {"nuclei": "done", "icp8": "todo", "vrc": "todo"}
     assert m.buttons["nuclei"].text() == "A Nuclei ✓" and not o.unsaved()  # (kept as a draft)
     assert [e for _, e in _tabs(w)] == [True, True, True, False]  # the results wait for every mask
-    # B: the VRCs inside the accepted nuclei, with their own settings, Find, tools and Accept
+    # B: which nuclei are ICP8+. One threshold on each nucleus's mean ICP8 (no Find, no run: the colours
+    # and counts follow it), and a click flips a single nucleus
     shown = {n for n, box in w.guided.groups.items() if not box.isHidden()}
-    assert shown == {"ICP8 call", "VRC mask"} and w.settings_step.run_btn.isHidden() and not m.find_btn.isHidden()
+    assert shown == {"ICP8 call"} and w.settings_step.run_btn.isHidden() and m.find_btn.isHidden()
+    assert "measurement.infected_fraction" not in w.guided.rows  # (one threshold only)
+    assert not o.rows["ICP8"].isHidden() and o.rows["Nuclei"].isHidden() and o.tool == "toggle"
+    assert o.approve_btn.text() == "Accept ICP8+ calls" and m.buttons["icp8"].text() == "B ICP8+"
+    o.recount()
+    pos0 = sorted(k for k, v in o.calls.items() if v)
+    assert len(pos0) == 1 and "Mean ICP8 of the nuclei" in o.state.text()
+    w.guided.rows["measurement.icp8_min_mean"].edit.setValue(0.0)  # (every nucleus reaches it)
+    assert not w.guided.previewing and w.guided.changed_nuclei() == []  # (no preview, no run: not the nuclei)
+    o.recount()
+    assert all(o.calls.values()) and "3 ICP8+" in o.counts_now.text()
+    w.guided.rows["measurement.icp8_min_mean"].edit.setValue(0.12)
+    o.recount()
+    assert sorted(k for k, v in o.calls.items() if v) == pos0
+    neg = next(k for k, v in o.calls.items() if not v)
+    ny, nx = (float(v) for v in np.argwhere(o.edit.labels == neg)[0])
+    o.finish((ny, nx), [], moved=False)  # a click flips it: ICP8+, and the count follows
+    assert o.edit.current_marks() == {neg: True} and o.calls[neg] and "set by you: ICP8+ 1" in o.state.text()
+    o.recount()
+    assert "2 ICP8+" in o.counts_now.text()
+    py, px = (float(v) for v in np.argwhere(o.edit.labels == pos0[0])[0])
+    o.finish((py, px), [], moved=False)  # the nucleus with a VRC stays ICP8+
+    assert o.calls[pos0[0]] and "holds a VRC" in w.msg.text() and pos0[0] not in o.edit.current_marks()
+    o.finish((ny, nx), [], moved=False, button=2)  # right-click: the threshold decides again
+    assert o.edit.current_marks() == {}
+    o.finish((ny, nx), [], moved=False)
+    o.clear_btn.click()
+    assert o.edit.current_marks() == {} and "threshold decides 1 nuclei again" in w.msg.text()
+    o.approve_btn.click()
+    assert ws.substeps(sha).keys() == {"nuclei", "icp8"} and m.sub == "vrc" and m.buttons["icp8"].text() == "B ICP8+ ✓"
+    assert ws.image_settings(sha)["measurement.icp8_min_mean"] == 0.12
+    # C: the VRCs inside the accepted nuclei, with their own settings, Find, tools and Accept
+    shown = {n for n, box in w.guided.groups.items() if not box.isHidden()}
+    assert shown == {"VRC mask"} and w.settings_step.run_btn.isHidden() and not m.find_btn.isHidden()
     assert o.rows["Nuclei"].isHidden() and not o.rows["VRC"].isHidden() and o.tool == "draw_vrc"
     assert o.approve_btn.text() == "Accept VRCs" and m.find_btn.text() == "Find VRCs with these settings"
     had = o.edit.n_vrc()
@@ -116,24 +158,27 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     o.approve_btn.click()  # the last mask accepted: the image's masks are approved, the results open
     assert w.current_tab() == "results" and [e for _, e in _tabs(w)] == [True] * 4
     assert _tabs(w)[2][0] == "3 Masks ✓" and workflow.progress(_row(w, "img2.tif")) == "approved"
-    assert ws.substeps(sha).keys() == {"nuclei", "vrc"} and ws.review(sha)["state"] == "approved"
+    assert ws.substeps(sha).keys() == {"nuclei", "icp8", "vrc"} and ws.review(sha)["state"] == "approved"
     t = w.results.table
     cells = {t.item(i, 0).text(): [t.item(i, c).text() for c in range(1, t.columnCount())] for i in range(t.rowCount())}
     assert [t.horizontalHeaderItem(c).text() for c in range(1, t.columnCount())] == ["automatic", "corrected ✓"]
     assert cells["Counts"] == ["", ""] and cells["nuclei"] == ["4", "3"] and "Measurements" in cells
     assert _row(w, "img2.tif")["approved_counts"]["nuclei"] == 3  # Home lists what was approved
-    # going back: nuclei changed after the VRCs were accepted. B is to check again, the results lock
+    # going back: nuclei changed after the others were accepted. B and C are to check again, the results lock
     w.show_tab("masks")
-    assert m.state == {"nuclei": "done", "vrc": "done"}
+    assert m.state == {"nuclei": "done", "icp8": "done", "vrc": "done"}
     m.buttons["nuclei"].click()
     ys, xs = np.nonzero(o.edit.labels == int(o.edit.labels.max()))
     o.set_tool("delete")
     o.finish((float(ys[0]), float(xs[0])), [], moved=False)
-    assert m.state == {"nuclei": "todo", "vrc": "locked"}
+    assert m.state == {"nuclei": "todo", "icp8": "locked", "vrc": "locked"}
     o.approve_btn.click()
-    assert ws.substeps(sha).keys() == {"nuclei"} and m.state == {"nuclei": "done", "vrc": "todo"} and m.sub == "vrc"
+    assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "icp8"
+    assert m.state == {"nuclei": "done", "icp8": "todo", "vrc": "todo"}
     assert [e for _, e in _tabs(w)] == [True, True, True, False] and ws.review(sha)["state"] != "approved"
     assert not (o.edit.vrc[o.edit.labels == 0]).any()  # (what still fits was kept: nothing outside a nucleus)
+    o.approve_btn.click()
+    assert m.sub == "vrc" and w.current_tab() == "masks"
     o.approve_btn.click()
     assert w.current_tab() == "results" and _row(w, "img2.tif")["approved_counts"]["nuclei"] == 2
 
@@ -150,51 +195,49 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
     assert not w.guided.previewing and w.settings_step.scope.text() == "this image's own settings"
     assert ws.image_settings_file(sha1).is_file() and ws.resolve(sha1).own == "image"
     assert not w.settings_step.undo_btn.isEnabled() and w.settings_step.run_btn.text() == "Run again"
-    w.guided.rows["measurement.infected_fraction"].edit.setValue(0.5)
-    assert w.guided.unsaved() == ["measurement.infected_fraction"] and w.settings_step.undo_btn.isEnabled()
+    w.guided.rows["measurement.icp8_min_mean"].edit.setValue(0.5)
+    assert w.guided.unsaved() == ["measurement.icp8_min_mean"] and w.settings_step.undo_btn.isEnabled()
     w.settings_step.undo_btn.click()
     assert w.guided.unsaved() == [] and not w.settings_step.undo_btn.isEnabled()
-    w.guided.rows["measurement.infected_fraction"].edit.setValue(0.5)
+    w.guided.rows["measurement.icp8_min_mean"].edit.setValue(0.5)
     w.guided.refresh()
     assert not w.guided.previewing  # (the ICP8 call is made on the nuclei as they are: no preview, no run needed)
     w.settings_step.run_btn.click()
-    assert w.current_tab() == "masks" and ws.image_settings(sha1)["measurement.infected_fraction"] == 0.5
-    assert ws.settings().measurement.infected_fraction != 0.5  # recap.yaml is not touched: nothing for the workspace
+    assert w.current_tab() == "masks" and ws.image_settings(sha1)["measurement.icp8_min_mean"] == 0.5
+    assert ws.settings().measurement.icp8_min_mean != 0.5  # recap.yaml is not touched: nothing for the workspace
     assert ws.level_settings("image", sha1) == {} and not w.settings_step.approved_btn.isVisible()
     rows = {r["name"]: r for r in ws.status()}
     assert rows["img1.tif"]["state"] == "up to date" and rows["img1.tif"]["own_settings"]
     # approved masks keep the exact settings they were made with; changed since, they can be loaded again
     w.outlines.approve()
-    assert ws.approved_settings(sha1)["measurement.infected_fraction"] == 0.5
+    assert ws.approved_settings(sha1)["measurement.icp8_min_mean"] == 0.5
     changed = ws.resolve(sha1).cfg.model_copy(deep=True)
-    changed.measurement.infected_fraction = 0.9
+    changed.measurement.icp8_min_mean = 0.9
     ws.save_image_settings(sha1, changed)
     w.show_tab("settings")
     w.settings_step.refresh(w.open_row())
     assert not w.settings_step.approved_btn.isHidden()
     w.settings_step.approved_btn.click()
-    assert ws.image_settings(sha1)["measurement.infected_fraction"] == 0.5 and w.settings_step.approved_btn.isHidden()
+    assert ws.image_settings(sha1)["measurement.icp8_min_mean"] == 0.5 and w.settings_step.approved_btn.isHidden()
     # the next image starts from the settings last run (here: in the workspace; it is in no batch)
     sha2 = _open(w, "img2.tif")
     w.image_page.next_btn.click()
     w.channels_ok_btn.click()
-    assert w.guided.rows["measurement.infected_fraction"].get() == 0.5 and ws.resolve(sha2).own == "previous"
+    assert w.guided.rows["measurement.icp8_min_mean"].get() == 0.5 and ws.resolve(sha2).own == "previous"
     assert w.settings_step.scope.text() == "starting from the last image run in this workspace"
     # images stained together: the last one run in the batch comes first
     ws.assign_batch([sha2], "stain A")
     common.STATE.changed()
     w.settings.load(sha2, force=True)
-    w.guided.rows["measurement.infected_fraction"].edit.setValue(0.2)
+    w.guided.rows["measurement.icp8_min_mean"].edit.setValue(0.2)
     w.settings_step.run_btn.click()
-    assert (
-        ws.image_settings(sha2)["measurement.infected_fraction"] == 0.2 and ws.level_settings("batch", "stain A") == {}
-    )
+    assert ws.image_settings(sha2)["measurement.icp8_min_mean"] == 0.2 and ws.level_settings("batch", "stain A") == {}
     sha3 = next(r["sha256"] for r in ws.status() if r["name"] == "img3.tif")
-    assert ws.resolve(sha3).cfg.measurement.infected_fraction == 0.2  # (the last image run anywhere)
+    assert ws.resolve(sha3).cfg.measurement.icp8_min_mean == 0.2  # (the last image run anywhere)
     ws.assign_batch([sha3], "stain A")
     assert ws.starting_settings(sha3)[1] == "the last image run in batch stain A"
     # nothing done to one image changes another
-    assert ws.resolve(sha1).cfg.measurement.infected_fraction == 0.5
+    assert ws.resolve(sha1).cfg.measurement.icp8_min_mean == 0.5
     row1 = next(r for r in ws.status() if r["name"] == "img1.tif")
     assert workflow.steps(row1)[2].state == "done"
 
@@ -313,7 +356,7 @@ def test_saved_masks_keep_their_numbers_and_each_step_shows_the_counts(win):  # 
     assert before["nuclei"] == n - 1
     # ... and stay as they are when the image's settings change afterwards (no run, no new save)
     changed = ws.resolve(sha).cfg.model_copy(deep=True)
-    changed.measurement.infected_fraction = 0.99
+    changed.measurement.icp8_min_mean = 0.99
     changed.measurement.vrc_threshold = 0.99
     ws.save_image_settings(sha, changed)
     after = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]

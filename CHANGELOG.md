@@ -1,5 +1,49 @@
 # Changelog
 
+## 5.18.0 — 2026-12-18
+- **ICP8+ is one threshold.** A nucleus is ICP8+ when its mean ICP8 (normalised, 0 to 1; new column
+  `icp8_mean_norm`) is at least `measurement.icp8_min_mean` (default 0.12). The old rule (a pixel
+  threshold and an area fraction, or five puncta) and its two settings are gone from the app. It is
+  its own sub-step of Masks, **B ICP8+**, after the nuclei: the outlines' colours (magenta ICP8+,
+  cyan ICP8-) and the counts follow the threshold as you change it, and recap shows the lowest,
+  middle and highest mean of the image's nuclei. **Flip ICP8+ / ICP8-** flips a nucleus with a
+  click (a dot marks the ones you set; right-click, or *Threshold decides all*, undoes it). The
+  old hand-marking button is gone. A nucleus with a VRC is ICP8+ whatever else. Sub-steps are now
+  A Nuclei, B ICP8+, C VRC, D Vimentin. Images approved before keep their numbers. Note: a
+  nucleus with only a few small puncta has a low mean, so whether it is ICP8+ (early) depends on
+  the threshold; puncta are still counted. The default is not validated against a person's calls.
+- **Every analysis is a marimo notebook.** recap's analysis window and the Modules window's *Run an
+  analysis* box are removed. **Analyses** (step 4, the Menu) and **Modules > Open its notebook**
+  open the analysis's own notebook (`notebooks/<module>-<analysis>.py`, made the first time): the
+  open image chosen already, its parameters as controls with what each means, the result and an
+  overlay, Save, Run on every image, and the saved results of every image.
+  `recap notebook --analysis MODULE ANALYSIS`; `recap modules run` is unchanged.
+- **Drawing tools closer to Fiji.** The tools that enclose something (Draw, Erase, Split, Merge, and
+  the VRC and marker tools) work with any **shape**: Lasso (as before), **Polygon** (click the
+  corners; double-click, the first corner, or Enter finishes; Esc starts over), **Oval** (Shift: a
+  circle) and **Brush** (with a size; with Draw, started inside a nucleus it grows that nucleus).
+  New tools: **Erase**, **Wand** (click a bright object; with a tolerance; on ICP8 for VRCs and on
+  the marker for the marker mask), and **Select** (click a nucleus: drag to move it, drag a corner
+  point to reshape it, Delete removes it; a list of the nuclei by number, like Fiji's ROI Manager).
+  VRC and marker masks also get Erase and Wand.
+- **Fixed: Draw was highlighted but nothing was drawn.** napari switches panning with the mouse back
+  on whenever its active layer changes (the line being drawn is a layer), so after the first shape,
+  or after layers changed, a drag moved the image instead of drawing. The tool in use now decides
+  again at once. Found and checked by driving the real window with mouse events.
+- **Filled / Outline is a button.** Each mask's switch under the image is now a bordered button
+  that says what the mask is shown as (blue when filled), with a pointer cursor and a tooltip. The
+  row under the image is two rows (what is shown; what the colours mean) and no longer scrolls
+  sideways.
+- **Mobile device link (lablink).** Renamed from *phone link*: the device may be a tablet. recap
+  checks this computer's Bluetooth before it shows a code: without a usable adapter (none, switched
+  off, not allowed, no Bluetooth Low Energy) it shows a page that says so, and no QR code, with
+  **Check again**. With Bluetooth ready, the line above the code says how far the connection is
+  (waiting, found: connecting, Bluetooth connection made, **Connected** in green), a list keeps
+  every step with its time, and every step is in recap's log. While waiting it says how many
+  other Bluetooth devices are in range (so this computer's Bluetooth works) and what to check on
+  the mobile device. A connection that fails is tried again while the code is valid.
+- Fixed: the counts under the tools showed the automatic VRCs instead of the edited VRC mask.
+
 ## 5.17.0 — 2026-12-18
 - **Claude gets recap as a plugin file you upload.** AI setup > **Save recap's plugin for Claude**
   (or `recap mcp --plugin`) saves `recap.plugin` in your Downloads folder and shows it there. In

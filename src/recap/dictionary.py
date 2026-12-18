@@ -37,8 +37,16 @@ NUCLEI: dict[str, Col] = {
         "Separate bright DAPI pieces inside the nucleus (infected nuclei often show several, pushed to the edge).",
         "count",
     ),  # fmt: skip
+    "icp8_mean_norm": Col(
+        "ICP8 mean (0-1)",
+        "Mean of the normalised ICP8 channel over the nucleus (0 = the image's dark level, 1 = its bright level: "
+        "normalization.vrc_range). What the ICP8+ call is made from.",
+        "0-1",
+    ),  # fmt: skip
     "icp8_pos": Col(
-        "ICP8+", "True if the nucleus is called infected: its ICP8+ fraction is at least measurement.infected_fraction."
+        "ICP8+",
+        "True if the nucleus is ICP8+: its `icp8_mean_norm` is at least measurement.icp8_min_mean, or a person "
+        "set it (Masks, sub-step B), or it holds a VRC.",
     ),  # fmt: skip
     "has_vrc": Col(
         "VRC+",

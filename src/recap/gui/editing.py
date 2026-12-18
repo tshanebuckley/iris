@@ -1,8 +1,12 @@
 """What the Masks step does to the data, without Qt (tested on its own).
 
-A label image edited one nucleus at a time: draw a new one, delete, split with a line, merge two,
-mark ICP8+ / ICP8-; a VRC mask drawn or deleted per nucleus; undo. The page turns mouse clicks and
-drags into these calls.
+A label image edited one nucleus at a time: draw a new one, grow or erase one, delete, split, merge,
+move, reshape, set ICP8+ / ICP8-; a VRC mask and a marker mask drawn, erased or deleted; undo. The
+page turns mouse clicks and drags into these calls.
+
+A region is what a tool encloses: a closed outline [(y, x), ...] (lasso, polygon, oval: polygon(),
+oval()) or a bool image (a brush stroke: stroke(); the wand: wand()). Every call that takes a path
+takes either.
 """
 
 from __future__ import annotations
@@ -12,6 +16,81 @@ from scipy import ndimage as ndi
 from skimage import draw, measure, morphology
 
 UNDO_STEPS = 30
+
+
+# ---- regions: what the drawing tools enclose --------------------------------------------------------
+def oval(start, end, circle: bool = False, points: int = 72) -> np.ndarray:
+    """The outline of the oval in the box dragged from start to end ((y, x) each); circle: the
+    largest circle in it, from the start corner."""
+    (y0, x0), (y1, x1) = np.asarray(start, float), np.asarray(end, float)
+    ry, rx = (y1 - y0) / 2, (x1 - x0) / 2
+    if circle:
+        r = min(abs(ry), abs(rx))
+        ry, rx = np.sign(ry) * r, np.sign(rx) * r
+    a = np.linspace(0, 2 * np.pi, points, endpoint=False)
+    return np.stack([y0 + ry + abs(ry) * np.sin(a), x0 + rx + abs(rx) * np.cos(a)], axis=1)
+
+
+def stroke(path, radius: float, shape: tuple[int, int]) -> np.ndarray:
+    """What a round brush of this radius (px) covers along a path [(y, x), ...]: a bool image."""
+    path = np.asarray(path, float).reshape(-1, 2)
+    out = np.zeros(shape, bool)
+    if not len(path):
+        return out
+    r = max(float(radius), 0.5)
+    pad = int(np.ceil(r)) + 1
+    y0, x0 = np.floor(path.min(0)).astype(int) - pad
+    y1, x1 = np.ceil(path.max(0)).astype(int) + pad + 1
+    y0, x0, y1, x1 = max(y0, 0), max(x0, 0), min(y1, shape[0]), min(x1, shape[1])
+    if y1 <= y0 or x1 <= x0:
+        return out
+    line = np.zeros((y1 - y0, x1 - x0), bool)
+    pts = np.round(path).astype(int) - (y0, x0)
+    for (ya, xa), (yb, xb) in zip(pts, [*pts[1:], pts[-1]], strict=True):
+        rr, cc = draw.line(int(ya), int(xa), int(yb), int(xb))
+        ok = (rr >= 0) & (rr < line.shape[0]) & (cc >= 0) & (cc < line.shape[1])
+        line[rr[ok], cc[ok]] = True
+    out[y0:y1, x0:x1] = ndi.distance_transform_edt(~line) <= r
+    return out
+
+
+def wand(image: np.ndarray, y: float, x: float, tolerance: float = 0.5, sigma: float = 1.0) -> np.ndarray | None:
+    """Fiji's wand, for bright objects: the connected area around the clicked point where the
+    (lightly smoothed) image is at least (1 - tolerance) times as far above the image's dark level as
+    the clicked point is; holes filled. None: the point is outside the image or at the dark level."""
+    r, c = int(round(y)), int(round(x))
+    if not (0 <= r < image.shape[0] and 0 <= c < image.shape[1]):
+        return None
+    sm = ndi.gaussian_filter(np.asarray(image, np.float32), sigma) if sigma > 0 else np.asarray(image, np.float32)
+    dark = float(np.percentile(sm, 5))
+    height = float(sm[r, c]) - dark
+    if height <= 0:
+        return None
+    bright = sm >= dark + (1 - float(np.clip(tolerance, 0.01, 0.99))) * height
+    pieces = measure.label(bright, connectivity=1)
+    return ndi.binary_fill_holes(pieces == pieces[r, c])
+
+
+def outline_of(mask: np.ndarray, most: int = 40) -> np.ndarray | None:
+    """The outline of a nucleus as a few corner points [(y, x), ...] to drag (the largest piece of a
+    bool image; at most `most` points), or None for an empty one."""
+    if not mask.any():
+        return None
+    sl = ndi.find_objects(mask.astype(np.uint8))[0]
+    y0, x0 = max(sl[0].start - 1, 0), max(sl[1].start - 1, 0)
+    crop = np.pad(mask[y0 : sl[0].stop + 1, x0 : sl[1].stop + 1], 1)
+    contours = measure.find_contours(crop.astype(float), 0.5)
+    if not contours:
+        return None
+    line = max(contours, key=len)
+    tol, pts = 0.8, line
+    while True:
+        pts = measure.approximate_polygon(line, tol)
+        if len(pts) <= most + 1 or tol > 20:
+            break
+        tol *= 1.5
+    pts = pts[:-1] if len(pts) > 3 and np.allclose(pts[0], pts[-1]) else pts
+    return pts + (y0 - 1, x0 - 1)
 
 
 class OutlineEdit:
@@ -90,7 +169,7 @@ class OutlineEdit:
         self.marker = np.asarray(marker).astype(bool, copy=True)
 
     def draw_marker(self, path: np.ndarray) -> bool:
-        """Add what a closed freehand outline encloses to the marker mask."""
+        """Add what a region encloses to the marker mask."""
         inside = self._inside(path)
         if inside is None or self.marker is None or (inside & ~self.marker).sum() == 0:
             return False
@@ -124,9 +203,12 @@ class OutlineEdit:
         return int(len(np.unique(self.vrc)) - (1 if (self.vrc == 0).any() else 0))
 
     def _inside(self, path: np.ndarray) -> np.ndarray | None:
-        """The pixels inside a closed freehand outline [(y, x), ...] as a bool image (None: no outline)."""
+        """The pixels of a region as a bool image: inside a closed outline [(y, x), ...], or the bool
+        image itself (None: nothing enclosed)."""
+        if isinstance(path, np.ndarray) and path.dtype == bool and path.shape == self.labels.shape:
+            return path if path.sum() >= 3 else None
         path = np.asarray(path, float)
-        if len(path) < 3:
+        if path.ndim != 2 or path.shape[1] != 2 or len(path) < 3:
             return None
         rr, cc = draw.polygon(path[:, 0], path[:, 1], self.labels.shape)
         if len(rr) < 3:
@@ -139,19 +221,26 @@ class OutlineEdit:
         """A VRC of a nucleus, from a closed freehand outline [(y, x), ...]: what of the outline lies
         inside the nucleus it covers most becomes a VRC of that nucleus, beside those it has (a nucleus
         can hold several). Returns the nucleus's label, or None if the outline is on no nucleus."""
-        path = np.asarray(path, float)
-        if len(path) < 3:
+        region = self._inside(path)
+        if region is None:
             return None
-        rr, cc = draw.polygon(path[:, 0], path[:, 1], self.labels.shape)
-        inside = self.labels[rr, cc]
+        inside = self.labels[region]
         inside = inside[inside > 0]
         if len(inside) < 3:
             return None
         lab = int(np.bincount(inside).argmax())
-        keep = self.labels[rr, cc] == lab
         self._push()
-        self.vrc[rr[keep], cc[keep]] = lab
+        self.vrc[region & (self.labels == lab)] = lab
         return lab
+
+    def erase_vrc(self, path: np.ndarray) -> bool:
+        """Take what a region encloses out of the VRC mask."""
+        region = self._inside(path)
+        if region is None or not (region & (self.vrc > 0)).any():
+            return False
+        self._push()
+        self.vrc[region] = 0
+        return True
 
     def delete_vrc(self, y: float, x: float) -> int | None:
         """Take a VRC away: the one at the point, or, clicked beside them, every VRC of that nucleus.
@@ -168,6 +257,26 @@ class OutlineEdit:
         else:
             self.vrc[own] = 0
         return lab
+
+    def toggle(self, y: float, x: float, calls: dict[int, bool]) -> tuple[int, bool] | None:
+        """Flip the nucleus at (y, x): ICP8+ becomes ICP8-, ICP8- becomes ICP8+ (calls: what each
+        nucleus is now, by label). Flipped back to what the threshold says, the person's choice is
+        dropped. Returns (label, what it is now), or None if there is no nucleus there."""
+        lab = self.label_at(y, x)
+        if not lab:
+            return None
+        now = not calls.get(lab, False)
+        self._push()
+        self.marks[lab] = now
+        return lab, now
+
+    def clear_marks(self) -> int:
+        """Drop every choice a person made for single nuclei (the threshold decides again)."""
+        n = len(self.current_marks())
+        if n:
+            self._push()
+            self.marks = {}
+        return n
 
     def mark(self, y: float, x: float, vrc: bool | None) -> int | None:
         """Mark the nucleus at (y, x) ICP8+ (True) or ICP8- (False), or clear its mark (None:
@@ -243,6 +352,125 @@ class OutlineEdit:
                 self.under = overlap.put_under(self.under, shared, new)
         self.under = overlap.tidy(self.labels, self.under)
         return new
+
+    def grow(self, lab: int, path: np.ndarray) -> bool:
+        """Add the empty space a region covers to nucleus lab (the brush, started inside it)."""
+        region = self._inside(path)
+        if region is None or not lab or not (self.labels == lab).any():
+            return False
+        free = region & (self.labels == 0)
+        if not free.any():
+            return False
+        self._push()
+        self.labels[free] = lab
+        return True
+
+    def erase(self, path: np.ndarray, min_px: int = 5) -> int:
+        """Take what a region covers away from the nuclei it touches (the part on top; what was hidden
+        under it shows again). A nucleus left with fewer than min_px pixels is gone; one cut in two
+        keeps its largest piece under its label and the others become nuclei of their own. Returns how
+        many nuclei were changed."""
+        from recap import overlap
+
+        region = self._inside(path)
+        if region is None:
+            return 0
+        hit = [int(v) for v in np.unique(self.labels[region]) if v]
+        if not hit:
+            return 0
+        self._push()
+        gone = region & (self.labels > 0)
+        self.labels[gone] = 0
+        for k in range(len(self.under)):  # the nuclei hidden under what was erased come to the top
+            up = gone & (self.labels == 0) & (self.under[k] > 0)
+            self.labels[up] = self.under[k][up]
+            self.under[k][up] = 0
+        for lab in hit:
+            obj = self.labels == lab
+            if obj.sum() < min_px and not (len(self.under) and (self.under == lab).any()):
+                self.labels[obj] = 0
+                continue
+            pieces = measure.label(obj, connectivity=1)
+            if pieces.max() > 1:
+                sizes = np.bincount(pieces.ravel())
+                sizes[0] = 0
+                keep = int(sizes.argmax())
+                for k in range(1, int(pieces.max()) + 1):
+                    if k == keep:
+                        continue
+                    part = pieces == k
+                    if sizes[k] < min_px:
+                        self.labels[part] = 0
+                    else:
+                        nid = self.next_id()
+                        self.labels[part] = nid
+                        self.vrc[part & (self.vrc == lab)] = nid
+                        if lab in self.marks:
+                            self.marks[nid] = self.marks[lab]
+        self.under = overlap.tidy(self.labels, self.under)
+        self.tidy_vrc()
+        return len(hit)
+
+    def reshape(self, lab: int, path: np.ndarray) -> bool:
+        """Give nucleus lab a new shape (a region): it keeps its label, its ICP8 choice and the part
+        of its VRCs that still lies inside it. Where the new shape lies over another nucleus the two
+        overlap, as with Draw."""
+        from recap import overlap
+
+        region = self._inside(path)
+        if region is None or not lab or not self.full(lab).any():
+            return False
+        self._push()
+        allow, self.allow_overlap = self.allow_overlap, True
+        old_vrc = self.vrc == lab
+        was = self.labels == lab
+        self.labels[was] = 0
+        if len(self.under):
+            self.under[self.under == lab] = 0
+            for k in range(len(self.under)):
+                up = was & (self.labels == 0) & (self.under[k] > 0)
+                self.labels[up] = self.under[k][up]
+                self.under[k][up] = 0
+        size = int(region.sum())
+        free = region & (self.labels == 0)
+        self.labels[free] = lab
+        for other in [int(v) for v in np.unique(self.labels[region]) if v and v != lab]:
+            shared = region & (self.labels == other)
+            if size <= int(self.full(other).sum()):  # the smaller one on top
+                self.under = overlap.put_under(self.under, shared, other)
+                self.labels[shared] = lab
+            else:
+                self.under = overlap.put_under(self.under, shared, lab)
+        self.under = overlap.tidy(self.labels, self.under)
+        self.vrc[old_vrc] = 0
+        self.vrc[old_vrc & region] = lab
+        self.allow_overlap = allow
+        self.tidy_vrc()
+        return True
+
+    def move(self, lab: int, dy: float, dx: float) -> bool:
+        """Move nucleus lab by (dy, dx) pixels; its VRCs go with it. What would leave the image is cut off."""
+        full = self.full(lab)
+        dy, dx = int(round(dy)), int(round(dx))
+        if not lab or not full.any() or (dy == 0 and dx == 0):
+            return False
+
+        def shifted(a: np.ndarray) -> np.ndarray:
+            out = np.zeros_like(a)
+            h, w = a.shape
+            ys, xs = slice(max(dy, 0), min(h + dy, h)), slice(max(dx, 0), min(w + dx, w))
+            yo, xo = slice(max(-dy, 0), min(h - dy, h)), slice(max(-dx, 0), min(w - dx, w))
+            out[ys, xs] = a[yo, xo]
+            return out
+
+        vrc = shifted(self.vrc == lab)
+        target = shifted(full)
+        if target.sum() < 3:
+            return False
+        if not self.reshape(lab, target):
+            return False
+        self.vrc[vrc & self.full(lab)] = lab
+        return True
 
     def delete_at(self, y: float, x: float) -> int | None:
         """Delete the nucleus at a point (the one on top); what was hidden under it shows again."""

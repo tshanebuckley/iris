@@ -99,6 +99,17 @@ def count_puncta(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig)
     return {int(i): int(k) for i, k in zip(ids, n, strict=True) if i}
 
 
+def call_icp8(table: pd.DataFrame, meas: MeasurementConfig) -> pd.DataFrame:
+    """The ICP8+ call of a per-nucleus table made again with meas.icp8_min_mean (a table from before
+    5.18 has no `icp8_mean_norm`: it keeps the call it has). A nucleus with a VRC stays ICP8+."""
+    if "icp8_mean_norm" not in table.columns:
+        return table
+    pos = table["icp8_mean_norm"].astype(float) >= meas.icp8_min_mean
+    if "has_vrc" in table.columns:
+        pos = pos | table["has_vrc"].astype(bool)
+    return table.assign(icp8_pos=pos.to_numpy())
+
+
 def stage_of(icp8_pos: bool, has_vrc: bool, largest_fraction: float | None, meas: MeasurementConfig) -> str:
     """The stage of one nucleus. ICP8 free: no ICP8 call. Early (infected, not yet replicating): ICP8+
     without a compartment, typically many small puncta. Mid: one to a few compartments. Late: its
@@ -217,6 +228,7 @@ def _measure(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None, cov
         sl, m = r.slice, r.image
         d, v = dapi[sl][m], vrc[sl][m]
         vrc_frac = float((vrc_n[sl][m] > meas.vrc_threshold).mean())
+        mean_norm = float(vrc_n[sl][m].mean())
         n_puncta = int(puncta.get(r.label, 0))
         # chromatin pushed to the rim (late replication): DAPI in the outer band over DAPI in the core
         core = ndi.binary_erosion(m, iterations=max(2, int(round(0.2 * np.sqrt(r.area / np.pi)))))
@@ -240,12 +252,13 @@ def _measure(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=None, cov
             icp8_integrated_raw=float(raw_vrc[sl][m].sum()),
             icp8_mean_raw=float(raw_vrc[sl][m].mean()),
             overlap_area=int((cov[sl][m] > 1).sum()) if cov is not None else 0,
+            icp8_mean_norm=mean_norm,
             icp8_area_fraction=vrc_frac,
             icp8_puncta=n_puncta,
             dapi_rim_ratio=rim_ratio,
             n_chromatin_fragments=len(np.unique(frag)) - 1,
-            # ICP8+ (infected): enough of the nucleus is ICP8-positive, or it holds many puncta
-            icp8_pos=vrc_frac >= meas.infected_fraction or n_puncta >= meas.early_min_puncta,
+            # ICP8+ (infected): the nucleus's mean normalised ICP8 reaches the threshold (5.18)
+            icp8_pos=mean_norm >= meas.icp8_min_mean,
         )
         if neuron is not None:
             row["neuron_ring_mean"] = float(ring_means.get(r.label, np.nan))

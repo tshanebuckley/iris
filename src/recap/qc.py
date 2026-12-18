@@ -10,7 +10,7 @@ Flags (column qc_flags, semicolon-separated; empty = no warning):
   blurry_vs_batch                  median edge sharpness < qc.blurry_vs_batch x the batch median (>= 3 images)
 
 Count ranges (n_nuclei_low/high, n_icp8_pos_low/high): each active cutoff (min_focus,
-min_circularity, border_max_missing, infected_fraction) is moved down and up by the qc deltas,
+min_circularity, border_max_missing, icp8_min_mean) is moved down and up by the qc deltas,
 one at a time, and the lowest and highest resulting counts are reported. Segmentation is not
 repeated: the per-nucleus features of kept and excluded nuclei are re-filtered.
 """
@@ -45,22 +45,22 @@ def all_nuclei(table: pd.DataFrame, excluded: pd.DataFrame | None) -> pd.DataFra
 def count_range(full: pd.DataFrame, cfg: PipelineConfig) -> dict[str, int]:
     """How much the counts move when the filters and the infection call move a little (recap's
     own pipeline). A table without those features (another module's pipeline): the counts as they are."""
-    needed = {"icp8_area_fraction", "focus_score", "circularity"}
+    needed = {"icp8_mean_norm", "focus_score", "circularity"}
     if len(full) and not needed <= set(full.columns):
         n, inf = len(full), int(full["icp8_pos"].sum()) if "icp8_pos" in full else 0
         return dict(n_nuclei_low=n, n_nuclei_high=n, n_icp8_pos_low=inf, n_icp8_pos_high=inf)
     f, m, q = cfg.filters, cfg.measurement, cfg.qc
-    variants = [(f, m.infected_fraction)]
+    variants = [(f, m.icp8_min_mean)]
     if f.min_focus is not None:
         variants += [
-            (f.model_copy(update={"min_focus": max(f.min_focus + d, 1e-6)}), m.infected_fraction)
+            (f.model_copy(update={"min_focus": max(f.min_focus + d, 1e-6)}), m.icp8_min_mean)
             for d in (-q.focus_delta, q.focus_delta)
         ]
     if f.min_circularity is not None:
         variants += [
             (
                 f.model_copy(update={"min_circularity": float(np.clip(f.min_circularity + d, 1e-6, 1))}),
-                m.infected_fraction,
+                m.icp8_min_mean,
             )
             for d in (-q.circularity_delta, q.circularity_delta)
         ]
@@ -68,20 +68,20 @@ def count_range(full: pd.DataFrame, cfg: PipelineConfig) -> dict[str, int]:
         variants += [
             (
                 f.model_copy(update={"border_max_missing": float(np.clip(f.border_max_missing + d, 0, 1))}),
-                m.infected_fraction,
+                m.icp8_min_mean,
             )
             for d in (-q.border_missing_delta, q.border_missing_delta)
         ]
     variants += [
-        (f, m.infected_fraction / q.infected_fraction_factor),
-        (f, min(m.infected_fraction * q.infected_fraction_factor, 1.0)),
+        (f, m.icp8_min_mean / q.infected_fraction_factor),
+        (f, min(m.icp8_min_mean * q.infected_fraction_factor, 1.0)),
     ]
     n, inf = [], []
     for fv, frac in variants:
         keep = exclusion_reasons(full, fv) == "" if len(full) else pd.Series(dtype=bool)
         kept = full[keep.values] if len(full) else full
         n.append(len(kept))
-        inf.append(int((kept.icp8_area_fraction >= frac).sum()) if len(kept) else 0)
+        inf.append(int((kept.icp8_mean_norm >= frac).sum()) if len(kept) else 0)
     return dict(n_nuclei_low=min(n), n_nuclei_high=max(n), n_icp8_pos_low=min(inf), n_icp8_pos_high=max(inf))
 
 

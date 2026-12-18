@@ -30,7 +30,7 @@ pages on the right, numbered in the order of the work on one image (`recap.workf
 goes to the first step still to do. Masks are approved (drafts are not used): `Workspace.review`. The top bar has **Home**, **Add images**, **Tools** (Modules, notebooks;
 each in its own window), **Results** (the workspace's marimo notebooks, in a window of their
 own: results live there, not in the app), **Assistant**, **Methods** and **Analyses** (each
-counting method and each analysis opens in a window of its own; what the open image's stains do
+counting method opens in a window of its own and each analysis as a notebook of its own; what the open image's stains do
 not fit is greyed, with the reason), **Showing:** (the method whose counts and outlines the
 window shows: `ModuleManager.show`, in memory only; the workspace's default, `pipeline:` in
 recap-modules.yaml, changes with **Use by default** in a method's window or in Modules) and the
@@ -54,13 +54,13 @@ button calls the same library function as the command beside it, on the same `re
 | Images: More > Ignore / Stop ignoring selected images; filter *ignored images* | `recap ignore PATH...`, `recap unignore PATH...`, `recap ignore` | `Workspace.ignore`, `unignore` (`.recapignore`) |
 | Images: right-click > Set channels... (these images / their batch / every image) | `recap settings set input.dapi_channel=N input.vrc_channel=M [--batch / --image --reason]` | `Workspace.set_channels` (then `save_effective`) |
 | Images: right-click > Set metadata... (any fields; these images / their batch / every image) | `recap metadata set field=value [--batch B / --image I]`, `recap metadata show` | `Workspace.set_metadata`, `metadata`, `metadata_fields` |
-| Images: right-click > Metadata from a phone... (a QR code; the phone app sends the fields over Bluetooth; saved on Apply) | (none: it needs the phone) | `recap.phone_link.Link`, `read`, `apply` |
+| Step 1 (or Menu) > Mobile device link (lablink)...: this computer's Bluetooth is checked; a QR code; the connection's steps; the fields a phone or tablet sent; saved on Apply | (none: it needs the window) | `phone_link.bluetooth_problem`, `phone_link.Link`, `phone_link.receive`; `gui.phone.PhoneLinkDialog` |
 | Images: More > Metadata table... (type, paste, Import / Export YAML) | `recap metadata export FILE [--template]`, `recap metadata import FILE [--dry-run]` | `dialogs.MetadataGrid`, `metadata_io.template`, `plan`, `apply` |
 | Images: the metadata filter, Group by, a column per field | `recap metadata show` | `RecapPanel._fill_choices`, `_grouped` |
 | Home: the contexts table, Open images | (the stains: `recap status`) | `Workspace.contexts`, `RecapWindow.set_context` |
 | Open images (thumbnails): Add, Close, Compare; Images: right-click > Add to the open images | (looking needs the app) | `lightview.ImageTray`, `CompareWindow`, `lightview.picture` |
 | Methods > a method: About, Settings (values and where from), Training | `recap settings show IMG`, `recap train --method NAME` | `method_window.MethodWindow`, `jobs.TrainingPanel(viewer, method)` |
-| Analyses > an analysis, in its own window | `recap modules run MODULE ANALYSIS [IMG] --param K=V` | `results.AnalysisWindow` (a `MeasureTab` for one analysis) |
+| Analyses > an analysis: opens its own marimo notebook | `recap notebook --analysis MODULE ANALYSIS`; `recap modules run MODULE ANALYSIS [IMG] --param K=V` | `results.open_analysis`, `notebook.prepare_analysis` (template `notebooks/one_analysis.py`) |
 | Images: right-click > Delete... (moved to recap-data/deleted/) | `recap delete IMG... [--yes]` | `Workspace.delete_images` |
 | Images: right-click > Show image file in its folder, Open output folder, Copy path | (the paths: `recap status`) | `Workspace.image_path`, `image_folder` |
 | Raw image: a channel or a merge, Find objects | `recap threshold IMG -c N [-c M --weight-channel M --weight W] [-o FILE]` | `explore.merge`, `explore.threshold` |
@@ -96,7 +96,7 @@ button calls the same library function as the command beside it, on the same `re
 | Modules: Update, Lock | `recap modules lock [--update NAME / --update-all]`, `recap modules sync` | `ModuleManager.lock`, `sync` |
 | Modules: Export... | `recap modules export NAME [-o FILE]` | `store.export_archive` |
 | Modules: New module..., Test, Release..., Publish to GitHub... | `recap modules new / test / release / publish`, `recap modules github-login` | `ModuleManager.new`, `manager.run_module_tests`, `release`, `publish` |
-| Modules: Run an analysis | `recap modules run MODULE ANALYSIS [IMG...] [--param K=V]` | `ModuleManager.run_analysis` |
+| Modules: Analyses > Open its notebook | `recap notebook --analysis MODULE ANALYSIS` | `results.open_analysis` |
 | Modules: Drafts (Review, Enable..., Discard; *Enable it automatically when its tests pass*) | `recap ai drafts list / review / enable / auto / discard` | `ai.drafts` |
 
 **What each tab shows.** Images and Fix outlines: the stains and recap's outlines (the

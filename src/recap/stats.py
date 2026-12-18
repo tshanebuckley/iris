@@ -99,13 +99,14 @@ def run_values(ws, sha: str, method: str | None = None) -> dict[str, Any]:
 
 def mask_values(labels, channels, cfg, marks=None, vrc=None, under=None, marker=None) -> dict[str, Any]:
     """The measures of a mask as it is being edited (not saved): measured now, with the image's settings."""
-    from recap.corrected import measure_mask
-    from recap.measure import vrc_columns
+    return of_table(mask_table(labels, channels, cfg, marks, vrc, under, marker))
 
-    table = measure_mask(labels, channels, cfg, marks, under, marker)
-    if vrc is not None:
-        table = vrc_columns(table, vrc, cfg.measurement)
-    return of_table(table)
+
+def mask_table(labels, channels, cfg, marks=None, vrc=None, under=None, marker=None) -> pd.DataFrame:
+    """The per-nucleus table of a mask as it is being edited (not saved), with the image's settings."""
+    from recap.corrected import measure_mask
+
+    return measure_mask(labels, channels, cfg, marks, under, marker, vrc)
 
 
 def of_table(table: pd.DataFrame | None) -> dict[str, Any]:

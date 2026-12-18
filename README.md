@@ -1,4 +1,4 @@
-# recap 5.17.0
+# recap 5.18.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -257,7 +257,7 @@ See `config_template.yaml` (or `recap template`) for every key with comments.
 | `normalization` | `vrc_range`: fix it per imaging session from an infected control |
 | `segmentation` | `method` (`stardist` recommended; `classical`), `diameter`, `merge` (false for StarDist), `fragment_merge` |
 | `fragments` | thresholds for `fragment_merge` |
-| `measurement` | infection call: `vrc_threshold`, `infected_fraction` |
+| `measurement` | ICP8+ call: `icp8_min_mean` (one threshold on the nucleus's mean ICP8); VRC, stage and marker settings |
 | `filters` | `min_focus`, `min_circularity`, `min_area` / `max_area`, `exclude_border` + `border_max_missing` |
 | `qc` | warning thresholds and count-range steps |
 | `output` | label images, QC images; the folder of a comparison run (`recap run --settings`) |
@@ -470,7 +470,7 @@ with its buttons numbered.
 - **Methods** and **Analyses**: what fits the open image's stains (the rest is greyed, with the
   reason). A method opens in a window of its own: what it is, its settings for the open image
   and where each value comes from, its own **Training**, and **Use by default**
-  (what `recap run` counts with). An analysis opens in a window of its own: its options as
+  (what `recap run` counts with). An analysis opens as a marimo notebook of its own: its options as
   controls, its result next to an overlay on the image (cells, objects, spots); Save for this
   image, or Run on every image.
 - **Open images** (the thumbnails above the image): every image opened in this session. The
@@ -481,7 +481,7 @@ with its buttons numbered.
 - **Metadata**: right-click images > **Set metadata...** records what you know about them (viral
   strain, MOI, organoid age, treatment, any field you name) for those images, their batch or the
   whole workspace. It is shown with the image everywhere and saved with every analysis; it never
-  changes a count. `recap metadata set viral_strain=KOS moi=1`, `--batch`, `--image`. **Metadata from a phone...** takes it from the phone app over Bluetooth, after it scans a QR code recap shows. Above the tabs: the latest message, and **History** for every message of the
+  changes a count. `recap metadata set viral_strain=KOS moi=1`, `--batch`, `--image`. **Mobile device link (lablink)...** takes it from the lablink app on a phone or a tablet over Bluetooth, after it scans a QR code recap shows. Above the tabs: the latest message, and **History** for every message of the
   session.
 - **Images**: the image table (filter: out
   of date, not counted, no corrected mask), **Run out-of-date** (its arrow: selected images, or
@@ -598,12 +598,12 @@ recap looks in 16 directions; the nucleus is an NPC when the marker covers most 
 least `min_surround` (0.5) of them, so a speck of marker on one side is not enough. On the example
 image: 30 NPCs (20 ICP8+, 10 ICP8-) and 442 neurons (228 ICP8+, 214 ICP8-). The Results notebook has
 a section for it (counts by batch and image, plots, and one image coloured by group), and the
-analysis window draws each group as a layer. Guide: US-56.
+analysis's own notebook outlines each group in a colour. Guide: US-56.
 
 ## Results and your own analyses (marimo notebooks)
 
-recap's app does the image work (segmenting, counting, correcting, and the analysis windows' preview
-of an analysis on one image). Everything about results is a [marimo](https://marimo.io) notebook,
+recap's app does the image work (segmenting, counting, correcting). Everything about results,
+including every analysis of a module (one notebook each, opened from **Analyses**), is a [marimo](https://marimo.io) notebook,
 so analysis code and plots live in one place: reactive (change a control and what depends on it
 updates), stored as plain Python files in the workspace's `notebooks/` folder, runnable as
 scripts. The app's **Results** button opens them in a window of their own (one local notebook

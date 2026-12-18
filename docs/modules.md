@@ -183,7 +183,7 @@ see `needs` in `describe_analyses` and the skipped images in `run_analysis`. Dec
 analysis really uses: an undeclared need only shows up as an error when it runs.
 
 A table with `label` and `group` columns (one row per nucleus) gets an overlay in the app's
-analysis window: one layer of nuclei per group (e.g. npc-neurons' *NPC ICP8+*, *neuron ICP8-*).
+analysis's notebook: one outline colour per group (e.g. npc-neurons' *NPC ICP8+*, *neuron ICP8-*).
 
 ### A pipeline: a counting method
 

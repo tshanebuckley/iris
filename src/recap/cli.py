@@ -1460,6 +1460,10 @@ def notebook_cmd(
     edit: Annotated[bool, typer.Option("--edit", help="Open it to change (marimo edit), not as an app.")] = False,
     mcp: Annotated[bool, typer.Option("--mcp", help="With --edit: let an AI assistant see it (marimo's MCP).")] = False,
     reset: Annotated[bool, typer.Option("--reset", help="Take recap's version again (yours is kept, dated).")] = False,
+    analysis: Annotated[
+        tuple[str, str] | None,
+        typer.Option("--analysis", metavar="MODULE ANALYSIS", help="Open the notebook of one analysis of a module."),
+    ] = None,
     port: Annotated[int | None, typer.Option(help="Port to serve it on (default: marimo's).")] = None,
     no_browser: Annotated[bool, typer.Option("--no-browser", help="Do not open a browser.")] = False,
 ) -> None:
@@ -1467,11 +1471,19 @@ def notebook_cmd(
     measure (try an analysis on one image, then save it or run it on all), or your own.
 
     recap's notebooks are copied to <workspace>/notebooks/ the first time, so your changes stay
-    with the workspace. Without a name: lists them. Stop it with Ctrl+C."""
+    with the workspace. Without a name: lists them. Stop it with Ctrl+C.
+
+    Every analysis of a module has a notebook of its own (the app's Analyses menu opens it):
+    recap notebook --analysis quantify spots"""
     from recap import notebook
     from recap.workspace import workspace_root
 
     root = workspace_root(workspace)
+    if analysis is not None:
+        try:
+            name = notebook.prepare_analysis(root, *analysis).stem
+        except RecapError as e:
+            _fail(str(e))
     if name is None:
         for k, what in notebook.available(root).items():
             typer.echo(f"  {k:<12} {what}")

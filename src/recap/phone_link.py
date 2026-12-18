@@ -1,12 +1,18 @@
-"""The phone link: an image's metadata sent from a phone over Bluetooth.
+"""The mobile device link: an image's metadata sent from a phone or a tablet over Bluetooth.
 
-recap shows a QR code; a phone app (LabelForge) scans it, connects, and sends what it read off a
-slide's label as a `recap.metadata` message: fields with what each one means. recap shows the
-fields; once accepted they become the selected images' own metadata (Workspace.set_metadata).
+recap shows a QR code; an app on a mobile device (LabelForge) scans it, connects, and sends what it
+read off a slide's label as a `recap.metadata` message: fields with what each one means. recap shows
+the fields; once accepted they become the image's own metadata (Workspace.set_metadata).
 
 The link itself is the lablink package (https://github.com/tshanebuckley/lablink): short-lived,
 encrypted with a key that is only in the QR code, no pairing and no network. Nothing but the
-message's fields is taken from the phone, and nothing is applied before the person accepts.
+message's fields is taken from the device, and nothing is applied before the person accepts.
+
+Bluetooth: the mobile device advertises (Bluetooth LE) once it has scanned the code; this computer
+looks for it and connects. So this computer needs a Bluetooth LE adapter that is switched on:
+bluetooth_problem() says whether it has one, before a code is shown. receive() is the Bluetooth
+side (lablink.ble's, with each step reported: looking, found, connecting, connected, key checked),
+so the window and the log say how far a link got.
 
 This module has no Qt in it: `Link` runs the Bluetooth side in a thread of its own and reports
 through plain callbacks (called in that thread). The window is recap.gui.phone.
@@ -15,7 +21,9 @@ through plain callbacks (called in that thread). The window is recap.gui.phone.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,24 +31,105 @@ from typing import Any
 from recap.config import metadata_field
 from recap.errors import RecapError
 
+log = logging.getLogger(__name__)
+
 KIND = "recap.metadata"
 APP = "recap"
 MAX_FIELDS = 40
 
 
 def unavailable() -> str | None:
-    """Why the phone link cannot be used here (a sentence), or None if it can."""
+    """Why the mobile device link cannot be used here (a sentence), or None if it can. (Whether this
+    computer's Bluetooth can be used is bluetooth_problem(): that takes a second or two.)"""
     try:
         import lablink  # noqa: F401
         import lablink.qr  # noqa: F401
         import segno  # noqa: F401
     except (ImportError, OSError) as e:
-        return f"The phone link is not installed here ({e}). Run: pixi install"
+        return f"The mobile device link is not installed here ({e}). Run: pixi install"
     try:
         import bleak  # noqa: F401
     except ImportError as e:
         return f"Bluetooth support is not installed here ({e}). Run: pixi install"
     return None
+
+
+def bluetooth_problem(bleak=None, timeout: float = 1.5) -> str | None:
+    """Whether this computer can look for a mobile device over Bluetooth LE: None if it can, else a
+    sentence a person can act on (no adapter, switched off, not allowed). It asks Windows about the
+    adapter where it can, then looks for any Bluetooth device for a moment, which fails when
+    Bluetooth is off or missing. Takes about two seconds: call it outside the window's thread."""
+    try:
+        if bleak is None:
+            import bleak
+    except ImportError as e:
+        return f"Bluetooth support is not installed here ({e}). Run: pixi install"
+
+    async def probe() -> str | None:
+        why = await _windows_adapter()
+        if why:
+            return why
+        try:
+            await bleak.BleakScanner.discover(timeout=timeout)
+        except Exception as e:  # noqa: BLE001 (bleak's own errors, and the system's behind them)
+            return _plain(e)
+        return None
+
+    try:
+        why = asyncio.run(probe())
+    except Exception as e:  # noqa: BLE001
+        why = _plain(e)
+    log.info("mobile device link: Bluetooth on this computer: %s", why or "ready")
+    return why
+
+
+async def _windows_adapter() -> str | None:
+    """On Windows: what the system says about the Bluetooth adapter (None: nothing against it, or
+    it cannot be asked here)."""
+    import sys
+
+    if sys.platform != "win32":
+        return None
+    try:
+        from winrt.windows.devices.bluetooth import BluetoothAdapter
+    except ImportError:
+        return None
+    try:
+        adapter = await BluetoothAdapter.get_default_async()
+    except Exception:  # noqa: BLE001
+        return None
+    if adapter is None:
+        return (
+            "This computer has no Bluetooth adapter (or Windows does not see one). The mobile device link needs "
+            "Bluetooth: a built-in adapter or a USB Bluetooth 4.0 (or newer) dongle."
+        )
+    if not getattr(adapter, "is_low_energy_supported", True):
+        return (
+            "This computer's Bluetooth adapter is too old for the mobile device link: it does not do Bluetooth "
+            "Low Energy (Bluetooth 4.0 or newer is needed). A USB Bluetooth dongle adds it."
+        )
+    if not getattr(adapter, "is_central_role_supported", True):
+        return "This computer's Bluetooth adapter cannot connect to Bluetooth Low Energy devices (no central role)."
+    return None
+
+
+def _plain(e: BaseException) -> str:
+    """A Bluetooth error in words a person can act on."""
+    text = " ".join(str(e).split()) or type(e).__name__
+    low = text.lower()
+    if "turned off" in low or "not turned on" in low or "powered off" in low or "not ready" in low:
+        return (
+            "Bluetooth is switched off on this computer. Switch it on (the system's Bluetooth settings), then "
+            "try again."
+        )
+    if "no bluetooth adapter" in low or "adapter" in low and ("not found" in low or "no " in low):
+        return "This computer has no Bluetooth adapter that recap can use. The mobile device link needs Bluetooth."
+    if "unauthorized" in low or "not authorized" in low or "access denied" in low or "permission" in low:
+        return (
+            "recap is not allowed to use Bluetooth on this computer. Allow it in the system's privacy settings "
+            f"(Bluetooth), then try again. ({text})"
+        )
+    return f"Bluetooth cannot be used on this computer: {text}"
 
 
 @dataclass
@@ -65,9 +154,9 @@ def read(text: str) -> Received:
     try:
         doc = lablink.parse(text)
     except lablink.MessageError as e:
-        raise RecapError(f"The phone sent something recap cannot read: {e}") from e
+        raise RecapError(f"The mobile device sent something recap cannot read: {e}") from e
     if doc.kind != KIND:
-        raise RecapError(f"The phone sent a {doc.kind!r} message; recap takes {KIND!r} only.")
+        raise RecapError(f"The mobile device sent a {doc.kind!r} message; recap takes {KIND!r} only.")
     out = Received(description=doc.description, sent_by=str(doc.sent_by or ""))
     for name, value in list(doc.fields.items())[:MAX_FIELDS]:
         try:
@@ -95,7 +184,8 @@ def read(text: str) -> Received:
         out.problems.append(f"only the first {MAX_FIELDS} fields are taken")
     if not out.usable:
         raise RecapError(
-            "The phone's message has no field recap can use" + (": " + "; ".join(out.problems) if out.problems else ".")
+            "The mobile device's message has no field recap can use"
+            + (": " + "; ".join(out.problems) if out.problems else ".")
         )
     return out
 
@@ -107,10 +197,160 @@ def apply(ws, shas: list[str], values: dict[str, Any]) -> list[str]:
     return ws.set_metadata(shas, "image", values)
 
 
+async def receive(
+    session,
+    on_message=None,
+    on_stage=None,
+    tick: float = 0.5,
+    bleak=None,
+    connect_timeout: float = 20.0,
+    clock=time.monotonic,
+):
+    """The Bluetooth side of a link, as lablink.ble.receive, with every step reported:
+
+        on_stage("looking", text)     looking for the mobile device (again every few seconds, with how
+                                      many other Bluetooth devices are in range: Bluetooth works here)
+        on_stage("found", text)       the device that scanned the code is in range: connecting
+        on_stage("linked", text)      the Bluetooth connection is made: the code's key is being checked
+        on_stage("problem", text)     a connection that did not come about (it keeps looking)
+
+    lablink's Connected event follows when both sides proved they hold the code's key. Yields the
+    session's events until it closes. A connection that fails is tried again while the code is valid."""
+    import lablink
+
+    if bleak is None:
+        import bleak
+    say = on_stage or (lambda kind, text: None)
+    service = str(session.service_uuid).lower()
+    to_sender, to_receiver = str(lablink.CHAR_TO_SENDER), str(lablink.CHAR_TO_RECEIVER)
+    loop = asyncio.get_running_loop()
+    started = clock()
+    tries = 0
+    while True:
+        # ---- look for the device that advertises this code's service
+        found: asyncio.Future = loop.create_future()
+        others: set[str] = set()
+
+        def seen(device, adv, found=found, others=others) -> None:
+            uuids = [str(u).lower() for u in (getattr(adv, "service_uuids", None) or [])]
+            if service in uuids or service in [str(k).lower() for k in (getattr(adv, "service_data", None) or {})]:
+                if not found.done():
+                    found.set_result((device, adv))
+            else:
+                others.add(str(getattr(device, "address", device)))
+
+        try:
+            scanner = bleak.BleakScanner(detection_callback=seen)
+            await scanner.start()
+        except Exception as e:  # noqa: BLE001
+            raise RecapError(_plain(e)) from e
+        last_said = 0.0
+        try:
+            while True:
+                session.tick()
+                for event in session.events():
+                    yield event
+                    if isinstance(event, lablink.Closed):
+                        return
+                waited = clock() - started
+                if waited - last_said >= 5 or last_said == 0.0:
+                    last_said = max(waited, 0.01)
+                    near = (
+                        f"Bluetooth works here: {len(others)} other device(s) in range, none of them the mobile "
+                        "device yet."
+                        if others
+                        else "No Bluetooth device in range yet."
+                    )
+                    hint = (
+                        " On the mobile device: keep the lablink screen open after scanning, with Bluetooth on and "
+                        "the app allowed to use Bluetooth (nearby devices)."
+                        if waited >= 15
+                        else ""
+                    )
+                    say("looking", f"Looking for the mobile device over Bluetooth ({int(waited)} s). {near}{hint}")
+                if found.done():
+                    break
+                try:
+                    await asyncio.wait_for(asyncio.shield(found), tick)
+                except TimeoutError:
+                    pass
+        finally:
+            try:
+                await scanner.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        device, adv = found.result()
+        name = getattr(device, "name", None) or getattr(adv, "local_name", None) or "a mobile device"
+        rssi = getattr(adv, "rssi", None)
+        tries += 1
+        say("found", f"Found {name}" + (f" (signal {rssi} dBm)" if rssi is not None else "") + ": connecting...")
+        # ---- connect and carry the session's packets
+        arrived: asyncio.Queue[bytes] = asyncio.Queue()
+        dropped = asyncio.Event()
+        try:
+            gone = dropped.set  # (this connection's own flag)
+            client = bleak.BleakClient(
+                device, disconnected_callback=lambda _c, gone=gone: loop.call_soon_threadsafe(gone)
+            )
+            await asyncio.wait_for(client.connect(), connect_timeout)
+        except Exception as e:  # noqa: BLE001 (out of range again, refused, timed out)
+            why = "it did not answer in time" if isinstance(e, asyncio.TimeoutError) else _plain(e)
+            say("problem", f"Found {name}, but the Bluetooth connection did not come about ({why}). Looking again...")
+            if tries >= 5:
+                raise RecapError(f"The mobile device was found {tries} times but never connected: {why}") from e
+            continue
+        try:
+            session.set_packet_size(max(20, min(int(getattr(client, "mtu_size", 23)) - 3, 509)))
+            put = arrived.put_nowait
+            await client.start_notify(to_receiver, lambda _c, data, put=put: put(bytes(data)))
+            say("linked", f"Bluetooth connection made with {name}. Checking the code's key...")
+            session.start()
+            while True:
+                for packet in session.outputs():
+                    await client.write_gatt_char(to_sender, packet, response=True)
+                closed = False
+                for event in session.events():
+                    if isinstance(event, lablink.Message):
+                        import inspect
+
+                        answer = (True, "") if on_message is None else on_message(event)
+                        if inspect.isawaitable(answer):
+                            answer = await answer
+                        if answer is not None:
+                            session.reply(bool(answer[0]), str(answer[1]))
+                    yield event
+                    closed = closed or isinstance(event, lablink.Closed)
+                if closed:
+                    for packet in session.outputs():
+                        await client.write_gatt_char(to_sender, packet, response=True)
+                    return
+                if dropped.is_set() and arrived.empty():
+                    session.close()
+                    continue
+                try:
+                    session.feed(await asyncio.wait_for(arrived.get(), tick))
+                except TimeoutError:
+                    session.tick()
+        except RecapError:
+            raise
+        except Exception as e:  # noqa: BLE001 (bleak's errors: the device went away mid-way)
+            if isinstance(e, (asyncio.CancelledError, GeneratorExit)):
+                raise
+            raise RecapError(f"The link to the mobile device was lost: {_plain(e)}") from e
+        finally:
+            try:
+                await client.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 class Link:
-    """One QR code's life: wait for the phone, take its messages, answer each.
+    """One QR code's life: wait for the mobile device, take its messages, answer each.
 
     on_state(text): where the link is, for a status line.
+    on_stage(kind, text): the same with what kind of step it is: "looking", "found", "linked" (the
+        Bluetooth connection is made), "connected" (the code's key is checked: messages can flow),
+        "problem". Optional. Every step is also written to recap's log.
     on_message(received, answer): a checked message; call answer(True, note) or answer(False, note)
         from any thread, once. The phone waits for it.
     on_closed(reason): the link is over ("done", "expired", "idle", ... or what went wrong).
@@ -123,11 +363,13 @@ class Link:
         on_closed: Callable[[str], None],
         ttl: int = 300,
         receive=None,
+        on_stage: Callable[[str, str], None] | None = None,
     ):
         import lablink
 
         self.session = lablink.Session.receiver(APP, [KIND], ttl)
         self.on_state, self.on_message, self.on_closed = on_state, on_message, on_closed
+        self.on_stage = on_stage
         self._receive = receive
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task | None = None
@@ -184,7 +426,15 @@ class Link:
                 pass
             if self._loop is not None:
                 self._loop.close()
+            log.info("mobile device link: closed (%s)", reason)
             self.on_closed(reason)
+
+    def _stage(self, kind: str, text: str) -> None:
+        """One step of the link: logged, and shown."""
+        log.info("mobile device link: %s: %s", kind, text)
+        self.on_state(text)
+        if self.on_stage is not None:
+            self.on_stage(kind, text)
 
     async def _decide(self, message) -> tuple[bool, str]:
         try:
@@ -208,16 +458,15 @@ class Link:
     async def _main(self) -> str:
         import lablink
 
-        receive = self._receive
-        if receive is None:
-            import lablink.ble
-
-            receive = lablink.ble.receive
-        self.on_state("Waiting for the phone to scan the code...")
+        self._stage("looking", "Waiting for the mobile device to scan the code...")
+        if self._receive is None:
+            events = receive(self.session, on_message=self._decide, on_stage=self._stage)
+        else:  # (a stand-in for the Bluetooth side: tests)
+            events = self._receive(self.session, on_message=self._decide)
         reason = "done"
-        async for event in receive(self.session, on_message=self._decide):
+        async for event in events:
             if isinstance(event, lablink.Connected):
-                self.on_state("The phone is connected. Scan a slide's label with it.")
+                self._stage("connected", "Connected to the mobile device. Scan a slide's label with it.")
             elif isinstance(event, lablink.Closed):
                 reason = event.reason
         return reason

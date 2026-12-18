@@ -84,7 +84,7 @@ def test_the_link_asks_before_applying_and_tells_the_phone(synth_dir):
     assert done.wait(10) and closed == ["done"]
     assert ws.metadata([sha])[sha] == {"viral_strain": "KOS", "moi": 1, "organoid_age_days": 79}
     assert replies[0].accepted and "viral_strain = KOS" in replies[0].note
-    assert any("connected" in s for s in states)
+    assert any("Connected to the mobile device" in s for s in states)
 
     # a message recap cannot use is refused without asking anyone
     replies2, asked, done2 = [], [], threading.Event()
@@ -108,3 +108,186 @@ def test_the_link_asks_before_applying_and_tells_the_phone(synth_dir):
     link.start()
     link.stop()
     assert done3.wait(10) and ended == ["closed here"]
+
+
+# ---- the Bluetooth side with every step reported, the check of this computer's Bluetooth, the window ----
+class FakeBleak:
+    """A stand-in for bleak: a scanner that sees other devices and then (if it advertises) the mobile
+    device; a client whose other end is a lablink sender in memory."""
+
+    class BleakError(Exception):
+        pass
+
+    def __init__(self, session, text=None, advertises=True, off=None, fail_first=0):
+        self.session, self.text, self.advertises, self.off = session, text, advertises, off
+        self.fail_first, self.connects, self.replies = fail_first, 0, []
+        outer = self
+
+        class Scanner:
+            def __init__(self, detection_callback=None):
+                self.cb = detection_callback
+
+            async def start(self):
+                if outer.off:
+                    raise outer.BleakError(outer.off)
+                from types import SimpleNamespace as NS
+
+                for k in range(2):  # (other devices in range: Bluetooth works here)
+                    self.cb(NS(address=f"AA:{k}", name="headphones"), NS(service_uuids=[], service_data={}, rssi=-70))
+                if outer.advertises:
+                    adv = NS(service_uuids=[str(outer.session.service_uuid).upper()], service_data={}, rssi=-48,
+                             local_name="Lab tablet")  # fmt: skip
+                    self.cb(NS(address="BB:1", name="Lab tablet"), adv)
+
+            async def stop(self):
+                pass
+
+            @staticmethod
+            async def discover(timeout=1.0):
+                if outer.off:
+                    raise outer.BleakError(outer.off)
+                return []
+
+        class Client:
+            mtu_size = 185
+
+            def __init__(self, device, disconnected_callback=None):
+                self.sender = lablink.Session.sender(outer.session.qr_text)
+                self.notify, self.sent = None, False
+
+            async def connect(self):
+                outer.connects += 1
+                if outer.connects <= outer.fail_first:
+                    raise outer.BleakError("connection refused")
+
+            async def disconnect(self):
+                pass
+
+            async def start_notify(self, char, cb):
+                self.notify = cb
+
+            async def write_gatt_char(self, char, packet, response=True):
+                self.sender.feed(packet)
+                for e in self.sender.events():
+                    if isinstance(e, lablink.Connected) and outer.text and not self.sent:
+                        self.sent = True
+                        self.sender.send(outer.text)
+                    elif isinstance(e, lablink.Reply):
+                        outer.replies.append(e)
+                        self.sender.close()
+                for out in self.sender.outputs():
+                    self.notify(None, out)
+
+        self.BleakScanner, self.BleakClient = Scanner, Client
+
+
+def test_the_bluetooth_side_reports_each_step_until_connected():
+    """recap looks for the mobile device, says when it is found, when the Bluetooth connection is made
+    and when the code's key is checked (Connected); a connection that fails is tried again."""
+    import asyncio
+
+    session = lablink.Session.receiver("recap", ["recap.metadata"], 300)
+    fake = FakeBleak(session, message(), fail_first=1)
+    stages, events = [], []
+
+    async def decide(m):
+        return True, "saved"
+
+    async def run():
+        async for e in phone_link.receive(session, decide, lambda k, t: stages.append((k, t)), tick=0.01, bleak=fake):
+            events.append(type(e).__name__)
+
+    asyncio.run(run())
+    kinds = [k for k, _ in stages]
+    assert kinds == ["looking", "found", "problem", "looking", "found", "linked"], stages
+    assert "2 other device(s) in range" in stages[0][1]  # (so Bluetooth itself works on this computer)
+    assert "Found Lab tablet (signal -48 dBm)" in stages[1][1] and "did not come about" in stages[2][1]
+    assert "Bluetooth connection made with Lab tablet" in stages[-1][1]
+    assert events == ["Connected", "Message", "Closed"] and fake.replies[0].accepted and fake.connects == 2
+
+
+def test_a_mobile_device_that_never_advertises_is_said_with_what_to_check():
+    import asyncio
+
+    clock = [1000.0]
+    session = lablink.Session.receiver("recap", ["recap.metadata"], 30, clock=lambda: clock[0])
+    fake = FakeBleak(session, advertises=False)
+    stages, ended = [], []
+
+    waited = [0.0]
+
+    def later() -> float:  # (six seconds pass with each look)
+        waited[0] += 6
+        return waited[0]
+
+    async def run():
+        steps = phone_link.receive(session, None, lambda k, t: stages.append(t), tick=0.001, bleak=fake, clock=later)
+        async for e in steps:
+            ended.append(e.reason)
+
+    async def expire():
+        await asyncio.sleep(0.05)
+        clock[0] += 100  # (the code's time is up)
+
+    async def both():
+        await asyncio.gather(run(), expire())
+
+    asyncio.run(both())
+    assert ended == ["expired"] and all("Looking for the mobile device" in s for s in stages)
+    assert any("keep the lablink screen open" in s and "allowed to use Bluetooth" in s for s in stages)
+
+
+def test_this_computers_bluetooth_is_checked_first():
+    session = lablink.Session.receiver("recap", ["recap.metadata"], 300)
+    assert phone_link.bluetooth_problem(FakeBleak(session), timeout=0.01) is None
+    off = phone_link.bluetooth_problem(FakeBleak(session, off="Bluetooth device is turned off"), timeout=0.01)
+    assert off.startswith("Bluetooth is switched off on this computer")
+    none = phone_link.bluetooth_problem(FakeBleak(session, off="No Bluetooth adapters found."), timeout=0.01)
+    assert "no Bluetooth adapter" in none
+    other = phone_link.bluetooth_problem(FakeBleak(session, off="org.bluez.Error.Failed"), timeout=0.01)
+    assert other == "Bluetooth cannot be used on this computer: org.bluez.Error.Failed"
+
+
+def test_the_window_shows_no_code_without_bluetooth_and_says_when_it_is_connected(synth_dir, monkeypatch):
+    QtWidgets = pytest.importorskip("qtpy.QtWidgets")
+    import time
+
+    from recap.gui import phone as gui_phone
+    from recap.workspace import Workspace
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    make_ws(synth_dir)
+    ws = Workspace(synth_dir)
+    ws.scan()
+    sha = ws.status()[0]["sha256"]
+
+    def pump(until, sec=10):
+        end = time.time() + sec
+        while time.time() < end and not until():
+            app.processEvents()
+            time.sleep(0.01)
+        return until()
+
+    # this computer has no usable Bluetooth: no code, the reason instead, and a way to check again
+    problems = ["Bluetooth is switched off on this computer. Switch it on, then try again.", None]
+    replies = []
+    d = gui_phone.PhoneLinkDialog(ws, [sha], receive=phone(message(), replies), check=lambda: problems.pop(0))
+    assert "mobile device link" in d.windowTitle()
+    assert pump(lambda: d.stage == "none")
+    assert d.link is None and d.code.isHidden() and not d.missing.isHidden()
+    assert "switched off" in d.missing.text() and "No code is shown" in d.missing.text()
+    assert "Bluetooth cannot be used" in d.conn.text() and d.again.text() == "Check again"
+    assert "switched off" in d.steps.toPlainText()
+    # Bluetooth switched on, Check again: the code, and the link; the stand-in device connects and sends
+    d.restart()
+    assert pump(lambda: d.pending is not None)
+    assert not d.code.isHidden() and d.missing.isHidden() and d.again.text() == "New code"
+    assert d.stage == "connected" and "Connected to the mobile device" in d.conn.text()
+    steps = d.steps.toPlainText()
+    assert "Bluetooth on this computer: ready." in steps and "Connected to the mobile device" in steps
+    assert "Received 3 field(s) from LabelForge 0.3." in steps
+    assert d.table.horizontalHeaderItem(1).text() == "From the mobile device"
+    d.apply()
+    assert d.applied and "Saved for" in d.steps.toPlainText()
+    assert pump(lambda: bool(replies)) and replies[0].accepted
+    d.close()

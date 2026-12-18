@@ -34,6 +34,40 @@ TEMPLATES = {
 }
 
 
+ONE_ANALYSIS = "one_analysis"  # the template of an analysis's own notebook (prepare_analysis)
+
+
+def analysis_name(module: str, analysis: str) -> str:
+    """The name of the notebook of one analysis of a module: <module>-<analysis>."""
+    return f"{module}-{analysis}"
+
+
+def prepare_analysis(root: Path, module: str, analysis: str) -> Path:
+    """The workspace's notebook of one analysis (notebooks/<module>-<analysis>.py): recap's template
+    with the module and the analysis written in. Made again when recap's template changed (the one
+    before, with whatever was changed in it, is kept in notebooks/.kept/)."""
+    name = analysis_name(module, analysis)
+    if not _NAME.match(name):
+        raise RecapError(f"{name!r} is not a notebook name (letters, digits, - and _)")
+    text = template(ONE_ANALYSIS).read_text(encoding="utf-8")
+    first, rest = text.split("\n", 1)
+    first = first.replace("# recap notebook ", f"# recap notebook: the analysis {module} / {analysis}; ", 1)
+    old = 'MODULE, ANALYSIS = "quantify", "spots"'
+    if old not in rest:
+        raise RecapError("recap's analysis notebook template has changed shape (MODULE, ANALYSIS)")
+    rest = rest.replace(old, f"MODULE, ANALYSIS = {module!r}, {analysis!r}", 1)
+    rest = rest.replace('app_title="recap: an analysis"', f'app_title="recap: {module} / {analysis}"', 1)
+    folder = Path(root) / "notebooks"
+    folder.mkdir(exist_ok=True)
+    dest = folder / f"{name}.py"
+    if dest.exists() and _stamp(dest) != first:
+        (folder / ".kept").mkdir(exist_ok=True)
+        dest.rename(folder / ".kept" / f"{name}.{dt.datetime.now():%Y%m%d_%H%M%S}.py")
+    if not dest.exists():
+        dest.write_text(first + "\n" + rest, encoding="utf-8")
+    return dest
+
+
 def template(name: str) -> Path:
     with resources.as_file(resources.files("recap") / "notebooks" / f"{name}.py") as p:
         return Path(p)
@@ -45,7 +79,9 @@ def available(root: Path) -> dict[str, str]:
     folder = Path(root) / "notebooks"
     for p in sorted(folder.glob("*.py")) if folder.is_dir() else []:
         if p.stem.count(".") == 0:  # (not a kept <name>.<date>.py)
-            out.setdefault(p.stem, "your notebook")
+            stamp = _stamp(p)
+            what = stamp.split(";")[0].split(": ", 1)[1] if stamp.startswith("# recap notebook: ") else "your notebook"
+            out.setdefault(p.stem, what)
     return out
 
 

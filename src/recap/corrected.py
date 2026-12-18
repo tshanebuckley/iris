@@ -32,13 +32,21 @@ def clean_marks(marks: dict | None, labels: np.ndarray | None = None) -> dict[in
 
 
 def measure_mask(
-    labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig, marks: dict | None = None, under=None, marker=None
+    labels: np.ndarray,
+    img: np.ndarray,
+    cfg: PipelineConfig,
+    marks: dict | None = None,
+    under=None,
+    marker=None,
+    vrc_mask=None,
 ) -> pd.DataFrame:
     """The table of a corrected mask: recap's measurements of each nucleus (measure_nuclei, with the
-    image's settings), `icp8_call` (recap's call), `icp8_marked` (a person's mark, or empty) and
-    `icp8_pos`: the mark where there is one, else recap's call. under: the hidden parts of nuclei
-    that overlap (recap.overlap). marker: the marker mask to name cell types by (None: found now,
-    when the image has a marker channel)."""
+    image's settings), `icp8_call` (recap's call: the nucleus's mean ICP8 against
+    measurement.icp8_min_mean), `icp8_marked` (a person's choice for that nucleus, or empty) and
+    `icp8_pos`: the person's choice where there is one, else recap's call; a nucleus with a VRC is
+    ICP8+ whatever else. under: the hidden parts of nuclei that overlap (recap.overlap). marker:
+    the marker mask to name cell types by (None: found now, when the image has a marker channel).
+    vrc_mask: the VRC mask (a person's; None: found now with the settings)."""
     from recap.measure import measure_nuclei
     from recap.pipeline import check_channels
     from recap.segment import combine
@@ -57,12 +65,20 @@ def measure_mask(
     marks = clean_marks(marks)
     if not len(df):
         return df.assign(icp8_call=pd.Series(dtype=bool), icp8_marked=pd.Series(dtype=object))
-    df["icp8_call"] = df["icp8_pos"].astype(bool)
-    df["icp8_marked"] = [marks.get(int(lab)) for lab in df["label"]]
-    df["icp8_pos"] = [m if m is not None else c for m, c in zip(df["icp8_marked"], df["icp8_call"], strict=True)]
-    from recap.measure import find_vrcs, vrc_columns
+    from recap.measure import EARLY, FREE, find_vrcs, vrc_columns
 
-    return vrc_columns(df, find_vrcs(np.asarray(labels).astype(np.int32), vrc_n, cfg.measurement), cfg.measurement)
+    if vrc_mask is None:
+        vrc_mask = find_vrcs(np.asarray(labels).astype(np.int32), vrc_n, cfg.measurement)
+    call = df["icp8_pos"].astype(bool).to_numpy()
+    df = vrc_columns(df, vrc_mask, cfg.measurement)  # (has_vrc, stage; a nucleus with a VRC is ICP8+)
+    has = df["has_vrc"].astype(bool).to_numpy()
+    df["icp8_call"] = call | has
+    df["icp8_marked"] = pd.Series([marks.get(int(lab)) for lab in df["label"]], index=df.index, dtype=object)
+    chosen = [c if m is None else bool(m) for m, c in zip(df["icp8_marked"], df["icp8_call"], strict=True)]
+    df["icp8_pos"] = np.asarray(chosen, bool) | has
+    # without a VRC the stage follows the call: ICP8+ is early, ICP8- is ICP8 free
+    df.loc[~has, "stage"] = np.where(df["icp8_pos"].to_numpy()[~has], EARLY, FREE)
+    return df
 
 
 def classes(labels: np.ndarray, table: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -163,12 +179,8 @@ def measure_corrected(mask: dict, channels: np.ndarray, cfg: PipelineConfig, vrc
     path = Path(mask["path"])
     labels = tifffile.imread(path)
     under, marker = overlap.load(path, labels.shape), saved_marker(path, labels.shape)
-    table = measure_mask(labels, channels, cfg, clean_marks(mask.get("vrc")), under, marker)
-    if vrc_file is not None and Path(vrc_file).is_file():
-        from recap.measure import vrc_columns
-
-        table = vrc_columns(table, tifffile.imread(vrc_file), cfg.measurement)  # (a person's VRCs decide)
-    return table
+    vrc = tifffile.imread(vrc_file) if vrc_file is not None and Path(vrc_file).is_file() else None
+    return measure_mask(labels, channels, cfg, clean_marks(mask.get("vrc")), under, marker, vrc)  # (their VRCs decide)
 
 
 def freeze(mask: dict, channels: np.ndarray, cfg: PipelineConfig, vrc_file=None) -> pd.DataFrame:

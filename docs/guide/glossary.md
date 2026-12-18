@@ -22,7 +22,7 @@
 | **deleted images** | Images taken out of the workspace with Delete: their files, outputs and records are moved to `recap-data/deleted/<date_time>/`, so they can be recovered by hand. |
 | **fragments** | Pieces of one nucleus that the model split; recap can rejoin them. |
 | **filters** | Rules that drop outlines that are not whole, in-focus nuclei (focus, roundness, area, border). |
-| **ICP8+ / ICP8−** | Nuclei with / without detectable viral replication compartments (ICP8). ICP8+ nuclei are infected; an ICP8− nucleus may still be infected at an earlier stage. |
+| **ICP8+ / ICP8−** | A nucleus whose mean ICP8 reaches the threshold you set (Masks, sub-step B: *ICP8+ when mean ICP8 is at least*) is ICP8+ (infected, magenta); below it, ICP8− (ICP8 free, cyan). A nucleus that holds a VRC is ICP8+ whatever else. |
 | **manual count** | Nuclei counted by a person by clicking. Removed in 5.11: a corrected mask gives the counts and the areas. Counts made before stay in the database, unread. |
 | **corrected mask** | recap's outlines for an image after a person fixed them; what training learns from and model versions are compared on. |
 | **approved mask** | An image's masks after a person looked at them in step 3 and accepted each: as recap made them, or corrected. Results and training use approved masks. |
@@ -36,7 +36,7 @@
 | **analysis** | Something a module computes from an image's results (numbers, a table), saved in the image's `modules/` folder. Never changes recap's counts. |
 | **counting method** | A way of counting an image: recap's own (`hsv1-nuclei`) or a module's pipeline (`module` or `module:pipeline`). An image can be counted by several; each keeps its own results ([US-47](6-models-and-modules.md)). |
 | **active method** | The counting method the app shows and `recap run` uses unless told otherwise (top bar > Method; `pipeline:` in recap-modules.yaml). |
-| **ICP8 mark** | A person's ICP8+ or ICP8- for one nucleus of a corrected mask; it wins over recap's call ([US-48](3-one-image.md)). |
+| **ICP8 flip** | Your own ICP8+ or ICP8− for one nucleus, where the threshold is wrong: click it with **Flip ICP8+ / ICP8-** (Masks, sub-step B). A dot marks it; right-click lets the threshold decide again. |
 | **recap-modules.yaml, recap-modules.lock** | The modules a workspace uses (and version ranges) / the exact versions, commits and content hashes recap locked, so a run can be repeated with the same code. A copy of the lock goes into each run folder. |
 | **.recapmod file** | A module packed as one file (with its hash), to share without GitHub or internet. |
 | **release** | A version of a module (`1.2.0`): tests pass, then a commit and a git tag `v1.2.0`. |

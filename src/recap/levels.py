@@ -186,6 +186,7 @@ def diff(base: PipelineConfig, changed: PipelineConfig, keys: list[str]) -> dict
 # Settings that shape the VRC mask only. They are no part of a result's fingerprint: the VRC mask is a
 # starting point a person corrects, and changing how it is found makes no count out of date.
 NOT_IN_HASH = (
+    "measurement.icp8_min_mean",  # (5.18) the ICP8+ threshold: applied to nuclei that exist
     "measurement.vrc_sigma",
     "measurement.vrc_level",
     "measurement.vrc_min_area",

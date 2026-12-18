@@ -26,8 +26,18 @@ every table is described in [output_columns.md](../output_columns.md).
 
 Home > **Results** opens the workspace's results as a [marimo](https://marimo.io) notebook, in a
 window of its own: the images table, counts by batch, ICP8 signal, NPCs and neurons, and every
-saved analysis, with plots and CSV downloads. The **measure** notebook tries an analysis on one
-image with live parameters. **Menu > New notebook...** starts one of your own from a template.
+saved analysis, with plots and CSV downloads. **Menu > New notebook...** starts one of your own
+from a template.
+
+**Every analysis is a notebook.** **Analyses** (step 4, or the Menu) lists the analyses of the
+workspace's modules: spots, colocalization, ICP8 signal, NPCs and neurons... Choosing one opens
+its own notebook (recap has no analysis window any more): the image open in recap is chosen
+already, the analysis's parameters are controls with what each means, the result and an overlay
+on the image follow as you change them, **Save this result** keeps it for that image, **Run on
+every image with results** does them all, and the saved results of every image are listed at the
+bottom. The notebook is made in the workspace's `notebooks/` folder the first time
+(`<module>-<analysis>.py`), so you can change it. The Modules window opens the same notebooks
+(**Open its notebook**).
 
 - **What a column means** is in the notebook itself: rest the pointer on a column's header in any
   table; **Data dictionary** under the images table lists every column of recap's tables and
@@ -36,7 +46,8 @@ image with live parameters. **Menu > New notebook...** starts one of your own fr
   them; the one you had is kept in `notebooks/.kept/`. Notebooks you made are never replaced.
 - An assistant can write notebooks for you ([page 5](5-assistants.md#claude-and-the-notebooks)).
 
-Terminal: `recap notebook analysis`, `recap notebook NAME --edit`.
+Terminal: `recap notebook analysis`, `recap notebook NAME --edit`,
+`recap notebook --analysis quantify spots`; without a window: `recap modules run MODULE ANALYSIS`.
 
 ## Analyses
 

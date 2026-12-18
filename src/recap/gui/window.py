@@ -30,9 +30,12 @@ from qtpy.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
     QPlainTextEdit,
@@ -59,7 +62,6 @@ from recap.gui.channelview import PAGES, VRC_NEG, VRC_POS, ChannelPage, swatch
 from recap.gui.editing import OutlineEdit
 from recap.gui.guided import PREVIEW_LAYERS, PREVIEW_VRC, GuidedPage
 from recap.gui.main_panel import RecapPanel
-from recap.gui.results import MEASURE_PREFIX
 from recap.gui.steps import footer
 
 TITLE = "recap"
@@ -84,7 +86,11 @@ EXTRAS = {  # layers without a layer list: a checkbox each, offered only on thes
     "recovered (DAPI + ICP8)": ("masks",),
     "preview: excluded": ("masks",),
 }
-EXTRA_LABELS = {"excluded nuclei": "excluded", "recovered (DAPI + ICP8)": "recovered", "preview: excluded": "excluded"}
+EXTRA_LABELS = {
+    "excluded nuclei": "excluded",
+    "recovered (DAPI + ICP8)": "recovered",
+    "preview: excluded": "excluded (preview)",
+}
 EXTRA_TIPS = {
     "nuclei": "The nucleus mask: ICP8+ (infected) magenta, ICP8- (ICP8 free) cyan",
     "VRC": "The VRC mask: the replication compartments inside the nuclei, orange",
@@ -101,9 +107,13 @@ ARROWS = {  # key: (rows, columns) the view moves by, in steps
     Qt.Key.Key_Up: (-1, 0),
     Qt.Key.Key_Down: (1, 0),
 }
+# keys the drawing tools use (OutlinesTab.key): finish or drop a polygon, delete the selected nucleus
+TOOL_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape, Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
 VRC_LAYER = "VRC"  # the VRC mask: each nucleus's VRC, filled
 SHOWN_BY_DEFAULT = ("nuclei", "VRC")  # (the other extras start hidden)
 MARK_LAYER = "ICP8 marks"  # (Masks: a person's ICP8+ / ICP8- marks)
+SELECT_LAYER = "selected nucleus"  # (Masks, the Select tool: the outline of the nucleus it holds)
+HANDLE_LAYER = "selected nucleus: points"  # (... and its corner points, to drag)
 VRC_COLOUR = "orange"
 STYLE = """
 QPushButton#primary { background: #3d6fd6; color: white; font-weight: bold; padding: 4px 18px; border-radius: 4px; }
@@ -112,6 +122,9 @@ QPushButton#primary:disabled { background: #3a3f4b; color: #7d828c; }
 QTabBar::tab { padding: 5px 9px; min-width: 0px; }
 QTabBar::tab:disabled { color: #5d626c; }
 QLabel#status { color: #9aa0aa; }
+QPushButton#switch { border: 1px solid #7d828c; border-radius: 4px; padding: 2px 8px; background: #414851; }
+QPushButton#switch:hover { background: #5a6270; border-color: #c8ccd4; }
+QPushButton#switch:checked { background: #3d6fd6; border-color: #7da2f0; color: white; }
 """
 
 
@@ -163,40 +176,74 @@ def scrolling(page: QWidget) -> QScrollArea:
 
 
 class OutlinesTab(QWidget):
-    """Step 4: the nucleus mask and the VRC mask, corrected one nucleus at a time, then approved."""
+    """The masks of an image, corrected by hand: the nuclei (drawn, erased, moved, reshaped, split,
+    merged), their ICP8+ / ICP8- call (flipped by a click), the VRC mask and the marker mask. Tools that
+    enclose something work with any shape, as in Fiji: lasso, polygon, oval, brush; the wand outlines
+    the bright object at a click. (MasksStep shows one row of tools per sub-step.)"""
 
-    TOOLS = {  # tool: (button, what to do with it)
-        "draw": ("Draw", "Drag around a nucleus that was missed; it is filled when you let go."),
-        "delete": ("Delete", "Click an object that is not a nucleus (debris, a fragment)."),
-        "split": ("Split", "Drag around the part to cut off: what is inside the line becomes a nucleus of its own."),
-        "merge": (
-            "Merge",
-            "Drag around the pieces of one nucleus: they become one. (Or click one piece, then the other.)",
+    TOOLS = {  # tool: (button, what it does)
+        "draw": ("Draw", "Enclose a nucleus that was missed: it becomes a nucleus when you finish."),
+        "erase": ("Erase", "Enclose the part of a nucleus that should not be there: it is taken away."),
+        "wand": ("Wand", "Click a nucleus that was missed: recap outlines the bright object around the click."),
+        "select": (
+            "Select",
+            "Click a nucleus to select it. Drag it to move it, drag a corner point to reshape it, Delete removes "
+            "it, Esc lets go. The list below selects by number.",
         ),
-        "vrc": ("ICP8+/-", "Click a nucleus: ICP8+. Shift+click: ICP8-. Right-click: clear your mark."),
-        "draw_vrc": (
-            "Draw",
-            "Drag around a compartment inside a nucleus: it becomes a VRC of that nucleus (it can hold several).",
+        "delete": ("Delete", "Click an object that is not a nucleus (debris, a fragment)."),
+        "split": ("Split", "Enclose the part to cut off: it becomes a nucleus of its own."),
+        "merge": ("Merge", "Enclose the pieces of one nucleus: they become one. (Or click one piece, then the other.)"),
+        "toggle": (
+            "Flip ICP8+ / ICP8-",
+            "Click a nucleus to flip it: ICP8+ becomes ICP8-, ICP8- becomes ICP8+. A dot marks the ones you set "
+            "yourself; right-click one to let the threshold decide again.",
+        ),
+        "draw_vrc": ("Draw", "Enclose a compartment inside a nucleus: it becomes a VRC of that nucleus."),
+        "erase_vrc": ("Erase", "Enclose the part of a VRC that should not be there: it is taken away."),
+        "wand_vrc": (
+            "Wand",
+            "Click a compartment: recap outlines the bright ICP8 around the click, inside its nucleus.",
         ),
         "delete_vrc": ("Delete", "Click a VRC to take it away (click the nucleus beside its VRCs: all of them)."),
-        "draw_marker": ("Add", "Drag around an area: it is added to the marker mask."),
-        "erase_marker": ("Erase", "Drag around an area: it is taken out of the marker mask."),
+        "draw_marker": ("Add", "Enclose an area: it is added to the marker mask."),
+        "erase_marker": ("Erase", "Enclose an area: it is taken out of the marker mask."),
+        "wand_marker": ("Wand", "Click a bright area of the marker: the connected bright area is added to the mask."),
         "delete_marker": ("Delete", "Click a piece of the marker mask to take the whole piece away."),
     }
     GROUPS = (
-        ("Nuclei", ("draw", "delete", "split", "merge")),  # sub-step A of Masks
-        ("VRC", ("draw_vrc", "delete_vrc", "vrc")),  # sub-step B (with the ICP8+ / ICP8- marks)
-        ("Marker", ("draw_marker", "erase_marker", "delete_marker")),  # sub-step C (only with a marker channel)
+        ("Nuclei", ("draw", "erase", "wand", "select", "delete", "split", "merge")),  # sub-step A of Masks
+        ("ICP8", ("toggle",)),  # sub-step B: ICP8+ / ICP8- from the threshold, flipped by a click
+        ("VRC", ("draw_vrc", "erase_vrc", "wand_vrc", "delete_vrc")),  # sub-step C
+        ("Marker", ("draw_marker", "erase_marker", "wand_marker", "delete_marker")),  # sub-step D (marker channel)
     )
     GROUPS_BY_ROW = dict(GROUPS)
+    # tools that act on what a shape encloses, and the shapes (as in Fiji: freehand, polygon, oval, brush)
+    REGION = ("draw", "erase", "split", "merge", "draw_vrc", "erase_vrc", "draw_marker", "erase_marker")
+    WANDS = {"wand": "dapi", "wand_vrc": "icp8", "wand_marker": "marker"}  # tool: the stain it looks at
+    SHAPES = {
+        "lasso": ("Lasso", "Lasso: drag around it; it closes when you let go."),
+        "polygon": (
+            "Polygon",
+            "Polygon: click its corners; double-click (or click the first corner, or press Enter) to finish; Esc "
+            "starts over.",
+        ),
+        "oval": ("Oval", "Oval: drag from one corner of its box to the opposite one (Shift: a circle)."),
+        "brush": ("Brush", "Brush: paint over it; a click is one dab. With Draw, started inside a nucleus, it "
+                           "grows that nucleus."),
+    }  # fmt: skip
 
     def __init__(self, win: RecapWindow):
         super().__init__()
         self.win = win
         self.edit: OutlineEdit | None = None
         self.saved_labels: np.ndarray | None = None  # the mask as last saved (Discard goes back to it)
-        self.tool = "draw"
+        self.tool, self.shape = "draw", "lasso"
         self._first: int | None = None
+        self.poly: list[np.ndarray] = []  # the corners of a polygon being clicked
+        self.selected: int | None = None  # the nucleus the Select tool holds
+        self.handles: np.ndarray | None = None  # its corner points
+        self.calls: dict[int, bool] = {}  # each nucleus's ICP8 call as last measured (label: ICP8+)
+        self.means: dict[int, float] = {}  # ... and its mean normalised ICP8
         lay = QVBoxLayout(self)
         self.group = QButtonGroup(self)
         self.buttons = {}
@@ -207,9 +254,9 @@ class OutlinesTab(QWidget):
             holder = QWidget(self)
             row = QHBoxLayout(holder)
             row.setContentsMargins(0, 0, 0, 0)
-            head = QLabel(title, holder)
-            head.setMinimumWidth(46)
-            row.addWidget(head)
+            row.setSpacing(3)
+            head = QLabel(title, holder)  # (the marker's is the stain's name: MasksStep reads it)
+            head.hide()
             self.rows[title], self.heads[title] = holder, head
             for tool in tools:
                 label, tip = self.TOOLS[tool]
@@ -219,25 +266,75 @@ class OutlinesTab(QWidget):
                 self.group.addButton(b, keys.index(tool))
                 self.buttons[tool] = b
                 row.addWidget(b)
-            if title == "Nuclei":
-                self.overlap_box = QCheckBox("may overlap", holder)
-                self.overlap_box.setChecked(True)
-                self.overlap_box.setToolTip(
-                    "Draw keeps what lies over or inside another nucleus: the two then overlap, each one whole "
-                    "(signal in the overlap is shared between them). Off: Draw fills empty space only."
-                )
-                self.overlap_box.toggled.connect(self._overlap_toggled)
-                row.addWidget(self.overlap_box)
+            if title == "ICP8":
+                self.clear_btn = QPushButton("Threshold decides all")
+                self.clear_btn.setToolTip("Drop every nucleus you flipped yourself: the threshold decides them again")
+                self.clear_btn.clicked.connect(self.clear_marks)
+                row.addWidget(self.clear_btn)
             row.addStretch()
             lay.addWidget(holder)
+        # the options of the tool in use: its shape, the brush's size, the wand's tolerance
+        self.options = QWidget(self)
+        orow = QHBoxLayout(self.options)
+        orow.setContentsMargins(0, 0, 0, 0)
+        orow.setSpacing(3)
+        self.shape_label = QLabel("Shape", self.options)
+        orow.addWidget(self.shape_label)
+        self.shape_group = QButtonGroup(self)
+        self.shape_btns: dict[str, QPushButton] = {}
+        for name, (label, tip) in self.SHAPES.items():
+            b = QPushButton(label, self.options)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, n=name: self.set_shape(n))
+            self.shape_group.addButton(b)
+            self.shape_btns[name] = b
+            orow.addWidget(b)
+        self.brush_size = QSpinBox(self.options)
+        self.brush_size.setRange(1, 200)
+        self.brush_size.setValue(8)
+        self.brush_size.setSuffix(" px")
+        self.brush_size.setToolTip("The brush's radius, in image pixels")
+        orow.addWidget(self.brush_size)
+        self.tolerance = QDoubleSpinBox(self.options)
+        self.tolerance.setRange(0.05, 0.95)
+        self.tolerance.setSingleStep(0.05)
+        self.tolerance.setValue(0.5)
+        self.tolerance.setPrefix("tolerance ")
+        self.tolerance.setToolTip(
+            "The wand takes what is at least this much as bright as the clicked point (above the image's dark "
+            "level): higher takes more (dimmer edges), lower takes less"
+        )
+        orow.addWidget(self.tolerance)
+        self.overlap_box = QCheckBox("may overlap", self.options)
+        self.overlap_box.setChecked(True)
+        self.overlap_box.setToolTip(
+            "Draw keeps what lies over or inside another nucleus: the two then overlap, each one whole "
+            "(signal in the overlap is shared between them). Off: Draw fills empty space only."
+        )
+        self.overlap_box.toggled.connect(self._overlap_toggled)
+        orow.addWidget(self.overlap_box)
+        orow.addStretch()
+        lay.addWidget(self.options)
         self.rows["Marker"].hide()
         self.buttons["draw"].setChecked(True)
+        self.shape_btns["lasso"].setChecked(True)
         self.group.idClicked.connect(lambda k: self.set_tool(keys[k]))
         self.how = QLabel()
         self.how.setWordWrap(True)
         self.how.setStyleSheet("color: gray")
         lay.addWidget(self.how)
+        # the nuclei by number, with the Select tool (as Fiji's ROI Manager lists selections)
+        self.nuclei_list = QListWidget(self)
+        self.nuclei_list.setMaximumHeight(120)
+        self.nuclei_list.setToolTip(
+            "The nuclei by number, with size and ICP8 call: click one to select it and go to it"
+        )
+        self.nuclei_list.itemClicked.connect(self._list_clicked)
+        self.nuclei_list.hide()
+        lay.addWidget(self.nuclei_list)
         self.state = QLabel()
+        self.state.setWordWrap(True)
         lay.addWidget(self.state)
         # the counts of the masks as they are now (measured again after each change), and what the
         # settings gave (the run), to compare
@@ -348,6 +445,8 @@ class OutlinesTab(QWidget):
             self.set_tool("draw")
         self._first = None
         self._channels = None
+        self.poly, self.calls, self.means = [], {}, {}
+        self.select(None)
         self.nuclei_accepted()  # (as opened: what counts as changed is measured from here)
         ws = C.STATE.workspace
         from recap import stats
@@ -381,7 +480,8 @@ class OutlinesTab(QWidget):
 
     def recount(self) -> None:
         """Measure the masks as they are now (ICP8+, stages, VRCs, cell types) and show the counts;
-        in the background, and only the latest of a series of changes is shown."""
+        in the background, and only the latest of a series of changes is shown. The nuclei's colours
+        follow: ICP8+ and ICP8- as measured now (the threshold as shown, and a person's own choices)."""
         ws, sha, e = C.STATE.workspace, C.STATE.sha, self.edit
         if ws is None or sha is None or e is None:
             return self.counts_now.setText("")
@@ -392,7 +492,7 @@ class OutlinesTab(QWidget):
         marks = e.current_marks()
         self.counts_now.setText("<b>Now:</b> counting...")
 
-        g = self.win.guided  # (the settings as shown: those of the ICP8 call count at once)
+        g = self.win.guided  # (the settings as shown: the ICP8+ threshold counts at once)
         try:
             cfg = g.current() if g.sha == sha and g.resolved is not None else ws.resolve(sha).cfg
         except (RecapError, ValueError):
@@ -401,14 +501,24 @@ class OutlinesTab(QWidget):
         def work():
             from recap import stats
 
-            return stats.mask_values(labels, self.channels(sha), cfg, marks, vrc, under, marker)
+            return stats.mask_table(labels, self.channels(sha), cfg, marks, vrc, under, marker)
 
-        def done(values):
+        def done(table):
             if gen != self._count_gen:
                 return  # (changed again since)
             from recap import stats
 
-            self.counts_now.setText(f"<b>Now:</b> {stats.count_line(values)}")
+            self.counts_now.setText(f"<b>Now:</b> {stats.count_line(stats.of_table(table))}")
+            if len(table) and "icp8_pos" in table.columns:
+                labs = table["label"].astype(int).tolist()
+                self.calls = dict(zip(labs, table["icp8_pos"].astype(bool).tolist(), strict=True))
+                if "icp8_mean_norm" in table.columns:
+                    self.means = dict(zip(labs, table["icp8_mean_norm"].astype(float).tolist(), strict=True))
+            else:
+                self.calls, self.means = {}, {}
+            self.show_calls()
+            self.show_state()
+            self.fill_list()
 
         def failed(err):
             if gen == self._count_gen:
@@ -416,8 +526,26 @@ class OutlinesTab(QWidget):
 
         C.run_in_background(work, done, failed)
 
+    def show_calls(self) -> None:
+        """The nuclei coloured by their ICP8 call as last measured: ICP8+ magenta, ICP8- cyan."""
+        layer = self.mask_layer()
+        if layer is None or not self.calls:
+            return
+        from recap.gui.channelview import colour_by_class
+
+        colour_by_class(layer, [k for k, v in self.calls.items() if v], [k for k, v in self.calls.items() if not v])
+        for u in self.under_layers():
+            u.colormap = layer.colormap
+
+    def clear_marks(self) -> None:
+        if self.edit is None:
+            return
+        n = self.edit.clear_marks()
+        self.win.say(f"The threshold decides {n} nuclei again." if n else "You have not flipped any nucleus.")
+        self._update()
+
     def show_marks(self) -> None:
-        """A dot on each nucleus the person marked: orange ICP8+, blue ICP8-."""
+        """A dot on each nucleus the person set themselves: orange ICP8+, blue ICP8-."""
         from scipy import ndimage as ndi
 
         marks = self.edit.current_marks() if self.edit is not None else {}
@@ -453,27 +581,70 @@ class OutlinesTab(QWidget):
             or (self.edit.marker is not None and not np.array_equal(self.edit.marker, self.saved_marker))
         )
 
+    # ---- the tool in use ---------------------------------------------------------------------------
     def set_tool(self, tool: str) -> None:
         self.tool, self._first = tool, None
+        self.cancel()
+        if tool != "select":
+            self.select(None)
         self.buttons[tool].setChecked(True)
-        self.how.setText(self.TOOLS[tool][1])
+        self._show_options()
+        if hasattr(self, "state"):
+            self.show_state()
         self.win.drawing_tool_changed()
+
+    def set_shape(self, shape: str) -> None:
+        self.shape = shape
+        self.cancel()
+        self.shape_btns[shape].setChecked(True)
+        self._show_options()
+
+    def _show_options(self) -> None:
+        """Only the options of the tool in use are offered, and the line under them says how to use it."""
+        region, wand = self.tool in self.REGION, self.tool in self.WANDS
+        for w in (self.shape_label, *self.shape_btns.values()):
+            w.setVisible(region)
+        self.brush_size.setVisible(region and self.shape == "brush")
+        self.tolerance.setVisible(wand)
+        self.overlap_box.setVisible(self.tool == "draw")
+        self.options.setVisible(region or wand)
+        how = self.TOOLS[self.tool][1]
+        if region:
+            how += " " + self.SHAPES[self.shape][1]
+        self.how.setText(how)
+        self.nuclei_list.setVisible(self.tool == "select")
+        if self.tool == "select":
+            self.fill_list()
 
     def drags(self) -> bool:
         """The tool uses dragging (so dragging must not pan the image)."""
-        return self.tool in ("draw", "split", "merge", "draw_vrc", "draw_marker", "erase_marker")
+        return self.tool in self.REGION or self.tool == "select"
+
+    def cancel(self) -> None:
+        """Drop a shape that is being made (a polygon's corners so far)."""
+        self.poly = []
+        if hasattr(self.win, "viewer"):
+            self.show_path([])
 
     def show_state(self) -> None:
         if self.edit is None:
             self.state.setText("No masks yet: run the image first.")
         else:
             m = self.edit.current_marks()
-            marked = f" · marked ICP8+ {sum(m.values())}, ICP8- {len(m) - sum(m.values())}" if m else ""
+            marked = f" · set by you: ICP8+ {sum(m.values())}, ICP8- {len(m) - sum(m.values())}" if m else ""
             if self.edit.n_overlapping():
                 marked = f" · {self.edit.n_overlapping()} overlapping" + marked
+            spread = ""
+            if self.tool == "toggle" and self.means:
+                v = np.array(list(self.means.values()))
+                spread = (
+                    f"<br>Mean ICP8 of the nuclei (0 to 1): lowest {v.min():.2f}, middle {np.median(v):.2f}, "
+                    f"highest {v.max():.2f}"
+                )
             self.state.setText(
                 f"<b>{self.edit.n_nuclei} nuclei</b>, {self.edit.n_vrc()} with VRCs{marked}"
                 + (" · <span style='color:#e8a33d'>unsaved</span>" if self.unsaved() else "")
+                + spread
             )
         self.show_review()
 
@@ -499,14 +670,26 @@ class OutlinesTab(QWidget):
             if hasattr(self.win, "masks_step") and self.win.masks_step.state.get("nuclei") == "done":
                 if self.nuclei_changed():
                     self.win.masks_step.refresh()  # (the nuclei changed: the later masks are to check again)
+            if self.selected is not None:
+                self.select(self.selected if self.edit.full(self.selected).any() else None)
         self.show_state()
         self.show_marks()
 
-    def show_path(self, path) -> None:
-        """The line being drawn, while the mouse is down (an empty path takes it away). It is drawn
+    # ---- what is drawn over the image while a tool is used --------------------------------------------
+    def _zoom(self) -> float:
+        return max(float(getattr(camera(self.viewer), "zoom", 1.0) or 1.0), 0.01)
+
+    def show_path(self, path, width: float | None = None, closed: bool = False) -> None:
+        """The line being drawn, while a shape is made (an empty path takes it away). It is drawn
         anew each time: a napari shapes layer that was emptied forgets that it holds paths and how
-        wide and what colour they are. The line is 2.5 screen pixels wide at any zoom."""
-        data = [np.asarray(path, float)] if len(path) > 1 else []
+        wide and what colour they are. The line is 2.5 screen pixels wide at any zoom; width: in image
+        pixels instead (the brush's stroke, see-through)."""
+        pts = np.asarray(path, float).reshape(-1, 2) if len(path) else np.empty((0, 2))
+        if closed and len(pts) > 2:
+            pts = np.vstack([pts, pts[:1]])
+        if len(pts) == 1 and width:
+            pts = np.vstack([pts, pts + (0, 0.01)])  # (one dab of the brush)
+        data = [pts] if len(pts) > 1 else []
         layer = self.viewer.layers[DRAW_LAYER] if DRAW_LAYER in self.viewer.layers else None
         if layer is None:
             if not data:
@@ -518,59 +701,294 @@ class OutlinesTab(QWidget):
             layer.selected_data = set(range(layer.nshapes))
             layer.remove_selected()
         if data:
-            zoom = max(float(getattr(camera(self.viewer), "zoom", 1.0) or 1.0), 0.01)
-            layer.add_paths(data, edge_color="yellow", edge_width=max(1.0, 2.5 / zoom), face_color="transparent")
+            colour = (1.0, 1.0, 0.0, 0.45) if width else "yellow"
+            layer.add_paths(data, edge_color=colour, edge_width=width or max(1.0, 2.5 / self._zoom()),
+                            face_color="transparent")  # fmt: skip
         if layer is not self.viewer.layers[-1]:  # on top of everything
             self.viewer.layers.move(self.viewer.layers.index(layer), len(self.viewer.layers))
         layer.visible = True
+        self.win.drawing_tool_changed()  # (napari switches panning back on when the layers change)
 
-    def finish(self, start, path, moved: bool, modifiers: tuple = (), button: int = 1) -> None:
-        """A click (moved=False) or a drag along path, with the current tool (ICP8 marks: Shift for
-        ICP8-, the right button to clear)."""
+    def select(self, lab: int | None, points: np.ndarray | None = None) -> None:
+        """Hold a nucleus with the Select tool: its outline in white with its corner points to drag
+        (points: the outline to show instead, while it is moved or reshaped). None lets go."""
+        from recap.gui.editing import outline_of
+
+        self.selected = lab if lab and self.edit is not None else None
+        if self.selected is None:
+            self.handles = None
+        elif points is not None:
+            self.handles = np.asarray(points, float)
+        else:
+            self.handles = outline_of(self.edit.full(self.selected))
+            if self.handles is None:
+                self.selected = None
+        v = self.viewer
+        for name in (SELECT_LAYER, HANDLE_LAYER):
+            if name in v.layers:
+                v.layers.remove(name)
+        if self.selected is not None and self.handles is not None:
+            zoom = self._zoom()
+            closed = [np.vstack([self.handles, self.handles[:1]])]
+            line = v.add_shapes(closed, shape_type="path", name=SELECT_LAYER, edge_color="white",
+                                edge_width=max(1.0, 2.0 / zoom), face_color="transparent")  # fmt: skip
+            dots = v.add_points(self.handles, name=HANDLE_LAYER, size=max(2.0, 9.0 / zoom), face_color="white",
+                                border_color="black", border_width=0.15)  # fmt: skip
+            for ly in (line, dots):
+                ly.mode = "pan_zoom"
+                ly.blending = "translucent_no_depth"
+        self.win.drawing_tool_changed()
+        row = next((i for i in range(self.nuclei_list.count())
+                    if self.nuclei_list.item(i).data(Qt.ItemDataRole.UserRole) == self.selected), -1)  # fmt: skip
+        self.nuclei_list.setCurrentRow(row)
+
+    def fill_list(self) -> None:
+        """The nuclei by number (only while the Select tool shows the list)."""
+        if not self.nuclei_list.isVisibleTo(self) or self.edit is None:
+            return
+        labs, sizes = np.unique(self.edit.labels[self.edit.labels > 0], return_counts=True)
+        self.nuclei_list.blockSignals(True)
+        self.nuclei_list.clear()
+        for lab, n in zip(labs.tolist(), sizes.tolist(), strict=True):
+            call = {True: " · ICP8+", False: " · ICP8-"}.get(self.calls.get(lab), "")
+            mean = f" · mean ICP8 {self.means[lab]:.2f}" if lab in self.means else ""
+            item = QListWidgetItem(f"{lab} · {n:,} px{call}{mean}")
+            item.setData(Qt.ItemDataRole.UserRole, int(lab))
+            self.nuclei_list.addItem(item)
+            if lab == self.selected:
+                self.nuclei_list.setCurrentItem(item)
+        self.nuclei_list.blockSignals(False)
+
+    def _list_clicked(self, item) -> None:
+        """A nucleus chosen in the list: selected, and brought to the middle of the view."""
+        lab = item.data(Qt.ItemDataRole.UserRole)
+        if self.edit is None or not lab:
+            return
+        self.select(int(lab))
+        ys, xs = np.nonzero(self.edit.labels == lab)
+        if len(ys):
+            cam = camera(self.viewer)
+            c = list(cam.center)
+            c[-2], c[-1] = float(ys.mean()), float(xs.mean())
+            cam.center = tuple(c)
+
+    # ---- the mouse and the keys ----------------------------------------------------------------------
+    def mouse(self, viewer, event):
+        """A press on the image, and what follows until the button is let go (a generator, as napari
+        calls it): a click, or a drag that makes a shape, moves a nucleus or one of its corner points."""
+        start = np.asarray(event.position[-2:], float)
+        zoom = self._zoom()
+        right = event.button == 2
+        shift = "shift" in _mods(event)
+        tool, shape = self.tool, self.shape if self.tool in self.REGION else None
+        if right and tool != "toggle":
+            return
+        self.win.drawing_tool_changed()  # (no panning while a tool that drags is in use, whatever napari set)
+        grab = None  # Select: the corner point that is dragged, or "move"
+        if tool == "select" and self.edit is not None:
+            near = (
+                np.hypot(*(self.handles - start).T) * zoom
+                if self.selected is not None and self.handles is not None
+                else np.array([])
+            )
+            if len(near) and near.min() <= 9:
+                grab = int(near.argmin())
+            else:
+                lab = self.edit.label_at(*start)
+                if lab != self.selected:
+                    self.select(lab or None)
+                grab = "move" if lab else None
+        path, moved = [start], False
+        base = None if self.handles is None else self.handles.copy()
+        if shape == "brush":
+            self.show_path(path, width=2 * self.brush_size.value())
+        yield
+        while event.type == "mouse_move":
+            p = np.asarray(event.position[-2:], float)
+            if np.hypot(*(p - start)) * zoom > 4:  # more than about 4 screen pixels: a drag
+                moved = True
+            if shape in ("lasso", "brush") and np.hypot(*(p - path[-1])) * zoom >= 1.5:  # (a point every 1.5 px)
+                path.append(p)
+                if shape == "brush":
+                    self.show_path(path, width=2 * self.brush_size.value())
+                else:
+                    self.show_path(path, closed=True)
+            elif shape == "oval" and moved:
+                from recap.gui.editing import oval
+
+                path = list(oval(start, p, circle="shift" in _mods(event)))
+                self.show_path(path, closed=True)
+            elif grab is not None and moved and base is not None:
+                if grab == "move":
+                    self.select(self.selected, base + (p - start))
+                else:
+                    pts = base.copy()
+                    pts[grab] = p
+                    self.select(self.selected, pts)
+            yield
+        end = np.asarray(event.position[-2:], float)
+        if tool == "select":
+            if grab is not None and moved and self.selected is not None and self.edit is not None:
+                lab = self.selected
+                ok = self.edit.move(lab, *(end - start)) if grab == "move" else self.edit.reshape(lab, self.handles)
+                self.win.say(("Moved." if grab == "move" else "Reshaped.") if ok else "Not changed.")
+                self.select(lab)
+                self._update()
+            return
+        if shape == "polygon":
+            return self.polygon_click(start)
+        if shape == "brush":
+            from recap.gui.editing import stroke
+
+            shape_of = self.edit.labels.shape if self.edit is not None else (1, 1)
+            return self.finish(start, stroke(path, self.brush_size.value(), shape_of), True, brush=True)
+        self.finish(start, path, moved, ("Shift",) if shift else (), 2 if right else 1)
+
+    def polygon_click(self, p: np.ndarray) -> None:
+        """A click with the polygon: one more corner; on the first corner again, the polygon is finished."""
+        zoom = self._zoom()
+        if len(self.poly) >= 3 and np.hypot(*(p - self.poly[0])) * zoom <= 9:
+            return self.polygon_done()
+        if self.poly and np.hypot(*(p - self.poly[-1])) * zoom < 2:
+            return  # (the same spot twice: the second press of a double-click)
+        self.poly.append(np.asarray(p, float))
+        self.show_path(self.poly)
+
+    def polygon_done(self) -> None:
+        pts, self.poly = self.poly, []
+        if len(pts) < 3:
+            self.show_path([])
+            return self.win.say("A polygon needs at least three corners.")
+        self.finish(pts[0], np.asarray(pts), True)
+
+    def hover(self, viewer, event) -> None:
+        """The mouse moves over the image with no button down: the polygon's next side follows it."""
+        if self.poly and self.tool in self.REGION and self.shape == "polygon":
+            self.show_path([*self.poly, np.asarray(event.position[-2:], float)])
+
+    def double_click(self, viewer, event) -> None:
+        if self.poly and self.tool in self.REGION and self.shape == "polygon":
+            self.polygon_done()
+
+    def key(self, key) -> bool:
+        """Enter finishes a polygon, Esc drops it (or lets a selected nucleus go), Delete removes the
+        selected nucleus. True if the key was used."""
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.poly:
+            self.polygon_done()
+            return True
+        if key == Qt.Key.Key_Escape and (self.poly or self.selected is not None):
+            self.cancel()
+            self.select(None)
+            return True
+        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.tool == "select" and self.selected is not None:
+            ys, xs = np.nonzero(self.edit.labels == self.selected)
+            if len(ys) and self.edit.delete_at(ys[0], xs[0]):
+                self.select(None)
+                self.win.say("Nucleus deleted.")
+                self._update()
+            return True
+        return False
+
+    def _wand(self, y: float, x: float):
+        """What the wand finds at a click, in the stain of the mask being edited (None, with the
+        reason said, when it finds nothing usable)."""
+        from recap.gui.editing import wand
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        stain = self.WANDS[self.tool]
+        try:
+            cfg = ws.resolve(sha).cfg
+            inp = cfg.input
+            index = {"dapi": inp.dapi_channel, "icp8": inp.vrc_channel, "marker": inp.neuron_channel}[stain]
+            image = self.channels(sha)[index]
+        except (RecapError, AttributeError, IndexError, TypeError, OSError) as e:
+            return self.win.say(f"The wand cannot read the image: {e}")
+        region = wand(image, y, x, self.tolerance.value())
+        if region is None:
+            return self.win.say("Nothing bright here: click on the object.")
+        if region.sum() > 0.2 * region.size:
+            return self.win.say("That takes in a large part of the image: click on the object, or lower the tolerance.")
+        return region
+
+    def finish(self, start, path, moved: bool, modifiers: tuple = (), button: int = 1, brush: bool = False) -> None:
+        """A click (moved=False) or a finished shape (path: an outline [(y, x), ...] or a bool image;
+        brush: it was painted), with the current tool."""
         self.show_path([])
         if self.edit is None:
             return self.win.say("No outlines to edit: run this image first.")
         y, x = start
+        region = np.asarray(path) if moved else None
         if self.tool == "draw" and moved:
-            lab = self.edit.draw(np.asarray(path))
-            self.win.say("New nucleus added." if lab else "Nothing filled: draw around empty space.")
+            on = self.edit.label_at(y, x) if brush else 0
+            if on:  # the brush, started inside a nucleus: that nucleus grows
+                self.win.say(
+                    "Nucleus grown." if self.edit.grow(on, region) else "Nothing added: paint over empty space."
+                )
+            else:
+                lab = self.edit.draw(region)
+                self.win.say("New nucleus added." if lab else "Nothing filled: enclose empty space.")
+        elif self.tool == "erase" and moved:
+            n = self.edit.erase(region)
+            self.win.say(f"Erased from {n} {'nucleus' if n == 1 else 'nuclei'}." if n else "Nothing erased.")
         elif self.tool == "split" and moved:
-            new = self.edit.split_lasso(np.asarray(path))
+            new = self.edit.split_lasso(region)
             self.win.say(
                 f"Split: {len(new)} new {'nucleus' if len(new) == 1 else 'nuclei'}."
                 if new
-                else "Nothing split: drag around the part of a nucleus to cut off."
+                else "Nothing split: enclose the part of a nucleus to cut off."
             )
         elif self.tool == "merge" and moved:
-            lab = self.edit.merge_lasso(np.asarray(path))
+            lab = self.edit.merge_lasso(region)
             self._first = None
-            self.win.say("Merged." if lab else "Nothing merged: drag around at least two pieces.")
+            self.win.say("Merged." if lab else "Nothing merged: enclose at least two pieces.")
         elif self.tool == "delete" and not moved:
             if not self.edit.delete_at(y, x):
                 self.win.say("Click inside an outline to delete it.")
+        elif self.tool in self.WANDS and not moved:
+            if self.tool == "wand" and self.edit.label_at(y, x):
+                return self.win.say("That nucleus is outlined already.")
+            found = self._wand(y, x)
+            if found is None:
+                return
+            if self.tool == "wand":
+                lab = self.edit.draw(found)
+                self.win.say("New nucleus added." if lab else "Nothing added there.")
+            elif self.tool == "wand_vrc":
+                lab = self.edit.draw_vrc(found)
+                self.win.say("VRC added." if lab else "Nothing added: click a compartment inside a nucleus.")
+            else:
+                self.win.say("Marker mask changed." if self.edit.draw_marker(found) else "Nothing added there.")
         elif self.tool == "draw_vrc" and moved:
-            lab = self.edit.draw_vrc(np.asarray(path))
-            self.win.say("VRC drawn." if lab else "Nothing drawn: drag inside a nucleus.")
+            lab = self.edit.draw_vrc(region)
+            self.win.say("VRC drawn." if lab else "Nothing drawn: enclose a compartment inside a nucleus.")
+        elif self.tool == "erase_vrc" and moved:
+            self.win.say("VRC erased." if self.edit.erase_vrc(region) else "Nothing erased.")
         elif self.tool == "delete_vrc" and not moved:
             if not self.edit.delete_vrc(y, x):
                 self.win.say("Click a nucleus that has a VRC.")
             else:
                 self.win.say("VRC removed.")
         elif self.tool in ("draw_marker", "erase_marker") and moved:
-            done = (self.edit.draw_marker if self.tool == "draw_marker" else self.edit.erase_marker)(np.asarray(path))
+            done = (self.edit.draw_marker if self.tool == "draw_marker" else self.edit.erase_marker)(region)
             if done and not self.win.view.on(MARKER_LAYER):
                 self.win.view.extra_boxes[MARKER_LAYER].setChecked(True)  # (what was changed is shown)
-            self.win.say("Marker mask changed." if done else "Nothing changed: drag around an area.")
+            self.win.say("Marker mask changed." if done else "Nothing changed: enclose an area.")
         elif self.tool == "delete_marker" and not moved:
             self.win.say("Piece removed." if self.edit.delete_marker(y, x) else "Click a piece of the marker mask.")
-        elif self.tool == "vrc" and not moved:
-            vrc = None if button == 2 else ("Shift" not in modifiers)
-            lab = self.edit.mark(y, x, vrc)
-            if lab is None:
-                return self.win.say("Click inside an outline.")
-            self.win.say(
-                {True: "Marked ICP8+.", False: "Marked ICP8-.", None: "Mark cleared: recap's call counts."}[vrc]
-            )
+        elif self.tool == "toggle" and not moved:
+            lab = self.edit.label_at(y, x)
+            if not lab:
+                return self.win.say("Click inside a nucleus.")
+            if button == 2:
+                self.edit.mark(y, x, None)
+                self.win.say("The threshold decides this nucleus again.")
+            elif self.calls.get(lab, False) and (self.edit.vrc == lab).any():
+                return self.win.say("This nucleus holds a VRC, so it is ICP8+. Delete its VRC first (the VRC mask).")
+            else:
+                _, now = self.edit.toggle(y, x, self.calls)
+                self.calls[lab] = now
+                self.show_calls()  # (at once; the counts follow)
+                self.win.say("Set to ICP8+." if now else "Set to ICP8-.")
         elif self.tool == "merge" and not moved:
             lab = self.edit.label_at(y, x)
             if not lab:
@@ -600,6 +1018,8 @@ class OutlinesTab(QWidget):
         )
         self.edit.allow_overlap = self.overlap_box.isChecked()
         self._first = None
+        self.poly = []
+        self.select(None)
         self._update()
         self.show_path([])
 
@@ -665,7 +1085,7 @@ class OutlinesTab(QWidget):
             layer.name = "nuclei (edited)"
         C.STATE.changed()
         self.show_state()
-        extra = f", with {len(marks)} ICP8 mark(s)" if marks else ""
+        extra = f", with {len(marks)} nuclei whose ICP8 call you set" if marks else ""
         self.win.say(f"Corrections saved and approved{extra}." if approve
                      else f"Corrections saved as a draft{extra}: not used until approved.")  # fmt: skip
         return True
@@ -680,23 +1100,27 @@ class ViewBar(QWidget):
 
     FILLED_BY_DEFAULT = {"nuclei": False, "VRC": True, "marker mask": False}  # (filled or outlined)
     STEPS = (("Small steps", 0.05), ("Medium steps", 0.15), ("Large steps", 0.4))  # share of the view per press
+    FILL_TEXT = {True: "\u25a0 Filled", False: "\u25a1 Outline"}  # (the switch says what the mask is shown as now)
 
     def __init__(self, win: RecapWindow):
         super().__init__()
         self.win = win
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(4, 2, 4, 2)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 2, 4, 2)
+        outer.setSpacing(2)
+        lay = QHBoxLayout()  # the stains and the masks, each on or off (a mask: filled or outlines)
+        outer.addLayout(lay)
         self.box_row = QHBoxLayout()
         lay.addLayout(self.box_row)
         lay.addStretch()
-        self.legend = QLabel("", self)
-        lay.addWidget(self.legend)
+        self.legend = QLabel("", self)  # (a row of its own: what the colours mean)
+        outer.addWidget(self.legend)
         self.boxes: list[QCheckBox] = []
         self.base: dict[str, tuple[float, float]] = {}
         self.extra_on: dict[str, bool] = {}  # remembered between images
         self.extra_boxes: dict[str, QCheckBox] = {}
         self.filled: dict[str, bool] = dict(self.FILLED_BY_DEFAULT)  # remembered between images
-        self.fill_btns: dict[str, QToolButton] = {}
+        self.fill_btns: dict[str, QPushButton] = {}
         self.bright: dict[str, int] = {}  # channel layer name: brightness (%), remembered between images
         self.sliders: dict[str, QSlider] = {}
         self._slider_actions: list[QWidgetAction] = []
@@ -778,7 +1202,7 @@ class ViewBar(QWidget):
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)
-            b.setText("filled" if on else "outline")
+            b.setText(self.FILL_TEXT[on])
         self.win.style_masks()
 
     def image_opened(self) -> None:
@@ -819,11 +1243,12 @@ class ViewBar(QWidget):
             self.boxes.append(box)
             self.extra_boxes[name] = box
             if name in self.FILLED_BY_DEFAULT:
-                btn = QToolButton(self)
+                btn = QPushButton(self.FILL_TEXT[self.is_filled(name)], self)  # (a button that looks like one)
+                btn.setObjectName("switch")
                 btn.setCheckable(True)
                 btn.setChecked(self.is_filled(name))
-                btn.setText("filled" if self.is_filled(name) else "outline")
-                btn.setToolTip(f"Show the {name} mask filled, or as outlines only")
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setToolTip(f"Click to switch: the {text} mask filled in, or as outlines only")
                 btn.toggled.connect(lambda on, n=name: self.set_filled(n, on))
                 self.box_row.addWidget(btn)
                 self.fill_btns[name] = btn
@@ -884,7 +1309,6 @@ class RecapWindow(QMainWindow):
         self._split_by_hand = False  # the person has dragged the divider between image and side panel
         self.page_windows: list = []
         self.method_windows: dict = {}  # method id -> MethodWindow
-        self.analysis_windows: dict = {}  # (module, analysis) -> AnalysisWindow
         self.compare_windows: list = []
         self.guided = GuidedPage(self.viewer)
         self.images = RecapPanel(self.viewer, guided=self.guided)  # the image list: shown on Home
@@ -995,6 +1419,13 @@ class RecapWindow(QMainWindow):
         C.STATE.on_changed.append(self.update_steps)
         C.STATE.on_workspace.append(lambda ws: self.update_steps())
         self.viewer.mouse_drag_callbacks.append(self._mouse)
+        self.viewer.mouse_move_callbacks.append(self._hover)
+        self.viewer.mouse_double_click_callbacks.append(self._double_click)
+        # napari switches panning with the mouse back on whenever the active layer changes (a layer
+        # added, removed or moved, e.g. the line being drawn): the tool in use decides again at once
+        cam = camera(self.viewer)
+        cam.events.mouse_pan.connect(lambda e=None: self.drawing_tool_changed())
+        cam.events.mouse_zoom.connect(lambda e=None: self.drawing_tool_changed())
         self.viewer.layers.events.inserted.connect(self._layer_added)
         app = QApplication.instance()
         if app is not None:
@@ -1059,8 +1490,11 @@ class RecapWindow(QMainWindow):
         menu.addAction("AI setup...", self.show_connect).setToolTip(
             "Which assistant the Assistant button opens, adding recap to it, and what an AI may see"
         )
-        menu.addAction("Phone link (lablink)...", lambda: self.for_open(self.images.metadata_from_phone)).setToolTip(
-            "Metadata for the open image from the lablink phone app: scan the QR code, check what arrived, accept"
+        menu.addAction(
+            "Mobile device link (lablink)...", lambda: self.for_open(self.images.metadata_from_phone)
+        ).setToolTip(
+            "Metadata for the open image from the lablink app on a phone or a tablet: scan the QR code, check "
+            "what arrived, accept"
         )
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
@@ -1137,9 +1571,9 @@ class RecapWindow(QMainWindow):
 
     def _workspace_changed(self, ws) -> None:
         """Another workspace: its methods' and analyses' windows go."""
-        for w in [*self.method_windows.values(), *self.analysis_windows.values(), *self.compare_windows]:
+        for w in [*self.method_windows.values(), *self.compare_windows]:
             w.close()
-        self.method_windows, self.analysis_windows, self.compare_windows = {}, {}, []
+        self.method_windows, self.compare_windows = {}, []
         self.setWindowTitle(TITLE + (f": {ws.root.name}" if ws is not None else ""))
 
     # ---- the steps of working on the open image (recap.workflow) -----------------------------------
@@ -1298,7 +1732,7 @@ class RecapWindow(QMainWindow):
             key = (a["module"], a["analysis"])
             why = f["analyses"].get(key)
             act = menu.addAction(a["analysis"].replace("_", " "), lambda k=key: self.show_analysis(*k))
-            act.setToolTip((a.get("description") or "") + " Opens in a window of its own."
+            act.setToolTip((a.get("description") or "") + " Opens as a notebook (marimo) in a window of its own."
                            + (f"\nNot for this image with its usual options: {why}" if why else ""))  # fmt: skip
             act.setData(key)
             if why:  # (still opens: another channel can be chosen in its options)
@@ -1324,20 +1758,12 @@ class RecapWindow(QMainWindow):
         messages.show(w)
         return w
 
-    def show_analysis(self, module: str, analysis: str):
-        """An analysis in a window of its own; it measures the image in the active view."""
-        from .results import AnalysisWindow
+    def show_analysis(self, module: str, analysis: str) -> None:
+        """An analysis as its own marimo notebook (recap.notebook.prepare_analysis): its parameters as
+        controls, its result on the image open here, Save, Run on every image."""
+        from .results import open_analysis
 
-        key = (module, analysis)
-        w = self.analysis_windows.get(key)
-        if w is None:
-            w = self.analysis_windows[key] = AnalysisWindow(self, module, analysis)
-        messages.show(w)
-        self._apply_tab()  # (its overlay shows whichever tab is open)
-        return w
-
-    def analysis_open(self) -> bool:
-        return any(w.isVisible() for w in self.analysis_windows.values())
+        open_analysis(self, module, analysis)
 
     def show_compare(self, shas: list[str] | None = None):
         """The open images (or the given ones) side by side, in a window of their own."""
@@ -1360,7 +1786,7 @@ class RecapWindow(QMainWindow):
         if not self.confirm_leave():
             event.ignore()
             return
-        for w in [*self.page_windows, *self.method_windows.values(), *self.analysis_windows.values(),
+        for w in [*self.page_windows, *self.method_windows.values(),
                   *self.compare_windows]:  # fmt: skip
             w.close()
         if self.home is None:  # (with the main menu open, recap goes on: the notebooks stay)
@@ -1558,6 +1984,17 @@ class RecapWindow(QMainWindow):
     def eventFilter(self, obj, event):  # noqa: N802 (Qt name)
         """Arrow keys move the image while this window is in front, except in a field that uses
         them itself (text, numbers, lists, sliders, menus)."""
+        if event.type() == QEvent.Type.KeyPress and event.key() in TOOL_KEYS:
+            from qtpy.QtWidgets import QApplication
+
+            if (
+                QApplication.activeWindow() is self
+                and QApplication.activePopupWidget() is None
+                and not isinstance(QApplication.focusWidget(), KEYS_OWN)
+                and self.current_tab() == "masks"
+                and self.outlines.key(event.key())
+            ):
+                return True
         if event.type() == QEvent.Type.KeyPress and event.key() in ARROWS:
             from qtpy.QtWidgets import QApplication
 
@@ -1664,9 +2101,7 @@ class RecapWindow(QMainWindow):
                 layer.visible = preview and self.view.on(name)
             elif name in EXTRAS:
                 layer.visible = tab in EXTRAS[name] and self.view.on(name)
-            elif name.startswith(MEASURE_PREFIX):
-                layer.visible = self.analysis_open()
-            elif name == MARK_LAYER:
+            elif name in (MARK_LAYER, SELECT_LAYER, HANDLE_LAYER):
                 layer.visible = tab == "masks"
             elif name != DRAW_LAYER:
                 layer.visible = False  # (anything else a view brought along)
@@ -1689,11 +2124,14 @@ class RecapWindow(QMainWindow):
     def drawing_tool_changed(self) -> None:
         """Dragging pans the image, except while drawing or splitting; the lock stops panning and
         zooming altogether (clicks still draw)."""
-        if hasattr(self, "outlines"):
+        if hasattr(self, "outlines") and hasattr(self, "tabs"):
             cam = camera(self.viewer)
             locked = self.view.locked
-            cam.mouse_pan = not locked and not (self.current_tab() == "masks" and self.outlines.drags())
-            cam.mouse_zoom = not locked
+            pan = not locked and not (self.current_tab() == "masks" and self.outlines.drags())
+            if cam.mouse_pan != pan:
+                cam.mouse_pan = pan
+            if cam.mouse_zoom == locked:
+                cam.mouse_zoom = not locked
 
     def undo(self) -> None:
         if self.current_tab() == "masks":
@@ -1731,23 +2169,15 @@ class RecapWindow(QMainWindow):
             return
         if self.masks_step.sub == "nuclei" and self.settings.showing_preview() and self.outlines.edit is not None:
             return self.say("This is the preview of changed settings: Run, or Undo changes, before correcting by hand.")
-        start = np.asarray(event.position[-2:], float)
-        path, moved = [start], False
-        drawing = self.outlines.drags()
-        zoom = max(getattr(camera(viewer), "zoom", 1.0), 0.05)
-        right = event.button == 2
-        shift = "shift" in _mods(event)
-        yield
-        while event.type == "mouse_move":
-            p = np.asarray(event.position[-2:], float)
-            if np.hypot(*(p - start)) * zoom > 4:  # more than about 4 screen pixels: a drag
-                moved = True
-            if drawing and np.hypot(*(p - path[-1])) * zoom >= 1.5:  # (a point every 1.5 screen pixels)
-                path.append(p)
-                self.outlines.show_path([*path, path[0]] if len(path) > 2 else path)  # closed: a lasso
-            yield
-        if not right or self.outlines.tool == "vrc":
-            self.outlines.finish(start, path, moved, ("Shift",) if shift else (), 2 if right else 1)
+        yield from self.outlines.mouse(viewer, event)
+
+    def _hover(self, viewer, event) -> None:
+        if self.current_tab() == "masks" and C.STATE.sha is not None:
+            self.outlines.hover(viewer, event)
+
+    def _double_click(self, viewer, event) -> None:
+        if self.current_tab() == "masks" and C.STATE.sha is not None:
+            self.outlines.double_click(viewer, event)
 
 
 # =============================================================================================

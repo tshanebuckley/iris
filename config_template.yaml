@@ -29,8 +29,8 @@ segmentation:
   allow_overlap: false    # StarDist: keep each nucleus's whole shape where nuclei overlap
 
 measurement:
-  vrc_threshold: 0.3
-  infected_fraction: 0.05
+  icp8_min_mean: 0.12     # a nucleus is ICP8+ when its mean normalised ICP8 (0 to 1) is at or above this
+  vrc_threshold: 0.3      # normalised ICP8 above which a pixel is ICP8-bright (icp8_area_fraction, puncta)
   vrc_sigma: 2.0          # px; ICP8 is smoothed before looking for a VRC: a compartment stays, puncta fade
   vrc_level: 0.6          # smoothed ICP8 (0 to 1) at or above which a pixel is compartment-bright
   vrc_min_area: 20        # px; bright pieces smaller than this are ignored
@@ -80,7 +80,7 @@ qc:                       # per-image warnings (qc_flags) and count ranges in th
   focus_delta: 0.10               # count range: each cutoff moved down and up by these amounts
   circularity_delta: 0.05
   border_missing_delta: 0.05
-  infected_fraction_factor: 2.0   # infected_fraction divided and multiplied by this
+  infected_fraction_factor: 2.0   # icp8_min_mean divided and multiplied by this
 
 output:
   directory: results

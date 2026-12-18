@@ -30,7 +30,7 @@ def test_contexts_group_images_by_stains(win):  # noqa: F811
     assert len({c["key"]: c for c in ws.contexts()}["dapi, icp8, map2"]["images"]) == 1  # (ignored: not listed)
 
 
-def test_methods_and_analyses_open_in_their_own_windows(win):  # noqa: F811
+def test_methods_and_analyses_open_in_their_own_windows(win, monkeypatch):  # noqa: F811
     from recap.gui import common
 
     w, ws = win, common.STATE.workspace
@@ -62,28 +62,27 @@ def test_methods_and_analyses_open_in_their_own_windows(win):  # noqa: F811
     assert mw.training.method_id == "hsv1-nuclei" and not hasattr(mw, "tuning")
     mw.edit_settings()
     assert w.current_tab() == "masks" and w.masks_step.sub == "nuclei"  # (the settings of sub-step A)
-    # analyses: one each, in a window of its own, for the image in the active view
+    # analyses: one notebook each (marimo), opened from the menu; recap has no analysis window of its own
     w.fill_analyses_menu()
     acts = {a.text(): a for a in w.analyses_menu.actions() if a.text()}
     assert {"quantify", "icp8 signal", "vrc per nucleus", "npc neurons"} <= set(acts)
     assert not acts["icp8 signal"].font().italic() and acts["npc neurons"].font().italic()  # (no vimentin here)
-    assert "needs vimentin" in acts["npc neurons"].toolTip()
-    aw = w.show_analysis("quantify", "icp8_signal")
-    assert aw is w.show_analysis("quantify", "icp8_signal") and "icp8 signal" in aw.windowTitle()
-    assert aw.page.analysis.count() == 1 and not aw.page.chooser.isVisibleTo(aw) and "img1.tif" in aw.head.text()
-    aw.show()
-    aw.page.measure()
-    assert aw.page.result is not None and aw.page.numbers.rowCount() > 0
-    assert w.analysis_open()
-    spots = w.show_analysis("quantify", "spots")
-    spots.show()
-    spots.page.measure()
-    w.tabs.setCurrentIndex(0)
-    assert any(n.startswith("measure: ") for n in _visible(w))  # (its overlay shows in any tab while it is open)
-    _open(w, "img2.tif")
-    assert "img2.tif" in aw.head.text() and aw.page.result is None  # (it follows the active view)
+    assert "needs vimentin" in acts["npc neurons"].toolTip() and "notebook" in acts["icp8 signal"].toolTip()
+    from recap import notebook
+
+    served, shown = [], []
+    monkeypatch.setattr(notebook, "serve", lambda root, name=None, **k: served.append(name) or f"http://x/{name}")
+    monkeypatch.setattr(notebook, "show", lambda url: shown.append(url) or True)
+    acts["icp8 signal"].trigger()
+    assert served == ["quantify-icp8_signal"] and shown == ["http://x/quantify-icp8_signal"]
+    made = ws.root / "notebooks" / "quantify-icp8_signal.py"
+    text = made.read_text(encoding="utf-8")
+    assert "MODULE, ANALYSIS = 'quantify', 'icp8_signal'" in text and text.startswith("# recap notebook: the analysis")
+    assert notebook.available(ws.root)["quantify-icp8_signal"] == "the analysis quantify / icp8_signal"
+    assert w.show_analysis("quantify", "spots") is None and served[-1] == "quantify-spots"
+    assert not hasattr(w, "analysis_windows") and not any(n.startswith("measure: ") for n in _visible(w))
     w.close()
-    assert not mw.isVisible() and not aw.isVisible()
+    assert not mw.isVisible()
 
 
 def test_metadata_table_paste_save_and_yaml(win, tmp_path, monkeypatch):  # noqa: F811

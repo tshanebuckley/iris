@@ -67,7 +67,7 @@ errors: used everywhere
 | `secrets` | Keys and tokens in the system's password store (keyring), or a private file where there is none. | Via `ai`, `modules`. |
 | `cli` | Typer commands (`cli_modules`: `recap modules`; `cli_ai`: `recap ai`): argument parsing, messages, exit codes. Nothing else. | No. |
 | `usersettings` | This person's settings on this computer (their name, recent workspaces, the assistant's choices): one YAML file in the user settings folder. | Yes. |
-| `workflow` | The five steps of one image (image, channels, settings, masks, results): which are done, which is next, which are locked. | Yes. |
+| `workflow` | The four steps of one image (image, channels, masks, results) and the sub-steps of Masks (A nuclei, B ICP8+, C VRC, D marker): which are done, which is next, which are locked. | Yes. |
 | `errors` | `RecapError`, `ConfigError`, `Cancelled`. | Catch these. |
 
 ## Public interface

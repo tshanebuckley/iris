@@ -185,8 +185,18 @@ class SegmentationConfig(StrictModel):
 
 
 class MeasurementConfig(StrictModel):
-    vrc_threshold: float = Field(0.3, ge=0, le=1, description="ICP8+ pixel cut-off on normalised ICP8.")
-    infected_fraction: float = Field(0.05, ge=0, le=1, description="Min ICP8+ area fraction to call infected.")
+    # ICP8+ / ICP8- (5.18): one threshold on the nucleus's mean ICP8 (normalised, 0 to 1: the scale of
+    # normalization.vrc_range). A nucleus at or above it is ICP8+; a person can flip single nuclei
+    # (Masks, sub-step B). It acts on nuclei that exist: not part of a result's fingerprint.
+    icp8_min_mean: float = Field(
+        0.12, ge=0, le=1, description="A nucleus is ICP8+ when its mean normalised ICP8 is at or above this."
+    )
+    vrc_threshold: float = Field(
+        0.3, ge=0, le=1, description="Normalised ICP8 above which a pixel is ICP8-bright (icp8_area_fraction, puncta)."
+    )
+    infected_fraction: float = Field(
+        0.05, ge=0, le=1, description="Unused since 5.18 (ICP8+ is icp8_min_mean); kept so old files load."
+    )
     # A VRC (replication compartment): a solid bright ICP8 domain in a nucleus; a nucleus has one to a
     # few (mid stage) or one that fills it (late). ICP8 is smoothed (vrc_sigma) and cut at vrc_level, so
     # a compartment stays and scattered puncta do not. The mask is a starting point: a person redraws
@@ -215,7 +225,7 @@ class MeasurementConfig(StrictModel):
         0.06, ge=0, le=1, description="A punctum stands at least this much (normalised ICP8) above its surroundings."
     )
     early_min_puncta: int = Field(
-        5, ge=1, description="A nucleus with at least this many ICP8 puncta is ICP8+ (early), whatever its ICP8+ area."
+        5, ge=1, description="Unused since 5.18 (ICP8+ is icp8_min_mean); kept so old files load."
     )
     neuron_ring_px: int = Field(6, ge=1)
     # The marker mask (input.neuron_channel, e.g. Vimentin): where the marker is positive; a nucleus
@@ -336,7 +346,7 @@ class QCConfig(StrictModel):
     focus_delta: float = Field(0.10, ge=0, description="Count range: min_focus +/- this.")
     circularity_delta: float = Field(0.05, ge=0, description="Count range: min_circularity +/- this.")
     border_missing_delta: float = Field(0.05, ge=0, description="Count range: border_max_missing +/- this.")
-    infected_fraction_factor: float = Field(2.0, ge=1, description="Count range: infected_fraction x / this.")
+    infected_fraction_factor: float = Field(2.0, ge=1, description="Count range: icp8_min_mean x / this.")
 
 
 class PipelineConfig(StrictModel):
@@ -433,8 +443,8 @@ segmentation:
   allow_overlap: false    # StarDist: keep each nucleus's whole shape where nuclei overlap
 
 measurement:
-  vrc_threshold: 0.3
-  infected_fraction: 0.05
+  icp8_min_mean: 0.12     # a nucleus is ICP8+ when its mean normalised ICP8 (0 to 1) is at or above this
+  vrc_threshold: 0.3      # normalised ICP8 above which a pixel is ICP8-bright (icp8_area_fraction, puncta)
   vrc_sigma: 2.0          # px; ICP8 is smoothed before looking for a VRC: a compartment stays, puncta fade
   vrc_level: 0.6          # smoothed ICP8 (0 to 1) at or above which a pixel is compartment-bright
   vrc_min_area: 20        # px; bright pieces smaller than this are ignored
@@ -484,7 +494,7 @@ qc:                       # per-image warnings (qc_flags) and count ranges in th
   focus_delta: 0.10               # count range: each cutoff moved down and up by these amounts
   circularity_delta: 0.05
   border_missing_delta: 0.05
-  infected_fraction_factor: 2.0   # infected_fraction divided and multiplied by this
+  infected_fraction_factor: 2.0   # icp8_min_mean divided and multiplied by this
 
 output:
   directory: results
