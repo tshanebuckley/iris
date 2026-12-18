@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.15.1 — 2026-12-18
+- **Claude Desktop and OpenCode reach marimo.** An AI app connected to recap can now see what a
+  notebook that is open for editing shows: the open notebooks, their cells, outputs, errors and
+  tables (marimo's own MCP tools, passed on by recap as `notebook_live_tools` and
+  `notebook_live_call`). Nothing is added in the AI app. recap starts marimo's MCP server with the
+  notebook's edit server; it listens on this computer only, behind the token recap already used.
+  The tools only look, so they are there in read-only mode too.
+
 ## 5.15.0 — 2026-12-17
 - **Phone link (lablink) is per image.** It opens from step 1 of the open image (or the Menu) and
   applies to that image only. The Home button and the right-click entry for a selection are gone.

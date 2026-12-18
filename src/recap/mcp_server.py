@@ -45,6 +45,11 @@ The workspace: the one recap was started on; if none was named, the folder it wa
 workspace the person has open in recap's app (it follows them when they open another). workspace_overview
 says which. open_workspace changes to another folder.
 
+Notebooks: the workspace's results are marimo notebooks. list_notebooks / read_notebook /
+write_notebook work on their files; data_dictionary says what every column means;
+notebook_live_tools and notebook_live_call reach marimo itself, to see what a notebook the person
+has open shows now (cells, outputs, errors, variables).
+
 Typical work:
 1. workspace_overview, then list_images (state: 'not run', 'out of date', 'up to date').
 2. run_images counts images (asks the person first; can take minutes).
@@ -256,6 +261,51 @@ def build_server(root: Path | None = None, read_only: bool = False):
         one open in recap's app.)"""
         session.follow = False  # (the person asked for this one: stay on it)
         return session.open(Path(folder))
+
+    async def _marimo(root: Path, call):
+        """Run call(client) on the workspace's notebook server (marimo's MCP server; notebook.live_server)."""
+        from fastmcp import Client
+        from fastmcp.client.transports import StreamableHttpTransport
+
+        from recap import notebook
+
+        with contextlib.redirect_stdout(sys.stderr):  # (stdout carries the protocol)
+            live = notebook.live_server(root)
+        transport = StreamableHttpTransport(live["mcp"], headers={"Authorization": f"Bearer {live['token']}"})
+        async with Client(transport) as client:
+            return live, await call(client)
+
+    @server.tool(annotations=ToolAnnotations(**READ))
+    async def notebook_live_tools() -> dict:
+        """marimo's own tools for the notebooks that are open right now (marimo is the notebook app
+        recap's results open in): which notebooks are open, their cells with code, outputs, errors
+        and variables, the tables in memory, a lint. Returns {"tools": [{name, description,
+        input_schema}], "open": the address where the person opens the notebooks}. Call a tool with
+        notebook_live_call. They look at live sessions: if no notebook is open, ask the person to open
+        one for editing (recap: Home > Results, then Edit; or the "open" address in a browser).
+        To change a notebook use write_notebook; an open notebook shows the new version at once."""
+        try:
+            live, tools = await _marimo(session.deps.ws.root, lambda c: c.list_tools())
+        except RecapError as e:
+            raise ValueError(str(e)) from None
+        return {
+            "tools": [{"name": t.name, "description": t.description, "input_schema": t.inputSchema} for t in tools],
+            "open": live["open"],
+            "note": "Nobody has a notebook open in this server yet." if live["started_now"] else "",
+        }
+
+    @server.tool(annotations=ToolAnnotations(**READ))
+    async def notebook_live_call(tool: str, arguments: dict | None = None) -> str:
+        """Call one of marimo's tools (notebook_live_tools lists them with their arguments; most take
+        {"args": {...}}, e.g. get_active_notebooks with {"args": {}}). Returns the tool's answer as text."""
+        try:
+            _, result = await _marimo(
+                session.deps.ws.root, lambda c: c.call_tool(tool, arguments or {}, raise_on_error=False)
+            )
+        except RecapError as e:
+            raise ValueError(str(e)) from None
+        parts = [getattr(c, "text", None) or str(c) for c in (getattr(result, "content", None) or [])]
+        return "\n".join(parts) or str(getattr(result, "data", result))
 
     _skill_resources(server, session)
     return server

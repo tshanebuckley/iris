@@ -14,6 +14,7 @@ recap.notebook_data.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import datetime as dt
 import re
 import shutil
@@ -158,7 +159,7 @@ def _wait_until_up(port: int, proc: subprocess.Popen, timeout: float = 60) -> No
     raise RecapError(f"marimo did not start within {timeout:.0f} s")
 
 
-def serve(root: Path, name: str | None = None, edit: bool = False) -> str:
+def serve(root: Path, name: str | None = None, edit: bool = False, quiet: bool = False) -> str:
     """The address of notebook `name` of the workspace (None: the list of its notebooks), from the
     workspace's notebook server: one per workspace (marimo run on its notebooks/ folder; with edit,
     marimo edit), started on first use and reused, local to this computer, with a token only this
@@ -175,16 +176,79 @@ def serve(root: Path, name: str | None = None, edit: bool = False) -> str:
     proc, url = _OPEN.get(key, (None, ""))
     if proc is None or proc.poll() is not None:
         port, token = _free_port(), secrets.token_urlsafe(24)
-        argv = command(folder, root, edit=edit, port=port, browser=False)
+        live = edit and has_mcp()  # marimo's own MCP server, for AI apps (live_server; reached through recap mcp)
+        argv = command(folder, root, edit=edit, mcp=live, port=port, browser=False)
+        if "--no-token" in argv:
+            argv.remove("--no-token")  # (the app's server always has a token)
         cut = argv.index("--")
         argv[cut:cut] = ["--token-password-file", "-"]
-        proc = _popen(argv, cwd=str(root), stdin=subprocess.PIPE)
+        out = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL} if quiet else {}
+        proc = _popen(argv, cwd=str(root), stdin=subprocess.PIPE, **out)  # (quiet: nothing on this process's stdout)
         proc.stdin.write(token.encode())
         proc.stdin.close()
         _wait_until_up(port, proc)
         url = f"http://127.0.0.1:{port}/?access_token={token}"
         _OPEN[key] = (proc, url)
+        if live:
+            _record_live(root, port, token, proc.pid)
     return url + (f"&file={name}.py" if name else "")
+
+
+# ---- marimo's MCP server: what AI apps (Claude Desktop, OpenCode, ...) see of the open notebooks -------
+# `marimo edit --mcp` serves marimo's own tools (the notebooks open now, their cells, outputs, errors,
+# variables) at http://127.0.0.1:<port>/mcp/server. AI apps do not connect there themselves: they are
+# connected to recap (recap mcp, a program they start), which passes those tools on (mcp_server:
+# notebook_live_tools, notebook_live_call). So there is nothing more to set up in the AI app, the
+# address and its token stay on this computer, and it works for apps that only start programs.
+LIVE_FILE = "notebook_server.json"  # in the workspace's recap-data/: the edit server running now
+_LIVE_FILES: list[Path] = []  # (those this process wrote: removed when it stops its servers)
+
+
+def has_mcp() -> bool:
+    """marimo's MCP server needs the `mcp` package (recap installs it for its own MCP server)."""
+    import importlib.util
+
+    return importlib.util.find_spec("mcp") is not None
+
+
+def _record_live(root: Path, port: int, token: str, pid: int) -> None:
+    import json
+
+    f = Path(root) / "recap-data" / LIVE_FILE
+    try:
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(json.dumps({"port": port, "token": token, "pid": pid}), encoding="utf-8")
+        _LIVE_FILES.append(f)
+    except OSError:
+        pass
+
+
+def live_server(root: Path, start: bool = True) -> dict:
+    """The workspace's notebook server that AI apps can look into: {"mcp": its MCP address, "token",
+    "open": the address a person opens the notebooks at, "started_now": bool}. The one recap's app
+    started for editing if it is running; else, with start, one is started here (nobody has a notebook
+    open in it yet: give the person the "open" address)."""
+    import json
+    import socket
+
+    root = Path(root).resolve()
+    f = root / "recap-data" / LIVE_FILE
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        with socket.create_connection(("127.0.0.1", int(d["port"])), timeout=1):
+            pass
+        started = False
+    except (OSError, ValueError, KeyError):
+        if not start:
+            raise RecapError("No notebook is open for editing in recap (Home > Results, then Edit).") from None
+        if not has_mcp():
+            raise RecapError("marimo's MCP server needs the `mcp` package, which this recap does not have.") from None
+        serve(root, edit=True, quiet=True)
+        d = json.loads(f.read_text(encoding="utf-8"))
+        started = True
+    base = f"http://127.0.0.1:{d['port']}"
+    return {"mcp": f"{base}/mcp/server", "token": d["token"], "open": f"{base}/?access_token={d['token']}",
+            "started_now": started}  # fmt: skip
 
 
 def app_window_command(url: str) -> list[str] | None:
@@ -278,6 +342,10 @@ def stop_all() -> None:
     for proc, _ in list(_OPEN.values()):
         kill_tree(proc)
     _OPEN.clear()
+    for f in _LIVE_FILES:
+        with contextlib.suppress(OSError):
+            f.unlink()
+    _LIVE_FILES.clear()
 
 
 atexit.register(stop_all)  # (also when recap ends without its window's close: a crash, the terminal)

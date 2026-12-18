@@ -136,6 +136,14 @@ recap checks and runs what it wrote before saving, keeps the version it replaces
 `notebooks/.kept/`, and an open notebook shows the new version at once. Ask, for example: *"add a
 plot of % active replication by batch to the analysis notebook"*. Each write asks you first.
 
+**Seeing what an open notebook shows.** Claude Desktop, OpenCode and the other apps connected to
+recap also reach marimo itself, through recap: which notebooks are open now, their cells, outputs,
+errors and the tables in memory. Open the notebook for editing first (Home > **Results**, then
+**Edit**), then ask, for example, *"why is the ICP8 plot in my notebook empty?"*. There is nothing
+to add in the AI app: recap starts marimo's own MCP server with the notebook and passes its tools
+on (`notebook_live_tools`, `notebook_live_call`). That server listens on this computer only and
+needs a token only recap knows. These tools look; changes go through `write_notebook`, which asks.
+
 marimo has an AI panel of its own (the sparkle button; choose its model in marimo's settings).
 recap writes a `.marimo.toml` into the workspace once, with rules that tell that panel how recap's
 data is loaded and where the dictionary is. If the workspace already has that file, it is yours and

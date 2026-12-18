@@ -162,7 +162,8 @@ Claude (Claude Desktop, Claude Code) and the other assistants that have recap ad
 **AI setup**) can read and write this workspace's notebooks: ask, for example, *"add a plot of
 % active replication by batch to the analysis notebook"*. The assistant reads the data dictionary
 first, recap checks and runs what it wrote before saving it, the version it replaces is kept in
-`notebooks/.kept/`, and this page shows the new one when it is saved.
+`notebooks/.kept/`, and this page shows the new one when it is saved. While this notebook is open for
+editing, the assistant can also see what it shows now (cells, outputs, errors, variables).
 marimo's own AI panel (the sparkle button; set its model in marimo's settings) is given the same
 dictionary through the workspace's `.marimo.toml`.
 """

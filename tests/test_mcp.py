@@ -329,3 +329,37 @@ def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_ope
     out = run_cli("ai", "assistant", "opencode").output
     assert " * opencode" in out and "(recap not added yet)" in out
     assert run_cli("ai", "assistant", "nope").exit_code == 1
+
+
+def test_ai_apps_reach_marimo_through_recap(synth_dir):
+    """Claude Desktop and OpenCode are connected to recap; recap passes marimo's own tools on (the
+    notebooks open now: cells, outputs, errors), so nothing more is set up in the AI app."""
+    pytest.importorskip("marimo")
+    from recap import notebook
+    from recap.mcp_server import CHANGING, build_server
+
+    _workspace(synth_dir)
+    server = build_server(synth_dir)
+
+    async def go():
+        tools = {t.name for t in await server.list_tools()}
+        assert {"notebook_live_tools", "notebook_live_call", "data_dictionary", "write_notebook"} <= tools
+        listed = _json(await server.call_tool("notebook_live_tools", {}))
+        names = {t["name"] for t in listed["tools"]}
+        assert "get_active_notebooks" in names and listed["open"].startswith("http://127.0.0.1:")
+        assert "access_token=" in listed["open"] and "Nobody has a notebook open" in listed["note"]
+        active = _text(await server.call_tool("notebook_live_call", {"tool": "get_active_notebooks",
+                                                                  "arguments": {"args": {}}}))  # fmt: skip
+        again = _json(await server.call_tool("notebook_live_tools", {}))
+        return active, again
+
+    try:
+        active, again = anyio.run(go)
+        assert "notebook" in active.lower() and again["note"] == ""  # (the same server, found again)
+        live = notebook.live_server(synth_dir, start=False)
+        assert live["mcp"].endswith("/mcp/server") and (synth_dir / "recap-data" / notebook.LIVE_FILE).is_file()
+        assert not {"notebook_live_tools", "notebook_live_call"} & CHANGING  # (they only look: also when read-only)
+    finally:
+        notebook.stop_all()
+    with pytest.raises(Exception, match="No notebook is open for editing"):
+        notebook.live_server(synth_dir, start=False)

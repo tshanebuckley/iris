@@ -1,4 +1,4 @@
-# recap notebook 5.15.0 (recap replaces its own notebooks when this line changes; the old one is kept)
+# recap notebook 5.15.1 (recap replaces its own notebooks when this line changes; the old one is kept)
 import marimo
 
 __generated_with = "0.26.1"
