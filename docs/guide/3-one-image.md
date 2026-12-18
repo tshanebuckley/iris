@@ -96,6 +96,14 @@ method remain; settings that named Cellpose load with StarDist.
 for the image that is open: step 1 > **Phone link (lablink)...** (or Menu > **Phone link
 (lablink)...**). Scan the QR code, check what arrived, accept.
 
+## Counts while you work
+
+Step 3 shows the counts the settings give: as run, and, once you change a setting, with the new
+settings beside the last run. Step 4 shows two lines: **Now**, the masks as they are, counted
+again after every change, and **From the settings (as run)**, what the automatic masks gave.
+When you save or approve, the numbers of those masks are written beside them and kept: nothing
+you or a newer recap do later changes them, until you save the masks again.
+
 ## Overlapping nuclei and the marker mask
 
 Since 5.13, Draw in step 4 keeps what lies over or inside another nucleus: both nuclei stay whole

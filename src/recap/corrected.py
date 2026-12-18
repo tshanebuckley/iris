@@ -102,15 +102,7 @@ def mask_and_table(
     corrected = ws.corrected_mask(sha) if source in ("auto", "corrected") else None
     if corrected is not None and Path(corrected["path"]).is_file():
         labels = tifffile.imread(corrected["path"])
-        from recap import overlap
-
-        under, marker = overlap.load(corrected["path"], labels.shape), saved_marker(corrected["path"], labels.shape)
-        table = measure_mask(labels, channels, cfg, corrected["vrc"], under, marker) if cfg is not None else None
-        drawn = ws.abs(corrected.get("vrc_path"))
-        if table is not None and drawn is not None and Path(drawn).is_file():
-            from recap.measure import vrc_columns
-
-            table = vrc_columns(table, tifffile.imread(drawn), cfg.measurement)  # (the VRCs a person approved decide)
+        table = corrected_table(ws, corrected, channels, cfg)
         return (
             labels,
             table,
@@ -149,6 +141,98 @@ def find_vrc_mask(labels: np.ndarray, img: np.ndarray, cfg: PipelineConfig) -> n
     check_channels(cfg, len(img))
     _, vrc_n, _ = combine(img[cfg.input.dapi_channel], img[cfg.input.vrc_channel], cfg.normalization)
     return find_vrcs(np.asarray(labels).astype(np.int32), vrc_n, cfg.measurement)
+
+
+# ---- a corrected mask's numbers are made once (5.15.2) ----------------------------------------------
+# The table of a corrected mask is measured when the mask is saved and kept beside it
+# (<mask>_nuclei.csv). From then on that file is the mask's results: a newer recap, or settings
+# changed since, do not alter the numbers of masks a person already saved or approved. Only saving
+# the masks again (or running the image again and approving that) makes new numbers.
+def frozen_file(mask_path) -> Path:
+    p = Path(mask_path)
+    return p.with_name(p.stem + "_nuclei.csv")
+
+
+def measure_corrected(mask: dict, channels: np.ndarray, cfg: PipelineConfig, vrc_file=None) -> pd.DataFrame:
+    """Measure a saved corrected mask now: mask["path"] with its marks (mask["vrc"]), the hidden
+    parts of overlapping nuclei and the marker mask saved beside it, and its VRC mask (vrc_file)."""
+    import tifffile
+
+    from recap import overlap
+
+    path = Path(mask["path"])
+    labels = tifffile.imread(path)
+    under, marker = overlap.load(path, labels.shape), saved_marker(path, labels.shape)
+    table = measure_mask(labels, channels, cfg, clean_marks(mask.get("vrc")), under, marker)
+    if vrc_file is not None and Path(vrc_file).is_file():
+        from recap.measure import vrc_columns
+
+        table = vrc_columns(table, tifffile.imread(vrc_file), cfg.measurement)  # (a person's VRCs decide)
+    return table
+
+
+def freeze(mask: dict, channels: np.ndarray, cfg: PipelineConfig, vrc_file=None) -> pd.DataFrame:
+    """Measure a corrected mask and keep the table beside it as its results (frozen_file)."""
+    table = measure_corrected(mask, channels, cfg, vrc_file)
+    f = frozen_file(mask["path"])
+    try:
+        table.to_csv(f, index=False)
+    except OSError:
+        pass
+    return table
+
+
+def corrected_table(ws, mask: dict, channels: np.ndarray, cfg: PipelineConfig | None) -> pd.DataFrame | None:
+    """The table of a saved corrected mask (a row of Workspace.image()["masks"], its path absolute):
+    the one kept beside it. A mask saved before 5.15.2 has none: it is measured once, now, and kept;
+    if that differs from the counts recorded when it was approved, a note beside it says so
+    (<mask>_nuclei.note.txt, shown with the image's results)."""
+    path = Path(ws.abs(mask["path"]) or mask["path"])
+    f = frozen_file(path)
+    if f.is_file():
+        try:
+            return _as_measured(read_table(f))
+        except (OSError, ValueError):
+            pass
+    if cfg is None:
+        return None
+    table = freeze({**mask, "path": path}, channels, cfg, ws.abs(mask.get("vrc_path")))
+    was = {k: v for k, v in (mask.get("counts") or {}).items() if v is not None}
+    now = {"nuclei": len(table), "icp8_pos": int(table["icp8_pos"].astype(bool).sum()) if len(table) else 0}
+    if "has_vrc" in table.columns:
+        now["vrc"] = int(table["has_vrc"].astype(bool).sum())
+    changed = {k: (was[k], now[k]) for k in was if k in now and was[k] != now[k]}
+    if changed:
+        from recap import __version__
+
+        text = (
+            f"These masks were saved by an earlier recap. Measured again by recap {__version__}, once: "
+            + ", ".join(f"{k} {a} -> {b}" for k, (a, b) in changed.items())
+            + ". The numbers are kept from now on."
+        )
+        try:
+            f.with_suffix(".note.txt").write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+    return table
+
+
+def _as_measured(table: pd.DataFrame) -> pd.DataFrame:
+    """A table read back from its file with the types it was measured with: a person's mark is
+    True, False or None (a file gives text or an empty cell)."""
+    if "icp8_marked" in table.columns:
+        said = {"true": True, "false": False, True: True, False: False}
+        marks = [None if v is None or v != v else said.get(str(v).strip().lower()) for v in table["icp8_marked"]]
+        table = table.assign(icp8_marked=pd.Series(marks, index=table.index, dtype=object))
+    return table
+
+
+def frozen_note(mask_path) -> str | None:
+    f = frozen_file(mask_path).with_suffix(".note.txt")
+    try:
+        return f.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
 
 
 def marker_file(mask_path) -> Path:

@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.15.2 — 2026-12-18
+- **Saved masks keep their numbers.** The table of a corrected mask is measured when the mask is
+  saved and kept beside it (`<mask>_nuclei.csv`). Results, Home and analyses read that file, so a
+  newer recap or settings changed afterwards no longer alter the numbers of masks already saved or
+  approved; only saving the masks again does. Masks saved by an earlier recap have no such file:
+  they are measured once on first use and kept from then on, and if that differs from the counts
+  recorded at their approval, step 5 says so (before and after).
+- **Step 3 shows the counts.** Unchanged settings: the counts as run. After a change: the counts
+  with these settings, beside the counts as last run (nuclei, ICP8+, early / mid / late, VRCs).
+- **Step 4 shows the counts.** "Now": the masks as they are, measured again after every change;
+  "From the settings (as run)": what the automatic masks gave, to compare.
+
 ## 5.15.1 — 2026-12-18
 - **Claude Desktop and OpenCode reach marimo.** An AI app connected to recap can now see what a
   notebook that is open for editing shows: the open notebooks, their cells, outputs, errors and

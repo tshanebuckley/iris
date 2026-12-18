@@ -66,6 +66,48 @@ def named(label: str, sources: list[dict]) -> str:
     return label
 
 
+def count_line(v: dict[str, Any] | None) -> str:
+    """An image's counts in one line: nuclei, ICP8+, the stages, VRCs, cell types, overlaps."""
+    if not v or v.get("nuclei") is None:
+        return ""
+    parts = [f"{v['nuclei']} nuclei"]
+    if v.get("icp8_pos") is not None:
+        pct = f" ({v['pct_icp8_pos']:.1f}%)" if v.get("pct_icp8_pos") is not None else ""
+        parts.append(f"{v['icp8_pos']} ICP8+{pct}")
+    if v.get("stage_early") is not None:
+        parts.append(f"early {v['stage_early']}, mid {v['stage_mid']}, late {v['stage_late']}")
+    if v.get("vrc") is not None:
+        parts.append(f"{v['vrc']} with VRCs")
+    if v.get("marker_pos") is not None:
+        pos, neg = v.get("marker_names") or ("marker+", "marker-")
+        parts.append(f"{pos or 'marker+'} {v['marker_pos']}, {neg or 'marker-'} {v['marker_neg']}")
+    if v.get("overlapping"):
+        parts.append(f"{v['overlapping']} overlapping")
+    return " · ".join(parts)
+
+
+def run_values(ws, sha: str, method: str | None = None) -> dict[str, Any]:
+    """The measures of the image's latest run with a method (what its settings gave); {} if not run."""
+    method = method or ws.active_method()
+    try:
+        runs = [r for r in ws.image(sha)["results"] if r.get("counting_method") == method]
+        tp = ws.abs(runs[-1].get("table_path")) if runs else None
+        return of_table(read_table(tp)) if tp is not None and tp.is_file() else {}
+    except (RecapError, ValueError, OSError, KeyError):
+        return {}
+
+
+def mask_values(labels, channels, cfg, marks=None, vrc=None, under=None, marker=None) -> dict[str, Any]:
+    """The measures of a mask as it is being edited (not saved): measured now, with the image's settings."""
+    from recap.corrected import measure_mask
+    from recap.measure import vrc_columns
+
+    table = measure_mask(labels, channels, cfg, marks, under, marker)
+    if vrc is not None:
+        table = vrc_columns(table, vrc, cfg.measurement)
+    return of_table(table)
+
+
 def of_table(table: pd.DataFrame | None) -> dict[str, Any]:
     """The measures of one per-nucleus table."""
     if table is None:
@@ -138,31 +180,23 @@ def of_stages(table: pd.DataFrame) -> dict[str, Any]:
 
 
 def _corrected(ws, sha: str, m: dict, channels, cfg) -> dict[str, Any]:
-    import tifffile
+    """The measures of a saved corrected mask: from the table kept beside it since it was saved
+    (corrected.corrected_table), so they do not change until the masks are saved again."""
+    from recap.corrected import corrected_table
 
-    from recap.corrected import clean_marks, measure_mask
+    table = corrected_table(ws, m, channels, cfg)
+    if table is None:
+        import tifffile
 
-    labels = tifffile.imread(ws.abs(m["path"]))
-    if cfg is None:
+        labels = tifffile.imread(ws.abs(m["path"]))
         return {"nuclei": int(len(np.unique(labels)) - (1 if (labels == 0).any() else 0))}
-    from recap import overlap
-    from recap.corrected import saved_marker
+    values = of_table(table)
+    from recap.corrected import frozen_note
 
-    path = ws.abs(m["path"])
-    table = measure_mask(
-        labels,
-        channels,
-        cfg,
-        clean_marks(m.get("vrc")),
-        overlap.load(path, labels.shape),
-        saved_marker(path, labels.shape),
-    )
-    drawn = ws.abs(m.get("vrc_path"))
-    if drawn is not None and drawn.is_file():
-        from recap.measure import vrc_columns
-
-        table = vrc_columns(table, tifffile.imread(drawn), cfg.measurement)
-    return of_table(table)
+    note = frozen_note(ws.abs(m["path"]))
+    if note:
+        values["note"] = note
+    return values
 
 
 def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
@@ -212,7 +246,8 @@ def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
         s["used"] = s["key"] == review["basis"]
         s["short"] = s["key"]  # (a column heading: automatic, corrected, draft)
     return {"image": info["image"]["name"], "method": method, "review": review, "in_use": review["basis"],
-            "sources": sources, "notes": _notes(sources)}  # fmt: skip
+            "sources": sources,
+            "notes": _notes(sources) + [s["values"]["note"] for s in sources if s["values"].get("note")]}  # fmt: skip
 
 
 def _notes(sources: list[dict]) -> list[str]:

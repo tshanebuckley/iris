@@ -884,6 +884,13 @@ class Workspace:
                           vrc_path=self.rel(vrc_file) if vrc_file is not None else None,
                           approved_at=when if approve else None))  # fmt: skip
             s.commit()
+        try:  # its numbers are made now, once, and kept beside it (corrected.frozen_file)
+            from recap.corrected import freeze
+            from recap.io import load_channels
+
+            freeze({"path": path, "vrc": vrc}, load_channels(self.image_path(sha)), self.resolve(sha).cfg, vrc_file)
+        except (RecapError, ValueError, OSError, IndexError) as e:
+            log.warning("The corrected mask's table could not be made now (made when first shown): %s", e)
         return path
 
     def corrected_mask(self, sha: str, drafts: bool = False) -> dict[str, Any] | None:

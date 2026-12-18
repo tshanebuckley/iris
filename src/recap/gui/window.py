@@ -238,6 +238,23 @@ class OutlinesTab(QWidget):
         lay.addWidget(self.how)
         self.state = QLabel()
         lay.addWidget(self.state)
+        # the counts of the masks as they are now (measured again after each change), and what the
+        # settings gave (the run), to compare
+        self.counts_now = QLabel()
+        self.counts_now.setWordWrap(True)
+        self.counts_now.setToolTip("The masks as they are now, measured again after each change")
+        lay.addWidget(self.counts_now)
+        self.counts_run = QLabel()
+        self.counts_run.setWordWrap(True)
+        self.counts_run.setStyleSheet("color: gray")
+        self.counts_run.setToolTip("What this image's settings gave: the automatic masks of its latest run")
+        lay.addWidget(self.counts_run)
+        self._count_timer = QTimer(self)
+        self._count_timer.setSingleShot(True)
+        self._count_timer.setInterval(500)  # (after the last change of a series)
+        self._count_timer.timeout.connect(self.recount)
+        self._count_gen = 0
+        self._channels: tuple[str, np.ndarray] | None = None  # (the open image's channels, loaded once)
         row = QHBoxLayout()
         self.review = QLabel()
         self.review.setWordWrap(True)
@@ -329,9 +346,51 @@ class OutlinesTab(QWidget):
         if self.tool.endswith("_marker") and marker is None:
             self.set_tool("draw")
         self._first = None
+        self._channels = None
+        ws = C.STATE.workspace
+        from recap import stats
+
+        line = stats.count_line(stats.run_values(ws, sha)) if ws is not None and sha else ""
+        self.counts_run.setText(f"From the settings (as run): {line}" if line else "")
+        self.counts_now.setText("")
         self.show_state()
         self.show_marks()
         self.show_review()
+        self.recount()
+
+    def recount(self) -> None:
+        """Measure the masks as they are now (ICP8+, stages, VRCs, cell types) and show the counts;
+        in the background, and only the latest of a series of changes is shown."""
+        ws, sha, e = C.STATE.workspace, C.STATE.sha, self.edit
+        if ws is None or sha is None or e is None:
+            return self.counts_now.setText("")
+        self._count_gen += 1
+        gen = self._count_gen
+        labels, vrc, under = e.labels.copy(), e.vrc.copy(), e.under.copy()
+        marker = None if e.marker is None else e.marker.copy()
+        marks = e.current_marks()
+        self.counts_now.setText("<b>Now:</b> counting...")
+
+        def work():
+            from recap import stats
+            from recap.io import load_channels
+
+            if self._channels is None or self._channels[0] != sha:
+                self._channels = (sha, load_channels(ws.image_path(sha)))
+            return stats.mask_values(labels, self._channels[1], ws.resolve(sha).cfg, marks, vrc, under, marker)
+
+        def done(values):
+            if gen != self._count_gen:
+                return  # (changed again since)
+            from recap import stats
+
+            self.counts_now.setText(f"<b>Now:</b> {stats.count_line(values)}")
+
+        def failed(err):
+            if gen == self._count_gen:
+                self.counts_now.setText(f"<b>Now:</b> not counted ({err})")
+
+        C.run_in_background(work, done, failed)
 
     def show_marks(self) -> None:
         """A dot on each nucleus the person marked: orange ICP8+, blue ICP8-."""
@@ -412,6 +471,7 @@ class OutlinesTab(QWidget):
             marker = self.marker_layer()
             if marker is not None and self.edit.marker is not None:
                 marker.data = self.edit.marker.astype(np.int32)
+            self._count_timer.start()  # the counts follow every change
         self.show_state()
         self.show_marks()
 

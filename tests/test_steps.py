@@ -248,3 +248,60 @@ def test_nothing_floats_and_the_image_keeps_its_place(win):  # noqa: F811
     )
     assert all(n.startswith("raw:") for n in shown["channels"])
     assert w.legend_for("image") == "" and "ICP8+" in w.legend_for("masks") and "VRC" in w.legend_for("masks")
+
+
+def test_saved_masks_keep_their_numbers_and_each_step_shows_the_counts(win):  # noqa: F811
+    """A corrected mask's numbers are made when it is saved and do not change until it is saved
+    again. Step 3 shows what the settings give; step 4 shows the masks as they are now beside that."""
+    from recap import stats
+    from recap.corrected import frozen_file, frozen_note
+    from recap.gui import common
+
+    w = win
+    ws = common.STATE.workspace
+    sha = _open(w, "img1.tif")
+    run_line = stats.count_line(stats.run_values(ws, sha))
+    assert "nuclei" in run_line and "ICP8+" in run_line and "early" in run_line and "with VRCs" in run_line
+    # step 3: unchanged settings show the run's counts; a change shows the preview's beside them
+    w.show_tab("settings")
+    w.guided.refresh()
+    assert w.guided.readout.text() == f"<b>As run:</b> {run_line}"
+    w.guided.rows["measurement.infected_fraction"].edit.setValue(0.99)
+    w.guided.refresh()
+    text = w.guided.readout.text()
+    assert text.startswith("<b>With these settings:</b>") and "nuclei" in text and f"As last run: {run_line}" in text
+    w.settings_step.undo_btn.click()
+    # step 4: the counts of the masks now (after every change), and what the settings gave
+    w.show_tab("masks")
+    o = w.outlines
+    assert o.counts_run.text() == f"From the settings (as run): {run_line}"
+    assert o.counts_now.text() == f"<b>Now:</b> {run_line}"  # (nothing changed yet: the same)
+    n = o.edit.n_nuclei
+    o.set_tool("delete")
+    o.finish((50, 50), [(50, 50)], False)
+    o.recount()  # (the app does this half a second after the last change)
+    assert f"<b>Now:</b> {n - 1} nuclei" in o.counts_now.text() and o.counts_run.text().endswith(run_line)
+    # saved: the numbers are kept beside the mask ...
+    assert o.save(approve=True)
+    mask = ws.corrected_mask(sha)
+    kept = frozen_file(mask["path"])
+    assert kept.is_file() and kept.name.endswith("_corrected_1_nuclei.csv")
+    before = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]
+    assert before["nuclei"] == n - 1
+    # ... and stay as they are when the image's settings change afterwards (no run, no new save)
+    changed = ws.resolve(sha).cfg.model_copy(deep=True)
+    changed.measurement.infected_fraction = 0.99
+    changed.measurement.vrc_threshold = 0.99
+    ws.save_image_settings(sha, changed)
+    after = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]
+    assert after == before and after["icp8_pos"] > 0
+    # masks saved by an earlier recap (no table beside them) are measured once, then kept; a note
+    # says so when that differs from the counts recorded at their approval
+    kept.unlink()
+    ws.remember_counts(sha, {"nuclei": n - 1, "icp8_pos": 99, "vrc": 0})
+    st = stats.image_statistics(ws, sha)
+    again = {s["key"]: s["values"] for s in st["sources"]}["corrected"]
+    assert kept.is_file() and f"icp8_pos 99 -> {again['icp8_pos']}" in frozen_note(mask["path"])
+    assert any("saved by an earlier recap" in note for note in st["notes"])
+    once_more = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]
+    assert once_more == again  # (measured once, and now kept)

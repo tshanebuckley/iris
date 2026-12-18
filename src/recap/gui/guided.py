@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
 from qtpy.QtCore import Qt, QTimer, Signal
 from qtpy.QtWidgets import (
     QCheckBox,
@@ -439,7 +438,7 @@ class GuidedPage(QWidget):
             if self.previewing:
                 self.previewing = False
                 self.preview_changed.emit()
-            self.readout.setText("")
+            self.readout.setText(self._as_run())
             return
         try:
             cfg = self.current()
@@ -506,12 +505,27 @@ class GuidedPage(QWidget):
             self.preview_changed.emit()
         c = pv.counts
         excl = ", ".join(f"{k} {v}" for k, v in c["excluded"].items()) or "none"
-        n_vrc = len(set(np.unique(vrc)) - {0}) if vrc is not None else 0
-        self.readout.setText(f"Preview: <b>{c['nuclei']} nuclei</b>, {c['icp8_pos']} ICP8+ ({c['pct_icp8_pos']}%), "
-                             f"{n_vrc} VRC+ · excluded: {excl}")  # fmt: skip
+        from recap import stats
+
+        line = stats.count_line(stats.of_table(pv.result.table)) or f"{c['nuclei']} nuclei"
+        was = self._as_run(prefix="")
+        self.readout.setText(
+            f"<b>With these settings:</b> {line} · excluded: {excl}"
+            + (f"<br><span style='color:gray'>As last run: {was}</span>" if was else "")
+        )
         if self.dirty:
             self.dirty = False
             self.refresh()
+
+    def _as_run(self, prefix: str = "<b>As run:</b> ") -> str:
+        """The counts of the image's latest run with this method (what its settings gave), in one line."""
+        from recap import stats
+
+        ws = C.STATE.workspace
+        if ws is None or self.sha is None:
+            return ""
+        line = stats.count_line(stats.run_values(ws, self.sha))
+        return prefix + line if line else ""
 
     def failed(self, e) -> None:
         self.busy = False
