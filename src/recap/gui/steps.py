@@ -187,6 +187,13 @@ class MasksStep(QWidget):
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color: gray")
         lay.addWidget(self.hint)
+        from qtpy.QtWidgets import QFormLayout, QGroupBox
+
+        self.step_form = QGroupBox("Settings of this step's module (this image's own)")
+        self.step_form_lay = QFormLayout(self.step_form)
+        self.step_fields: dict = {}
+        self.step_form.setVisible(False)
+        lay.addWidget(self.step_form)
         lay.addWidget(settings_step, 1)
         self.find_btn = QPushButton()
         self.find_btn.setToolTip("Make this mask again from the accepted nuclei with the settings above "
@@ -256,8 +263,19 @@ class MasksStep(QWidget):
             if self.bar.indexOf(self.buttons[name]) != k:
                 self.bar.insertWidget(k, self.buttons[name])
 
+    def _leave_module_step(self) -> None:
+        """Back to recap's own masks: the marker tools work on the marker mask again."""
+        o = self.outlines
+        if o.step_mask is not None or getattr(self, "_head_was", None) is not None:
+            o.edit_step(None)
+            if getattr(self, "_head_was", None) is not None:
+                o.heads["Marker"].setText(self._head_was)
+            self._head_was = None
+        self.step_form.setVisible(False)
+
     def refresh(self, row: dict | None = None) -> None:
         row = row if row is not None else self.win.open_row()
+        self._leave_module_step()
         self.state = self.states(row)
         self._step_buttons()
         stain = self.outlines.heads["Marker"].text() or "Marker"
@@ -293,6 +311,7 @@ class MasksStep(QWidget):
             name = "nuclei"
         self.sub = name
         self.buttons[name].setChecked(True)
+        self._leave_module_step()
         if name in self.extra:
             return self._show_module_step(name)
         own = self.win.settings.current is self.win.guided if hasattr(self.win, "settings") else True
@@ -363,8 +382,14 @@ class MasksStep(QWidget):
         self.settings_step.setVisible(False)
         self.find_btn.setVisible(True)
         self.find_btn.setText(f"Make {step.title} (module {step.module})")
-        for holder in o.rows.values():
-            holder.setVisible(False)
+        for title, holder in o.rows.items():
+            holder.setVisible(title == "Marker")  # (Add, Erase, Delete work on this step's mask)
+        self._head_was = o.heads["Marker"].text()
+        o.heads["Marker"].setText(step.title)
+        if o.tool not in ("draw_marker", "erase_marker", "delete_marker"):
+            o.set_tool("draw_marker")
+        self._edit_module_mask()
+        self._fill_step_form(step)
         o.approve_btn.setText(f"Accept {step.title}")
         o.approve_btn.setToolTip(
             f"The {step.title} mask is right: keep it; when every mask is accepted, the results open"
@@ -372,21 +397,80 @@ class MasksStep(QWidget):
         self.hint.setText(
             f"{self.labels.get(name, step.title)}. A step the module {step.module} adds: "
             f"{step.description or step.title}. "
-            "Make it, look at it (white outlines), then accept. An assistant can correct it (Ask the assistant)."
+            "Make it, look at it (white outlines), correct it with Add, Erase and Delete, then accept."
         )
         self._show_module_masks()
         if hasattr(self.win, "tabs"):
             self.win._apply_tab()
+
+    def _edit_module_mask(self) -> None:
+        """The drawing tools work on the shown module step's mask (once it is made)."""
+        from recap import steps
+
+        ws, sha, name = C.STATE.workspace, C.STATE.sha, self.sub
+        mask = steps.load_mask(ws, sha, name) if ws is not None and sha is not None else None
+
+        def changed(new) -> None:
+            steps.save_mask(ws, sha, name, new)
+            if name in ws.substeps(sha):  # (changed after it was accepted: to accept again)
+                ws.reopen_substeps(sha, (name,))
+                self.state = self.states(self.win.open_row())
+                self.buttons[name].setText(self.labels.get(name, name))
+            self._show_module_masks()
+
+        self.outlines.edit_step(mask, changed)
+
+    def _fill_step_form(self, step) -> None:
+        """The settings of the step's module, with this image's values (none: no form)."""
+        from qtpy.QtWidgets import QCheckBox, QDoubleSpinBox, QLineEdit, QSpinBox
+
+        from recap import steps
+
+        while self.step_form_lay.rowCount():
+            self.step_form_lay.removeRow(0)
+        self.step_fields = {}
+        opts = steps.options(step, C.STATE.workspace, C.STATE.sha)
+        for name, o in opts.items():
+            if o["type"] == "bool":
+                w = QCheckBox()
+                w.setChecked(bool(o["value"]))
+            elif o["type"] == "int":
+                w = QSpinBox()
+                w.setRange(-1_000_000, 1_000_000)
+                w.setValue(int(o["value"] or 0))
+            elif o["type"] == "float":
+                w = QDoubleSpinBox()
+                w.setDecimals(4)
+                w.setRange(-1e9, 1e9)
+                w.setValue(float(o["value"] or 0))
+            else:
+                w = QLineEdit("" if o["value"] is None else str(o["value"]))
+            w.setToolTip(o["description"] or f"{name} (default {o['default']})")
+            self.step_form_lay.addRow(name.replace("_", " "), w)
+            self.step_fields[name] = (w, o)
+        self.step_form.setVisible(bool(opts))
+
+    def _step_values(self) -> dict:
+        """What the form holds that differs from this image's values."""
+        out = {}
+        for name, (w, o) in self.step_fields.items():
+            v = w.isChecked() if o["type"] == "bool" else w.text() if o["type"] in ("str", "text") else w.value()
+            if v != o["value"] and not (o["type"] == "text" and v == "" and o["value"] is None):
+                out[name] = v
+        return out
 
     def _make_module_step(self) -> None:
         from recap import steps
 
         o, ws, sha = self.outlines, C.STATE.workspace, C.STATE.sha
         try:
+            steps.set_options(ws, sha, self.extra[self.sub], self._step_values())
             mask = steps.make(ws, sha, self.sub, o.edit.labels, {"vrc": o.edit.vrc, "marker": o.edit.marker})
         except (RecapError, ValueError, OSError) as e:
             return self.win.say(f"Not made: {e}")
         self._show_module_masks()
+        self._edit_module_mask()
+        self._fill_step_form(self.extra[self.sub])
         self.win.say(f"{self.extra[self.sub].title}: made ({int((mask > 0).sum())} pixels).")
 
     # ---- making a later mask again from the nuclei ---------------------------------------------------

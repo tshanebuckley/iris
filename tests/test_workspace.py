@@ -148,7 +148,7 @@ def test_44_workspace_settings_move_into_recap_yaml(synth_dir):
     assert (r.batch, r.reason, r.cfg.filters.min_area, r.cfg.normalization.vrc_weight) == (
         "stain A",
         "weak DAPI",
-        50,
+        None,  # (6.0: the batch's old values in recap.yaml are no longer read)
         1.4,
     )
     assert {b["name"]: b["note"] for b in ws.batches()} == {"stain A": "control slide 4",

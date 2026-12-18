@@ -726,7 +726,11 @@ def remove_older() -> None:
 
 # ---------------------------------------------------------------- batches and settings levels
 batch_app = typer.Typer(rich_markup_mode=None)
-app.add_typer(batch_app, name="batch", help="Staining batches: images stained together share settings.")
+app.add_typer(
+    batch_app,
+    name="batch",
+    help="Staining batches: a label for images stained together (it holds no settings since 6.0).",
+)
 settings_app = typer.Typer(rich_markup_mode=None)
 app.add_typer(
     settings_app,
@@ -938,9 +942,10 @@ def _level(ws, batch: str | None, image: Path | None) -> tuple[str, str, str]:
         ws.scan()
         return "image", _sha(ws, image), str(image)
     if batch:
-        if batch not in {b["name"] for b in ws.batches()}:
-            _fail(f"No batch {batch!r} (recap batch list).")
-        return "batch", batch, f"batch {batch!r}"
+        _fail(
+            "Since recap 6.0 settings belong to images: there is no batch level. Use --image IMAGE (once per "
+            "image), or no option for recap.yaml's starting values."
+        )
     return "workspace", "", f"the workspace ({ws.settings_path.name})"
 
 
@@ -962,12 +967,13 @@ def settings_set(
     \b
     Without --image the values go into recap.yaml: what an image starts from when nothing has been
     run yet in its staining batch or workspace. Images that were run keep their own settings.
-    Which channel holds which stain (input.*) may be set for the workspace, a batch or an image.
+    Which channel holds which stain (input.*) is set for an image, or in recap.yaml as the starting value.
+    (There is no batch level since recap 6.0.)
 
     \b
     Examples:
       recap settings set --image img07.tif measurement.vrc_threshold=0.25
-      recap settings set --batch "stain 2026-11-03" input.neuron_channel=0
+      recap settings set --image img07.tif input.neuron_channel=0
     """
     from recap.levels import MODULES, SECTIONS, set_path
 

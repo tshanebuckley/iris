@@ -425,6 +425,9 @@ def summary(ws, sha: str, edit=None, img=None, cfg=None, rows: bool = True) -> d
             m = _steps.load_mask(ws, sha, s.name)
             added[s.name] = {"title": s.title, "module": s.module, "made": m is not None,
                              "pixels": int((m > 0).sum()) if m is not None else 0}  # fmt: skip
+            opts = _steps.options(s, ws, sha)
+            if opts:  # (change them with change_settings: {"modules.<module>.<option>": value}, then make again)
+                added[s.name]["settings"] = {f"modules.{s.module}.{k}": v["value"] for k, v in opts.items()}
     if added:
         out["module_steps"] = added
     if rows:
@@ -721,7 +724,15 @@ def set_values(ws, sha: str, values: dict[str, Any], by: str):
     """Make some settings the image's own (as the app's settings page does); returns the settings."""
     from recap.config import PipelineConfig
 
+    values = dict(values or {})
+    method_module = ws.active_method().split(":", 1)[0]
+    other = {k: v for k, v in values.items() if k.startswith("modules.") and k.split(".")[1] != method_module}
+    if other:  # (settings of a module that adds a step: kept with the image in recap.yaml)
+        ws.update_level("image", sha, other, reason="set by the assistant", by=by)
+        values = {k: v for k, v in values.items() if k not in other}
     cfg = ws.resolve(sha).cfg
+    if not values:
+        return cfg
     d = cfg.model_dump(mode="json")
     for key, value in (values or {}).items():
         node = d

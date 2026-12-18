@@ -64,8 +64,8 @@ BUTTONS = {
     "Send back...": "Tell the AI agent what to fix in the step it submitted",
     "What it did": "Every step the AI agent took on this image",
     # channels dialog
-    "Every image": "Save these channels in recap.yaml, for every image of the workspace",
-    "These images only": "Save these channels for the selected images only (say why below)",
+    "The starting values of new images (recap.yaml)": "Save in recap.yaml: what an image without its own value uses",
+    "These images": "Save for the selected images, each its own (say why below)",
     "Their batch": "Save these channels for the staining batch(es) of the selected images",
     "The batch": "Save these channels for the staining batch(es) of the selected images",
 }

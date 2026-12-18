@@ -988,14 +988,52 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
     m.show_sub(name)
     assert m.sub == name and m.find_btn.text() == "Make Bright cores (module bright-cores)"
     assert w.outlines.approve_btn.text() == "Accept Bright cores" and "module bright-cores adds" in m.hint.text()
-    assert all(holder.isHidden() for holder in w.outlines.rows.values()) and m.settings_step.isHidden()
+    rows = w.outlines.rows
+    assert [k for k, holder in rows.items() if not holder.isHidden()] == ["Marker"] and m.settings_step.isHidden()
     m.accept()
     assert "Make the Bright cores mask first" in w.msg.text() and name not in ws.substeps(sha)
     m.find()
     layer = w.viewer.layers["step: Bright cores"]
     assert np.asarray(layer.data).any() and "made" in w.msg.text() and steps.load_mask(ws, sha, name) is not None
+    # its module's settings as a form, with this image's values; Make uses what the form says
+    (field,) = m.step_fields
+    box = m.step_fields["percentile"][0]
+    assert field == "percentile" and not m.step_form.isHidden() and box.value() == 60.0
+    n60 = int((steps.load_mask(ws, sha, name) > 0).sum())
+    box.setValue(95.0)
+    m.find()
+    n95 = int((steps.load_mask(ws, sha, name) > 0).sum())
+    assert 0 < n95 < n60 / 4 and m.step_fields["percentile"][0].value() == 95.0
+    assert ws.resolve(sha).cfg.modules["bright-cores"]["percentile"] == 95.0
+    # by hand, with Add, Erase and Delete (the marker row's tools work on this mask), and Undo
+    o = w.outlines
+    assert not o.rows["Marker"].isHidden() and o.heads["Marker"].text() == "Bright cores" and o.tool == "draw_marker"
+    box_path = np.array([(5, 5), (5, 15), (15, 15), (15, 5)], float)
+    o.finish((10, 10), box_path, True)
+    assert steps.load_mask(ws, sha, name)[10, 10] > 0 and np.asarray(layer.data)[10, 10] > 0
+    o.set_tool("erase_marker")
+    o.finish((10, 10), np.array([(5, 5), (5, 10), (15, 10), (15, 5)], float), True)
+    mask = steps.load_mask(ws, sha, name)
+    assert mask[10, 7] == 0 and mask[10, 13] > 0
+    o.set_tool("delete_marker")
+    o.finish((10, 13), [(10, 13)], False)
+    assert steps.load_mask(ws, sha, name)[10, 13] == 0
+    o.undo()
+    assert steps.load_mask(ws, sha, name)[10, 13] > 0
+    o.undo()
+    o.undo()
+    assert steps.load_mask(ws, sha, name)[10, 10] == 0 and int((steps.load_mask(ws, sha, name) > 0).sum()) == n95
     m.accept()
     assert name in ws.substeps(sha) and m.buttons[name].text() == "C Bright cores ✓"
+    # changed after it was accepted: to accept again
+    m.show_sub(name)
+    o.set_tool("draw_marker")
+    o.finish((10, 10), box_path, True)
+    assert name not in ws.substeps(sha) and m.state[name] == "todo"
+    m.accept()
+    assert name in ws.substeps(sha)
+    m.show_sub("vrc")  # (back on recap's own masks: the tools are theirs again)
+    assert o.step_mask is None and m.step_form.isHidden()
     # the others accepted: only then are the image's masks approved
     for sub in ("icp8", "vrc"):
         assert ws.review(sha)["state"] != "approved"

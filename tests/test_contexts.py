@@ -120,12 +120,12 @@ def test_metadata_table_paste_save_and_yaml(win, tmp_path, monkeypatch):  # noqa
     assert meta[shas["img4.tif"]]["treatment"] == "acyclovir 50 uM"
     g.set_cell("img1.tif", "moi", "1")  # back to the batch's value: the image gives up its own
     g.save()
-    assert ws.metadata_sources(shas["img1.tif"])["moi"] == "batch:stain A"
+    assert ws.metadata_sources(shas["img1.tif"])["moi"] == "image"
     # export: every image listed; import: by name or pattern, said first, unknown names reported
     out = tmp_path / "meta.yaml"
     g.export_file(out)
     doc = metadata_io.load(out.read_text(encoding="utf-8"))
-    assert doc["workspace"] == {"viral_strain": "KOS"} and doc["batches"] == {"stain A": {"moi": 1}}
+    assert doc["workspace"] == {"viral_strain": "KOS"} and "batches" not in doc  # (6.0: no batch level)
     assert len(doc["images"]) == 6 and doc["images"]["img3.tif"] == {"treatment": "mock"}
     out.write_text(
         "recap_metadata: 1\nworkspace: {passage: 4}\nbatches: {stain A: {moi: 5}, nope: {moi: 1}}\n"

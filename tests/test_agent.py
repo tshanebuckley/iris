@@ -181,10 +181,16 @@ def test_the_agent_loop_through_mcp_and_the_command_line(synth_dir):
 
 
 STEP_MODULE = """import numpy as np
+from pydantic import BaseModel, Field
 
 from recap.modules.api import Module
 
-MODULE = Module()
+
+class Options(BaseModel):
+    percentile: float = Field(60.0, description="DAPI above this percentile of the nuclei is a core")
+
+
+MODULE = Module(options=Options)
 
 
 @MODULE.step(title="Bright cores", after="icp8")
@@ -192,7 +198,8 @@ def cores(ctx):
     \"\"\"The brightest DAPI inside each nucleus.\"\"\"
     dapi = ctx.channel("dapi")
     inside = ctx.labels > 0
-    return inside & (dapi > np.percentile(dapi[inside], 60))
+    level = ctx.options.percentile if ctx.options is not None else 60.0
+    return inside & (dapi > np.percentile(dapi[inside], level))
 """
 STEP_TEST = """from recap.modules.testing import load_module_under_test, synthetic_context
 
@@ -258,6 +265,13 @@ def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
         and steps.load_mask(ws, sha, "bright-cores-cores")[20, 20] == 0
     )
     assert tools.show_image(c, "img1.tif").data.startswith(b"\x89PNG")
+    # the module's own settings are this image's: listed with the step, changed, and used by make
+    assert res["module_steps"]["bright-cores-cores"]["settings"] == {"modules.bright-cores.percentile": 60.0}
+    before = int((steps.load_mask(ws, sha, "bright-cores-cores") > 0).sum())
+    assert "bright-cores" not in tools.change_settings(c, "img1.tif", {"modules.bright-cores.percentile": 95.0})
+    res = tools.edit_masks(c, "img1.tif", [{"op": "make"}])
+    assert res["module_steps"]["bright-cores-cores"]["settings"] == {"modules.bright-cores.percentile": 95.0}
+    assert 0 < res["module_steps"]["bright-cores-cores"]["pixels"] < before / 4
     tools.submit_step(c, "img1.tif", "Cores made by the module.")
     assert "C Bright cores" in agentwork.headline(agentwork.state(ws, sha))
     ws.accept_substep(sha, "bright-cores-cores", "ana")  # (a step's name the workspace knows)

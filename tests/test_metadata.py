@@ -36,7 +36,8 @@ def test_levels_add_to_each_other_and_results_stay_up_to_date(synth_dir):
     assert ws.set_metadata([], "workspace", {"Viral strain": "KOS", "organoid_age_days": 79}) == [
         "workspace: viral_strain = KOS, organoid_age_days = 79"
     ]
-    assert ws.set_metadata([a], "batch", {"moi": 1}) == ["batch stain A: moi = 1"]
+    # (6.0: no batch level: "for the batch" writes each of its images' own value)
+    assert ws.set_metadata([a], "batch", {"moi": 1}) == ["img1.tif: moi = 1", "img2.tif: moi = 1"]
     said = ws.set_metadata([a], "image", {"moi": 0.1, "treatment": "mock"})  # (no reason needed)
     assert said == ["img1.tif: moi = 0.1, treatment = mock"]
     rows = {r["name"]: r for r in ws.status()}
@@ -51,14 +52,13 @@ def test_levels_add_to_each_other_and_results_stay_up_to_date(synth_dir):
     assert ws.metadata_fields() == ["viral_strain", "organoid_age_days", "moi", "treatment"]
     doc = yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))
     assert doc["metadata"] == {"viral_strain": "KOS", "organoid_age_days": 79}
-    assert doc["batches"]["stain A"]["metadata"] == {"moi": 1}
     entry = next(iter(doc["images"].values()))
     assert entry == {"metadata": {"moi": 0.1, "treatment": "mock"}}  # (no reason, by or date for metadata)
     # removing: an emptied field goes at that level, and the level above shows again
     ws.set_metadata([a], "image", {"moi": None, "treatment": ""})
     ws.set_metadata([], "workspace", {"organoid_age_days": None})
-    assert ws.metadata([a])[a] == {"viral_strain": "KOS", "moi": 1}
-    assert "images" not in yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))
+    assert ws.metadata([a])[a] == {"viral_strain": "KOS"} and ws.metadata([b])[b]["moi"] == 1
+    assert len(yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))["images"]) == 1  # (img2's)
     with pytest.raises(Exception, match="In no batch"):
         ws.set_metadata([rows["img3.tif"]["sha256"]], "batch", {"moi": 2})
     # real settings for one image still need a reason, with or without metadata beside them

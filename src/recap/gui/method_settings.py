@@ -152,8 +152,6 @@ class MethodSettingsPage(QWidget):
         self.level.addItem("the workspace", "workspace")
         if sha is not None:
             r = ws.resolve(sha)
-            if r.batch:
-                self.level.addItem(f"its batch ({r.batch})", "batch")
             self.level.addItem("this image", "image")
         if model is None:
             self.readout.setText("This method has no settings of its own; the preview shows its outlines.")

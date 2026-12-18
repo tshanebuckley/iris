@@ -316,7 +316,7 @@ class ChannelsDialog(QDialog):
     workspace. Shows every channel of the first image, so the stains can be told apart by eye.
     Same as: recap settings set input.dapi_channel=N input.vrc_channel=M --image IMAGE --reason ..."""
 
-    LEVELS = (("image", "These images only"), ("batch", "Their staining batch(es)"), ("workspace", "Every image"))
+    LEVELS = (("image", "These images"), ("workspace", "The starting values of new images (recap.yaml)"))
 
     def __init__(self, ws: Workspace, shas: list[str], parent=None):
         from qtpy.QtWidgets import QGridLayout, QRadioButton
@@ -679,7 +679,7 @@ class MetadataDialog(QDialog):
     value comes from; only the rows changed here are saved, at the chosen level. An emptied value
     removes the field at that level. Same as: recap metadata set field=value [--batch B | --image I]"""
 
-    LEVELS = (("image", "These images only"), ("batch", "Their staining batch(es)"), ("workspace", "Every image"))
+    LEVELS = (("image", "These images"), ("workspace", "The starting values of new images (recap.yaml)"))
 
     def __init__(self, ws: Workspace, shas: list[str], parent=None):
         from qtpy.QtWidgets import QRadioButton, QTableWidget, QTableWidgetItem
@@ -736,7 +736,7 @@ class MetadataDialog(QDialog):
             b = QRadioButton(label)
             b.setToolTip({"image": "Save the changed rows for the selected images only",
                           "batch": "Save the changed rows for every image of their staining batch(es)",
-                          "workspace": "Save the changed rows for every image of the workspace"}[level])  # fmt: skip
+                          "workspace": "Save the changed rows as recap.yaml's values"}[level])  # fmt: skip
             if level == "batch" and not all(batches.get(s) for s in shas):
                 b.setEnabled(False)
                 b.setToolTip("Not every selected image is in a batch (Set batch...)")

@@ -47,7 +47,10 @@ def test_channels_in_the_terminal_and_for_a_batch(synth_dir):
     assert res.exit_code == 0, res.output
     run_cli("batch", "assign", "odd export", img(synth_dir, "img2.tif"))
     sha2 = ws.sha_of(img(synth_dir, "img2.tif"))
-    ws.update_level("batch", "odd export", {"input.dapi_channel": 1, "input.vrc_channel": 0})
+    with pytest.raises(RecapError, match="no batch level"):  # (6.0: settings belong to images)
+        ws.update_level("batch", "odd export", {"input.dapi_channel": 1, "input.vrc_channel": 0})
+    assert run_cli("settings", "set", "--batch", "odd export", "input.dapi_channel=1", "-w", synth_dir).exit_code == 1
+    ws.update_level("image", sha2, {"input.dapi_channel": 1, "input.vrc_channel": 0}, reason="odd export")
     assert ws.resolve(sha2).cfg.input.dapi_channel == 1
     assert "dapi_channel: 1" in (synth_dir / "recap.yaml").read_text(encoding="utf-8")
 
@@ -108,14 +111,15 @@ def test_set_channels_for_a_batch_or_every_image_names_the_exceptions(synth_dir)
     assert said == ["swapped.tif: DAPI 1, ICP8 0, marker none"]
     run_cli("batch", "assign", "b1", img(synth_dir, "img1.tif"), img(synth_dir, "img2.tif"))
     sha1 = ws.sha_of(img(synth_dir, "img1.tif"))
-    said = ws.set_channels([sha1], "batch", 0, 1, marker=None)  # = the workspace's: nothing stored
-    assert ws.level_settings("batch", "b1") == {} and len(said) == 1
+    with pytest.raises(RecapError, match="no batch level"):
+        ws.set_channels([sha1], "batch", 0, 1, marker=None)
+    assert ws.level_settings("batch", "b1") == {}
     said = ws.set_channels([sha1], "workspace", 0, 1, marker=None)
     assert said[-1].endswith(": swapped.tif")  # its own settings still swap them
     with pytest.raises(RecapError, match="different channels"):
         ws.set_channels([sha1], "image", 0, 0, reason="x")
     sha3 = ws.sha_of(img(synth_dir, "img3.tif"))
-    with pytest.raises(RecapError, match="In no batch"):
+    with pytest.raises(RecapError, match="no batch level"):
         ws.set_channels([sha3], "batch", 1, 0)
 
 

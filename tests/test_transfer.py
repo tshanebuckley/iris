@@ -14,7 +14,6 @@ def test_settings_export_and_import(synth_dir, tmp_path_factory):
     ws = Workspace(synth_dir)
     sha = ws.sha_of(img(synth_dir, "img1.tif"))
     ws.assign_batch([sha], "stain A", note="control")
-    ws.update_level("batch", "stain A", {"filters.min_area": 70})
     ws.update_level("image", sha, {"filters.max_area": 900}, reason="big cells")
     out = tmp_path_factory.mktemp("shared") / "lab_settings.yaml"
     res = run_cli("settings", "export", out, "-w", synth_dir)
@@ -22,7 +21,7 @@ def test_settings_export_and_import(synth_dir, tmp_path_factory):
     text = out.read_text(encoding="utf-8")
     assert text.startswith("# recap settings exported from the workspace") and "# tuned on stain A" in text
     doc = yaml.safe_load(text)
-    assert doc["filters"]["min_focus"] == 0.55 and doc["batches"]["stain A"]["filters"] == {"min_area": 70}
+    assert doc["filters"]["min_focus"] == 0.55 and "filters" not in doc["batches"]["stain A"]
     assert "images" not in doc
     assert run_cli("settings", "export", out, "-w", synth_dir).exit_code == 1  # exists: --force
     assert run_cli("settings", "export", out, "-w", synth_dir, "--with-images", "--force").exit_code == 0
@@ -33,8 +32,7 @@ def test_settings_export_and_import(synth_dir, tmp_path_factory):
     (other / "a.tif").write_bytes(img(synth_dir, "img2.tif").read_bytes())
     make_ws(other, "filters: {min_focus: 0.9}\n")
     ws2 = Workspace(other)
-    ws2.assign_batch([ws2.sha_of(other / "raw" / "unbatched" / "a.tif")], "theirs")
-    ws2.update_level("batch", "theirs", {"filters.min_area": 5})
+    ws2.assign_batch([ws2.sha_of(other / "raw" / "unbatched" / "a.tif")], "theirs", note="mine")
     res = run_cli("settings", "import", out, "-w", other)
     assert res.exit_code == 0 and "saved as" in res.output
     doc2 = yaml.safe_load((other / "recap.yaml").read_text(encoding="utf-8"))

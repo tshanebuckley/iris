@@ -1217,12 +1217,21 @@ class Workspace:
             set_entry(self.settings_path, "batches", name, {}, {})
         self.organize()  # its images move to unbatched/
 
+    NO_BATCH_LEVEL = (
+        "Since recap 6.0 settings belong to images: there is no batch level. Set the value for the image(s); "
+        "recap.yaml only gives a new image its starting values."
+    )
+
+    def _no_batch_level(self, level: str) -> None:
+        if level == "batch":
+            raise RecapError(self.NO_BATCH_LEVEL)
+
     def level_settings(self, level: str, target: str = "") -> dict[str, Any]:
         """The values a batch (target: its name) or an image (target: its sha256) changes ({} if none)."""
         from recap.levels import flatten
 
-        if level == "batch":
-            return flatten((self._levels().get("batches") or {}).get(target))
+        if level == "batch":  # (recap 6.0: no batch level; a `batches:` section of an older recap.yaml is not read)
+            return {}
         if level == "image":
             try:
                 key = self._image_key(target)
@@ -1246,8 +1255,9 @@ class Workspace:
         from recap.levels import check_overrides, nest
         from recap.settingsfile import set_entry
 
-        if level not in ("batch", "image"):
-            raise RecapError("set_level_settings stores batch and image settings; for the workspace use update_level")
+        self._no_batch_level(level)
+        if level != "image":
+            raise RecapError("set_level_settings stores an image's settings; recap.yaml's own: update_level")
         from recap.levels import is_metadata
 
         own = [k for k in overrides if not is_metadata(k)]  # (metadata says what an image is: no reason needed)
@@ -1308,6 +1318,7 @@ class Workspace:
         Returns what the level now holds (for the workspace: the values written)."""
         from recap.levels import check_overrides
 
+        self._no_batch_level(level)
         values = dict(values or {})
         check_overrides(values)
         self.check_module_values(values)
@@ -1411,6 +1422,7 @@ class Workspace:
         if level == "image":
             targets = {sha: sha for sha in shas}
         elif level == "batch":
+            self._no_batch_level(level)
             batches = self.image_batches()
             if missing := [self.image(s)["image"]["name"] for s in shas if not batches.get(s)]:
                 raise RecapError(f"In no batch (set channels per image, or put them in a batch): {', '.join(missing)}")
@@ -1637,11 +1649,8 @@ class Workspace:
         from recap.levels import resolve, set_path
 
         base = base or self.settings()
-        batch = self.image_batches().get(sha)
-        levels = []
-        if batch:
-            levels.append((f"batch:{batch}", self.level_settings("batch", batch)))
-        levels.append(("image", self.level_settings("image", sha)))
+        batch = self.image_batches().get(sha)  # (a label for grouping since 6.0: it holds no settings)
+        levels = [("image", self.level_settings("image", sha))]
         r = resolve(base, levels)
         r.batch, r.reason = batch, self.level_reason(sha)
         r.own, r.own_from = "defaults", "recap.yaml"
@@ -1779,11 +1788,13 @@ class Workspace:
                 raise RecapError(f"{k}: a text, a number or yes/no, not {type(v).__name__}")
         if level == "image":
             targets = [(sha, self.image(sha)["image"]["name"]) for sha in shas]
-        elif level == "batch":
+        elif level == "batch":  # (6.0: no batch level; every image of these images' batches, each its own)
             batches = self.image_batches()
             if missing := [self.image(s)["image"]["name"] for s in shas if not batches.get(s)]:
                 raise RecapError(f"In no batch (set it per image, or put them in a batch): {', '.join(missing)}")
-            targets = [(b, f"batch {b}") for b in dict.fromkeys(batches[s] for s in shas)]
+            names = set(batches[s] for s in shas)
+            level = "image"
+            targets = [(s, self.image(s)["image"]["name"]) for s, b in batches.items() if b in names]
         elif level == "workspace":
             targets = [("", "workspace")]
         else:

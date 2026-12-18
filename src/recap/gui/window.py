@@ -260,6 +260,7 @@ class OutlinesTab(QWidget):
         self.edit: OutlineEdit | None = None
         self.saved_labels: np.ndarray | None = None  # the mask as last saved (Discard goes back to it)
         self.tool, self.shape = "draw", "lasso"
+        self.step_mask, self._step_changed, self._step_undo = None, None, []  # a module step's mask (edit_step)
         self.nudge = 1  # pixels the selected nucleus moves per Alt + arrow key (Alt + Shift: 5)
         self._first: int | None = None
         self.poly: list[np.ndarray] = []  # the corners of a polygon being clicked
@@ -829,6 +830,8 @@ class OutlinesTab(QWidget):
                 if lab != self.selected:
                     self.select(lab or None)
                 grab = "move" if lab else None
+        if tool in self.MOVES and self.step_mask is not None:
+            return self.win.say("For this mask: Add or Erase with a shape, or Delete with a click.")
         if tool in self.MOVES and self.edit is not None:  # drag one VRC or one piece of the marker mask
             from recap.gui.editing import outline_of
 
@@ -979,6 +982,8 @@ class OutlinesTab(QWidget):
             return self.win.say("No outlines to edit: run this image first.")
         y, x = start
         region = np.asarray(path) if moved else None
+        if self.step_mask is not None:  # (a step a module adds: its mask, not recap's)
+            return self._finish_step(y, x, region, moved)
         if self.tool == "draw" and moved:
             on = self.edit.label_at(y, x) if brush else 0
             if on:  # the brush, started inside a nucleus: that nucleus grows
@@ -1017,6 +1022,8 @@ class OutlinesTab(QWidget):
         elif self.tool == "delete" and not moved:
             if not self.edit.delete_at(y, x):
                 self.win.say("Click inside an outline to delete it.")
+        elif self.tool in self.WANDS and not moved and self.step_mask is not None:
+            self.win.say("For this mask: Add or Erase with a shape, or Delete with a click.")
         elif self.tool in self.WANDS and not moved:
             if self.tool == "wand" and self.edit.label_at(y, x):
                 return self.win.say("That nucleus is outlined already.")
@@ -1074,7 +1081,45 @@ class OutlinesTab(QWidget):
             self.win.say("Merged.")
         self._update()
 
+    # ---- the mask of a step a module adds (recap.steps): drawn on with the marker tools ---------------
+    def edit_step(self, mask: np.ndarray | None, changed=None) -> None:
+        """Work on a module step's mask with Add / Erase / Delete (None: back to recap's own masks).
+        changed(mask) is called after each change (it saves the mask and shows it)."""
+        self.step_mask = None if mask is None else np.asarray(mask).astype(np.int32).copy()
+        self._step_changed, self._step_undo = changed, []
+
+    def _finish_step(self, y: float, x: float, region, moved: bool) -> None:
+        from skimage import measure as _measure
+
+        mask, before = self.step_mask, self.step_mask.copy()
+        if self.tool in ("draw_marker", "erase_marker") and moved:
+            inside = self.edit._inside(region)
+            if inside is None or not inside.any():
+                return self.win.say("Nothing changed: enclose an area.")
+            mask[inside] = (int(mask.max()) + 1) if self.tool == "draw_marker" else 0
+        elif self.tool == "delete_marker" and not moved:
+            r, c = int(round(y)), int(round(x))
+            if not (0 <= r < mask.shape[0] and 0 <= c < mask.shape[1]) or not mask[r, c]:
+                return self.win.say("Click a piece of the mask.")
+            pieces = _measure.label(mask > 0)
+            mask[pieces == pieces[r, c]] = 0
+        else:
+            return self.win.say("For this mask: Add or Erase with a shape, or Delete with a click.")
+        if np.array_equal(mask, before):
+            return self.win.say("Nothing changed.")
+        self._step_undo.append(before)
+        del self._step_undo[:-30]
+        if self._step_changed is not None:
+            self._step_changed(mask)
+        self.win.say("Mask changed.")
+
     def undo(self) -> None:
+        if self.step_mask is not None:
+            if self._step_undo:
+                self.step_mask = self._step_undo.pop()
+                if self._step_changed is not None:
+                    self._step_changed(self.step_mask)
+            return
         if self.edit is not None and self.edit.undo():
             self._update()
 

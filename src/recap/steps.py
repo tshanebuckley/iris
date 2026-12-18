@@ -48,6 +48,7 @@ class Step:
     needs: tuple[str, ...] = ()
     description: str = ""
     make: Callable[[Any], Any] | None = None  # a module's step: fn(ctx) -> mask
+    owner: Any = None  # the module's Module object (its settings model: owner.options_model)
 
     @property
     def own(self) -> bool:
@@ -108,7 +109,8 @@ def module_steps(ws) -> list[Step]:
                     tuple(place.get("needs") or ("nuclei",)),
                     fn.description,
                     fn.fn,
-                )  # fmt: skip
+                    module,
+                )
             )
     return out
 
@@ -153,6 +155,33 @@ def find(ws, sha: str, name: str) -> Step:
     raise RecapError(f"this image has no step {name!r}")
 
 
+def options(step: Step, ws, sha: str) -> dict[str, dict]:
+    """The settings of a module step's module, for a form: {name: {"value", "default", "type",
+    "description"}} with this image's values ({} if the module has none)."""
+    model = getattr(step.owner, "options_model", None)
+    if model is None:
+        return {}
+    from recap.modules.manager import module_settings
+
+    try:
+        now = step.owner.options(module_settings(ws.resolve(sha).cfg, step.module)).model_dump()
+    except (RecapError, ValueError):
+        now = {}
+    out = {}
+    for name, f in model.model_fields.items():
+        kind = f.annotation if f.annotation in (bool, int, float, str) else None
+        out[name] = {"value": now.get(name, f.default), "default": f.default,
+                     "type": getattr(kind, "__name__", "text"), "description": f.description or ""}  # fmt: skip
+    return out
+
+
+def set_options(ws, sha: str, step: Step, values: dict[str, Any], by: str | None = None) -> None:
+    """Make values of a step's module settings this image's own (modules.<module>.<option>)."""
+    if values:
+        ws.update_level("image", sha, {f"modules.{step.module}.{k}": v for k, v in values.items()},
+                        reason=f"settings of the step {step.title}", by=by)  # fmt: skip
+
+
 # ---- a module step's mask ------------------------------------------------------------------------------
 def mask_file(ws, sha: str, name: str) -> Path:
     return ws.method_folder(sha) / FOLDER / f"{name}.tif"
@@ -187,6 +216,13 @@ def make(ws, sha: str, name: str, nuclei=None, masks: dict | None = None) -> np.
     ctx = image_context(ws, sha)
     if nuclei is not None:
         ctx.labels = np.asarray(nuclei)
+    if step.owner is not None and getattr(step.owner, "options_model", None) is not None:
+        from recap.modules.manager import module_settings
+
+        try:  # the module's settings for this image (modules.<module>.<option>; defaults for the rest)
+            ctx.options = step.owner.options(module_settings(ctx.cfg, step.module))
+        except ValueError as e:
+            raise RecapError(f"the settings of the module {step.module} are not valid: {e}") from e
     have = {s.name: load_mask(ws, sha, s.name) for s in for_image(ws, sha) if not s.own and s.name != name}
     ctx.masks = {**{k: v for k, v in have.items() if v is not None}, **(masks or {})}
     try:

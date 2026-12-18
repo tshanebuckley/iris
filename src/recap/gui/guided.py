@@ -379,10 +379,8 @@ class GuidedPage(QWidget):
         self.level.blockSignals(True)
         self.level.clear()
         self.level.addItem("workspace", "workspace")
-        if batch:
-            self.level.addItem(f"batch: {batch}", "batch")
         self.level.addItem("this image", "image")
-        self.level.setCurrentIndex(1 if batch else 0)
+        self.level.setCurrentIndex(0)
         self.level.blockSignals(False)
         try:
             self.has_run = any(m is not None for m in ws.latest_masks(sha)[:2])  # (corrected, or a run's)
