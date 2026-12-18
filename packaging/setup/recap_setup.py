@@ -164,7 +164,14 @@ def _release(repo: str, rel: dict) -> Release:
         assets[a["name"]] = {"url": a["browser_download_url"], "size": a.get("size"),
                              "sha256": digest.split(":", 1)[1] if digest.startswith("sha256:") else None}  # fmt: skip
     tag = rel["tag_name"]
-    return Release(repo, tag, tag.lstrip("v"), assets)
+    # The version is the one in the bundles' names (recap-<version>-<system>.zip): a release candidate's
+    # tag (v5.16.0-rc.1) is not the version its files were built as (5.16.0). Without bundles: the tag's.
+    import re
+
+    built = sorted(
+        {m.group(1) for n in assets if (m := re.fullmatch(r"recap-(.+)-(?:win-64|osx-arm64|linux-64)\.zip", n))}
+    )
+    return Release(repo, tag, built[-1] if built else tag.lstrip("v"), assets)
 
 
 def release_to_install(repo: str, tag: str | None, systems: list[str], say=lambda msg: None) -> Release:

@@ -240,6 +240,19 @@ def test_a_release_whose_bundles_were_not_built_falls_back_to_the_newest_one_tha
         rs.plan(rs.find_release("o/recap"), ["linux-64"], ["recap"])
 
 
+def test_a_release_candidate_installs_its_own_files(rs, server, tmp_path):
+    """The tag v9.9.9-rc.1 carries files built as 9.9.9 (recap-9.9.9-<system>.zip). Setup took the
+    version from the tag, found "no files", and installed an older release instead (5.16.0-rc.1)."""
+    server["state"]["releases"] = [("v9.9.9-rc.1", list(server["files"])),
+                                   ("v9.9.8", [n.replace("9.9.9", "9.9.8") for n in server["files"]])]  # fmt: skip
+    said = []
+    rel = rs.release_to_install("o/recap", None, ["linux-64", "win-64"], said.append)
+    assert rel.tag == "v9.9.9-rc.1" and rel.version == "9.9.9" and said == []
+    assert rs.usable(rel, "linux-64") and rs.usable(rel, "win-64")
+    parts = rs.plan(rel, ["linux-64"], ["recap"])
+    assert [p.name for p in parts if p.component == "recap"] == ["recap-9.9.9-linux-64.zip"]
+
+
 def test_the_built_in_model_is_not_installed_unless_asked(rs, server, tmp_path, monkeypatch):
     """The default choice leaves out the assistant's built-in model and its GPU build (and Fiji is gone)."""
     assert rs.DEFAULT == ("recap",) and not {"fiji", "cellpose", "cellpose-gpu"} & set(rs.COMPONENTS)
