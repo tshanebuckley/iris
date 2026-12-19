@@ -96,13 +96,33 @@ def pytest_sessionfinish(session, exitstatus):
     and that can crash the process (seen once on Linux: exit code 139 after `289 passed`)."""
     import gc
 
+    global _exit_status
     widgets = sys.modules.get("qtpy.QtWidgets")
     app = widgets.QApplication.instance() if widgets is not None else None
     if app is None:
         return
+    _exit_status = int(exitstatus)
     from qtpy.QtCore import QThreadPool
 
     QThreadPool.globalInstance().waitForDone(10_000)
     for _ in range(3):
         app.processEvents()
         gc.collect()
+
+
+_exit_status = None  # set when Qt was used: the process then ends without the interpreter's teardown
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """With Qt loaded, end the process here, after pytest has printed everything, instead of letting
+    the interpreter tear down Qt, napari and vispy objects in its own order. That teardown still
+    crashed now and then on Linux after every test had passed (exit code 139 after `248 passed`,
+    "no Python frame"), which failed CI for nothing. The exit status is pytest's own."""
+    if _exit_status is None:
+        return
+    import os
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(_exit_status)
