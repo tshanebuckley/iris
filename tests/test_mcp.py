@@ -103,7 +103,8 @@ def test_pictures_are_given_and_workspaces_can_be_opened(synth_dir, tmp_path):
 
     no_ws, opened, pic, not_ws = anyio.run(go)
     blob = json.dumps([c.model_dump() if hasattr(c, "model_dump") else str(c) for c in pic], default=str)
-    assert "open_workspace" in str(no_ws) and str(root) in str(opened)
+    # (the folder comes back inside JSON, where Windows' backslashes are escaped: compare its name)
+    assert "open_workspace" in str(no_ws) and root.name in str(opened)
     assert "image/png" in blob
     assert "not a recap workspace" in str(not_ws)
 
