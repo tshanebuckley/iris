@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **Mobile device link:** Windows is asked for the phone's Bluetooth services afresh on every
+  connection (each code has its own service; an answer from Windows' cache of an earlier code
+  can lack it). recap's log now says the MTU, whether the code's service was found, the
+  subscription, and why a link was lost after connecting.
+
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an
   agent takes it, or a module step is first made), the image is pinned to each step module's
