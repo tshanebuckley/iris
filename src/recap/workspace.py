@@ -1822,11 +1822,23 @@ class Workspace:
             base = self.settings()
         except RecapError:
             return {}
-        pipeline = ModuleManager(self.root).fingerprint(method)
+        mm = ModuleManager(self.root)
+        pipeline = mm.fingerprint(method)
+        try:
+            m = mm.method(method)
+        except RecapError:
+            m = None
         out = {}
         for sha in shas:
             try:
-                out[sha] = settings_hash(self.resolve(sha, base).cfg, pipeline)
+                fp = pipeline
+                if m is not None and m.module is not None:  # (the image's own version of the module, if pinned)
+                    from recap import steps as _steps
+
+                    now = (_steps.pins(self, sha).get(m.module.name) or {}).get("now")
+                    if now and now.get("hash") != m.module.hash:
+                        fp = f"{m.id}={now['version']}:{now['hash']}"
+                out[sha] = settings_hash(self.resolve(sha, base).cfg, fp)
             except (RecapError, ValueError):
                 out[sha] = None
         return out

@@ -181,6 +181,7 @@ def run_workspace(
             pass
         mm.copy_lock_to(out_dir)  # which modules this run used
         counter = m.counter(ws.root)
+        own_fp, used = {}, {}  # per image: its fingerprint when not the newest version; the version it is counted with
         if counter is not None:  # each image with its own version of the module (recap.steps: pinned per image)
             from recap import steps as _steps
 
@@ -189,15 +190,18 @@ def run_workspace(
                     one = ws.sha_of(p)
                     _steps.pin(ws, one, m.module.name)
                     mine = _steps.loaded_for(ws, one).get(m.module.name)
+                    if mine is not None:
+                        used[Path(p).name] = f"{m.module.name} {mine.manifest.version} {mine.hash}"
                     if mine is not None and mine.hash != m.module.hash:
                         counter.per_image[Path(p).name] = (str(mine.folder), mine.hash)
+                        own_fp[Path(p).name] = f"{m.id}={mine.manifest.version}:{mine.hash}"
                         log.info("%s: counted with its own version of %s (%s)", Path(p).name, m.module.name,
                                  mine.manifest.version)  # fmt: skip
                 except (RecapError, OSError, ValueError) as e:
                     log.warning("%s: its version of %s could not be worked out (%s)", Path(p).name, m.module.name, e)
         with (
             span("run {stamp}", stamp=stamp, images=len(paths)),
-            use_pipeline(counter, mm.fingerprint(m.id), m.id),
+            use_pipeline(counter, mm.fingerprint(m.id), m.id, own_fp, used),
         ):
             result = _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, progress, cancel, ws,
                           comparison=settings_file is not None, image_dir=image_dir, jobs=jobs)  # fmt: skip
@@ -313,7 +317,14 @@ def _pins(ws) -> dict | None:
         lock = ModuleManager(ws.root).check_current()  # (a workspace with recap's modules only: locked now)
     except RecapError:
         lock = None
-    return {"recap": __version__, "module": method_module(_counting_method()), "modules": lock_pins(lock)}
+    from recap.pipeline import _PIPELINE
+
+    out = {"recap": __version__, "module": method_module(_counting_method()), "modules": lock_pins(lock)}
+    if _PIPELINE["versions"]:
+        # the version of the counting module each image was counted with (its own: pinned per image;
+        # "modules" above is the workspace's newest, which an image started earlier does not use)
+        out["images"] = dict(_PIPELINE["versions"])
+    return out
 
 
 def _counting_method() -> str:

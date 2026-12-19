@@ -264,15 +264,24 @@ def process_file(cfg: PipelineConfig, path: Path) -> Result:
 
 # The pipeline module that counts images, when it is not recap's own (recap.modules): set by the
 # runner for a workspace's run (use_pipeline), else None.
-_PIPELINE: dict = {"fn": None, "fingerprint": "", "method": "hsv1-nuclei"}
+# fingerprints: {image file name: its own fingerprint}, for images counted with another version of the
+# method's module than the newest (pinned per image: recap.steps); versions: {name: "module version hash"}
+_PIPELINE: dict = {"fn": None, "fingerprint": "", "method": "hsv1-nuclei", "fingerprints": {}, "versions": {}}
+
+
+def fingerprint_of(name: str) -> str:
+    """The counting method's fingerprint for one image: its own version of the module if it has one."""
+    return _PIPELINE["fingerprints"].get(name, _PIPELINE["fingerprint"])
 
 
 @contextlib.contextmanager
-def use_pipeline(fn, fingerprint: str, method: str | None = None):
+def use_pipeline(fn, fingerprint: str, method: str | None = None, fingerprints: dict | None = None,
+                 versions: dict | None = None):  # fmt: skip
     """Count with a module's method while inside: fn(cfg, channels, name) -> Result
     (modules.manager.ModuleCounter); fn None: recap's own pipeline."""
     before = dict(_PIPELINE)
-    _PIPELINE.update(fn=fn, fingerprint=fingerprint, method=method or _PIPELINE["method"])
+    _PIPELINE.update(fn=fn, fingerprint=fingerprint, method=method or _PIPELINE["method"],
+                     fingerprints=dict(fingerprints or {}), versions=dict(versions or {}))  # fmt: skip
     try:
         yield
     finally:
@@ -461,6 +470,8 @@ def run_batch(
             {
                 "image": str(p),
                 "counting_method": _PIPELINE["method"],
+                # (a module's method: "module version hash" this image was counted with, its own version)
+                "counting_module": _PIPELINE["versions"].get(p.name),
                 "shape": shape,
                 "n_nuclei": len(table),
                 "n_icp8_pos": n_inf,
@@ -475,7 +486,7 @@ def run_batch(
                 **{f"n_excluded_{k}": res.n_excluded.get(k, 0) for k in EXCLUSION_REASONS},
                 **qc,
                 "settings": resolved.label if resolved is not None else "settings file",
-                "settings_hash": settings_hash(cfg, _PIPELINE["fingerprint"]),
+                "settings_hash": settings_hash(cfg, fingerprint_of(p.name)),
                 "overridden": resolved.overridden if resolved is not None else [],
                 "settings_reason": resolved.reason if resolved is not None else None,
                 "outputs": outputs,

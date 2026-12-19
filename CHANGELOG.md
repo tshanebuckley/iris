@@ -15,6 +15,9 @@
   which version the image uses and, when a newer one exists, offers *Use MODULE VERSION for this
   image*. `first` stays; `now` follows.
 - Nothing is flagged or run again because a module changed: what a person accepted stands.
+- **A run's log names each image's version** of the counting module (`run.pins.images`, and
+  `counting_module` with each image), and an image's settings fingerprint is made from its own
+  version: before, both said the workspace's newest version for every image of the run.
 - **Everything a module provides is the image's version:** its steps, its counting method (a run
   of the image) and its analyses. Running or analysing an image pins it, if it was not. recap's
   built-in modules are not pinned: they come with recap's version.

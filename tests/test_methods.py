@@ -2,6 +2,7 @@
 tuning and training; parallel runs; corrected masks with ICP8 marks and tables that match them."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ from recap.workspace import Workspace
 # A method with everything a module can offer: options, preview, tuning, training, two pipelines.
 METHOD_MODULE = """
 import json
+from pathlib import Path
 import re
 
 import numpy as np
@@ -259,3 +261,21 @@ def test_an_image_is_counted_with_its_own_version_of_the_method(synth_dir):
     assert rows["img1.tif"]["n_nuclei"] == first  # (its own version: 1.0.0)
     assert rows["img2.tif"]["n_nuclei"] == 0  # (started after the change: 1.1.0)
     assert steps.versions(ws, ws.sha_of(two))["otsu-plus"]["first"] == "1.1.0"
+    # the run's log says which version each image was counted with (not only the workspace's newest)
+    import yaml
+
+    from helpers import runs
+
+    doc = yaml.safe_load(next(runs(synth_dir)[-1].glob("run_log_*.yaml")).read_text(encoding="utf-8"))
+    said = doc["run"]["pins"]["images"]
+    assert said["img1.tif"].startswith("otsu-plus 1.0.0 sha256:") and said["img2.tif"].startswith("otsu-plus 1.1.0 ")
+    by_name = {Path(i["image"]).name: i for i in doc["images"]}
+    assert by_name["img1.tif"]["counting_module"] == said["img1.tif"]
+    assert by_name["img2.tif"]["counting_module"] == said["img2.tif"]
+    assert by_name["img1.tif"]["settings_hash"] != by_name["img2.tif"]["settings_hash"]
+    # ... and what the workspace says the image's fingerprint is now agrees with what it was run with
+    now = ws.current_hashes([sha1, ws.sha_of(two)], "otsu-plus:otsu")
+    assert (
+        now[sha1] == by_name["img1.tif"]["settings_hash"]
+        and now[ws.sha_of(two)] == by_name["img2.tif"]["settings_hash"]
+    )
