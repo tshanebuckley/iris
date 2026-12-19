@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **An agent's edits made within the same second are shown.** The app decided whether to show the
+  masks again from the time of the last edit, which is kept to the second: an agent's second edit
+  in that second stayed invisible until the next change (this failed the Mac test run). The mask
+  files' own times now decide, and the masks of steps that modules add are watched too.
 - **lablink 0.1.2** (was 0.1.1; `pixi.toml`, `pixi.lock`). The fix is on the mobile device's side:
   it now takes as the desktop the device that proves it holds the code's key, not the first
   Bluetooth device that connects, subscribes or writes (a phone's own printer or watch could be

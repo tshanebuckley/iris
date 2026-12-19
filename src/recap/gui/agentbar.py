@@ -73,14 +73,29 @@ class AgentBar(QFrame):
         return self.d["step"] if self.d and self.d["status"] == "review" else None
 
     def _mask_key(self, ws, sha: str):
+        """What the image's masks are made of now: when it changes, they are shown again. The files'
+        own times are part of it: an agent writes over its draft, and two edits within a second have
+        the same `edited_at` (it is kept to the second)."""
+        from pathlib import Path
+
         try:
             info = ws.image(sha)
         except RecapError:
             return None
+
+        def changed(path) -> int:
+            try:
+                return Path(path).stat().st_mtime_ns
+            except (OSError, TypeError):
+                return 0
+
         last = info["masks"][-1] if info["masks"] else {}
         run = info["results"][-1] if info["results"] else {}
-        return (len(info["masks"]), last.get("edited_at"), run.get("run_id"), ws.image_settings_file(sha).is_file()
-                and ws.image_settings_file(sha).stat().st_mtime)  # fmt: skip
+        file = ws.abs(last["path"]) if last.get("path") else None
+        steps = ws.method_folder(sha) / "steps"  # (the masks of steps that modules add)
+        made = tuple(sorted((f.name, changed(f)) for f in steps.glob("*.tif"))) if steps.is_dir() else ()
+        return (len(info["masks"]), last.get("edited_at"), changed(file), run.get("run_id"),
+                changed(ws.image_settings_file(sha)), made)  # fmt: skip
 
     def image_opened(self, sha: str | None = None) -> None:
         ws, sha = C.STATE.workspace, C.STATE.sha

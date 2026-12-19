@@ -80,7 +80,7 @@ def _write(ws, sha: str, d: dict) -> dict:
 def stamp(ws, sha: str) -> float:
     """When the image's agent file last changed (0: there is none). The app watches this."""
     try:
-        return _file(ws, sha).stat().st_mtime
+        return float(_file(ws, sha).stat().st_mtime_ns)
     except OSError:
         return 0.0
 

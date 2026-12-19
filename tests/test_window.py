@@ -835,7 +835,7 @@ def test_lock_button_and_keys_that_zoom_and_nudge(win):
     assert "move_vrc" in o.buttons and "move_marker" in o.buttons and o.MOVES["move_vrc"] == "vrc"
 
 
-def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(win):
+def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(win, monkeypatch):
     """In the image window: while the agent works the image is locked (no edits, no accept, no run)
     and its masks appear as it changes them; a submitted step is the person's to accept (the agent
     goes on) or send back with a note; Stop gives the image back; what it did can be read."""
@@ -858,6 +858,10 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
 
     c, o, bar = ctx(ws), w.outlines, w.agent
     assert bar.isHidden() and not bar.locked and bar.reviewing is None
+    # (every save "within the same second", as on a fast computer: the agent's edits must still show)
+    import recap.workspace as workspace_module
+
+    monkeypatch.setattr(workspace_module, "now", lambda: "2026-12-19T09:00:00")
     # what the person had not saved is kept as a draft when the agent takes the image
     o.finish((100, 260), np.array([(90, 250), (90, 270), (110, 270), (110, 250)], float), True)
     assert o.unsaved() and o.edit.n_nuclei == 5
