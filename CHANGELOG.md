@@ -21,6 +21,10 @@
 - **A module step has settings.** The module's own options (`Module(options=...)`) are shown as a
   form on the step's page with this image's values; **Make** uses them. Assistants see them with
   the step (`modules.<module>.<option>`) and change them with `change_settings`.
+- **Fixed: the mobile device link never looked for the phone.** It stopped at once with "Bluetooth
+  cannot be used on this computer: callback must be callable with 2 parameters": bleak 3 takes a scan
+  callback of exactly two parameters (device, advertisement), and recap's had four. Any computer was
+  affected; the phone (LabelForge) went on waiting. The tests' stand-in for bleak now checks this too.
 
 ## 5.22.0 — 2026-12-18
 - **Steps are components.** Every step of an image's masks has the same interface (`recap.steps`):

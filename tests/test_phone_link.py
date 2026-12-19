@@ -125,6 +125,11 @@ class FakeBleak:
 
         class Scanner:
             def __init__(self, detection_callback=None):
+                # as bleak 3 does: the callback must take exactly two parameters (device, advertisement)
+                import inspect
+
+                if detection_callback is not None and len(inspect.signature(detection_callback).parameters) != 2:
+                    raise TypeError("callback must be callable with 2 parameters")
                 self.cb = detection_callback
 
             async def start(self):

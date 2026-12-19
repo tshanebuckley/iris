@@ -198,6 +198,22 @@ def apply(ws, shas: list[str], values: dict[str, Any]) -> list[str]:
     return ws.set_metadata(shas, "image", values)
 
 
+def _watcher(service: str, found: asyncio.Future, others: set[str]):
+    """The scanner's callback for one round of looking: it notes the device that advertises the code's
+    service (found) and counts the others. bleak (3.x) takes only a callback of exactly two parameters
+    (device, advertisement), so this one's own state is bound here, not as extra parameters."""
+
+    def seen(device, adv) -> None:
+        uuids = [str(u).lower() for u in (getattr(adv, "service_uuids", None) or [])]
+        if service in uuids or service in [str(k).lower() for k in (getattr(adv, "service_data", None) or {})]:
+            if not found.done():
+                found.set_result((device, adv))
+        else:
+            others.add(str(getattr(device, "address", device)))
+
+    return seen
+
+
 async def receive(
     session,
     on_message=None,
@@ -232,16 +248,8 @@ async def receive(
         found: asyncio.Future = loop.create_future()
         others: set[str] = set()
 
-        def seen(device, adv, found=found, others=others) -> None:
-            uuids = [str(u).lower() for u in (getattr(adv, "service_uuids", None) or [])]
-            if service in uuids or service in [str(k).lower() for k in (getattr(adv, "service_data", None) or {})]:
-                if not found.done():
-                    found.set_result((device, adv))
-            else:
-                others.add(str(getattr(device, "address", device)))
-
         try:
-            scanner = bleak.BleakScanner(detection_callback=seen)
+            scanner = bleak.BleakScanner(detection_callback=_watcher(service, found, others))
             await scanner.start()
         except Exception as e:  # noqa: BLE001
             raise RecapError(_plain(e)) from e
