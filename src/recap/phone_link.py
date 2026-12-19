@@ -298,8 +298,12 @@ async def receive(
         dropped = asyncio.Event()
         try:
             gone = dropped.set  # (this connection's own flag)
+            # Each code has its own service, and Windows may answer from its cache of the device's
+            # services from an earlier code (an unpaired phone doesn't tell it they changed): ask fresh.
             client = bleak.BleakClient(
-                device, disconnected_callback=lambda _c, gone=gone: loop.call_soon_threadsafe(gone)
+                device,
+                disconnected_callback=lambda _c, gone=gone: loop.call_soon_threadsafe(gone),
+                winrt={"use_cached_services": False},
             )
             await asyncio.wait_for(client.connect(), connect_timeout)
         except Exception as e:  # noqa: BLE001 (out of range again, refused, timed out)
@@ -309,13 +313,32 @@ async def receive(
                 raise RecapError(f"The mobile device was found {tries} times but never connected: {why}") from e
             continue
         try:
-            session.set_packet_size(max(20, min(int(getattr(client, "mtu_size", 23)) - 3, 509)))
+            mtu = int(getattr(client, "mtu_size", 23))
+            session.set_packet_size(max(20, min(mtu - 3, 509)))
+            try:
+                services = client.services
+                have = service in {str(s.uuid).lower() for s in services}
+            except Exception:  # noqa: BLE001 (a stand-in, or no services read)
+                have = None
+            log.info(
+                "mobile device link: connected to %s (MTU %s); the code's service is %s",
+                name,
+                mtu,
+                "there" if have else "MISSING" if have is False else "unknown",
+            )
             put = arrived.put_nowait
-            await client.start_notify(to_receiver, lambda _c, data, put=put: put(bytes(data)))
+
+            def note(_c, data, put=put) -> None:
+                log.debug("mobile device link: received %d bytes (packet type %s)", len(data), data[0] if data else "-")
+                put(bytes(data))
+
+            await client.start_notify(to_receiver, note)
+            log.info("mobile device link: subscribed to the mobile device's notifications")
             say("linked", f"Bluetooth connection made with {name}. Checking the code's key...")
             session.start()
             while True:
                 for packet in session.outputs():
+                    log.debug("mobile device link: writing %d bytes (packet type %s)", len(packet), packet[0])
                     await client.write_gatt_char(to_sender, packet, response=True)
                 closed = False
                 for event in session.events():
@@ -345,6 +368,7 @@ async def receive(
         except Exception as e:  # noqa: BLE001 (bleak's errors: the device went away mid-way)
             if isinstance(e, (asyncio.CancelledError, GeneratorExit)):
                 raise
+            log.warning("mobile device link: lost after connecting: %r", e)
             raise RecapError(f"The link to the mobile device was lost: {_plain(e)}") from e
         finally:
             try:

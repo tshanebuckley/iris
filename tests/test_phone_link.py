@@ -121,6 +121,7 @@ class FakeBleak:
     def __init__(self, session, text=None, advertises=True, off=None, fail_first=0):
         self.session, self.text, self.advertises, self.off = session, text, advertises, off
         self.fail_first, self.connects, self.replies = fail_first, 0, []
+        self.winrt = None
         outer = self
 
         class Scanner:
@@ -156,7 +157,8 @@ class FakeBleak:
         class Client:
             mtu_size = 185
 
-            def __init__(self, device, disconnected_callback=None):
+            def __init__(self, device, disconnected_callback=None, winrt=None):
+                outer.winrt = winrt
                 self.sender = lablink.Session.sender(outer.session.qr_text)
                 self.notify, self.sent = None, False
 
@@ -209,6 +211,8 @@ def test_the_bluetooth_side_reports_each_step_until_connected():
     assert "Found Lab tablet (signal -48 dBm)" in stages[1][1] and "did not come about" in stages[2][1]
     assert "Bluetooth connection made with Lab tablet" in stages[-1][1]
     assert events == ["Connected", "Message", "Closed"] and fake.replies[0].accepted and fake.connects == 2
+    # Windows is asked for the device's services afresh (each code has its own service)
+    assert fake.winrt == {"use_cached_services": False}
 
 
 def test_a_mobile_device_that_never_advertises_is_said_with_what_to_check():
