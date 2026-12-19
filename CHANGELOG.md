@@ -1,5 +1,23 @@
 # Changelog
 
+## 6.1.0 — 2026-12-18
+- **An image keeps the module version its work started with.** When work on an image starts (an
+  agent takes it, or a module step is first made), the image is pinned to each step module's
+  version of that moment: `first` and `now`, the same at first (`module_pins.json` in the image's
+  folder). A module that is changed afterwards, for another image or for the workspace, does not
+  reach it: its steps, their order and their functions stay (the older version is restored from
+  the module's history into `recap-data/module-versions/`). Images not started yet get the
+  workspace's current version.
+- **A step's mask records what made it** (`steps/<name>.json`: module, version, hash, when, and
+  whether it was corrected by hand afterwards).
+- **An image moves on only when asked, for that image.** Assistants: `use_current_module(image,
+  module)` after changing a module because this image needs it. In the app: the step's page says
+  which version the image uses and, when the workspace's has moved on, offers *Use MODULE VERSION
+  for this image*. `first` stays; `now` follows.
+- Nothing is flagged or run again because a module changed: what a person accepted stands.
+- Not yet: pinning covers the steps modules add. A module's counting method and analyses record
+  the version that made each result (as before) but are run with the workspace's current version.
+
 ## 6.0.0 — 2026-12-18
 **Breaking.** recap is in development: a workspace made with 5.x opens, but see the first point.
 

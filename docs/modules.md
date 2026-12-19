@@ -222,6 +222,14 @@ A module with settings (`MODULE = Module(options=Options)`, a pydantic model) ge
 step's page with this image's values; **Make** saves what the form says as the image's own
 (`modules.<module>.<option>`) and runs the function, which reads them from `ctx.options`.
 
+**Versions, per image.** An image keeps the version of a module its work started with: changing
+the module later (for another image, or for the workspace) does not change that image's steps or
+what their functions do. `recap.steps.pins(ws, sha)` gives `{module: {"first": ..., "now": ...}}`;
+each mask records the version that made it (`steps.made_with`). An image moves to the workspace's
+current version only when that is asked for it: the button on the step's page, or an assistant's
+`use_current_module`. Nothing is re-run or flagged when a module changes: a mask a person accepted
+stands.
+
 ### A pipeline: a counting method
 
 ```python

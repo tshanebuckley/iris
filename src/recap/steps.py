@@ -85,16 +85,119 @@ def ordered(steps: list[Step]) -> list[Step]:
     return out
 
 
-def module_steps(ws) -> list[Step]:
-    """The steps the workspace's modules declare (a module that does not load is skipped, and said)."""
+# ---- an image's own versions of the modules ---------------------------------------------------------
+# An image is pinned to the version of a module its work started with ("first") and to the one it uses
+# now ("now", the same until this image itself moves on: use_current). What other images or the
+# workspace do to the module never changes an image's pin, so a person's accepted masks stay what they
+# were made with. New images start from the workspace's current version.
+PINS = "module_pins.json"  # in the image's folder
+
+
+def current(ws, module: str) -> dict | None:
+    """The workspace's version of a module now: {"version", "hash", "commit"}, or None if it has none."""
+    from recap.modules.manager import ModuleManager
+
+    lock = ModuleManager(ws.root).lock_file()
+    locked = lock.modules.get(module) if lock is not None else None
+    if locked is None:
+        return None
+    return {"version": locked.version, "hash": locked.hash, "commit": locked.commit}
+
+
+def pins(ws, sha: str) -> dict[str, dict]:
+    """{module: {"first": {version, hash, commit, at}, "now": {...}}} of one image ({}: none yet)."""
+    import json
+
+    try:
+        d = json.loads((ws.image_folder(sha) / PINS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _save_pins(ws, sha: str, d: dict) -> None:
+    import json
+
+    f = ws.image_folder(sha) / PINS
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+
+def pin(ws, sha: str, module: str) -> dict | None:
+    """The image's pin of a module, made now from the workspace's current version if it has none."""
+    from recap.workspace import now
+
+    d = pins(ws, sha)
+    if module not in d:
+        cur = current(ws, module)
+        if cur is None:
+            return None
+        d[module] = {"first": {**cur, "at": now()}, "now": {**cur, "at": now()}}
+        _save_pins(ws, sha, d)
+    return d[module]
+
+
+def use_current(ws, sha: str, module: str) -> dict:
+    """This image moves on to the workspace's current version of a module (its "now"; "first" stays).
+    Only something done for this image calls this. Returns the pin."""
+    from recap.workspace import now
+
+    cur = current(ws, module)
+    if cur is None:
+        raise RecapError(f"the workspace has no module {module}")
+    d = pins(ws, sha)
+    entry = d.get(module) or {"first": {**cur, "at": now()}}
+    entry["now"] = {**cur, "at": now()}
+    d[module] = entry
+    _save_pins(ws, sha, d)
+    return entry
+
+
+def versions(ws, sha: str) -> dict[str, dict]:
+    """For people: {module: {"first", "now", "workspace"}} (version numbers) of the image's pinned modules."""
+    out = {}
+    for module, p in pins(ws, sha).items():
+        cur = current(ws, module) or {}
+        out[module] = {"first": p["first"]["version"], "now": p["now"]["version"], "workspace": cur.get("version")}
+    return out
+
+
+def _at_version(ws, module: str, want: dict, folder: Path):
+    """A module as it was at a pinned version (its files written once into recap-data/module-versions/)."""
+    from recap.modules import vcs
+    from recap.modules.loader import load
+    from recap.workspace import DATA_DIR
+
+    if not want.get("commit") or not vcs.is_repo(folder):
+        raise RecapError(f"version {want.get('version')} of {module} cannot be restored (the module has no history)")
+    dest = Path(ws.root) / DATA_DIR / "module-versions" / module / str(want["commit"])[:16]
+    if not (dest / "recap-module.yaml").is_file():
+        vcs.export(folder, want["commit"], dest)
+    return load(dest, want["hash"])
+
+
+def module_steps(ws, sha: str | None = None) -> list[Step]:
+    """The steps the workspace's modules declare; for an image (sha), each module at the version the
+    image is pinned to. A module that does not load is skipped, and said."""
     from recap.modules.manager import ModuleManager
 
     out: list[Step] = []
     try:
-        loaded = ModuleManager(ws.root).load_all()
+        mm = ModuleManager(ws.root)
+        resolved = {r.name: r for r in mm.sync()}
+        loaded = mm.load_all()
     except (RecapError, OSError, ValueError) as e:
         log.warning("The modules' steps could not be read: %s", e)
         return out
+    mine = pins(ws, sha) if sha else {}
+    for name in list(loaded):
+        want = (mine.get(name) or {}).get("now")
+        if want and want.get("hash") != resolved[name].locked.hash:
+            try:  # (the workspace's module has moved on: this image keeps the version it was made with)
+                loaded[name] = _at_version(ws, name, want, resolved[name].folder)
+            except (RecapError, OSError, ValueError, KeyError) as e:
+                log.warning("%s: its pinned version %s of %s could not be loaded (%s); the current one is used",
+                            sha[:8], want.get("version"), name, e)  # fmt: skip
     for name, mod in loaded.items():
         module = getattr(mod, "module", None)
         for fn_name, place in (getattr(module, "step_places", None) or {}).items():
@@ -123,7 +226,7 @@ def for_image(ws, sha: str) -> list[Step]:
     except (RecapError, ValueError):
         marker = False
     own = [s for s in BUILT_IN if s.name != "marker" or marker]
-    return ordered([*own, *module_steps(ws)])
+    return ordered([*own, *module_steps(ws, sha)])
 
 
 def labels(steps: list[Step]) -> dict[str, str]:
@@ -195,11 +298,37 @@ def load_mask(ws, sha: str, name: str) -> np.ndarray | None:
     return np.asarray(tifffile.imread(f)).astype(np.int32) if f.is_file() else None
 
 
-def save_mask(ws, sha: str, name: str, mask) -> Path:
+def made_with(ws, sha: str, name: str) -> dict:
+    """What made a module step's mask: {"module", "version", "hash", "made", "edited_by_hand"} ({}: unknown)."""
+    import json
+
+    try:
+        return json.loads(mask_file(ws, sha, name).with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_mask(ws, sha: str, name: str, mask, made: bool = False) -> Path:
+    """Save a module step's mask. made: by the module's function (its version is recorded beside it);
+    else a correction by hand or by an assistant (noted on that record)."""
+    import json
+
     import tifffile
+
+    from recap.workspace import now
 
     f = mask_file(ws, sha, name)
     f.parent.mkdir(parents=True, exist_ok=True)
+    record = made_with(ws, sha, name)
+    if made:
+        step = find(ws, sha, name)
+        p = (pin(ws, sha, step.module) or {}).get("now") or {}
+        record = {"module": step.module, "version": p.get("version"), "hash": p.get("hash"), "made": now(),
+                  "edited_by_hand": False}  # fmt: skip
+    elif record:
+        record["edited_by_hand"] = True
+    if record:
+        f.with_suffix(".json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     a = np.asarray(mask)
     tifffile.imwrite(f, (a > 0).astype(np.uint16) if a.dtype == bool else a.astype(np.uint16))
     return f
@@ -213,6 +342,7 @@ def make(ws, sha: str, name: str, nuclei=None, masks: dict | None = None) -> np.
     step = find(ws, sha, name)
     if step.own or step.make is None:
         raise RecapError(f"{step.title} is one of recap's own steps: it is made from its settings")
+    pin(ws, sha, step.module)  # (from now this image keeps this version of the module)
     ctx = image_context(ws, sha)
     if nuclei is not None:
         ctx.labels = np.asarray(nuclei)
@@ -234,5 +364,5 @@ def make(ws, sha: str, name: str, nuclei=None, masks: dict | None = None) -> np.
     want = tuple(ctx.channels.shape[1:])
     if out.ndim != 2 or tuple(out.shape) != want:
         raise RecapError(f"the step {step.title} must return a 2-D mask the size of the image {want}, not {out.shape}")
-    save_mask(ws, sha, name, out)
+    save_mask(ws, sha, name, out, made=True)
     return load_mask(ws, sha, name)

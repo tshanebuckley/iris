@@ -218,6 +218,9 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
         "log": (d or {}).get("log", []) if d and d["status"] in ACTIVE else [],
     }
     new["started"] = new["started"] or _now()
+    for s in _steps.for_image(ws, sha):  # (the image keeps the modules' versions its work starts with)
+        if not s.own:
+            _steps.pin(ws, sha, s.module)
     _log(new, f"{agent} started on {lab(new)}.")
     _taken(ws, sha)
     return _write(ws, sha, new)
@@ -424,12 +427,16 @@ def summary(ws, sha: str, edit=None, img=None, cfg=None, rows: bool = True) -> d
         if not s.own:
             m = _steps.load_mask(ws, sha, s.name)
             added[s.name] = {"title": s.title, "module": s.module, "made": m is not None,
-                             "pixels": int((m > 0).sum()) if m is not None else 0}  # fmt: skip
+                             "pixels": int((m > 0).sum()) if m is not None else 0,
+                             "made_with_version": _steps.made_with(ws, sha, s.name).get("version")}  # fmt: skip
             opts = _steps.options(s, ws, sha)
             if opts:  # (change them with change_settings: {"modules.<module>.<option>": value}, then make again)
                 added[s.name]["settings"] = {f"modules.{s.module}.{k}": v["value"] for k, v in opts.items()}
     if added:
         out["module_steps"] = added
+    pinned = _steps.versions(ws, sha)
+    if pinned:  # (this image's versions of the modules; "workspace": what new images get)
+        out["module_versions"] = pinned
     if rows:
         col = {c: c for c in t.columns}
         lab = next((c for c in ("label", "nucleus", "id") if c in col), None)
@@ -718,6 +725,23 @@ def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
         _write(ws, sha, d)
     out = summary(ws, sha, edit, img, cfg, rows=False)
     return {"done": changed, "failed": len(ops) - changed, "results": results, **out}
+
+
+def use_current_module(ws, sha: str, module: str) -> dict:
+    """The agent's image moves on to the workspace's current version of a module (after the agent
+    changed the module for this image: a new step, a fix). Other images keep theirs. The image's
+    steps are worked out again; masks already made stay, each with the version that made it."""
+    d = check(ws, sha)
+    was = (_steps.pins(ws, sha).get(module) or {}).get("now", {}).get("version")
+    p = _steps.use_current(ws, sha, module)
+    d["labels"] = _steps.labels(_steps.for_image(ws, sha))
+    if d["step"] not in d["labels"]:  # (the step it was on is gone in this version: the first open one)
+        st = _steps.states(_steps.for_image(ws, sha), ws.substeps(sha), ran=True)
+        d["step"] = next((k for k, v in st.items() if v == "todo"), d["step"])
+    _log(d, f"This image now uses {module} {p['now']['version']} (was {was or 'not pinned'}).")
+    _write(ws, sha, d)
+    return {"module": module, "was": was, "now": p["now"]["version"], "first": p["first"]["version"],
+            "steps": available_steps(ws, sha), "step": d["step"], "step_labels": d["labels"]}  # fmt: skip
 
 
 def set_values(ws, sha: str, values: dict[str, Any], by: str):

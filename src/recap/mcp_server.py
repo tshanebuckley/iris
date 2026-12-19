@@ -117,6 +117,7 @@ TOOLS: dict[str, dict] = {
     "segment_nuclei": DRAFTS,
     "edit_masks": DRAFTS,
     "set_icp8_threshold": DRAFTS,
+    "use_current_module": DRAFTS,
     "submit_step": DRAFTS,
     # notebooks: analyses that combine and plot results (checked, then saved; the old version kept)
     "data_dictionary": READ,  # what every column of the tables means (the same text the notebooks show)
@@ -136,7 +137,7 @@ TOOLS: dict[str, dict] = {
 }
 CHANGING = {"change_settings", "run_images", "write_notebook", "create_module_draft", "edit_module",
             "write_draft_file", "test_draft", "recap_command", "start_mask_work", "segment_nuclei", "edit_masks",
-            "set_icp8_threshold", "submit_step"}  # fmt: skip
+            "set_icp8_threshold", "submit_step", "use_current_module"}  # fmt: skip
 
 
 class _Ctx:

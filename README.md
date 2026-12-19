@@ -1,4 +1,4 @@
-# recap 6.0.0
+# recap 6.1.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 

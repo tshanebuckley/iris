@@ -70,6 +70,22 @@ def head(folder: Path) -> str | None:
         return None
 
 
+def export(folder: Path, commit_id: str, dest: Path) -> Path:
+    """Write a module's files as they were at a commit into dest (an older version, to load it
+    beside the current one). Nothing in the repository changes."""
+    from dulwich.object_store import iter_tree_contents
+    from dulwich.repo import Repo
+
+    dest = Path(dest)
+    with Repo(str(folder)) as r:
+        tree = r[commit_id.encode()].tree
+        for entry in iter_tree_contents(r.object_store, tree):
+            out = dest / entry.path.decode()
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(r[entry.sha].data)
+    return dest
+
+
 def dirty(folder: Path) -> bool:
     if not is_repo(folder):
         return True

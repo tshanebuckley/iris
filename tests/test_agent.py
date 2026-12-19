@@ -290,3 +290,90 @@ def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
             steps.make(ws, sha, "m-bad")
     finally:
         steps.for_image = monkey
+
+
+def test_an_image_keeps_the_module_version_its_work_started_with(ws):
+    """Pinning by image: work on an image starts with the module's version of that moment, and what
+    is done to the module for another image (a changed function, a new step) does not reach it. Each
+    step's mask records the version that made it. An image moves on only when asked for that image."""
+    from recap import steps
+
+    c = ctx(ws)
+    one, two = _sha(ws, "img1.tif"), _sha(ws, "img2.tif")
+    tools.create_module_draft(c, "bright-cores", "Bright cores", "A mask of the bright DAPI cores")
+    tools.write_draft_file(c, "bright-cores", "module.py", STEP_MODULE)
+    tools.write_draft_file(c, "bright-cores", "tests/test_module.py", STEP_TEST)
+    assert "0.1.0" in tools.test_draft(c, "bright-cores")["enabled"]
+    name = "bright-cores-cores"
+    assert steps.pins(ws, one) == {} and steps.current(ws, "bright-cores")["version"] == "0.1.0"
+    # image 1 starts: pinned to 0.1.0 (first and now are the same)
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    pin = steps.pins(ws, one)["bright-cores"]
+    assert pin["first"]["version"] == pin["now"]["version"] == "0.1.0" and pin["first"]["hash"] == pin["now"]["hash"]
+    tools.segment_nuclei(c, "img1.tif")
+    for step in ("nuclei", "icp8"):
+        tools.submit_step(c, "img1.tif")
+        ws.accept_substep(one, step, "ana")
+        agentwork.answer(ws, one, True, "", "ana")
+    res = tools.edit_masks(c, "img1.tif", [{"op": "make"}])
+    before = res["module_steps"][name]["pixels"]
+    assert res["module_steps"][name]["made_with_version"] == "0.1.0"
+    assert res["module_versions"] == {"bright-cores": {"first": "0.1.0", "now": "0.1.0", "workspace": "0.1.0"}}
+    # the module moves on (for another image): a changed function and a new step, version 0.2.0
+    newer = (
+        STEP_MODULE.replace("Field(60.0,", "Field(97.0,").replace("else 60.0", "else 97.0")
+        + """
+
+@MODULE.step(title="Rims", after="vrc")
+def rims(ctx):
+    \"\"\"A ring around each nucleus.\"\"\"
+    from scipy import ndimage as ndi
+
+    inside = ctx.labels > 0
+    return ndi.binary_dilation(inside, iterations=3) & ~inside
+"""
+    )
+    tools.edit_module(c, "bright-cores", "a stricter default and a rim step, for img2")
+    tools.write_draft_file(c, "bright-cores", "module.py", newer)
+    assert "0.2.0" in tools.test_draft(c, "bright-cores")["enabled"]
+    assert steps.current(ws, "bright-cores")["version"] == "0.2.0"
+    # image 1 is untouched: the same steps, the same function, the same result
+    assert [s.name for s in steps.for_image(ws, one)] == ["nuclei", "icp8", name, "vrc"]
+    res = tools.edit_masks(c, "img1.tif", [{"op": "make"}])
+    info = res["module_steps"][name]
+    assert (
+        info["pixels"] == before
+        and info["made_with_version"] == "0.1.0"
+        and info["settings"] == {"modules.bright-cores.percentile": 60.0}
+    )
+    assert res["module_versions"]["bright-cores"] == {"first": "0.1.0", "now": "0.1.0", "workspace": "0.2.0"}
+    assert (ws.root / "recap-data" / "module-versions" / "bright-cores").is_dir()  # (0.1.0, restored from its history)
+    # an image not started yet gets the workspace's version, and is pinned to it when its work starts
+    assert [s.name for s in steps.for_image(ws, two)][-1] == "bright-cores-rims"
+    assert tools.start_mask_work(c, "img2.tif", "Claude")["steps"] == [
+        "nuclei",
+        "icp8",
+        name,
+        "vrc",
+        "bright-cores-rims",
+    ]
+    assert steps.pins(ws, two)["bright-cores"]["first"]["version"] == "0.2.0"
+    # a correction by hand is noted on the mask's record
+    tools.edit_masks(c, "img1.tif", [{"op": "draw_mask", "circle": [20, 20, 5]}])
+    assert (
+        steps.made_with(ws, one, name)["edited_by_hand"] is True
+        and steps.made_with(ws, one, name)["version"] == "0.1.0"
+    )
+    # image 1 moves on only when that is asked for it: first stays, now follows, the new step appears
+    moved = tools.use_current_module(c, "img1.tif", "bright-cores")
+    assert (moved["was"], moved["now"], moved["first"]) == ("0.1.0", "0.2.0", "0.1.0")
+    assert moved["steps"] == ["nuclei", "icp8", name, "vrc", "bright-cores-rims"] and moved["step"] == name
+    assert steps.made_with(ws, one, name)["version"] == "0.1.0"  # (the mask as made, until it is made again)
+    res = tools.edit_masks(c, "img1.tif", [{"op": "make"}])
+    assert (
+        res["module_steps"][name]["made_with_version"] == "0.2.0" and res["module_steps"][name]["pixels"] < before / 4
+    )
+    assert (
+        steps.pins(ws, two)["bright-cores"]["now"]["version"] == "0.2.0"
+        and "use_current_module" in tools.NEEDS_APPROVAL
+    )

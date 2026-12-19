@@ -21,6 +21,11 @@ corrected with `draw_mask`, `erase_mask` (a shape) and `delete_piece` (`"at": [x
 submitted like the others. If the person wants a mask recap does not make, write a module with a
 step (skill write-a-module), then work on it here.
 
+**Module versions.** An image keeps the version of a module its work started with. If you change
+a module (edit_module) because the image you are on needs it, call `use_current_module(image,
+module)` afterwards: that image, and only that one, moves to the new version (its steps are listed
+again). Do not expect a change to reach an image otherwise, and never move other images.
+
 ## The loop
 
 1. `start_mask_work(image, agent="<your name>")`. The image is now locked in the app: the person

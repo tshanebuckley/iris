@@ -1034,6 +1034,21 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
     assert name not in ws.substeps(sha) and m.state[name] == "todo"
     m.accept()
     assert name in ws.substeps(sha)
+    # the image keeps the module's version its work started with; when the workspace's moves on, the
+    # step's page says so and offers it for this image only
+    assert steps.versions(ws, sha)["bright-cores"] == {"first": "0.1.0", "now": "0.1.0", "workspace": "0.1.0"}
+    m.show_sub(name)
+    assert m.version_btn.isHidden() and "module bright-cores 0.1.0 adds" in m.hint.text()
+    real = steps.current
+    steps.current = lambda w, module: {**real(w, module), "version": "0.2.0"}
+    try:
+        m.show_sub(name)
+        assert not m.version_btn.isHidden() and m.version_btn.text() == "Use bright-cores 0.2.0 for this image"
+        m.version_btn.click()
+        assert steps.pins(ws, sha)["bright-cores"]["now"]["version"] == "0.2.0" and "now uses" in w.msg.text()
+        assert steps.pins(ws, sha)["bright-cores"]["first"]["version"] == "0.1.0"
+    finally:
+        steps.current = real
     m.show_sub("vrc")  # (back on recap's own masks: the tools are theirs again)
     assert o.step_mask is None and m.step_form.isHidden()
     assert o.step_title == "" and not o.buttons["wand_marker"].isHidden()

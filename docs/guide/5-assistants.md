@@ -157,6 +157,11 @@ through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B
 the nuclei). The assistant can write such a module itself; once its tests pass, the step has its own
 button on the Masks tab (with its own settings form and Add / Erase / Delete) and its place in the loop. [Modules](../modules.md) describes the interface.
 
+**Module versions.** An image keeps the version of a module its work started with, so a module
+that the assistant changes while working on another image does not alter this one, and what you
+accepted stands. The step's page names the version; *Use MODULE VERSION for this image* moves this
+image on when you want it.
+
 **What it did** lists every step the agent took on the image. `recap agent status` lists every
 image in work.
 

@@ -189,6 +189,14 @@ class MasksStep(QWidget):
         lay.addWidget(self.hint)
         from qtpy.QtWidgets import QFormLayout, QGroupBox
 
+        self.version_btn = QPushButton()
+        self.version_btn.setToolTip(
+            "This image keeps the version of the module its work started with. The module has changed since: "
+            "use the workspace's current version for this image (only this one). Masks already made stay"
+        )
+        self.version_btn.clicked.connect(self._use_current_version)
+        self.version_btn.setVisible(False)
+        lay.addWidget(self.version_btn)
         self.step_form = QGroupBox("Settings of this step's module (this image's own)")
         self.step_form_lay = QFormLayout(self.step_form)
         self.step_fields: dict = {}
@@ -273,6 +281,18 @@ class MasksStep(QWidget):
                 o.heads["Marker"].setText(self._head_was)
             self._head_was = None
         self.step_form.setVisible(False)
+        self.version_btn.setVisible(False)
+
+    def _use_current_version(self) -> None:
+        from recap import steps
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        step = self.extra.get(self.sub)
+        if ws is None or sha is None or step is None:
+            return
+        p = steps.use_current(ws, sha, step.module)
+        self.refresh()
+        self.win.say(f"This image now uses {step.module} {p['now']['version']}. Make its masks again if they changed.")
 
     def refresh(self, row: dict | None = None) -> None:
         row = row if row is not None else self.win.open_row()
@@ -400,8 +420,15 @@ class MasksStep(QWidget):
         o.approve_btn.setToolTip(
             f"The {step.title} mask is right: keep it; when every mask is accepted, the results open"
         )
+        from recap import steps as _steps
+
+        v = _steps.versions(C.STATE.workspace, C.STATE.sha).get(step.module) if C.STATE.workspace else None
+        using = f" {v['now']}" if v else ""
+        moved = bool(v) and v["workspace"] not in (None, v["now"])
+        self.version_btn.setText(f"Use {step.module} {v['workspace']} for this image" if moved else "")
+        self.version_btn.setVisible(moved)
         self.hint.setText(
-            f"{self.labels.get(name, step.title)}. A step the module {step.module} adds: "
+            f"{self.labels.get(name, step.title)}. A step the module {step.module}{using} adds: "
             f"{(step.description or step.title).rstrip('.')}. "
             "Make it, look at it (white outlines), correct it with Add, Erase and Delete, then accept."
         )
