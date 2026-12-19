@@ -450,7 +450,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zarr-3.4.2-pyhc364b38_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
-      - pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+      - pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/0d/b5/852f619e53fa7fb70d8915fcae66632df3958cac7e926c4ac38458958674/resource_backed_dask_array-0.1.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/14/7e/21d62ed8a9fc28de1eeb6fac2049363ba00094c203f61469d5b58463b41c/caio-1.0.0.tar.gz
       - pypi: https://files.pythonhosted.org/packages/15/0f/9b9cd1e74849e75b4e4df3337232c084b99e2d3e2916fbc87276d2e49bea/nd2-0.10.4-py3-none-any.whl
@@ -846,7 +846,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-ng-2.3.3-h31dac16_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
       - pypi: ./
-      - pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-macosx_11_0_arm64.whl
+      - pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-macosx_11_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/0d/b5/852f619e53fa7fb70d8915fcae66632df3958cac7e926c4ac38458958674/resource_backed_dask_array-0.1.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/15/0f/9b9cd1e74849e75b4e4df3337232c084b99e2d3e2916fbc87276d2e49bea/nd2-0.10.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/16/89/5844038d03cea6702805e1fd721142db70f8b2c06748821895de8b01f604/pyobjc_framework_corebluetooth-13.1-cp312-cp312-macosx_10_13_universal2.whl
@@ -1187,7 +1187,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-ng-2.3.3-h0261ad2_1.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda
       - pypi: ./
-      - pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-win_amd64.whl
+      - pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-win_amd64.whl
       - pypi: https://files.pythonhosted.org/packages/0a/5e/1a0b795cb8ff61fd2a869e2b8c281a3e251c9b3c73f0c8cec8ae88a513e4/winrt_windows_devices_bluetooth_advertisement-4!10.0.28000.3231-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0b/2d/3f480b1e1d31eb3d6de5e3ef641954e5c67430d5ac93b7fa7e07589576c7/libclang-18.1.1-py2.py3-none-win_amd64.whl
       - pypi: https://files.pythonhosted.org/packages/0d/b3/28db333a97719943051dfd3fab36867ef63ba960b3ee39170d60d99bc502/winrt_windows_storage_streams-4!10.0.28000.3231-py3-none-any.whl
@@ -13980,25 +13980,25 @@ packages:
   - tensorflow>=2.15 ; extra == 'stardist'
   - pytest>=8 ; extra == 'test'
   requires_python: '>=3.11'
-- pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-macosx_11_0_arm64.whl
+- pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-macosx_11_0_arm64.whl
   name: lablink
-  version: 0.1.1
+  version: 0.1.2
   requires_dist:
   - pyyaml>=6
   - bleak>=0.22 ; extra == 'ble'
   - segno>=1.6 ; extra == 'qr'
   requires_python: '>=3.10'
-- pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+- pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
   name: lablink
-  version: 0.1.1
+  version: 0.1.2
   requires_dist:
   - pyyaml>=6
   - bleak>=0.22 ; extra == 'ble'
   - segno>=1.6 ; extra == 'qr'
   requires_python: '>=3.10'
-- pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-win_amd64.whl
+- pypi: direct+https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-win_amd64.whl
   name: lablink
-  version: 0.1.1
+  version: 0.1.2
   requires_dist:
   - pyyaml>=6
   - bleak>=0.22 ; extra == 'ble'

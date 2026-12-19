@@ -63,11 +63,11 @@ fastmcp-slim = { version = ">=4,<5", extras = ["client"] }
 # lablink is the link itself (https://github.com/tshanebuckley/lablink): its wheels are on its
 # GitHub releases, one per system. To upgrade, change the version in all three addresses.
 [target.win-64.pypi-dependencies]
-lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-win_amd64.whl" }
+lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-win_amd64.whl" }
 [target.osx-arm64.pypi-dependencies]
-lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-macosx_11_0_arm64.whl" }
+lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-macosx_11_0_arm64.whl" }
 [target.linux-64.pypi-dependencies]
-lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.1/lablink-0.1.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" }
+lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.2/lablink-0.1.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" }
 
 # ---------------------------------------------------------------- optional parts
 # conda-forge has current TensorFlow and StarDist for Linux and Apple silicon, but only very old

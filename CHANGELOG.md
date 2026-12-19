@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **lablink 0.1.2** (was 0.1.1; `pixi.toml`, `pixi.lock`). The fix is on the mobile device's side:
+  it now takes as the desktop the device that proves it holds the code's key, not the first
+  Bluetooth device that connects, subscribes or writes (a phone's own printer or watch could be
+  taken for it). The desktop's side is unchanged; the mobile app needs lablink 0.1.2 too.
 - **Mobile device link:** Windows is asked for the phone's Bluetooth services afresh on every
   connection (each code has its own service; an answer from Windows' cache of an earlier code
   can lack it). recap's log now says the MTU, whether the code's service was found, the
