@@ -261,6 +261,7 @@ class OutlinesTab(QWidget):
         self.saved_labels: np.ndarray | None = None  # the mask as last saved (Discard goes back to it)
         self.tool, self.shape = "draw", "lasso"
         self.step_mask, self._step_changed, self._step_undo = None, None, []  # a module step's mask (edit_step)
+        self.step_title = ""  # its title while it is shown (the tools' texts name it)
         self.nudge = 1  # pixels the selected nucleus moves per Alt + arrow key (Alt + Shift: 5)
         self._first: int | None = None
         self.poly: list[np.ndarray] = []  # the corners of a polygon being clicked
@@ -641,6 +642,12 @@ class OutlinesTab(QWidget):
         self.overlap_box.setVisible(self.tool == "draw")
         self.options.setVisible(region or wand)
         how = self.TOOLS[self.tool][1]
+        if self.step_mask is not None or self.step_title:  # (a step a module adds: the tools work on its mask)
+            how = {
+                "draw_marker": f"Enclose an area: it is added to the {self.step_title} mask.",
+                "erase_marker": f"Enclose an area: it is taken out of the {self.step_title} mask.",
+                "delete_marker": f"Click a piece of the {self.step_title} mask to take the whole piece away.",
+            }.get(self.tool, how)
         if region:
             how += " " + self.SHAPES[self.shape][1]
         self.how.setText(how)
@@ -1087,6 +1094,8 @@ class OutlinesTab(QWidget):
         changed(mask) is called after each change (it saves the mask and shows it)."""
         self.step_mask = None if mask is None else np.asarray(mask).astype(np.int32).copy()
         self._step_changed, self._step_undo = changed, []
+        for tool in ("wand_marker", "move_marker"):  # (not for a module step's mask: Add, Erase, Delete)
+            self.buttons[tool].setVisible(not self.step_title)
 
     def _finish_step(self, y: float, x: float, region, moved: bool) -> None:
         from skimage import measure as _measure

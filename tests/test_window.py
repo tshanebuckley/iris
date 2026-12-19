@@ -1008,6 +1008,8 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
     # by hand, with Add, Erase and Delete (the marker row's tools work on this mask), and Undo
     o = w.outlines
     assert not o.rows["Marker"].isHidden() and o.heads["Marker"].text() == "Bright cores" and o.tool == "draw_marker"
+    assert o.buttons["wand_marker"].isHidden() and o.buttons["move_marker"].isHidden()  # (Add, Erase, Delete only)
+    assert "added to the Bright cores mask" in o.how.text() and ".." not in m.hint.text()
     box_path = np.array([(5, 5), (5, 15), (15, 15), (15, 5)], float)
     o.finish((10, 10), box_path, True)
     assert steps.load_mask(ws, sha, name)[10, 10] > 0 and np.asarray(layer.data)[10, 10] > 0
@@ -1034,6 +1036,7 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
     assert name in ws.substeps(sha)
     m.show_sub("vrc")  # (back on recap's own masks: the tools are theirs again)
     assert o.step_mask is None and m.step_form.isHidden()
+    assert o.step_title == "" and not o.buttons["wand_marker"].isHidden()
     # the others accepted: only then are the image's masks approved
     for sub in ("icp8", "vrc"):
         assert ws.review(sha)["state"] != "approved"

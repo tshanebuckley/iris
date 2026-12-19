@@ -267,6 +267,7 @@ class MasksStep(QWidget):
         """Back to recap's own masks: the marker tools work on the marker mask again."""
         o = self.outlines
         if o.step_mask is not None or getattr(self, "_head_was", None) is not None:
+            o.step_title = ""
             o.edit_step(None)
             if getattr(self, "_head_was", None) is not None:
                 o.heads["Marker"].setText(self._head_was)
@@ -371,8 +372,11 @@ class MasksStep(QWidget):
             if title in viewer.layers:
                 viewer.layers[title].data = mask
             else:
+                from napari.utils.colormaps import DirectLabelColormap
+
                 layer = viewer.add_labels(mask, name=title, opacity=0.9)
-                layer.contour = 2
+                layer.colormap = DirectLabelColormap(color_dict={None: "white", 0: "transparent"})
+                layer.contour = 1
                 layer.mode = "pan_zoom"
                 over_the_image(layer)
 
@@ -386,9 +390,11 @@ class MasksStep(QWidget):
             holder.setVisible(title == "Marker")  # (Add, Erase, Delete work on this step's mask)
         self._head_was = o.heads["Marker"].text()
         o.heads["Marker"].setText(step.title)
+        o.step_title = step.title
         if o.tool not in ("draw_marker", "erase_marker", "delete_marker"):
             o.set_tool("draw_marker")
         self._edit_module_mask()
+        o.set_tool(o.tool)  # (its text names this mask)
         self._fill_step_form(step)
         o.approve_btn.setText(f"Accept {step.title}")
         o.approve_btn.setToolTip(
@@ -396,7 +402,7 @@ class MasksStep(QWidget):
         )
         self.hint.setText(
             f"{self.labels.get(name, step.title)}. A step the module {step.module} adds: "
-            f"{step.description or step.title}. "
+            f"{(step.description or step.title).rstrip('.')}. "
             "Make it, look at it (white outlines), correct it with Add, Erase and Delete, then accept."
         )
         self._show_module_masks()
