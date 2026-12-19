@@ -24,7 +24,9 @@ step (skill write-a-module), then work on it here.
 **Module versions.** An image keeps the version of a module its work started with. If you change
 a module (edit_module) because the image you are on needs it, call `use_current_module(image,
 module)` afterwards: that image, and only that one, moves to the new version (its steps are listed
-again). Do not expect a change to reach an image otherwise, and never move other images.
+again). Your version is a variant: new images go on starting with the workspace's default until the
+person promotes it (tell them: `recap modules promote NAME`, or the button on the step's page). Do
+not expect a change to reach an image otherwise, and never move other images.
 
 ## The loop
 

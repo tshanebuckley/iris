@@ -178,8 +178,20 @@ def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_lat
     assert asked[0][3] == "largest-nucleus"
     assert ModuleManager(ws.root).lock_file().modules["largest-nucleus"].version == "0.2.0"
     sha = ws.sha_of(img(ws.root, "img1.tif"))
+    # (6.1) an assistant's change is a variant: an image starts with the default (0.1.0) and is pinned to
+    # it; it uses 0.2.0 once it is moved to it, and new images do once a person promotes it
+    from recap import steps
+
+    (res,) = ModuleManager(ws.root).run_analysis(ws, "largest-nucleus", "largest", [sha])
+    assert res["version"] == "0.1.0" and "smallest_area_px" not in res["numbers"]
+    assert steps.versions(ws, sha)["largest-nucleus"]["now"] == "0.1.0"
+    steps.use_current(ws, sha, "largest-nucleus")
     (res,) = ModuleManager(ws.root).run_analysis(ws, "largest-nucleus", "largest", [sha])
     assert res["version"] == "0.2.0" and res["numbers"]["smallest_area_px"] > 0
+    assert steps.default(ws, "largest-nucleus")["version"] == "0.1.0"
+    assert (
+        steps.promote(ws, "largest-nucleus") == "0.2.0" and steps.default(ws, "largest-nucleus")["version"] == "0.2.0"
+    )
     from recap.modules import vcs
 
     assert vcs.tags(ws.root / "modules" / "largest-nucleus") == ["v0.1.0", "v0.2.0"]  # (history kept)

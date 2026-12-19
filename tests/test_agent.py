@@ -200,6 +200,11 @@ def cores(ctx):
     inside = ctx.labels > 0
     level = ctx.options.percentile if ctx.options is not None else 60.0
     return inside & (dapi > np.percentile(dapi[inside], level))
+
+
+@MODULE.analysis(description="Which version of this module ran")
+def marker(ctx):
+    return {"made_by": 1}
 """
 STEP_TEST = """from recap.modules.testing import load_module_under_test, synthetic_context
 
@@ -318,10 +323,13 @@ def test_an_image_keeps_the_module_version_its_work_started_with(ws):
     res = tools.edit_masks(c, "img1.tif", [{"op": "make"}])
     before = res["module_steps"][name]["pixels"]
     assert res["module_steps"][name]["made_with_version"] == "0.1.0"
-    assert res["module_versions"] == {"bright-cores": {"first": "0.1.0", "now": "0.1.0", "workspace": "0.1.0"}}
+    same = {"first": "0.1.0", "now": "0.1.0", "default": "0.1.0", "newest": "0.1.0"}
+    assert res["module_versions"] == {"bright-cores": same}
     # the module moves on (for another image): a changed function and a new step, version 0.2.0
     newer = (
-        STEP_MODULE.replace("Field(60.0,", "Field(97.0,").replace("else 60.0", "else 97.0")
+        STEP_MODULE.replace("Field(60.0,", "Field(97.0,")
+        .replace("else 60.0", "else 97.0")
+        .replace('{"made_by": 1}', '{"made_by": 2}')
         + """
 
 @MODULE.step(title="Rims", after="vrc")
@@ -336,7 +344,11 @@ def rims(ctx):
     tools.edit_module(c, "bright-cores", "a stricter default and a rim step, for img2")
     tools.write_draft_file(c, "bright-cores", "module.py", newer)
     assert "0.2.0" in tools.test_draft(c, "bright-cores")["enabled"]
-    assert steps.current(ws, "bright-cores")["version"] == "0.2.0"
+    # an assistant's change is a variant: the newest version, not yet what new images start with
+    assert (
+        steps.current(ws, "bright-cores")["version"] == "0.2.0"
+        and steps.default(ws, "bright-cores")["version"] == "0.1.0"
+    )
     # image 1 is untouched: the same steps, the same function, the same result
     assert [s.name for s in steps.for_image(ws, one)] == ["nuclei", "icp8", name, "vrc"]
     res = tools.edit_masks(c, "img1.tif", [{"op": "make"}])
@@ -346,18 +358,17 @@ def rims(ctx):
         and info["made_with_version"] == "0.1.0"
         and info["settings"] == {"modules.bright-cores.percentile": 60.0}
     )
-    assert res["module_versions"]["bright-cores"] == {"first": "0.1.0", "now": "0.1.0", "workspace": "0.2.0"}
+    assert res["module_versions"]["bright-cores"] == {**same, "newest": "0.2.0"}
+    # its analyses too are this image's version of the module
+    from recap.modules.manager import ModuleManager
+
+    (ran,) = ModuleManager(ws.root).run_analysis(ws, "bright-cores", "marker", [one])
+    assert ran["numbers"] == {"made_by": 1} and ran["version"] == "0.1.0"
     assert (ws.root / "recap-data" / "module-versions" / "bright-cores").is_dir()  # (0.1.0, restored from its history)
-    # an image not started yet gets the workspace's version, and is pinned to it when its work starts
-    assert [s.name for s in steps.for_image(ws, two)][-1] == "bright-cores-rims"
-    assert tools.start_mask_work(c, "img2.tif", "Claude")["steps"] == [
-        "nuclei",
-        "icp8",
-        name,
-        "vrc",
-        "bright-cores-rims",
-    ]
-    assert steps.pins(ws, two)["bright-cores"]["first"]["version"] == "0.2.0"
+    # an image not started yet begins with the default (0.1.0), and is pinned to it when its work starts
+    assert [s.name for s in steps.for_image(ws, two)] == ["nuclei", "icp8", name, "vrc"]
+    assert tools.start_mask_work(c, "img2.tif", "Claude")["steps"] == ["nuclei", "icp8", name, "vrc"]
+    assert steps.pins(ws, two)["bright-cores"]["first"]["version"] == "0.1.0"
     # a correction by hand is noted on the mask's record
     tools.edit_masks(c, "img1.tif", [{"op": "draw_mask", "circle": [20, 20, 5]}])
     assert (
@@ -373,7 +384,16 @@ def rims(ctx):
     assert (
         res["module_steps"][name]["made_with_version"] == "0.2.0" and res["module_steps"][name]["pixels"] < before / 4
     )
-    assert (
-        steps.pins(ws, two)["bright-cores"]["now"]["version"] == "0.2.0"
-        and "use_current_module" in tools.NEEDS_APPROVAL
-    )
+    (ran,) = ModuleManager(ws.root).run_analysis(ws, "bright-cores", "marker", [one])
+    assert ran["numbers"] == {"made_by": 2} and ran["version"] == "0.2.0"
+    assert steps.pins(ws, two)["bright-cores"]["now"]["version"] == "0.1.0"
+    assert "use_current_module" in tools.NEEDS_APPROVAL
+    # a person promotes the variant: images not started yet begin with it; started ones keep theirs
+    three = _sha(ws, "img3.tif")
+    assert [s.name for s in steps.for_image(ws, three)][-1] == "vrc"
+    res = run_cli("modules", "promote", "bright-cores", "-w", ws.root)
+    assert res.exit_code == 0 and "0.2.0" in res.output and steps.default(ws, "bright-cores")["version"] == "0.2.0"
+    assert [s.name for s in steps.for_image(ws, three)][-1] == "bright-cores-rims"
+    assert [s.name for s in steps.for_image(ws, two)][-1] == "vrc"
+    pinned = {"first": "0.1.0", "now": "0.1.0", "default": "0.2.0", "newest": "0.2.0"}
+    assert steps.versions(ws, two)["bright-cores"] == pinned

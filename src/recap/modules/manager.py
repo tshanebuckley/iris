@@ -123,12 +123,16 @@ class ModuleCounter:
     function: str
     root: str
     preview: bool = False
+    # {image file name: (module folder, hash)}: images that use another version of the module than
+    # the newest (the one they are pinned to, or the workspace's default: recap.steps.loaded_for)
+    per_image: dict = field(default_factory=dict)
 
     def __call__(self, cfg, channels, name: str = "image"):
         from recap.modules.api import ImageContext
         from recap.pipeline import Result
 
-        mod = load(Path(self.folder), self.digest).module
+        folder, digest = self.per_image.get(name, (self.folder, self.digest))
+        mod = load(Path(folder), digest).module
         settings = module_settings(cfg, self.module)
         model = settings.pop("model", None)
         model_path = None
@@ -644,10 +648,17 @@ class ModuleManager:
                 out.append({"image": checks[sha].name, "module": module, "analysis": analysis,
                             "skipped": checks[sha].message(), "fix": checks[sha].fix})  # fmt: skip
                 continue
+            from recap import steps as _steps
+
+            # (the image's own version of the module: the one it is pinned to, pinned now if it was not)
+            _steps.pin(ws, sha, module)
+            mine = _steps.loaded_for(ws, sha)
+            mods_i = mine if module in mine else mods
+            fn_i = self._analysis(mods_i, module, analysis)
             pins = self._pins_now(ws, sha, module, fn, lock, method, source)
             ctx = image_context(ws, sha, p, method=method, source=source)
-            ctx.table = legacy_table(ctx.table, mods[module].manifest.api)  # (API 1: `infected` too)
-            res = normalise_output(fn.fn(ctx))
+            ctx.table = legacy_table(ctx.table, mods_i[module].manifest.api)  # (API 1: `infected` too)
+            res = normalise_output(fn_i.fn(ctx))
             used = "corrected" if ctx.source.startswith("corrected") else method_folder_name(method)
             folder = ws.image_folder(sha) / "modules" / module / used
             folder.mkdir(parents=True, exist_ok=True)
@@ -656,7 +667,7 @@ class ModuleManager:
                 "image": ctx.name,
                 "sha256": sha,
                 "module": module,
-                "version": mods[module].manifest.version,
+                "version": mods_i[module].manifest.version,
                 "analysis": analysis,
                 "params": p.model_dump(mode="json") if p else {},
                 "source": ctx.source,  # the mask and table it used, which belong together

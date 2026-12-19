@@ -197,6 +197,14 @@ class MasksStep(QWidget):
         self.version_btn.clicked.connect(self._use_current_version)
         self.version_btn.setVisible(False)
         lay.addWidget(self.version_btn)
+        self.promote_btn = QPushButton()
+        self.promote_btn.setToolTip(
+            "The newest version of this module was made by an assistant for one image. Make it what images "
+            "not started yet begin with. Images already started keep their own version"
+        )
+        self.promote_btn.clicked.connect(self._promote)
+        self.promote_btn.setVisible(False)
+        lay.addWidget(self.promote_btn)
         self.step_form = QGroupBox("Settings of this step's module (this image's own)")
         self.step_form_lay = QFormLayout(self.step_form)
         self.step_fields: dict = {}
@@ -282,6 +290,17 @@ class MasksStep(QWidget):
             self._head_was = None
         self.step_form.setVisible(False)
         self.version_btn.setVisible(False)
+        self.promote_btn.setVisible(False)
+
+    def _promote(self) -> None:
+        from recap import steps
+
+        ws, step = C.STATE.workspace, self.extra.get(self.sub)
+        if ws is None or step is None:
+            return
+        version = steps.promote(ws, step.module)
+        self.refresh()
+        self.win.say(f"{step.module} {version} is now what new images start with.")
 
     def _use_current_version(self) -> None:
         from recap import steps
@@ -424,9 +443,12 @@ class MasksStep(QWidget):
 
         v = _steps.versions(C.STATE.workspace, C.STATE.sha).get(step.module) if C.STATE.workspace else None
         using = f" {v['now']}" if v else ""
-        moved = bool(v) and v["workspace"] not in (None, v["now"])
-        self.version_btn.setText(f"Use {step.module} {v['workspace']} for this image" if moved else "")
+        moved = bool(v) and v["newest"] not in (None, v["now"])
+        self.version_btn.setText(f"Use {step.module} {v['newest']} for this image" if moved else "")
         self.version_btn.setVisible(moved)
+        variant = bool(v) and v["default"] not in (None, v["newest"])  # (a newer version is not the default yet)
+        self.promote_btn.setText(f"Make {step.module} {v['newest']} the default for new images" if variant else "")
+        self.promote_btn.setVisible(variant)
         self.hint.setText(
             f"{self.labels.get(name, step.title)}. A step the module {step.module}{using} adds: "
             f"{(step.description or step.title).rstrip('.')}. "

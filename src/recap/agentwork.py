@@ -435,7 +435,9 @@ def summary(ws, sha: str, edit=None, img=None, cfg=None, rows: bool = True) -> d
     if added:
         out["module_steps"] = added
     pinned = _steps.versions(ws, sha)
-    if pinned:  # (this image's versions of the modules; "workspace": what new images get)
+    if (
+        pinned
+    ):  # (this image's versions of the modules; "default": what new images start with; "newest": the latest made)
         out["module_versions"] = pinned
     if rows:
         col = {c: c for c in t.columns}

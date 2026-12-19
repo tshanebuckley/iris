@@ -160,7 +160,8 @@ button on the Masks tab (with its own settings form and Add / Erase / Delete) an
 **Module versions.** An image keeps the version of a module its work started with, so a module
 that the assistant changes while working on another image does not alter this one, and what you
 accepted stands. The step's page names the version; *Use MODULE VERSION for this image* moves this
-image on when you want it.
+image on when you want it. A version an assistant made is used only by the image it was made for
+until you press *Make MODULE VERSION the default for new images*.
 
 **What it did** lists every step the agent took on the image. `recap agent status` lists every
 image in work.

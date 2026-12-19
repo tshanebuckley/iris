@@ -197,6 +197,9 @@ def enable(root: Path, name: str, version: str | None = None, who: str | None = 
     ok, out = run_module_tests(folder)
     if not ok:
         raise RecapError(f"not enabled: the draft's tests fail.\n{out}")
+    from recap import steps as _steps
+
+    before = _steps.default(root, name) if revises else None  # (what new images start with now)
     old = target.with_name(f".{name}.replaced")
     if revises:
         shutil.rmtree(old, ignore_errors=True)
@@ -218,6 +221,12 @@ def enable(root: Path, name: str, version: str | None = None, who: str | None = 
     entry = choice(root, name)
     _forget(root, name)
     _record(root, name, version, who, automatic, entry)
+    if revises and (automatic or who == "assistant"):
+        # an assistant's change to a module is a variant: the image it was made for moves to it
+        # (use_current_module); new images go on starting with the default until a person promotes it
+        _steps.hold_default(root, name, before)
+    elif revises:
+        _steps.promote(root, name)  # (a person enabled it: it is the default)
     return version
 
 

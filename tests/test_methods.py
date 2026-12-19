@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 import tifffile
 
-from helpers import make_ws, run_cli
+from helpers import img, make_ws, run_cli
 from recap.errors import RecapError
 from recap.modules.manager import ModuleManager
 from recap.workspace import Workspace
@@ -221,3 +221,41 @@ def test_a_corrected_mask_has_vrc_marks_and_a_table_that_matches_it(synth_dir):
     # the same table as measured directly
     t = measure_mask(ctx.labels, ctx.channels, ctx.cfg, {flip: True})
     pd.testing.assert_frame_equal(t, ctx.table)
+
+
+def test_an_image_is_counted_with_its_own_version_of_the_method(synth_dir):
+    """Pinning by image (recap.steps): an image that was run with a module's counting method keeps
+    that version of the module; a later version of the module counts only images started after it."""
+    from recap import steps
+    from recap.modules.manager import release
+
+    make_ws(synth_dir)
+    ModuleManager(synth_dir).ensure_files()
+    ws = Workspace(synth_dir)
+    folder = synth_dir / "modules" / "otsu-plus"
+    (folder / "tests").mkdir(parents=True)
+    (folder / "recap-module.yaml").write_text("name: otsu-plus\nversion: 0.0.1\n", encoding="utf-8")
+    (folder / "module.py").write_text(METHOD_MODULE, encoding="utf-8")
+    (folder / "tests" / "test_module.py").write_text("def test_it():\n    assert True\n", encoding="utf-8")
+    release(folder, "1.0.0", "ana")
+    mm = ModuleManager(ws.root)
+    mm.add(str(folder))
+    one, two = img(synth_dir, "img1.tif"), img(synth_dir, "img2.tif")
+    assert run_cli("run", synth_dir, "-i", one, "--method", "otsu-plus:otsu").exit_code == 0
+    sha1 = ws.sha_of(one)
+    first = {r["sha256"]: r for r in ws.status("otsu-plus:otsu")}[sha1]["n_nuclei"]
+    assert first > 0 and steps.versions(ws, sha1)["otsu-plus"]["now"] == "1.0.0"
+    # the module moves on: its method now finds nothing
+    (folder / "module.py").write_text(
+        METHOD_MODULE.replace("return label(a > threshold_otsu(a) * scale).astype(np.int32)",
+                              "return np.zeros(a.shape, np.int32)"), encoding="utf-8")  # fmt: skip
+    release(folder, "1.1.0", "ana")
+    ModuleManager(ws.root).lock(update=["otsu-plus"])
+    assert steps.current(ws, "otsu-plus")["version"] == "1.1.0"
+    one, two = img(synth_dir, "img1.tif"), img(synth_dir, "img2.tif")
+    res = run_cli("run", synth_dir, "-i", one, "-i", two, "--method", "otsu-plus:otsu")
+    assert res.exit_code == 0, res.output
+    rows = {r["name"]: r for r in ws.status("otsu-plus:otsu")}
+    assert rows["img1.tif"]["n_nuclei"] == first  # (its own version: 1.0.0)
+    assert rows["img2.tif"]["n_nuclei"] == 0  # (started after the change: 1.1.0)
+    assert steps.versions(ws, ws.sha_of(two))["otsu-plus"]["first"] == "1.1.0"

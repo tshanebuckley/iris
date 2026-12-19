@@ -227,8 +227,14 @@ the module later (for another image, or for the workspace) does not change that 
 what their functions do. `recap.steps.pins(ws, sha)` gives `{module: {"first": ..., "now": ...}}`;
 each mask records the version that made it (`steps.made_with`). An image moves to the workspace's
 current version only when that is asked for it: the button on the step's page, or an assistant's
-`use_current_module`. Nothing is re-run or flagged when a module changes: a mask a person accepted
-stands.
+`use_current_module`. This holds for everything the module provides: its steps, its counting method
+and its analyses (`recap.steps.loaded_for(ws, sha)` is the module as the image uses it). Nothing is
+re-run or flagged when a module changes: a mask a person accepted stands.
+
+**Default and variants.** New images start with the workspace's *default* version. A change a
+person enables becomes the default at once. A change an assistant makes is the newest version but
+not the default: a variant, used by the image it was made for, until a person promotes it
+(`recap modules promote NAME`, or the button on the step's page).
 
 ### A pipeline: a counting method
 

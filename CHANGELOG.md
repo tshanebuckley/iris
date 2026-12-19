@@ -12,11 +12,17 @@
   whether it was corrected by hand afterwards).
 - **An image moves on only when asked, for that image.** Assistants: `use_current_module(image,
   module)` after changing a module because this image needs it. In the app: the step's page says
-  which version the image uses and, when the workspace's has moved on, offers *Use MODULE VERSION
-  for this image*. `first` stays; `now` follows.
+  which version the image uses and, when a newer one exists, offers *Use MODULE VERSION for this
+  image*. `first` stays; `now` follows.
 - Nothing is flagged or run again because a module changed: what a person accepted stands.
-- Not yet: pinning covers the steps modules add. A module's counting method and analyses record
-  the version that made each result (as before) but are run with the workspace's current version.
+- **Everything a module provides is the image's version:** its steps, its counting method (a run
+  of the image) and its analyses. Running or analysing an image pins it, if it was not. recap's
+  built-in modules are not pinned: they come with recap's version.
+- **A module an assistant changes is a variant until a person promotes it.** The new version is the
+  newest, but images not started yet go on starting with the workspace's default. The image it was
+  made for moves to it (`use_current_module`). `recap modules promote NAME`, or *Make MODULE VERSION
+  the default for new images* on the step's page, makes it the default; a module change a person
+  enables is the default at once. Images already started keep their own version either way.
 
 ## 6.0.0 — 2026-12-18
 **Breaking.** recap is in development: a workspace made with 5.x opens, but see the first point.

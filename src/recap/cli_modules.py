@@ -107,6 +107,23 @@ def modules_remove(name: str, workspace: WsOpt = Path(".")) -> None:
     typer.echo(f"Removed {name} from recap-modules.yaml and the lock.")
 
 
+@modules_app.command("promote")
+def modules_promote(name: str, workspace: WsOpt = Path(".")) -> None:
+    """Make a module's newest version the default: what images not started yet begin with.
+
+    A version an assistant made (a change to a module, for one image) is a variant until this is
+    done. Images already started keep the version their work started with."""
+    from recap import steps
+
+    ws, _ = _mm(workspace)
+    try:
+        was = (steps.default(ws, name) or {}).get("version")
+        version = steps.promote(ws, name)
+    except RecapError as e:
+        _fail(str(e))
+    typer.echo(f"{name} {version} is what new images start with" + (f" (was {was})." if was != version else "."))
+
+
 @modules_app.command("lock")
 def modules_lock(
     update: Annotated[

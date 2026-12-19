@@ -180,9 +180,24 @@ def run_workspace(
         except RecapError:
             pass
         mm.copy_lock_to(out_dir)  # which modules this run used
+        counter = m.counter(ws.root)
+        if counter is not None:  # each image with its own version of the module (recap.steps: pinned per image)
+            from recap import steps as _steps
+
+            for p in paths:
+                try:
+                    one = ws.sha_of(p)
+                    _steps.pin(ws, one, m.module.name)
+                    mine = _steps.loaded_for(ws, one).get(m.module.name)
+                    if mine is not None and mine.hash != m.module.hash:
+                        counter.per_image[Path(p).name] = (str(mine.folder), mine.hash)
+                        log.info("%s: counted with its own version of %s (%s)", Path(p).name, m.module.name,
+                                 mine.manifest.version)  # fmt: skip
+                except (RecapError, OSError, ValueError) as e:
+                    log.warning("%s: its version of %s could not be worked out (%s)", Path(p).name, m.module.name, e)
         with (
             span("run {stamp}", stamp=stamp, images=len(paths)),
-            use_pipeline(m.counter(ws.root), mm.fingerprint(m.id), m.id),
+            use_pipeline(counter, mm.fingerprint(m.id), m.id),
         ):
             result = _run(config_path, raw, cfg, sha, paths, stamp, out_dir, log_file, progress, cancel, ws,
                           comparison=settings_file is not None, image_dir=image_dir, jobs=jobs)  # fmt: skip

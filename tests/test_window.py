@@ -1036,7 +1036,8 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
     assert name in ws.substeps(sha)
     # the image keeps the module's version its work started with; when the workspace's moves on, the
     # step's page says so and offers it for this image only
-    assert steps.versions(ws, sha)["bright-cores"] == {"first": "0.1.0", "now": "0.1.0", "workspace": "0.1.0"}
+    same = {"first": "0.1.0", "now": "0.1.0", "default": "0.1.0", "newest": "0.1.0"}
+    assert steps.versions(ws, sha)["bright-cores"] == same and m.promote_btn.isHidden()
     m.show_sub(name)
     assert m.version_btn.isHidden() and "module bright-cores 0.1.0 adds" in m.hint.text()
     real = steps.current

@@ -93,15 +93,78 @@ def ordered(steps: list[Step]) -> list[Step]:
 PINS = "module_pins.json"  # in the image's folder
 
 
+DEFAULTS = "module-defaults.json"  # in recap-data/: versions new images start from, where not the newest
+
+
+def _root(ws) -> Path:
+    """A workspace's folder, given the workspace or the folder (a Path has a .root of its own: "/")."""
+    return Path(ws) if isinstance(ws, str | Path) else Path(ws.root)
+
+
 def current(ws, module: str) -> dict | None:
-    """The workspace's version of a module now: {"version", "hash", "commit"}, or None if it has none."""
+    """The newest version of a module in the workspace: {"version", "hash", "commit", "source"}, or
+    None if it has none."""
     from recap.modules.manager import ModuleManager
 
-    lock = ModuleManager(ws.root).lock_file()
+    lock = ModuleManager(_root(ws)).lock_file()
     locked = lock.modules.get(module) if lock is not None else None
     if locked is None:
         return None
-    return {"version": locked.version, "hash": locked.hash, "commit": locked.commit}
+    return {"version": locked.version, "hash": locked.hash, "commit": locked.commit, "source": locked.source}
+
+
+def _defaults(ws) -> dict:
+    import json
+
+    from recap.workspace import DATA_DIR
+
+    try:
+        d = json.loads((_root(ws) / DATA_DIR / DEFAULTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _save_defaults(ws, d: dict) -> None:
+    import json
+
+    from recap.workspace import DATA_DIR
+
+    f = _root(ws) / DATA_DIR / DEFAULTS
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+
+def default(ws, module: str) -> dict | None:
+    """The version of a module an image starts with: the workspace's default. It is the newest
+    version unless a newer one was made since and not promoted (an assistant changed the module for
+    one image: that version is a variant until a person makes it the default)."""
+    held = _defaults(ws).get(module)
+    cur = current(ws, module)
+    if held and cur and held.get("hash") != cur["hash"]:
+        return held
+    return cur
+
+
+def hold_default(ws, module: str, previous: dict | None) -> None:
+    """A newer version of a module was made that is not the default yet: new images go on starting
+    with `previous` (the version that was the default) until promote()."""
+    d = _defaults(ws)
+    if previous and module not in d:
+        d[module] = {k: previous.get(k) for k in ("version", "hash", "commit", "source")}
+        _save_defaults(ws, d)
+
+
+def promote(ws, module: str) -> str:
+    """Make the newest version of a module the default: what images not started yet begin with.
+    Images already started keep their own version. Returns the version."""
+    cur = current(ws, module)
+    if cur is None:
+        raise RecapError(f"the workspace has no module {module}")
+    d = _defaults(ws)
+    if d.pop(module, None) is not None:
+        _save_defaults(ws, d)
+    return cur["version"]
 
 
 def pins(ws, sha: str) -> dict[str, dict]:
@@ -129,9 +192,10 @@ def pin(ws, sha: str, module: str) -> dict | None:
 
     d = pins(ws, sha)
     if module not in d:
-        cur = current(ws, module)
-        if cur is None:
+        cur = default(ws, module)
+        if cur is None or cur.get("source") == "built in":  # (recap's own modules come with recap's version)
             return None
+        cur = {k: cur.get(k) for k in ("version", "hash", "commit")}
         d[module] = {"first": {**cur, "at": now()}, "now": {**cur, "at": now()}}
         _save_pins(ws, sha, d)
     return d[module]
@@ -145,6 +209,7 @@ def use_current(ws, sha: str, module: str) -> dict:
     cur = current(ws, module)
     if cur is None:
         raise RecapError(f"the workspace has no module {module}")
+    cur = {k: cur.get(k) for k in ("version", "hash", "commit")}
     d = pins(ws, sha)
     entry = d.get(module) or {"first": {**cur, "at": now()}}
     entry["now"] = {**cur, "at": now()}
@@ -158,7 +223,8 @@ def versions(ws, sha: str) -> dict[str, dict]:
     out = {}
     for module, p in pins(ws, sha).items():
         cur = current(ws, module) or {}
-        out[module] = {"first": p["first"]["version"], "now": p["now"]["version"], "workspace": cur.get("version")}
+        out[module] = {"first": p["first"]["version"], "now": p["now"]["version"],
+                       "default": (default(ws, module) or {}).get("version"), "newest": cur.get("version")}  # fmt: skip
     return out
 
 
@@ -170,34 +236,42 @@ def _at_version(ws, module: str, want: dict, folder: Path):
 
     if not want.get("commit") or not vcs.is_repo(folder):
         raise RecapError(f"version {want.get('version')} of {module} cannot be restored (the module has no history)")
-    dest = Path(ws.root) / DATA_DIR / "module-versions" / module / str(want["commit"])[:16]
+    dest = _root(ws) / DATA_DIR / "module-versions" / module / str(want["commit"])[:16]
     if not (dest / "recap-module.yaml").is_file():
         vcs.export(folder, want["commit"], dest)
     return load(dest, want["hash"])
 
 
-def module_steps(ws, sha: str | None = None) -> list[Step]:
-    """The steps the workspace's modules declare; for an image (sha), each module at the version the
-    image is pinned to. A module that does not load is skipped, and said."""
+def loaded_for(ws, sha: str | None = None) -> dict:
+    """The workspace's modules, each at the version this image uses: the one it is pinned to, else
+    the workspace's default (an image not started, or no image). {name: LoadedModule}. Everything a
+    module provides for an image (its steps, its counting method, its analyses) is taken from here."""
     from recap.modules.manager import ModuleManager
 
+    mm = ModuleManager(_root(ws))
+    resolved = {r.name: r for r in mm.sync()}
+    loaded = mm.load_all()
+    mine = pins(ws, sha) if sha else {}
+    for name in list(loaded):
+        want = (mine.get(name) or {}).get("now") or _defaults(ws).get(name)
+        if want and want.get("hash") != resolved[name].locked.hash:
+            try:  # (the module has moved on: this image keeps its version; a new image starts with the default)
+                loaded[name] = _at_version(ws, name, want, resolved[name].folder)
+            except (RecapError, OSError, ValueError, KeyError) as e:
+                log.warning("Version %s of %s could not be loaded (%s); the newest one is used", want.get("version"),
+                            name, e)  # fmt: skip
+    return loaded
+
+
+def module_steps(ws, sha: str | None = None) -> list[Step]:
+    """The steps the workspace's modules declare; for an image (sha), each module at the version the
+    image uses (loaded_for). A module that does not load is skipped, and said."""
     out: list[Step] = []
     try:
-        mm = ModuleManager(ws.root)
-        resolved = {r.name: r for r in mm.sync()}
-        loaded = mm.load_all()
+        loaded = loaded_for(ws, sha)
     except (RecapError, OSError, ValueError) as e:
         log.warning("The modules' steps could not be read: %s", e)
         return out
-    mine = pins(ws, sha) if sha else {}
-    for name in list(loaded):
-        want = (mine.get(name) or {}).get("now")
-        if want and want.get("hash") != resolved[name].locked.hash:
-            try:  # (the workspace's module has moved on: this image keeps the version it was made with)
-                loaded[name] = _at_version(ws, name, want, resolved[name].folder)
-            except (RecapError, OSError, ValueError, KeyError) as e:
-                log.warning("%s: its pinned version %s of %s could not be loaded (%s); the current one is used",
-                            sha[:8], want.get("version"), name, e)  # fmt: skip
     for name, mod in loaded.items():
         module = getattr(mod, "module", None)
         for fn_name, place in (getattr(module, "step_places", None) or {}).items():

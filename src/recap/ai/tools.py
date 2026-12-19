@@ -459,10 +459,11 @@ def set_icp8_threshold(ctx: RunContext[Deps], image: str, threshold: float) -> d
 
 @toolset_builder.tool(requires_approval=True)
 def use_current_module(ctx: RunContext[Deps], image: str, module: str) -> dict:
-    """An image keeps the version of each module its work started with: changing a module (edit_module)
-    makes a new version for the workspace and for images not started yet, and does not touch this
-    image or any other. After you changed a module because THIS image needs it (a new step, a fix),
-    call this to move this image, and only this one, to the workspace's current version. Returns the
+    """An image keeps the version of each module its work started with. A module you change
+    (edit_module) becomes a new version that no image uses yet: images already started keep theirs,
+    and new images go on starting with the workspace's default until the person promotes yours.
+    After you changed a module because THIS image needs it (a new step, a fix), call this to move
+    this image, and only this one, to the newest version. Returns the
     image's steps as they now are. Masks already made stay, each recorded with the version that made
     it; make a step again if its function changed."""
     ws = ctx.deps.ws
