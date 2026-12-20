@@ -5,6 +5,11 @@
   masks again from the time of the last edit, which is kept to the second: an agent's second edit
   in that second stayed invisible until the next change (this failed the Mac test run). The mask
   files' own times now decide, and the masks of steps that modules add are watched too.
+- **lablink 0.1.3** (`pixi.toml`, `pixi.lock`). Again a fix on the mobile device's side: its packets
+  are at most 509 bytes whatever packet size (MTU) the two agreed. With a Windows computer the
+  agreed size is usually 517, which gave 514-byte packets; Android refuses anything over 512, so
+  the link connected but no label arrived and it closed as idle after a minute. The desktop's
+  side is unchanged; the mobile app needs lablink 0.1.3 too (LabelForge after 1.0.17).
 - **lablink 0.1.2** (was 0.1.1; `pixi.toml`, `pixi.lock`). The fix is on the mobile device's side:
   it now takes as the desktop the device that proves it holds the code's key, not the first
   Bluetooth device that connects, subscribes or writes (a phone's own printer or watch could be
