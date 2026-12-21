@@ -412,8 +412,10 @@ def _system() -> str:
 
 def client_files(client: str) -> list[Path]:
     """The file(s) of an AI app that list its MCP servers on this computer, for this user. More than
-    one for Claude Desktop on Windows: installed from the Microsoft Store or its installer (MSIX), it
-    reads a copy under AppData/Local/Packages/Claude_*/LocalCache, not the one in AppData/Roaming."""
+    one for Claude Desktop on Windows: installed from the Microsoft Store, WinGet or claude-setup.exe
+    (a package), it reads a copy under AppData/Local/Packages/Claude_*/LocalCache/Roaming/Claude, not
+    the one in AppData/Roaming. The package's folder is enough: the settings folder inside it and the
+    file may not exist yet (recap makes them)."""
     import os
 
     home = Path.home()
@@ -422,7 +424,8 @@ def client_files(client: str) -> list[Path]:
         if _system() == "windows":
             roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "Claude"
             local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Packages"
-            packaged = sorted(local.glob("Claude_*/LocalCache/Roaming/Claude")) if local.is_dir() else []
+            packages = sorted(p for p in local.glob("Claude_*") if p.is_dir()) if local.is_dir() else []
+            packaged = [p / "LocalCache" / "Roaming" / "Claude" for p in packages]
             folders = [*packaged, roaming] if packaged and roaming.is_dir() else (packaged or [roaming])
             return [f / name for f in folders]
         if _system() == "mac":
@@ -766,9 +769,23 @@ def open_file(path: Path) -> bool:
     return True
 
 
+def _claude_package(file: Path) -> Path | None:
+    """The folder of Claude Desktop's Windows package that a settings file belongs to
+    (.../Packages/Claude_*/LocalCache/Roaming/Claude/<file>), if that package is installed."""
+    up = file.parents
+    ok = len(up) > 4 and up[4].name == "Packages" and up[3].name.startswith("Claude_") and up[3].is_dir()
+    return up[3] if ok else None
+
+
+def _claude_there(file: Path) -> bool:
+    """Whether the Claude Desktop this settings file belongs to is on this computer: its settings
+    folder exists, or (Windows package) the package's folder does and the rest can be made."""
+    return file.parent.is_dir() or _claude_package(file) is not None
+
+
 def claude_desktop_found() -> bool:
-    """Whether Claude Desktop looks installed for this user (one of its settings folders exists)."""
-    return any(f.parent.is_dir() for f in client_files("claude-desktop"))
+    """Whether Claude Desktop looks installed for this user (a settings folder, or its Windows package)."""
+    return any(_claude_there(f) for f in client_files("claude-desktop"))
 
 
 def add_to_claude_desktop(root: Path | None = None, read_only: bool = False, opener=None) -> tuple[Path, bool]:
@@ -849,8 +866,11 @@ def claude_desktop_active() -> Path | None:
         except OSError:
             return 0.0
 
-    found = [f for f in client_files("claude-desktop") if f.parent.is_dir()]
-    return max(found, key=lambda f: last(f.parent)) if found else None
+    def used(file: Path) -> float:  # (a package whose settings folder is not made yet: the package's own)
+        return last(file.parent) if file.parent.is_dir() else last(_claude_package(file) or file.parent)
+
+    found = [f for f in client_files("claude-desktop") if _claude_there(f)]
+    return max(found, key=used) if found else None
 
 
 def claude_desktop_running() -> bool | None:
@@ -929,7 +949,7 @@ def setup(client: str, root: Path | None = None, read_only: bool = False, fmt: s
     files = client_files(client)
     if client == "claude-desktop":
         looked = files
-        files = [f for f in files if f.parent.is_dir()]
+        files = [f for f in files if _claude_there(f)]
         if not files:
             raise RecapError(
                 "recap found no Claude Desktop settings folder on this computer (looked for "

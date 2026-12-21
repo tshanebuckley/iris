@@ -30,8 +30,9 @@ finds that file, keeps a copy, and writes its own entry.
 
 What step 3 does, and reports line by line:
 
-- **Finds the file.** Windows: `%APPDATA%\Claude\` and, for Claude from the Microsoft Store,
-  `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\`; Mac:
+- **Finds the file.** Windows: `%APPDATA%\Claude\` and, for Claude from the Microsoft Store, WinGet or
+  `claude-setup.exe`, `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\` (recap makes
+  that folder and the file if they are not there yet); Mac:
   `~/Library/Application Support/Claude/`; Linux: `~/.config/Claude/`. With two installs, both files
   are written and the one last used is marked *the Claude Desktop in use*.
 - **Keeps a copy** beside it before every change: `claude_desktop_config.recap-backup-<date>-<time>.json`

@@ -220,6 +220,31 @@ def test_claude_desktop_from_the_store_keeps_its_settings_elsewhere_on_windows(t
     assert mcp_server.client_files("claude-desktop") == [packaged / plain.name]
     plain.parent.mkdir(parents=True)  # both exist: both are written, the one the app reads first
     assert mcp_server.client_files("claude-desktop") == [packaged / plain.name, plain]
+
+
+def test_a_packaged_claude_desktop_that_has_no_settings_folder_yet_gets_one(tmp_path, monkeypatch):
+    # Store, WinGet or claude-setup.exe: the app reads Packages/Claude_*/LocalCache/Roaming/Claude, and
+    # that folder and the file may not exist yet. recap writes there, not only in AppData/Roaming.
+    from recap import mcp_server
+
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(mcp_server, "_system", lambda: "windows")
+    monkeypatch.setattr(mcp_server, "claude_desktop_running", lambda: False)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert not mcp_server.claude_desktop_found()
+    package = tmp_path / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc"
+    package.mkdir(parents=True)
+    file = package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json"
+    assert mcp_server.client_files("claude-desktop") == [file] and not file.parent.exists()
+    assert mcp_server.claude_desktop_found() and mcp_server.claude_desktop_active() == file
+    done = mcp_server.setup("claude-desktop")
+    assert done.files == [file] and "recap" in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
+    # an older install's folder in AppData/Roaming beside it: both are written, the package's too
+    plain = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+    plain.parent.mkdir(parents=True)
+    file.unlink()
+    assert mcp_server.setup("claude-desktop").files == [file, plain] and file.is_file() and plain.is_file()
     # an installed recap starts through recap's stable launcher (a .cmd in its settings folder, which
     # names the installed version's recap.bat): an AI app can only run that through cmd.exe
     from recap import desktop

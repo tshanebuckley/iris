@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **AI setup finds a packaged Claude Desktop that has no settings folder yet** (Windows: from the
+  Microsoft Store, WinGet or `claude-setup.exe`). That app reads
+  `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\claude_desktop_config.json`, and the
+  folder and the file may not exist until something writes them. recap took the package into
+  account only when that folder was already there; otherwise it said it found no Claude Desktop,
+  or wrote only the file in `%APPDATA%\Claude`, which that app does not read. The package's own
+  folder is now enough: recap makes the folder and the file.
 - **An agent's edits made within the same second are shown.** The app decided whether to show the
   masks again from the time of the last edit, which is kept to the second: an agent's second edit
   in that second stayed invisible until the next change (this failed the Mac test run). The mask
