@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **AI setup lists the Claude Desktops it found**, the one last used first, and adds recap to the
+  one chosen (before: to every one found). The choice is kept; if that install is gone, the one
+  last used is offered again. *Every one found* writes them all, as before. If Claude does not
+  show recap after you quit and start it again, choose the other one here.
+- **One AI setup window.** The menu, Home and the Assistant button each opened another one. The
+  same now holds for a Raw image or Masks page in its own window (one per kind), a comparison of
+  the same images, and a draft's review: asked for again, the open window comes forward.
 - **AI setup finds a packaged Claude Desktop that has no settings folder yet** (Windows: from the
   Microsoft Store, WinGet or `claude-setup.exe`). That app reads
   `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\claude_desktop_config.json`, and the

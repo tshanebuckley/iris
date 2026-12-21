@@ -82,13 +82,36 @@ def _run(argv: list[str], timeout: float = 60) -> tuple[int, str]:
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-def add(name: str, read_only: bool = False, opener=None, runner=None) -> str:
-    """Add recap to an assistant app, in the one step that app allows. Returns what to tell the
-    person; RecapError (with what to do instead) when it could not be done."""
+def claude_file() -> Path | None:
+    """The Claude Desktop the person chose in AI setup (its settings file), if it is still found here."""
+    from recap import mcp_server
+    from recap.ai import config
+
+    kept = config.load().extra.get("claude_desktop_file")
+    return Path(kept) if kept and Path(kept) in mcp_server.claude_desktop_installs() else None
+
+
+def choose_claude_file(file: Path | None) -> None:
+    """Keep which Claude Desktop recap is added to (None: every one found). Until one is chosen,
+    AI setup offers the one last used."""
+    from recap.ai import config
+
+    s = config.load()
+    if file is None:
+        s.extra["claude_desktop_file"] = "all"
+    else:
+        s.extra["claude_desktop_file"] = str(file)
+    config.save(s)
+
+
+def add(name: str, read_only: bool = False, opener=None, runner=None, only: Path | None = None) -> str:
+    """Add recap to an assistant app, in the one step that app allows. only: of several Claude
+    Desktops, the one settings file to write. Returns what to tell the person; RecapError (with what
+    to do instead) when it could not be done."""
     from recap import mcp_server
 
     if name in ("claude-desktop", "copilot"):
-        done = mcp_server.setup(name, None, read_only)
+        done = mcp_server.setup(name, None, read_only, only=only if name == "claude-desktop" else None)
         mark_added(name)
         return done.html()
     if name == "opencode":

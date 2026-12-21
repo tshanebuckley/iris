@@ -16,6 +16,7 @@ computer. recap does not listen on the network. (recap's own chat was removed in
 
 from __future__ import annotations
 
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -63,6 +64,16 @@ class AssistantTab(QWidget):
             self.app.addItem(label, key)
         self.app.setCurrentIndex(self.app.findData(launch.chosen()))
         form.addRow("The Assistant button opens:", self.app)
+        self.install = QComboBox()
+        self.install.setToolTip(
+            "Every Claude Desktop recap found on this computer, the one last used first. recap is added to the "
+            "one chosen here; choose another if Claude does not show recap after you start it again"
+        )
+        self.install.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.install.setMinimumContentsLength(40)  # (a long folder does not widen the window: see its tooltip)
+        self.install_label = QLabel("Add recap to this Claude:")
+        form.addRow(self.install_label, self.install)
+        self.install.activated.connect(self._install_chosen)
         lay.addLayout(form)
         self.about = QLabel("")
         self.about.setWordWrap(True)
@@ -149,6 +160,38 @@ class AssistantTab(QWidget):
         if self.changed:
             self.changed()
 
+    def _fill_installs(self) -> None:
+        """The Claude Desktops found here: the one chosen before if it is still there, else the one last used."""
+        from recap.ai import config
+
+        files = mcp_server.claude_desktop_installs()
+        kept = config.load().extra.get("claude_desktop_file")
+        self.install.blockSignals(True)
+        self.install.clear()
+        for f in files:
+            self.install.addItem(f"{mcp_server.claude_desktop_label(f)}: {f.parent}", str(f))
+            self.install.setItemData(self.install.count() - 1, str(f), Qt.ItemDataRole.ToolTipRole)
+        if len(files) > 1:
+            self.install.addItem(f"Every one found ({len(files)})", "")
+        at = self.install.findData("" if kept == "all" else kept) if kept else -1
+        self.install.setCurrentIndex(max(at, 0))
+        self.install.blockSignals(False)
+        show = self.app.currentData() == "claude-desktop" and bool(files)
+        self.install.setVisible(show)
+        self.install_label.setVisible(show)
+
+    def claude_file(self):
+        """The settings file of the Claude Desktop chosen in the list (None: every one found, or none)."""
+        from pathlib import Path
+
+        data = self.install.currentData()
+        return Path(data) if data else None
+
+    def _install_chosen(self, *_) -> None:
+        launch.choose_claude_file(self.claude_file())
+        again = " again" if launch.is_added("claude-desktop") else ""
+        self.refresh(self._found("claude-desktop") + f" Press <b>Add recap to Claude{again}</b> to write it there.")
+
     def _in_file(self, client: str) -> list:
         try:
             return mcp_server.connected(client) if client in mcp_server.CONNECT else []
@@ -167,6 +210,7 @@ class AssistantTab(QWidget):
             "are taken out, everything else in it stays"
         )
         self.open_btn.setText(f"Open {label}")
+        self._fill_installs()
         self.details.setVisible(self.more_btn.isChecked())
         try:
             self.text.setPlainText(mcp_server.client_text(BY_HAND[name], None, self.read_only.isChecked()))
@@ -197,13 +241,15 @@ class AssistantTab(QWidget):
         """What recap found of this app's settings file, before anything is written."""
         try:
             if name == "claude-desktop":
-                active = mcp_server.claude_desktop_active()
+                active = self.claude_file() or mcp_server.claude_desktop_active()
                 if active is None:
                     return "recap found no Claude Desktop on this computer: install it and start it once."
                 old = [k for k, v in (mcp_server._read_json(active).get("mcpServers") or {}).items()
                        if mcp_server._is_recap(k, v)]  # fmt: skip
                 has = f" It holds recap already ({', '.join(old)}): that is replaced." if old else ""
-                return f"Claude Desktop's settings file: <b>{active}</b>." + has
+                every = self.install.count() > 1 and self.claude_file() is None
+                which = "Every Claude Desktop found is written; the one last used has" if every else "Claude Desktop's"
+                return f"{which} settings file: <b>{active}</b>." + has
             file = mcp_server.client_files(name)[0]
             return f"{launch.ASSISTANTS[name]}'s settings file: <b>{file}</b>" + ("." if file.is_file() else " (new).")
         except RecapError as e:
@@ -211,9 +257,8 @@ class AssistantTab(QWidget):
 
     def show_file(self) -> None:
         name = self.app.currentData()
-        file = (mcp_server.claude_desktop_active() if name == "claude-desktop" else None) or mcp_server.client_files(
-            name
-        )[0]
+        mine = (self.claude_file() or mcp_server.claude_desktop_active()) if name == "claude-desktop" else None
+        file = mine or mcp_server.client_files(name)[0]
         target = file if file.exists() else file.parent
         if not target.exists() or not (self.opener or mcp_server.show_in_folder)(target):
             self.refresh(f"Its settings file would be {file}; that folder does not exist yet.")
@@ -225,7 +270,8 @@ class AssistantTab(QWidget):
         """Add recap to the chosen app."""
         name = self.app.currentData()
         try:
-            said = launch.add(name, self.read_only.isChecked(), self.opener, self.runner)
+            only = self.claude_file() if name == "claude-desktop" else None
+            said = launch.add(name, self.read_only.isChecked(), self.opener, self.runner, only=only)
         except RecapError as e:
             self.more_btn.setChecked(True)
             return self.refresh(str(e))

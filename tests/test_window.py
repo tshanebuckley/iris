@@ -220,6 +220,7 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     m.refresh()
     assert m.drafts.currentData() == "area-stats"
     review = m.review()
+    assert m.review() is review  # (a draft's review that is open comes forward: no second window)
     assert "===== module.py =====" in review.text.toPlainText() and "New module area-stats" in review.text.toPlainText()
     monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(modules_window.QInputDialog, "getText", lambda *a, **k: ("1.0.0", True))
@@ -380,6 +381,12 @@ def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypa
     monkeypatch.setattr(launch, "claude_desktop_command", lambda: None)  # (recap cannot find it)
     d = w.show_assistant()
     assert isinstance(d, connect.ConnectDialog) and "Open it yourself" in d.apps.state.text()
+    # one AI setup window: asked for again (the menu, Home, the Assistant button), the same one comes forward
+    assert w.show_connect() is d and w.show_connect() is d
+    assert sum(isinstance(x, connect.ConnectDialog) for x in w.findChildren(connect.ConnectDialog)) == 1
+    # the same for a page in a window of its own (one per kind: it follows the open image)
+    raw = w.page_window("raw")
+    assert w.page_window("raw") is raw and w.page_window("masks") is not raw and len(w.page_windows) == 2
     launch.choose("opencode")
     launch.mark_added("opencode")
     monkeypatch.setattr(launch, "_system", lambda: "windows")

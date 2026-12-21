@@ -873,6 +873,20 @@ def claude_desktop_active() -> Path | None:
     return max(found, key=used) if found else None
 
 
+def claude_desktop_installs() -> list[Path]:
+    """The settings file of every Claude Desktop found on this computer, the one last used first."""
+    active = claude_desktop_active()
+    found = [f for f in client_files("claude-desktop") if _claude_there(f)]
+    return ([active] if active else []) + [f for f in found if f != active]
+
+
+def claude_desktop_label(file: Path) -> str:
+    """Which install a settings file belongs to, in words."""
+    if _claude_package(file) is not None:
+        return "Claude from the Microsoft Store, WinGet or claude-setup.exe"
+    return "Claude from the older installer" if _system() == "windows" else "Claude Desktop"
+
+
 def claude_desktop_running() -> bool | None:
     """Whether Claude Desktop is running now (None: recap could not tell)."""
     import subprocess
@@ -938,11 +952,15 @@ class Setup:
         return "<br>".join(escape(line) for line in self.lines()) + (f"<ol>{steps}</ol>" if steps else "")
 
 
-def setup(client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None) -> Setup:
+def setup(
+    client: str, root: Path | None = None, read_only: bool = False, fmt: str | None = None, only: Path | None = None
+) -> Setup:
     """Put recap's server into an AI app's own settings file (CONNECT): the file is found (Claude
     Desktop: every settings folder it has here; the one in use is named), a copy of it is kept, every
     old entry of recap's is taken out, the current one is written and read back; everything else in
-    the file stays. RecapError, with what to do, when the file cannot be found or is not plain JSON."""
+    the file stays. only: of several Claude Desktops found, the one settings file to write (one of
+    claude_desktop_installs()). RecapError, with what to do, when the file cannot be found or is not
+    plain JSON."""
     import copy
 
     out = Setup(_client(client))
@@ -957,6 +975,10 @@ def setup(client: str, root: Path | None = None, read_only: bool = False, fmt: s
                 + "). Install Claude Desktop, start it once and sign in, then do this again."
             )
         out.active = claude_desktop_active()
+        if only is not None:
+            if Path(only) not in files:
+                raise RecapError(f"{only} is not the settings file of a Claude Desktop found on this computer.")
+            files = [Path(only)]
     for path in files:
         data = _read_json(path)
         before = copy.deepcopy(data)

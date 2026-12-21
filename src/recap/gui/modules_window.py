@@ -429,7 +429,11 @@ class ModulesWindow(QDialog):
     def review(self) -> ReviewDialog | None:
         name = self.drafts.currentData()
         if name:
-            d = ReviewDialog(self.ws.root, name, self)
+            shown = getattr(self, "_reviews", {})
+            self._reviews = {n: d for n, d in shown.items() if d.isVisible()}
+            if name in self._reviews:  # (this draft's review is open already: it comes forward)
+                return messages.show(self._reviews[name])
+            d = self._reviews[name] = ReviewDialog(self.ws.root, name, self)
             d.show()
             return d
         return None

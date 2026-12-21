@@ -137,6 +137,66 @@ def test_questions_from_a_background_thread(app, monkeypatch):
     assert asker.yesno("same thread") is True  # no deadlock when asked from the window's thread
 
 
+def test_ai_setup_lists_the_claude_desktops_found_and_adds_recap_to_the_one_chosen(app, ws, tmp_path, monkeypatch):
+    import json
+    import os
+    import time
+
+    from recap import mcp_server
+    from recap.ai import launch
+    from recap.gui import connect
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
+    monkeypatch.setattr(mcp_server, "_system", lambda: "windows")
+    monkeypatch.setattr(mcp_server, "claude_desktop_running", lambda: False)
+    monkeypatch.setenv("APPDATA", str(home / "AppData" / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
+    plain = home / "AppData" / "Roaming" / "Claude" / "claude_desktop_config.json"
+    package = home / "AppData" / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc"
+    store = package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json"
+    first = connect.ConnectDialog(None)
+    a = first.apps
+    assert a.install.isHidden() and a.install.count() == 0  # (no Claude Desktop here: no list)
+    # two installs: the older installer's folder, used long ago, and the package (no settings folder yet)
+    plain.parent.mkdir(parents=True)
+    package.mkdir(parents=True)
+    past = time.time() - 86400
+    os.utime(plain.parent, (past, past))
+    a.refresh()
+    assert not a.install.isHidden() and [a.install.itemData(i) for i in range(3)] == [str(store), str(plain), ""]
+    assert "Microsoft Store" in a.install.itemText(0) and "older installer" in a.install.itemText(1)
+    assert a.install.itemText(2) == "Every one found (2)"
+    assert a.claude_file() == store and str(store) in a.state.text()  # (the one last used is offered)
+    a.connect()
+    assert "recap" in json.loads(store.read_text(encoding="utf-8"))["mcpServers"] and not plain.exists()
+    # another one is chosen: kept for the next time, and only that file is written
+    a.install.setCurrentIndex(1)
+    a._install_chosen()
+    assert launch.claude_file() == plain and str(plain) in a.state.text()
+    a.connect()
+    assert "recap" in json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]
+    second = connect.ConnectDialog(None)
+    b = second.apps
+    assert b.claude_file() == plain and b.install.currentIndex() == b.install.findData(str(plain))
+    # every one found: both are written
+    store.unlink()
+    b.install.setCurrentIndex(b.install.findData(""))
+    b._install_chosen()
+    assert b.claude_file() is None and launch.claude_file() is None and "Every Claude Desktop found" in b.state.text()
+    b.connect()
+    third = connect.ConnectDialog(None)
+    assert store.is_file() and third.apps.install.currentData() == ""
+    # a chosen install that is gone: the one last used is offered again
+    launch.choose_claude_file(home / "elsewhere" / "claude_desktop_config.json")
+    fourth = connect.ConnectDialog(None)
+    assert fourth.apps.claude_file() == mcp_server.claude_desktop_installs()[0]
+    # another assistant: no list
+    b.app.setCurrentIndex(b.app.findData("opencode"))
+    assert b.install.isHidden()
+    launch.choose("claude-desktop")
+
+
 def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, monkeypatch):
     import json
     import zipfile

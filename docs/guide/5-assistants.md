@@ -33,8 +33,9 @@ What step 3 does, and reports line by line:
 - **Finds the file.** Windows: `%APPDATA%\Claude\` and, for Claude from the Microsoft Store, WinGet or
   `claude-setup.exe`, `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\` (recap makes
   that folder and the file if they are not there yet); Mac:
-  `~/Library/Application Support/Claude/`; Linux: `~/.config/Claude/`. With two installs, both files
-  are written and the one last used is marked *the Claude Desktop in use*.
+  `~/Library/Application Support/Claude/`; Linux: `~/.config/Claude/`. With two installs, the list
+  **Add recap to this Claude** names both, the one last used first: recap is written to the one
+  chosen there (or to *Every one found*), and the choice is kept.
 - **Keeps a copy** beside it before every change: `claude_desktop_config.recap-backup-<date>-<time>.json`
   (the newest 5 are kept) and, once, `claude_desktop_config.json.before-recap` (the file as it was
   before recap first touched it). To go back, quit Claude and copy one of them over the file.

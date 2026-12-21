@@ -1915,10 +1915,15 @@ class RecapWindow(QMainWindow):
             return self.images.say(
                 "Open at least two images to compare them (Home: right-click > Add to the open images)."
             )
+        self.compare_windows = [c for c in self.compare_windows if c.isVisible()]
+        for c in self.compare_windows:  # (these images are side by side already: that window comes forward)
+            if getattr(c, "compared", None) == shas[:9]:
+                return messages.show(c)
         w = CompareWindow(self, shas[:9])
+        w.compared = shas[:9]
         if len(shas) > 9:
             self.images.say("Comparing the first 9 images (select fewer in the open images to choose).")
-        self.compare_windows = [c for c in self.compare_windows if c.isVisible()] + [w]
+        self.compare_windows.append(w)
         messages.show(w)
         return w
 
@@ -2012,7 +2017,10 @@ class RecapWindow(QMainWindow):
         """AI setup (recap.gui.connect): the assistant, adding recap to it, what it may see."""
         from .connect import ConnectDialog
 
-        self._connect = ConnectDialog(self)
+        if getattr(self, "_connect", None) is None:  # (one AI setup window: asked for again, it comes forward)
+            self._connect = ConnectDialog(self)
+        else:
+            self._connect.apps.refresh()
         messages.show(self._connect)
         return self._connect
 
@@ -2091,10 +2099,14 @@ class RecapWindow(QMainWindow):
         """The Channels view in a window of its own (it follows the open image)."""
         from recap.gui.channelview import ChannelWindow, canvas_for
 
+        self.page_windows = [p for p in self.page_windows if p.isVisible()]
+        for p in self.page_windows:  # (one window per kind: it follows the open image, a second shows the same)
+            if p.kind == kind:
+                return messages.show(p)
         factory = canvas_for if getattr(self, "_qt_viewer", None) is not None else None  # (no OpenGL in tests)
         w = ChannelWindow(kind, factory, self)
         w.width_spin.setValue(self.view.width.value())
-        self.page_windows = [p for p in self.page_windows if p.isVisible()] + [w]
+        self.page_windows.append(w)
         w.show()
         return w
 

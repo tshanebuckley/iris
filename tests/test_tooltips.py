@@ -37,6 +37,10 @@ def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
         if d is not None and missing(d):
             found[name] = missing(d)
     assert found == {}, "\n".join(f"{k}: {x}" for k, v in found.items() for x in v)
+    # the same images compared again: the window that shows them comes forward, no second one
+    both = w.tray.shas()[:2]
+    first = w.show_compare(both)
+    assert w.show_compare(both) is first and w.show_compare(both[::-1]) is not first
 
 
 def test_a_tables_corner_button_has_a_tooltip_too():
