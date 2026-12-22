@@ -960,6 +960,37 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     started.clear()
     w.ask_assistant(starter=lambda argv, cwd: started.append(argv))
     assert started[0][1].startswith('claude "Use recap to make the masks of the image img1.tif')
+    # the other requests, ready worded: one menu (Masks, Results, the main menu), each a sentence for the assistant
+    from qtpy.QtWidgets import QInputDialog
+
+    from recap.ai import prompts
+
+    assert w.masks_step.ask_btn.menu() is w.ask_menu and w.results.ask_btn.menu() is w.ask_menu
+    assert w.ask_menu in [a.menu() for a in w.tools_menu.actions()]
+    w.fill_ask_menu(w.ask_menu)
+    entries = {a.data(): a for a in w.ask_menu.actions() if a.data()}
+    assert list(entries) == [p.key for p in prompts.PROMPTS] and entries["analysis"].text() == "An analysis that..."
+    assert "You type the rest of the sentence" in entries["module"].toolTip() and entries["explain"].isEnabled()
+    asked = []
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda argv, cwd=None, **k: started.append(argv))
+    typed = 'counts "bright" ICP8 spots per nucleus.'
+    monkeypatch.setattr(
+        QInputDialog, "getMultiLineText", lambda parent, title, label, *a: asked.append((title, label)) or (typed, True)
+    )
+    started.clear()
+    entries["analysis"].trigger()
+    assert asked == [("recap: An analysis that...", asked[0][1])] and "What should the analysis measure?" in asked[0][1]
+    said = started[0][1]
+    assert said.startswith("claude \"Use recap to give me an analysis that counts 'bright' ICP8 spots per nucleus,")
+    assert "on the image img1.tif" in said and "write-a-module" in said and said.count('"') == 2
+    assert agentwork.request(ws)["prompt"] in said  # (recorded: the assistant finds it with workspace_overview)
+    monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *a: ("", False))  # (cancelled: nothing is asked)
+    started.clear()
+    entries["step"].trigger()
+    assert started == []
+    entries["check"].trigger()  # (nothing to type)
+    assert "check the masks of the image img1.tif" in started[0][1] and "changing nothing" in started[0][1]
+    agentwork.ask(ws, sha, "ana")  # (back to the request of the first button, for what follows)
     # taken up: forgotten; and no second request while an agent is on the image
     tools.start_mask_work(c, "img1.tif", "Claude")
     assert agentwork.request(ws) is None
@@ -1072,10 +1103,10 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
     assert ws.review(sha)["state"] == "approved" and w.current_tab() == "results"
 
 
-def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir):
+def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_channels):
     """The image list's stain box holds the stain combinations of the loaded images: known when a
-    person confirmed the channels (or the image was run) or when the file names its channels; else
-    Unknown. With a combination chosen the list is in two halves, To do and Analyzed, newest first,
+    person chose the channels (or the image was counted before recap 7); else Unknown, whatever the
+    file calls its channels. With a combination chosen the list is in two halves, To do and Analyzed, newest first,
     and the methods and analyses that fit those stains are named."""
     import os
 
@@ -1083,12 +1114,12 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir):
 
     from conftest import make_synthetic
     from recap import stains
+    from recap.errors import RecapError
     from recap.gui import common
 
     w = win
     ws = common.STATE.workspace
-    assert stains.stain_of("DAPI (405 nm)") == "dapi" and stains.stain_of("ICP8-488") == "icp8"
-    assert stains.stain_of("Vimentin Cy5") == "vimentin" and stains.stain_of("GFP") == "gfp"
+    assert not hasattr(stains, "stain_of")  # (no stain is made of a channel's name any more)
     # a file that names its channels (ImageJ TIFF), taken long ago
     named = synth_dir / "named.tif"
     tifffile.imwrite(named, make_synthetic(seed=9), imagej=True, metadata={"axes": "CYX", "Labels": ["ICP8", "DAPI"]})
@@ -1101,14 +1132,15 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir):
     found = {name: stains.of_image(ws, r) for name, r in rows.items()}
     assert found["img1.tif"]["key"] == "dapi, icp8" and found["img1.tif"]["from"] == "confirmed"  # (it was run)
     assert found["img2.tif"] == {"key": "Unknown", "from": "", "date": found["img2.tif"]["date"]}
-    assert found["named.tif"]["key"] == "icp8, dapi" and found["named.tif"]["from"] == "file"
+    assert found["named.tif"]["key"] == "Unknown" and found["named.tif"]["from"] == ""  # (its names: a hint only)
+    assert rows["named.tif"]["stains"] is None and rows["img2.tif"]["stains"] is None
     assert (
         found["named.tif"]["date"].startswith("2001-09-0")
         and list(stains.groups(ws, list(rows.values())))[-1] == "Unknown"
     )
     box = p.stain_filter
     items = [box.itemText(i) for i in range(box.count())]
-    assert items == ["all stains", "dapi, icp8 (1)", "icp8, dapi (1)", "Unknown (5)"] and p.applies.isHidden()
+    assert items == ["all stains", "dapi, icp8 (1)", "Unknown (6)"] and p.applies.isHidden()
     names = lambda: [p.table.item(i, 0).text() for i in range(p.table.rowCount())]  # noqa: E731
     assert names()[-1] == "named.tif" and len(names()) == 7  # (all stains: one list, newest first)
     # a combination chosen: two halves, and what fits those stains
@@ -1127,11 +1159,21 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir):
     assert shown[2] == "img1.tif"
     box.setCurrentIndex(box.findData("Unknown"))
     p.refresh()
-    assert names()[0].startswith("▾ To do  ·  5 image(s)") and "name its channels" in p.applies.text()
-    # channels confirmed: the image joins its stains' group
-    ws.confirm_channels([rows["img2.tif"]["sha256"]], by="ana")
+    assert names()[0].startswith("▾ To do  ·  6 image(s)") and "choose its stains" in p.applies.text()
+    # stains chosen by a person: the image joins its stains' group, and a new name joins the workspace's list
+    assert ws.markers() == ["dapi", "icp8"]
+    ws.set_stains([rows["img2.tif"]["sha256"]], {"dapi": 0, "icp8": 1}, by="ana")
+    ws.set_stains([rows["named.tif"]["sha256"]], {"icp8": 0, "DAPI": 1}, by="ana")
     p.refresh()
-    assert [box.itemText(i) for i in range(box.count())][1] == "dapi, icp8 (2)"
+    assert [box.itemText(i) for i in range(box.count())][1] == "dapi, icp8 (3)"
+    with pytest.raises(RecapError, match="needs both"):
+        ws.set_stains([rows["img3.tif"]["sha256"]], {"dapi": 0, "vimentin": 1})
+    with pytest.raises(RecapError, match="own channel"):
+        ws.set_stains([rows["img3.tif"]["sha256"]], {"dapi": 0, "icp8": 0})
+    with pytest.raises(RecapError, match="has 2 channel"):
+        ws.set_stains([rows["img3.tif"]["sha256"]], {"dapi": 0, "icp8": 1, "map2": 2})
+    three = rows["img3.tif"]["sha256"]
+    assert ws.markers() == ["dapi", "icp8"] and ws.channels_chosen([three]) == {three: False}
     box.setCurrentIndex(0)
     p.refresh()
     assert len(names()) == 7 and p.applies.isHidden()

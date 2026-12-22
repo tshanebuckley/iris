@@ -16,7 +16,7 @@
 | **run** | recap processing images: each image's outputs in its folder under `processed/`, the run's summary and log in `processed/runs/<date>/`, recorded in the workspace. |
 | **recovery** | Combining DAPI and ICP8 into the image the model sees, so infected nuclei with weak DAPI are still found ([details](../pipeline.md#1-recovery)). |
 | **segmentation** | Finding the nuclei's outlines (StarDist by default). |
-| **channel** | One stain in the image file, numbered from 0 (for RGB exports red = 0, green = 1, blue = 2). The settings say which channel is DAPI, ICP8 and the marker; a batch or an image can say otherwise (Set channels...). |
+| **channel** | One stain in the image file, numbered from 0 (for RGB exports red = 0, green = 1, blue = 2). Which stain a channel holds is chosen by a person for each image (step 2, Choose stains...; `recap channels`); recap never guesses it, and an image is not counted until it is chosen. |
 | **Otsu's method** | Choosing a threshold automatically: the brightness that best separates the pixels into a dark and a bright group. recap's classical method and the Raw image tab use it. |
 | **watershed** | Splitting touching objects along the valleys between them, from one seed per object (the peaks of the distance to the background). |
 | **deleted images** | Images taken out of the workspace with Delete: their files, outputs and records are moved to `recap-data/deleted/<date_time>/`, so they can be recovered by hand. |

@@ -51,6 +51,7 @@ class Image:
 
     data: bytes
     media_type: str = "image/png"
+    note: str = ""  # what to say with it (a snapshot: where its file is, what it shows)
 
 
 NEEDS_APPROVAL: set[str] = set()  # tools that change something
@@ -332,9 +333,85 @@ def show_image(
     return Image(agentwork.picture(ws, _sha(ws, image), show, region, channels, max_size, ids))
 
 
+@toolset_builder.tool
+def snapshot_options(ctx: RunContext[Deps], image: str) -> dict:
+    """What can be switched on or off in a snapshot of an image, the same things recap's app has
+    boxes for: its size in pixels, its channels (the stains a person chose, by name, with the colour
+    each is drawn in; a channel nobody named is "channel N") and its masks (nuclei, vrc, marker, and
+    the masks of steps that modules added; "there": whether it exists yet)."""
+    ws = ctx.deps.ws
+    return agentwork.view_options(ws, _sha(ws, image))
+
+
+@toolset_builder.tool
+def snapshot(
+    ctx: RunContext[Deps],
+    image: str,
+    channels: list[str] | None = None,
+    masks: list[str] | None = None,
+    region: list[float] | None = None,
+    max_size: int = 1024,
+    ids: bool = False,
+    title: str = "",
+):
+    """Take a picture of an image for the person: saved as a PNG file in the workspace's snapshots
+    folder (they can open it, or drag it into the chat or a document), shown in the chat where the
+    AI app can show it, and returned to you to look at. Switch on what it should show, as with the
+    boxes of recap's app (snapshot_options lists what this image has):
+    channels: stains by name, e.g. ["dapi"], ["icp8", "vimentin"], or "channel 2"; omit for every
+    channel; [] for none (the masks over black).
+    masks: "nuclei" (outlines: magenta ICP8+, cyan ICP8-), "vrc" (orange), "marker" (yellow), a
+    module step's name; omit for every mask there is; [] for the image alone.
+    region: [x0, y0, x1, y1] in image pixels for a part (x across, y down); omit for the whole image.
+    ids: write each nucleus's id on it. title: a caption. max_size: the longer side of the picture
+    you get back (the file is kept at up to 4096 pixels).
+    One mask or one channel at a time: call it once per picture. Tell the person the file's name; you
+    cannot attach the file to the chat yourself."""
+    ws = ctx.deps.ws
+    got = agentwork.snapshot(ws, _sha(ws, image), channels, masks, region, max_size, ids, title)
+    shows = got["shows"]
+    note = (
+        f"{got['title']}\nSaved as {got['file']} (the workspace's snapshots folder; recap's app: Menu > Snapshots "
+        f"folder). Shows channels: {', '.join(shows['channels']) or 'none'}; masks: "
+        f"{', '.join(shows['masks']) or 'none'}"
+    )
+    note += (f"; region {shows['region']}" if shows["region"] else "") + "."
+    return Image(got["png"], note=note)
+
+
 def image_preview(ctx: RunContext[Deps], image: str, max_size: int = 512):
     """The image's stains as a small picture (the name of show_image before recap 5.20)."""
     return show_image(ctx, image, "image", None, None, max_size, False)
+
+
+# ---- what to run on an image: the methods and analyses ticked for it, among those that fit its stains
+@toolset_builder.tool
+def image_plan(ctx: RunContext[Deps], image: str) -> dict:
+    """What can be run on an image and what is ticked for it: its stains (chosen by a person; recap
+    never guesses them), every counting method and analysis with whether it fits those stains (and
+    why not), and which are ticked. "chosen": false means nobody chose the image's stains yet: it
+    cannot be counted, and only the person can choose them (recap's app: open the image, step 2
+    Channels; or `recap channels`). Run does the ticked ones."""
+    from recap import plan
+
+    ws = ctx.deps.ws
+    return plan.options(ws, _sha(ws, image))
+
+
+@toolset_builder.tool
+def set_plan(
+    ctx: RunContext[Deps], image: str, methods: list[str] | None = None, analyses: list[str] | None = None
+) -> dict:
+    """Tick what to run on an image: methods (counting methods' names) and analyses
+    ("module/analysis"); each list replaces what was ticked, None leaves it. Only what fits the
+    image's stains is accepted (image_plan lists it); the reason is returned otherwise. Nothing is
+    run by this: run_images counts, run_analysis measures."""
+    from recap import plan
+
+    ws = ctx.deps.ws
+    sha = _sha(ws, image)
+    plan.set(ws, sha, methods, analyses, by=f"{ctx.deps.who or 'assistant'} (AI)")
+    return plan.options(ws, sha)
 
 
 # ---- the masks, step by step, with a person accepting each step (recap.agentwork) -------------------

@@ -290,12 +290,13 @@ def add_images(parent, ws: Workspace, folder: bool = False):
         return None
 
 
-def channel_names(path: Path, how_many: int) -> list[str]:
-    """What to call each channel: "channel 0", with the stain's name where the file has one (ND2)."""
-    from recap.io import ND2, nd2_info
+def file_channel_names(path: Path, how_many: int) -> list[str]:
+    """What the file itself calls each channel ("" where it says nothing). Shown as a hint only: no
+    stain is chosen from it."""
+    from recap.stains import file_info
 
-    names = nd2_info(path).get("channels") or [] if Path(path).suffix.lower() == ND2 else []
-    return [f"channel {i}" + (f": {names[i]}" if i < len(names) and names[i] else "") for i in range(how_many)]
+    names = file_info(path)["channels"]
+    return [str(names[i]) if i < len(names) and names[i] else "" for i in range(how_many)]
 
 
 def thumbnail(a, size: int = 150):
@@ -312,14 +313,17 @@ def thumbnail(a, size: int = 150):
 
 
 class ChannelsDialog(QDialog):
-    """Which channel holds DAPI, ICP8 and the marker: for the selected images, their batches or the
-    workspace. Shows every channel of the first image, so the stains can be told apart by eye.
-    Same as: recap settings set input.dapi_channel=N input.vrc_channel=M --image IMAGE --reason ..."""
+    """Which stain is in each channel of the selected images. Every channel of the first image is
+    shown with a "?" until a person chooses its stain from the list (every stain this workspace has
+    used) or types a new name, which joins the list when saved. Nothing is guessed: not from the
+    file's name, not from what the file calls its channels, not from recap.yaml. A channel left at
+    "?" is not used. Saved, the choice is recorded as that person's and the images can be counted.
+    Same as: recap channels IMAGE dapi=N icp8=M [STAIN=K ...] [--marker STAIN]"""
 
-    LEVELS = (("image", "These images"), ("workspace", "The starting values of new images (recap.yaml)"))
+    UNSET = "?"
 
     def __init__(self, ws: Workspace, shas: list[str], parent=None):
-        from qtpy.QtWidgets import QGridLayout, QRadioButton
+        from qtpy.QtWidgets import QGridLayout
 
         from recap.io import load_channels
 
@@ -328,97 +332,140 @@ class ChannelsDialog(QDialog):
         names = [ws.image(s)["image"]["name"] for s in shas]
         self.setWindowTitle("recap: channels")
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"<b>{names[0]}</b>" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
-                             + ": which channel is which stain?"))  # fmt: skip
+        head = QLabel(f"<b>{names[0]}</b>" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
+                      + ": which stain is in each channel? Choose from the list or type a new name. "
+                      "A channel left at <b>?</b> is not used.")  # fmt: skip
+        head.setWordWrap(True)
+        lay.addWidget(head)
         path = ws.image_path(shas[0])
         img = load_channels(path)
-        self.names = channel_names(path, len(img))
+        self.count = len(img)
+        said = file_channel_names(path, len(img))
+        chosen = bool(ws.channels_chosen([shas[0]]).get(shas[0]))
+        now: dict[int, str] = {}
+        marker_now = None
+        if chosen:  # (the stains a person chose before: shown as they are; else every channel is "?")
+            inp = ws.resolve(shas[0]).cfg.input
+            now = {ch: name for name, ch in inp.stains.items()} | {inp.dapi_channel: "dapi", inp.vrc_channel: "icp8"}
+            marker_now = now.get(inp.neuron_channel) if inp.neuron_channel is not None else None
         self.thumbs = QWidget()
         grid = QGridLayout(self.thumbs)
+        known = ws.markers()
+        self.captions: list[QLabel] = []
+        self.picks: list[QComboBox] = []
         for i, ch in enumerate(img):
             pic = QLabel()
             pic.setPixmap(thumbnail(ch))
+            hint = f". The file calls it: {said[i]} (not used to choose the stain)" if said[i] else ""
+            pic.setToolTip(f"Channel {i} of the file, as it is (brightness stretched){hint}")
             grid.addWidget(pic, 0, i)
-            grid.addWidget(QLabel(self.names[i]), 1, i, alignment=Qt.AlignmentFlag.AlignHCenter)
-        lay.addWidget(self.thumbs)
-        cfg = ws.resolve(shas[0]).cfg.input
-        # the name of each channel's stain: what fits an image (counting methods, analyses) goes by them
-        named = {ch: name for name, ch in cfg.stains.items()}
-        self.stain_edits = []
-        for i in range(len(img)):
-            e = QLineEdit(named.get(i, ""))
-            e.setPlaceholderText("stain name, e.g. vimentin")
-            e.setToolTip("The name of this channel's stain (lower case, e.g. vimentin, map2). Analyses that need a "
-                         "stain are offered only for images that have it. Leave empty for DAPI and ICP8, which are "
-                         "chosen below.")  # fmt: skip
-            e.textChanged.connect(self._check)
-            grid.addWidget(e, 2, i)
-            self.stain_edits.append(e)
-        form = QFormLayout()
-        self.boxes = {}
-        for key, label, now, none in (("dapi", "DAPI (all nuclei)", cfg.dapi_channel, False),
-                                      ("vrc", "ICP8 (infection)", cfg.vrc_channel, False),
-                                      ("marker", "Marker (optional)", cfg.neuron_channel, True)):  # fmt: skip
+            cap = QLabel()
+            cap.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            cap.setMinimumWidth(150)  # (as wide as its preview: a long stain name is not cut off)
+            grid.addWidget(cap, 1, i)
+            self.captions.append(cap)
             box = QComboBox()
-            if none:
-                box.addItem("none", None)
-            for i in range(len(img)):
-                box.addItem(self.names[i], i)
-            box.setCurrentIndex(max(box.findData(now), 0) if now is not None else 0)
-            box.currentIndexChanged.connect(self._check)
-            form.addRow(label, box)
-            self.boxes[key] = box
+            box.setEditable(True)
+            box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            box.addItem(self.UNSET)
+            box.addItems(known)
+            box.setCurrentText(now.get(i, self.UNSET))
+            box.lineEdit().setPlaceholderText("stain, e.g. vimentin")
+            box.setToolTip("This channel's stain: choose one this workspace has used, or type a new name (lower-case "
+                           "letters, digits, - and _), which joins the list when you save. ?: not used. DAPI and "
+                           "ICP8 are needed.")  # fmt: skip
+            box.currentTextChanged.connect(self._check)
+            grid.addWidget(box, 2, i)
+            self.picks.append(box)
+        lay.addWidget(self.thumbs)
+        form = QFormLayout()
+        self.marker = QComboBox()
+        self.marker.setToolTip("The stain the marker mask is made from (step D of Masks, e.g. vimentin for cell "
+                               "types). none: no marker mask.")  # fmt: skip
+        self._marker_wanted = marker_now
+        self.marker.activated.connect(self._marker_picked)
+        form.addRow("Marker mask from", self.marker)
         lay.addLayout(form)
-        self.level_buttons = {}
-        batches = ws.image_batches()
-        for level, label in self.LEVELS:
-            b = QRadioButton(label)
-            if level == "batch" and not all(batches.get(s) for s in shas):
-                b.setEnabled(False)
-                b.setToolTip("Not every selected image is in a batch (Set batch...)")
-            self.level_buttons[level] = b
-            lay.addWidget(b)
-        self.level_buttons["image"].setChecked(True)
         self.reason = QLineEdit()
-        self.reason.setPlaceholderText("why (needed for these images only), e.g. exported with channels swapped")
+        self.reason.setPlaceholderText("a note (optional), e.g. exported with channels swapped")
+        self.reason.setToolTip("Kept with the image's settings, for whoever reads them next")
         lay.addWidget(self.reason)
         self.note = QLabel("")
         self.note.setStyleSheet("color: #e8a33d")
+        self.note.setWordWrap(True)
         lay.addWidget(self.note)
-        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        save, cancel = QDialogButtonBox.StandardButton.Save, QDialogButtonBox.StandardButton.Cancel
+        self.buttons = QDialogButtonBox(save | cancel)
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setToolTip(
+            "Save the stains for the selected image(s), as chosen by you: they can be counted from now on"
+        )
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setToolTip("Close without changing anything")
         self.buttons.accepted.connect(self._accept)
         self.buttons.rejected.connect(self.reject)
         lay.addWidget(self.buttons)
         self.said: list[str] = []
         self._check()
 
-    def values(self) -> tuple[int, int, int | None]:
-        return tuple(self.boxes[k].currentData() for k in ("dapi", "vrc", "marker"))
-
     def stains(self) -> dict[str, int]:
-        """The named stains, {name: channel} (the DAPI and ICP8 channels are named by their boxes)."""
-        d, v, _ = self.values()
-        return {e.text().strip().lower(): i for i, e in enumerate(self.stain_edits)
-                if e.text().strip() and i not in (d, v)}  # fmt: skip
+        """What is chosen now, {stain: channel} (channels left at ? are not in it)."""
+        out: dict[str, int] = {}
+        for i, box in enumerate(self.picks):
+            name = box.currentText().strip().lower()
+            if name and name != self.UNSET:
+                out.setdefault(name, i)
+        return out
 
-    def level(self) -> str:
-        return next(k for k, b in self.level_buttons.items() if b.isChecked())
+    def marker_stain(self) -> str | None:
+        return self.marker.currentData()
+
+    def _marker_picked(self, *_) -> None:
+        self._marker_wanted = self.marker.currentData()
+
+    def problem(self) -> str:
+        """Why the choice cannot be saved as it is ("" if it can)."""
+        from recap.config import InputConfig
+
+        names = [b.currentText().strip().lower() for b in self.picks]
+        used = [n for n in names if n and n != self.UNSET]
+        if twice := sorted({n for n in used if used.count(n) > 1}):
+            return f"{', '.join(twice)}: chosen for more than one channel. Each stain needs its own channel."
+        if missing := [n for n in self.ws.FIXED_STAINS if n not in used]:
+            return f"Choose the channel of {' and '.join(missing)}: recap's counting needs both."
+        try:
+            InputConfig.model_validate({"stains": {n: 0 for n in used if n not in self.ws.FIXED_STAINS}})
+        except ValueError:
+            return "A stain's name: lower-case letters, digits, - and _ (e.g. vimentin, map2, b3-tubulin)."
+        return ""
 
     def _check(self, *_) -> bool:
-        d, v, m = self.values()
-        ok = d != v and m not in (d, v)
-        self.note.setText("" if ok else "Each stain needs its own channel.")
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
-        return ok
+        chosen = self.stains()
+        by_channel = {ch: name for name, ch in chosen.items()}
+        for i, cap in enumerate(self.captions):
+            cap.setText(f"channel {i}: <b>{by_channel.get(i, self.UNSET)}</b>")
+        other = [n for n in chosen if n not in self.ws.FIXED_STAINS]
+        self.marker.blockSignals(True)
+        self.marker.clear()
+        self.marker.addItem("none", None)
+        for n in other:
+            self.marker.addItem(n, n)
+        self.marker.setCurrentIndex(max(self.marker.findData(self._marker_wanted), 0))
+        self.marker.blockSignals(False)
+        why = self.problem()
+        self.note.setText(why)
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not why)
+        return not why
 
     def _accept(self) -> None:
-        level = self.level()
-        if level == "image" and not self.reason.text().strip():
-            self.note.setText("Say why these images differ (kept in recap.yaml for whoever reads it next).")
+        from recap.gui import common as C
+
+        if not self._check():
+            return
+        name = C.counter_name(self)
+        if name is None:
             return
         try:
-            self.said = self.ws.set_channels(
-                self.shas, level, *self.values(), reason=self.reason.text().strip() or None, stains=self.stains()
+            self.said = self.ws.set_stains(
+                self.shas, self.stains(), self.marker_stain(), reason=self.reason.text().strip() or None, by=name
             )
         except (RecapError, ValueError) as e:
             self.note.setText(str(e))

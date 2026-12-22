@@ -74,7 +74,7 @@ class RecapPanel(QWidget):
         self.stain_filter = QComboBox()
         self.stain_filter.setToolTip(
             "The stains to work on: the combinations found in the loaded images. Unknown: images whose channels "
-            "are not named yet (open one: step 2, Channels). With a combination chosen, the list is in two "
+            "nobody has chosen yet (open one: step 2, Channels). With a combination chosen, the list is in two "
             "halves, To do and Analyzed, newest first"
         )
         self.stain_filter.addItem("all stains", None)
@@ -228,7 +228,7 @@ class RecapPanel(QWidget):
             found = stains.of_image(ws, r)
             r["stain_group"], r["date"] = found["key"], found["date"]
             r["progress"] = "Analyzed" if workflow.progress(r) == "approved" else "To do"
-            r["staining"] = r.get("stains") or ""
+            r["staining"] = r.get("stains") or "?"  # (?: nobody chose its channels yet)
             r["step"] = workflow.progress(r)
             said = r.get("approved_counts") or {}  # (an approved correction's numbers, not the run's)
             r["shown_nuclei"] = said.get("nuclei", r["n_nuclei"])
@@ -328,7 +328,9 @@ class RecapPanel(QWidget):
         if stain is None or not rows:
             return self.applies.setVisible(False)
         if stain == stains.UNKNOWN:
-            text = "Unknown stains: open an image and name its channels (step 2); it then joins its stains' group."
+            text = ("Nobody has chosen these images' stains yet, and recap does not guess them: open an image and "
+                    "choose its stains (step 2, Channels), or select several and right-click > Set channels. An "
+                    "image is counted only once its stains are chosen.")  # fmt: skip
         else:
             try:
                 fit = stains.applies(ws, rows[0]["sha256"])
@@ -478,20 +480,24 @@ class RecapPanel(QWidget):
             act.setEnabled(enabled)
         return menu
 
-    def set_channels(self) -> None:
+    def set_channels(self) -> bool:
+        """Choose the stains of the selected images (ChannelsDialog). True if they were saved."""
         from recap.gui.dialogs import ChannelsDialog
 
         shas = self.selected_shas()
         if not shas:
-            return self.say("Select images in the table first.")
+            self.say("Select images in the table first.")
+            return False
         try:
             d = ChannelsDialog(C.STATE.workspace, shas, self)
         except (RecapError, ValueError, OSError) as e:
-            return self.say(str(e))
-        if messages.run(d):
-            C.STATE.workspace.confirm_channels(shas)  # (set by a person looking at each channel: confirmed)
+            self.say(str(e))
+            return False
+        if messages.run(d):  # (saved: chosen by a person looking at each channel, and recorded as theirs)
             self._settings_changed(shas)
-            self.say("Channels set. " + "; ".join(d.said) + ". Run the out-of-date images to count them again.")
+            self.say("Stains saved. " + "; ".join(d.said) + ". Run the out-of-date images to count them again.")
+            return True
+        return False
 
     tray = None  # the image window's open images (recap.gui.lightview.ImageTray), when it has them
 

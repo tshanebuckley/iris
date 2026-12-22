@@ -133,10 +133,11 @@ def prompt_for(ws, sha: str, steps: list[str] | None = None) -> str:
     )
 
 
-def ask(ws, sha: str, by: str | None = None) -> str:
+def ask(ws, sha: str, by: str | None = None, text: str | None = None) -> str:
     """Record the person's request for an image and return the prompt for the assistant. An agent
-    sees it in workspace_overview; it is forgotten once an agent starts on that image."""
-    text = prompt_for(ws, sha)
+    sees it in workspace_overview; it is forgotten once an agent starts on that image. text: the
+    request in words (recap.ai.prompts; default: make the image's masks step by step)."""
+    text = text or prompt_for(ws, sha)
     f = _file(ws, sha).with_name(REQUEST)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"sha": sha, "image": _name(ws, sha), "by": by, "at": _now(), "prompt": text}, indent=1),
@@ -187,6 +188,12 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
     """The agent starts (or goes on with) an image: it is locked in the app from now. step: where to
     start (default: the first sub-step no person has accepted). A person stopped the agent on this
     image: refused unless resume_after_stop (the person asked for it)."""
+    if not ws.channels_chosen([sha]).get(sha):
+        raise RecapError(
+            f"{_name(ws, sha)}: nobody has said which stain is in which channel yet, and recap does not guess. Ask "
+            "the person to choose them (recap's app: open the image, step 2 Channels, Choose stains...), then start "
+            "again."
+        )
     d = state(ws, sha)
     if d and d["status"] == "stopped" and not resume_after_stop:
         raise RecapError(
@@ -814,61 +821,130 @@ def set_threshold(ws, sha: str, value: float, by: str) -> dict:
 
 # ---- pictures -----------------------------------------------------------------------------------------
 COLOURS = {"dapi": (60, 110, 255), "icp8": (60, 255, 90), "marker": (255, 70, 70)}
+SPARE = ((255, 70, 70), (255, 220, 60), (230, 90, 255), (60, 230, 230), (200, 200, 200))  # other stains, in turn
 POS, NEG, VRC, MARK = (255, 0, 255), (0, 255, 255), (255, 170, 0), (255, 255, 0)
+MASKS = ("nuclei", "vrc", "marker")  # recap's own masks (a module's step masks are named by the step)
+SNAPSHOTS = "snapshots"  # in the workspace's folder: the pictures taken (snapshot)
+
+
+def view_options(ws, sha: str) -> dict[str, Any]:
+    """Everything that can be switched on or off in a picture of this image, as in the app: {"size":
+    [width, height], "channels": [{"name", "channel", "colour"}] (the stains a person chose, then
+    the channels nobody named as "channel N"), "masks": [{"name", "what", "there"}] (recap's masks
+    and the masks of steps that modules added), "chosen": its stains were chosen by a person}."""
+    img = _channels(ws, sha)
+    chosen = bool(ws.channels_chosen([sha]).get(sha))
+    named: dict[int, str] = {}
+    marker = None
+    if chosen:
+        inp = ws.resolve(sha).cfg.input
+        named = {ch: n for n, ch in inp.stains.items()} | {inp.dapi_channel: "dapi", inp.vrc_channel: "icp8"}
+        marker = inp.neuron_channel
+        if marker is not None:
+            named.setdefault(marker, "marker")
+    spare = iter(SPARE)
+    channels = []
+    for k in range(len(img)):
+        name = named.get(k, f"channel {k}")
+        colour = COLOURS.get("marker" if k == marker and name not in COLOURS else name) or next(spare, SPARE[-1])
+        channels.append({"name": name, "channel": k, "colour": "#{:02x}{:02x}{:02x}".format(*colour)})
+    try:
+        edit, _, _ = load_edit(ws, sha)
+    except RecapError:
+        edit = None
+    masks = [
+        {"name": "nuclei", "what": "outlines: magenta ICP8+, cyan ICP8-", "there": edit is not None},
+        {"name": "vrc", "what": "the VRC mask, filled orange", "there": edit is not None and bool(edit.vrc.any())},
+        {"name": "marker", "what": "the marker mask, yellow outline",
+         "there": edit is not None and edit.marker is not None},
+    ]  # fmt: skip
+    for st in _steps.for_image(ws, sha):
+        if not st.own:
+            there = _steps.load_mask(ws, sha, st.name) is not None
+            masks.append({"name": st.name, "what": f"{st.title} (module {st.module}), white outline", "there": there})
+    h, w = img.shape[1:]
+    return {"image": _name(ws, sha), "size": [int(w), int(h)], "chosen": chosen, "channels": channels, "masks": masks}
 
 
 def picture(ws, sha: str, show: str = "both", region: list[float] | None = None, channels: list[str] | None = None,
             max_size: int = 1024, ids: bool = True) -> bytes:  # fmt: skip
-    """A PNG of the image and/or its masks as the app would show them. show: "image", "masks" (the
-    masks over black) or "both". region: [x0, y0, x1, y1] in image pixels (default: the whole image).
-    channels: which stains ("dapi", "icp8", "marker"; default all). Outlines: magenta ICP8+, cyan
-    ICP8-, orange VRC (filled), yellow marker mask; ids: each nucleus's id written on it."""
+    """A PNG of the image and/or its masks (show_image). show: "image", "masks" (the masks over
+    black) or "both"; the rest as render()."""
+    if show not in ("image", "masks", "both"):
+        raise RecapError('show is "image", "masks" or "both"')
+    return render(ws, sha, [] if show == "masks" else channels, [] if show == "image" else None, region, max_size, ids)
+
+
+def render(
+    ws,
+    sha: str,
+    channels: list[str] | None = None,
+    masks: list[str] | None = None,
+    region: list[float] | None = None,
+    max_size: int = 1024,
+    ids: bool = True,
+    limit: int = 1568,
+) -> bytes:
+    """A PNG of the image as the app would show it with these things switched on. channels: names
+    from view_options (a stain: "dapi", "icp8", "vimentin", ...; "marker"; or "channel N"); None:
+    every channel; []: none (the masks over black). masks: "nuclei", "vrc", "marker" and the names of
+    module steps; None: all there are; []: none. region: [x0, y0, x1, y1] in image pixels (default:
+    the whole image). max_size: the longer side, in pixels (64 to limit). ids: each nucleus's id is
+    written on it (with the nuclei shown). Colours: view_options."""
     import io
 
     from PIL import Image, ImageDraw
     from skimage.segmentation import find_boundaries
 
-    if show not in ("image", "masks", "both"):
-        raise RecapError('show is "image", "masks" or "both"')
     cfg = ws.resolve(sha).cfg
     img = _channels(ws, sha)
+    opts = view_options(ws, sha)
     h, w = img.shape[1:]
     x0, y0, x1, y1 = (0, 0, w, h) if not region else (int(round(float(v))) for v in region)
     x0, y0, x1, y1 = max(0, min(x0, x1)), max(0, min(y0, y1)), min(w, max(x0, x1)), min(h, max(y0, y1))
     if x1 - x0 < 2 or y1 - y0 < 2:
         raise RecapError(f"region is [x0, y0, x1, y1] inside the image ({w} x {h} pixels)")
+    known = {c["name"]: c for c in opts["channels"]} | {f"channel {c['channel']}": c for c in opts["channels"]}
+    if opts["chosen"] and cfg.input.neuron_channel is not None:
+        known.setdefault("marker", next(c for c in opts["channels"] if c["channel"] == cfg.input.neuron_channel))
+    wanted = [c["name"] for c in opts["channels"]] if channels is None else [str(c).strip().lower() for c in channels]
+    if unknown := [c for c in wanted if c not in known]:
+        raise RecapError(f"No channel named {', '.join(unknown)} in this image. It has: "
+                         f"{', '.join(c['name'] for c in opts['channels'])}.")  # fmt: skip
+    mask_names = [m["name"] for m in opts["masks"]]
+    on = mask_names if masks is None else [str(m).strip().lower() for m in masks]
+    if unknown := [m for m in on if m not in mask_names]:
+        raise RecapError(f"No mask named {', '.join(unknown)} for this image. It has: {', '.join(mask_names)}.")
     rgb = np.zeros((y1 - y0, x1 - x0, 3), np.float32)
-    if show != "masks":
-        inp = cfg.input
-        index = {"dapi": inp.dapi_channel, "icp8": inp.vrc_channel, "marker": inp.neuron_channel}
-        for stain in channels or list(COLOURS):
-            k = index.get(stain)
-            if k is None or k >= len(img):
-                continue
-            ch = img[k].astype(np.float32)
-            lo, hi = np.percentile(ch, (0.5, 99.8))  # (of the whole image: a region looks as it does in the app)
-            part = np.clip((ch[y0:y1, x0:x1] - lo) / max(hi - lo, 1e-6), 0, 1)
-            rgb += part[..., None] * (np.asarray(COLOURS[stain], np.float32) / 255)
+    for k in dict.fromkeys(known[c]["channel"] for c in wanted):
+        colour = next(c["colour"] for c in opts["channels"] if c["channel"] == k)
+        ch = img[k].astype(np.float32)
+        lo, hi = np.percentile(ch, (0.5, 99.8))  # (of the whole image: a region looks as it does in the app)
+        part = np.clip((ch[y0:y1, x0:x1] - lo) / max(hi - lo, 1e-6), 0, 1)
+        rgb += part[..., None] * (np.asarray([int(colour[i : i + 2], 16) for i in (1, 3, 5)], np.float32) / 255)
     out = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
-    scale = min(1.0, max(64, min(int(max_size), 1568)) / max(out.shape[:2]))
+    scale = min(1.0, max(64, min(int(max_size), int(limit))) / max(out.shape[:2]))
     centres = []
-    if show != "image":
+    edit = None
+    if on:
         try:
             edit, _, _ = load_edit(ws, sha)
         except RecapError:
             edit = None
-        if edit is not None:
+    if edit is not None:
+        lab = edit.labels[y0:y1, x0:x1]
+        if "marker" in on and edit.marker is not None:
+            out[find_boundaries(edit.marker[y0:y1, x0:x1], mode="inner")] = MARK
+        if "vrc" in on:
+            vrc = edit.vrc[y0:y1, x0:x1] > 0
+            out[vrc] = (0.45 * out[vrc] + 0.55 * np.asarray(VRC)).astype(np.uint8)
+        if "nuclei" in on:
             t = table(edit, img, cfg)
             pos = (
                 set(t.loc[t["icp8_pos"].astype(bool), "label"].astype(int))
                 if "icp8_pos" in t and "label" in t
                 else set()
             )
-            lab = edit.labels[y0:y1, x0:x1]
-            if edit.marker is not None:
-                out[find_boundaries(edit.marker[y0:y1, x0:x1], mode="inner")] = MARK
-            vrc = edit.vrc[y0:y1, x0:x1] > 0
-            out[vrc] = (0.45 * out[vrc] + 0.55 * np.asarray(VRC)).astype(np.uint8)
             edge = find_boundaries(lab, mode="inner") & (lab > 0)
             is_pos = np.isin(lab, list(pos))
             out[edge & is_pos], out[edge & ~is_pos] = POS, NEG
@@ -876,16 +952,17 @@ def picture(ws, sha: str, show: str = "both", region: list[float] | None = None,
                 p = plane[y0:y1, x0:x1]
                 e = find_boundaries(p, mode="inner") & (p > 0)
                 out[e & np.isin(p, list(pos))], out[e & ~np.isin(p, list(pos))] = POS, NEG
-            for s in _steps.for_image(ws, sha):  # (masks of steps that modules added: white outlines)
-                m = None if s.own else _steps.load_mask(ws, sha, s.name)
-                if m is not None:
-                    out[find_boundaries(m[y0:y1, x0:x1], mode="inner") & (m[y0:y1, x0:x1] > 0)] = (255, 255, 255)
             if ids:
                 from scipy import ndimage as ndi
 
                 found = [int(v) for v in np.unique(lab) if v]
                 for i, (cy, cx) in zip(found, ndi.center_of_mass(lab > 0, lab, found), strict=True):
                     centres.append((i, cx * scale, cy * scale))
+    for name in on:  # (masks of steps that modules added: white outlines)
+        if name not in MASKS:
+            m = _steps.load_mask(ws, sha, name)
+            if m is not None:
+                out[find_boundaries(m[y0:y1, x0:x1], mode="inner") & (m[y0:y1, x0:x1] > 0)] = (255, 255, 255)
     im = Image.fromarray(out)
     if max(out.shape[:2]) < 512:  # (a small image: enlarged, so outlines and ids can be told apart)
         scale = float(max(2, 512 // max(out.shape[:2])))
@@ -902,3 +979,44 @@ def picture(ws, sha: str, show: str = "both", region: list[float] | None = None,
     buf = io.BytesIO()
     im.save(buf, "PNG")
     return buf.getvalue()
+
+
+def snapshot(
+    ws,
+    sha: str,
+    channels: list[str] | None = None,
+    masks: list[str] | None = None,
+    region: list[float] | None = None,
+    max_size: int = 1024,
+    ids: bool = False,
+    title: str = "",
+) -> dict:
+    """Take a picture of the image with these things switched on (render) and keep it as a PNG file
+    in the workspace's snapshots/ folder, at up to 4096 pixels. Returns {"file": its path, "name",
+    "png": the picture at max_size (for the assistant and the chat), "shows": what is switched on,
+    "title"}."""
+    import re
+
+    opts = view_options(ws, sha)
+    small = render(ws, sha, channels, masks, region, max_size, ids)
+    full = render(ws, sha, channels, masks, region, 4096, ids, limit=4096)
+    shown_c = [c["name"] for c in opts["channels"]] if channels is None else [str(c).strip().lower() for c in channels]
+    shown_m = [m["name"] for m in opts["masks"] if m["there"]] if masks is None else [str(m).lower() for m in masks]
+    what = "-".join([*shown_c, *shown_m]) or "blank"
+    folder = ws.root / SNAPSHOTS
+    folder.mkdir(exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{Path(_name(ws, sha)).stem}_{what}")[:90]
+    stamp = _now().replace(":", "").replace("-", "")
+    f = folder / f"{stem}_{stamp}.png"
+    n = 1
+    while f.exists():
+        n += 1
+        f = folder / f"{stem}_{stamp}_{n}.png"
+    f.write_bytes(full)
+    return {
+        "file": str(f),
+        "name": f.name,
+        "png": small,
+        "title": title or f"{_name(ws, sha)}: {', '.join([*shown_c, *shown_m]) or 'nothing switched on'}",
+        "shows": {"channels": shown_c, "masks": shown_m, "region": region, "ids": bool(ids)},
+    }

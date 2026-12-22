@@ -86,7 +86,7 @@ def test_without_the_nd2_package_the_message_says_what_to_do(tmp_path, monkeypat
 
 def test_nd2_files_are_images_of_a_workspace(tmp_path_factory, monkeypatch, synth_dir):
     """The whole way in: Add images, a rescan and the file dialog's filter all take .nd2 files."""
-    from recap.gui.dialogs import channel_names
+    from recap.gui.dialogs import file_channel_names
     from recap.workspace import IMAGE_SUFFIXES, Workspace, image_files_in
 
     assert ".nd2" in IMAGE_SUFFIXES
@@ -102,4 +102,5 @@ def test_nd2_files_are_images_of_a_workspace(tmp_path_factory, monkeypatch, synt
     assert len(res.added) == 1
     row = next(r for r in ws.status() if r["name"] == "day79_04.nd2")
     assert row["size"] == "16x16x2" and load_channels(ws.image_path(row["sha256"])).shape == (2, 16, 16)
-    assert channel_names(ws.image_path(row["sha256"]), 2) == ["channel 0: DAPI", "channel 1: ICP8"]
+    # what the file calls its channels is a hint beside each preview, never the image's stains
+    assert file_channel_names(ws.image_path(row["sha256"]), 2) == ["DAPI", "ICP8"]

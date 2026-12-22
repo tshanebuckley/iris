@@ -134,13 +134,62 @@ every app's entry (VS Code too). Two older ways for Claude Desktop are kept ther
 
 Use one way only: the plugin, or one of these.
 
+## Ask for something with one click
+
+*As a lab member, I do not have to know how to word a request: recap words it, with the tools and
+the skill the assistant should use.*
+
+**Ask the assistant** (the arrow of the button on the Masks tab, the button on Results, and Menu)
+lists requests ready worded. Those ending in ... ask you for the rest of the sentence. recap copies
+the request, opens your assistant, and you paste it (Claude Code gets it as it starts).
+
+| Request | What the assistant does |
+|---|---|
+| **Make this image's masks** | The masks step by step; you accept each step (below) |
+| **Check this image's masks** | Looks at them and names the nuclei that look wrong; changes nothing |
+| **Explain this image's results** | What the numbers mean and what looks unusual, with a picture |
+| **A picture of...** | A snapshot of what you describe |
+| **An analysis that...** | Writes a new analysis (a measurement of each image) in a module, tests it, runs it |
+| **A module that...** | Writes a new module: another way to segment or count |
+| **A mask step that...** | Adds a step to the masks through a module |
+| **A plot or table that...** | Writes or changes a results notebook |
+
+The same requests are prompts of recap's server: in Claude, **+ > recap** lists them, each with the
+text of its skill attached.
+
+## Pictures: snapshots
+
+The assistant sees pictures of your images but cannot hand you a file by itself. Ask for a
+picture (*"show me the ICP8 channel with the nuclei outlined"*) and it takes a **snapshot**:
+
+| | |
+|---|---|
+| What it can show | The same things the app has boxes for: each channel (by its stain), each mask (nuclei, VRC, marker, a module step's), a region, the nuclei's ids. One channel or one mask at a time, or all together |
+| Where it goes | A PNG file in the workspace's `snapshots` folder (**Menu > Snapshots folder**), at up to 4096 pixels. Drag it into the chat, a document or an email |
+| In the chat | Claude Desktop draws it under the tool call (recap's snapshot view). If your app does not, open the file |
+
+recap cannot put a file into the assistant's own cloud workspace: only what the assistant types
+reaches it. The file on your computer is the copy to keep.
+
+## Skills: how the assistant knows the way
+
+recap comes with skills: short instructions for one kind of task (make masks, write a module,
+write a notebook, how a workspace is organised; modules bring their own). The assistant reads the
+one it needs through recap's tool `read_skill`, so there is nothing to install. Without them it
+explores tool by tool, which is slow.
+
+To give Claude the skills before the first word, upload them: **AI setup > Save its skills
+files** (or `recap mcp --skills`), then in Claude **Settings > Capabilities > Skills > Upload
+skill**, one file at a time. This is optional.
+
 ## An agent makes the masks, you accept each step
 
 *As a lab member, I let an assistant work through an image's settings and masks, and I decide at
 each step whether its result stands.*
 
 Press **Ask the assistant** on the image's Masks tab: recap copies the request and opens your
-assistant; paste it there (or type *go*). Or ask in your own words, for example: *"Make the masks
+assistant; paste it there (or type *go*). The image's stains must have been chosen first (step 2):
+the assistant does not choose them, and recap does not guess. Or ask in your own words, for example: *"Make the masks
 of img3.tif in recap, step by step."* It then works
 through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B ICP8+**, **C VRC**,
 **D marker**.
@@ -148,7 +197,7 @@ through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B
 | What happens | In recap's app | What the agent uses |
 |---|---|---|
 | The agent takes the image | A bar above the steps: *"Claude is working on A Nuclei. The image is locked."* The Channels and Masks pages are greyed; drawing, Run and Accept are off. Anything you had not saved is kept as a draft first | `start_mask_work` |
-| It looks | | `show_image` (a picture with the outlines and each nucleus's number; a region to zoom), `list_nuclei` (per nucleus: centre, area, mean ICP8, call) |
+| It looks | | `show_image` (a picture with the outlines and each nucleus's number; a region to zoom), `snapshot` (a picture for you, kept as a file), `list_nuclei` (per nucleus: centre, area, mean ICP8, call) |
 | It makes the mask | The masks on screen change as it works (your view and the step stay) | `segment_nuclei` (settings, then a run), `edit_masks` (draw, erase, delete, split, merge, move, wand; ICP8 calls; VRC and marker tools), `set_icp8_threshold` |
 | It submits the step | The bar turns blue: *"Claude finished A Nuclei and waits for you"*, with its note. The image is unlocked: look, correct by hand if you like | `submit_step`, then `wait_for_review` |
 | **You accept** | The step's own **Accept** button. The agent goes on with the next step and the image locks again | (none: the agent cannot accept) |

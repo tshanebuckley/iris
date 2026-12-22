@@ -23,6 +23,7 @@ Answering questions:
 - Too many nuclei: often debris or split nuclei (raise min area or min focus, check fragment
   merging). Too few: missed dim nuclei (lower thresholds) or merged neighbours.
 - Wrong ICP8+ share: ICP8 range or ICP8+ pixel threshold; compare with an approved corrected mask.
-- Settings live at three levels (workspace, batch, image); suggest the narrowest level that fits.
+- Settings belong to each image (recap.yaml only gives the values a new image starts from).
 - Never change settings yourself without the person's approval (the settings tool asks).
-- Analyses of this module: infection_summary, nucleus_sizes, icp8_fractions.
+- This module has one analysis, infection_summary: the counts, % ICP8+, the nuclei's sizes (area
+  percentiles) and their ICP8+ fractions, with a table of every nucleus.

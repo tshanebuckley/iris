@@ -1,8 +1,9 @@
 """Which stains an image holds, and when it was taken, for finding images (Home groups them by it).
 
-An image's stains are known when a person confirmed its channels (or it was run), or when the file
-itself names its channels (OME-TIFF, ImageJ TIFF, ND2). Otherwise they are unknown: the image waits
-in the Unknown group until its channels are named (open it: step 2, Channels).
+An image's stains are known when a person chose them (step 2, Channels; `recap channels`). Nothing
+is guessed: not from the file's name, and not from what the file calls its channels (those names
+are only shown beside each channel's preview, as a hint). Until then the image waits in the Unknown
+group and is not counted.
 """
 
 from __future__ import annotations
@@ -13,16 +14,6 @@ from pathlib import Path
 
 UNKNOWN = "Unknown"
 _cache: dict[tuple[str, float], dict] = {}
-KNOWN = (("dapi", ("dapi", "hoechst", "405")), ("icp8", ("icp8",)), ("vimentin", ("vimentin", "vim")))
-
-
-def stain_of(channel_name: str) -> str:
-    """A channel's name as the file gives it, as a stain's name: "DAPI (405 nm)" -> "dapi"."""
-    low = str(channel_name).strip().lower()
-    for stain, words in KNOWN:
-        if any(re.search(rf"(^|[^a-z0-9]){re.escape(w)}([^a-z0-9]|$)", low) for w in words):
-            return stain
-    return re.sub(r"[^a-z0-9]+", "-", low).strip("-")
 
 
 def file_info(path: Path) -> dict:
@@ -75,10 +66,7 @@ def of_image(ws, row: dict) -> dict:
     date = info["date"] or info["modified"] or ""
     if row.get("channels_ok") and row.get("stains"):
         return {"key": str(row["stains"]), "from": "confirmed", "date": date}
-    named = [stain_of(c) for c in info["channels"]]
-    if named and all(named):
-        return {"key": ", ".join(named), "from": "file", "date": date}
-    return {"key": UNKNOWN, "from": "", "date": date}
+    return {"key": UNKNOWN, "from": "", "date": date}  # (what the file calls its channels is not used: recap 7)
 
 
 def groups(ws, rows: list[dict]) -> dict[str, list[dict]]:

@@ -1,0 +1,149 @@
+"""An image's stains are chosen by a person, never guessed (recap 7): not from the file's name, not
+from what the file calls its channels, not from recap.yaml. Until then the image is not counted."""
+
+import numpy as np
+import pytest
+import tifffile
+
+from conftest import make_synthetic
+from helpers import make_ws, run_cli
+from recap.errors import RecapError
+from recap.runner import run_workspace
+from recap.workspace import Workspace
+
+pytestmark = pytest.mark.real_channels
+
+
+def _ws(synth_dir):
+    make_ws(synth_dir)
+    ws = Workspace(synth_dir)
+    ws.scan()
+    return ws, {r["name"]: r["sha256"] for r in ws.status()}
+
+
+def test_an_image_is_counted_only_once_a_person_chose_its_channels(synth_dir):
+    ws, sha = _ws(synth_dir)
+    assert set(ws.channels_chosen(list(sha.values())).values()) == {False}
+    assert all(r["stains"] is None and not r["channels_ok"] for r in ws.status())
+    with pytest.raises(RecapError, match="Nobody has said which channel holds which stain for: img1.tif, img2.tif"):
+        run_workspace(ws)
+    r = run_cli("run", synth_dir)
+    assert r.exit_code != 0 and "recap channels IMAGE dapi=N icp8=M" in r.output
+    # chosen for two of them: those are counted, the others are named and left
+    said = ws.set_stains([sha["img1.tif"], sha["img2.tif"]], {"DAPI": 0, "icp8": 1}, by="ana")
+    assert said[0].startswith("img1.tif: DAPI 0, ICP8 1") and ws.unchosen(list(sha.values())) == [
+        "img3.tif", "img4.tif", "img5.tif", "img6.tif"]  # fmt: skip
+    res = run_workspace(ws)
+    assert res.status == "completed"
+    rows = {r["name"]: r for r in ws.status()}
+    assert (
+        rows["img1.tif"]["state"] == rows["img2.tif"]["state"] == "up to date"
+        and rows["img3.tif"]["state"] == "not run"
+    )
+    assert rows["img1.tif"]["stains"] == "dapi, icp8" and rows["img3.tif"]["stains"] is None
+    with pytest.raises(RecapError, match="img3.tif"):  # (asked for by name: refused, not skipped)
+        run_workspace(ws, [ws.image_path(sha["img3.tif"])])
+    # an image counted before (recap 6 and earlier) keeps the channels it was counted with
+    assert ws.channels_chosen([sha["img1.tif"]]) == {sha["img1.tif"]: True}
+
+
+def test_what_the_file_calls_its_channels_is_not_its_stains(synth_dir):
+    from recap import stains
+
+    named = synth_dir / "data" / "DAPI_ICP8_vimentin.tif"  # (its name says nothing either)
+    tifffile.imwrite(named, make_synthetic(seed=9), imagej=True, metadata={"axes": "CYX", "Labels": ["ICP8", "DAPI"]})
+    ws, sha = _ws(synth_dir)
+    row = next(r for r in ws.status() if r["name"] == named.name)
+    assert stains.file_info(ws.image_path(row["sha256"]))["channels"] == ["ICP8", "DAPI"]
+    assert stains.of_image(ws, row)["key"] == "Unknown" and row["stains"] is None
+    assert ws.unchosen([row["sha256"]]) == [named.name]
+
+
+def test_recap_channels_on_the_command_line(synth_dir):
+    ws, sha = _ws(synth_dir)
+    one, two = ws.image_path(sha["img1.tif"]), ws.image_path(sha["img2.tif"])
+    r = run_cli("channels", one)
+    assert r.exit_code == 0 and "img1.tif: ? (not chosen: not counted yet)" in r.output
+    assert run_cli("channels", one, "dapi=0").exit_code != 0  # (icp8 is needed too)
+    assert "own channel" in run_cli("channels", one, "dapi=0", "icp8=0").output
+    assert "has 2 channel" in run_cli("channels", one, "dapi=0", "icp8=1", "map2=2").output
+    r = run_cli("channels", one, two, "dapi=1", "icp8=0", "--by", "ana", "--reason", "exported swapped")
+    assert r.exit_code == 0 and "Chosen for 2 image(s)" in r.output
+    inp = Workspace(synth_dir).resolve(sha["img1.tif"]).cfg.input
+    assert (inp.dapi_channel, inp.vrc_channel) == (1, 0)
+    assert "img1.tif: dapi, icp8" in run_cli("channels", one).output
+    assert run_cli("run", synth_dir, "-i", one).exit_code == 0
+
+
+def test_stain_names_are_registered_when_saved_and_offered_next_time(synth_dir):
+    three = synth_dir / "data" / "three.tif"
+    a = make_synthetic(seed=3)
+    tifffile.imwrite(three, [a[0], a[1], a[1]])
+    ws, sha = _ws(synth_dir)
+    assert ws.markers() == ["dapi", "icp8"]
+    with pytest.raises(RecapError, match="lower-case"):
+        ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "two words": 2})
+    with pytest.raises(RecapError, match="one of the other stains"):
+        ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "map2": 2}, marker="vimentin")
+    assert ws.markers() == ["dapi", "icp8"]  # (nothing is registered by a choice that was not saved)
+    ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "Vimentin": 2}, marker="vimentin", by="ana")
+    inp = ws.resolve(sha["three.tif"]).cfg.input
+    assert (
+        inp.stains == {"vimentin": 2} and inp.neuron_channel == 2 and inp.stain_list() == ["dapi", "icp8", "vimentin"]
+    )
+    assert Workspace(synth_dir).markers() == ["dapi", "icp8", "vimentin"]
+    ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "map2": 2}, by="ana")  # (changed: no marker mask now)
+    assert ws.resolve(sha["three.tif"]).cfg.input.neuron_channel is None
+    assert ws.markers() == ["dapi", "icp8", "map2", "vimentin"]  # (a name once used stays in the list)
+
+
+def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chosen(synth_dir, monkeypatch):
+    pytest.importorskip("qtpy")
+    from qtpy.QtWidgets import QApplication, QDialogButtonBox
+
+    from recap.gui import common, dialogs
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    three = synth_dir / "data" / "three.tif"
+    a = make_synthetic(seed=3).astype("uint16")
+    tifffile.imwrite(
+        three, np.stack([a[0], a[1], a[1]]), imagej=True, metadata={"axes": "CYX", "Labels": ["DAPI", "ICP8", "Vim"]}
+    )
+    ws, sha = _ws(synth_dir)
+    ws.register_markers(["map2"])
+    monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: "ana")
+    d = dialogs.ChannelsDialog(ws, [sha["three.tif"], sha["img1.tif"]])
+    save = d.buttons.button(QDialogButtonBox.StandardButton.Save)
+    # every channel is "?" (the file's own names are a hint in the preview's tooltip, and choose nothing)
+    assert [b.currentText() for b in d.picks] == ["?", "?", "?"] and not save.isEnabled()
+    assert [c.text() for c in d.captions] == [f"channel {i}: <b>?</b>" for i in range(3)]
+    assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "dapi", "icp8", "map2"]
+    tips = [w.toolTip() for w in d.thumbs.findChildren(type(d.captions[0])) if "of the file" in w.toolTip()]
+    assert len(tips) == 3 and "The file calls it: Vim (not used to choose the stain)" in tips[2]
+    assert "dapi and icp8" in d.note.text() and d.marker.count() == 1
+    d.picks[0].setCurrentText("dapi")
+    assert "icp8" in d.note.text() and "dapi" not in d.note.text().split(":")[0]
+    d.picks[1].setCurrentText("dapi")
+    assert "more than one channel" in d.note.text() and not save.isEnabled()
+    d.picks[1].setCurrentText("icp8")
+    assert not d.note.text() and save.isEnabled() and d.stains() == {"dapi": 0, "icp8": 1}  # (channel 2: not used)
+    d.picks[2].setEditText("Two Words")
+    assert "lower-case" in d.note.text() and not save.isEnabled()
+    d.picks[2].setEditText("Vimentin")  # (typed: a new name)
+    assert save.isEnabled() and d.captions[2].text() == "channel 2: <b>vimentin</b>"
+    assert [d.marker.itemText(i) for i in range(d.marker.count())] == ["none", "vimentin"]
+    d.marker.setCurrentIndex(1)
+    d._marker_picked()
+    assert "vimentin" not in ws.markers()  # (registered on save, not before)
+    d._accept()  # (one of the selected images has no channel 2: said, and nothing is saved)
+    assert not d.result() and "img1.tif has 2 channel" in d.note.text() and "vimentin" not in ws.markers()
+    d.shas = [sha["three.tif"]]
+    d._accept()
+    assert d.result() and "vimentin" in ws.markers()
+    assert ws.channels_confirmed([sha["three.tif"]]) == {sha["three.tif"]: True}
+    inp = ws.resolve(sha["three.tif"]).cfg.input
+    assert (inp.dapi_channel, inp.vrc_channel, inp.neuron_channel, inp.stains) == (0, 1, 2, {"vimentin": 2})
+    # opened again: what the person chose is shown, and the new name is in every list
+    d2 = dialogs.ChannelsDialog(ws, [sha["three.tif"]])
+    assert [b.currentText() for b in d2.picks] == ["dapi", "icp8", "vimentin"] and d2.marker.currentData() == "vimentin"
+    assert "vimentin" in [d2.picks[0].itemText(i) for i in range(d2.picks[0].count())]

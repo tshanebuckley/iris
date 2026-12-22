@@ -41,8 +41,9 @@ not expect a change to reach an image otherwise, and never move other images.
 4. **Then the few that are left**, with `edit_masks(image, [operations])`. Give several operations
    in one call. Coordinates are image pixels, `[x, y]`, x across, y down. Ids change after an
    edit: call `list_nuclei` again before you use ids.
-5. **Look at the result** (`show_image`, with a region around what you changed). Show the person
-   the picture in the chat when it explains what you did.
+5. **Look at the result** (`show_image`, with a region around what you changed). When a picture
+   explains what you did, take it for the person with `snapshot` (the same region; one mask or one
+   channel at a time if that is clearer) and say the file's name.
 6. `submit_step(image, "what you did; what you are unsure of")`, then `wait_for_review(image)`.
    - `waiting`: tell the person the step waits for them in recap, and call it again.
    - `accepted`: go on with `next_step` (none left: the image is done).

@@ -54,9 +54,28 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
             bad = await s.call_tool("image_summary", {"image": "nope.tif"})
             preview = await s.call_tool("show_image", {"image": one})
             skills = [r.uri for r in (await s.list_resources()).resources]
-            return init, tools, overview, analyses, spots, bad, preview, skills
+            options = _json(await s.call_tool("snapshot_options", {"image": one}))
+            snap = await s.call_tool("snapshot", {"image": one, "channels": ["dapi"], "masks": ["nuclei"]})
+            view = await s.read_resource("ui://recap/snapshot.html")
+            nope = await s.call_tool("snapshot", {"image": one, "channels": ["gfp"]})
+            return init, tools, overview, analyses, spots, bad, preview, skills, (options, snap, view, nope)
 
-    init, tools, overview, analyses, loc, bad, preview, skills = anyio.run(go)
+    init, tools, overview, analyses, loc, bad, preview, skills, snaps = anyio.run(go)
+    # a snapshot: a PNG in the workspace's snapshots folder, the picture and where it is in the result,
+    # and a view (an MCP App) for AI apps that draw it in the chat
+    options, snap, view, nope = snaps
+    assert [c["name"] for c in options["channels"]] == ["dapi", "icp8"] and options["size"] == [300, 200]
+    assert [m["name"] for m in options["masks"]] == ["nuclei", "vrc", "marker"] and options["masks"][0]["there"]
+    assert [c.type for c in snap.content] == ["image", "text"] and snap.content[0].mime_type == "image/png"
+    (file,) = (root / "snapshots").glob("*.png")
+    assert file.name.startswith("img1_dapi-nuclei_") and str(file) in snap.content[1].text
+    assert "Shows channels: dapi; masks: nuclei." in snap.content[1].text
+    assert tools["snapshot"].meta == {"ui": {"resourceUri": "ui://recap/snapshot.html"}}
+    assert tools["show_image"].meta is None and tools["snapshot"].annotations.destructive_hint is False
+    (page,) = view.contents
+    assert page.mime_type == "text/html;profile=mcp-app" and "ui/notifications/tool-result" in page.text
+    assert "ui/initialize" in page.text and "http" not in page.text.split("<body>")[1]  # (no network: self-contained)
+    assert nope.is_error and "No channel named gfp in this image. It has: dapi, icp8." in _text(nope)
     assert init.server_info.name == "recap" and "colocalization" in init.instructions
     assert {"workspace_overview", "run_analysis", "describe_analyses", "run_images", "change_settings"} <= set(tools)
     assert tools["list_images"].annotations.read_only_hint is True
@@ -543,3 +562,71 @@ def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_recap_entries_
     assert json.loads(profile.read_text()) == {"servers": {"gh": {"url": "u"}}} and str(profile) in res.output
     assert mcp_server.connected("copilot")[0][0] == file and "copilot" in mcp_server.CONNECT
     assert "Copilot Global" in mcp_server.client_text("copilot", None)
+
+
+def test_the_assistant_reads_skills_with_a_tool_and_is_offered_ready_requests(synth_dir, tmp_path):
+    """An AI app's model cannot open a server's resources by itself: the skills are a tool too
+    (read_skill). And the requests of the app's Ask the assistant menu are prompts of the server,
+    each with its skill's text, so the assistant starts with the way through the task."""
+    import zipfile
+
+    from recap import mcp_server
+    from recap.ai import prompts
+
+    root = _workspace(synth_dir)
+    server = mcp_server.build_server(root)
+
+    async def go():
+        listed = await server.call_tool("read_skill", {})
+        one = await server.call_tool("read_skill", {"name": "make-masks"})
+        try:
+            await server.call_tool("read_skill", {"name": "nope"})
+            bad = ""
+        except Exception as e:  # noqa: BLE001 (in-process a tool's error is raised)
+            bad = str(e)
+        found = {p.name: p for p in await server.list_prompts()}
+        analysis = await server.get_prompt("analysis", {"what": "counts ICP8+ nuclei near the edge."})
+        masks = await server.get_prompt("masks", {"image": "img1.tif"})
+        return listed, one, bad, found, analysis, masks
+
+    listed, one, bad, found, analysis, masks = anyio.run(go)
+    listed, one = _text(listed), _text(one)
+    assert "- make-masks: " in listed and "- write-a-module: " in listed and "- quantify-" in listed
+    assert one.startswith("---\nname: make-masks") and "start_mask_work" in one
+    assert "No skill named nope. There are: hsv1-nuclei-check-a-count" in bad and "make-masks" in bad
+    assert "read_skill" in mcp_server.INSTRUCTIONS and "never guesses which stain" in mcp_server.INSTRUCTIONS
+    assert list(found) == [p.key for p in prompts.PROMPTS] and found["analysis"].title == "An analysis that..."
+    text = analysis.messages[0].content.text
+    assert text.startswith("Use recap to give me an analysis that counts ICP8+ nuclei near the edge, in the workspace")
+    assert "--- recap's skill write-a-module (follow it) ---" in text and "create_module_draft" in text
+    assert "make the masks of the image img1.tif" in masks.messages[0].content.text
+    assert "recap's skill make-masks" in masks.messages[0].content.text
+    # the same skills as files to upload in Claude, where a plugin cannot be
+    files = mcp_server.write_skills(tmp_path / "skills")
+    names = ["make-masks", "recap-basics", "write-a-module", "write-a-notebook"]
+    assert [f.name for f in files] == [f"{n}.skill" for n in names]
+    assert zipfile.ZipFile(files[0]).namelist() == ["make-masks/SKILL.md"]
+    r = run_cli("mcp", "--skills", "--to", str(tmp_path / "again"))
+    assert r.exit_code == 0 and "make-masks.skill" in r.output and (tmp_path / "again" / "recap-basics.skill").is_file()
+
+
+def test_ready_requests_in_words():
+    from types import SimpleNamespace
+
+    from recap.ai import prompts
+    from recap.errors import RecapError
+
+    ws = SimpleNamespace(root="/data/day79")
+    text = prompts.text("module", ws, None, "  segments nuclei   with a watershed. ")
+    assert text.startswith("Use recap to add a module that segments nuclei with a watershed, in the workspace day79.")
+    assert "on one image" in prompts.text("analysis", ws, None, "x")
+    with pytest.raises(RecapError, match="What should the analysis measure"):
+        prompts.text("analysis", ws, None, " ")
+    with pytest.raises(RecapError, match="Open an image first"):
+        prompts.text("explain", ws, None)
+    with pytest.raises(RecapError, match="No request named dance"):
+        prompts.text("dance", ws, None)
+    assert all(p.button.endswith("...") == bool(p.ask) for p in prompts.PROMPTS)  # (... means: you type the rest)
+    assert all(
+        not p.skill or f"skill {p.skill}" in p.template or p.key in ("masks", "explain") for p in prompts.PROMPTS
+    )

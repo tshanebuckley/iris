@@ -1,4 +1,4 @@
-# recap 6.1.0
+# recap 7.0.0
 
 **recap: Reconstruction of Cellular Architecture and Phenotypes**
 
@@ -47,6 +47,9 @@ current folder when none is given.
 ```
 recap init FOLDER [--from FILE]  # make a folder of images a workspace (or the app: New...)
 recap validate [FOLDER]          # check its settings, list its images
+recap channels IMAGE... dapi=N icp8=M [STAIN=K]   # say which stain is in which channel (recap never guesses;
+                                 # an image is counted only once a person chose its stains)
+recap plan IMAGE... [-m METHOD] [-a MODULE/ANALYSIS]   # tick what to run on an image, among what fits its stains
 recap run [FOLDER]               # run every image with its own settings (-i IMG, --out-of-date, --settings FILE)
 recap status [FOLDER]            # every image: batch, recap's count, up to date?, the step it is at, ...
 recap batch assign|remove|list|rename|delete   # staining batches
@@ -217,8 +220,12 @@ conda env create -f environment.yml && conda activate recap && pip install -e ".
 Copy `Experiment_Hippoc_org_day_79_Acute_VimentinR_ICP8_G.tif` into `examples/` and run:
 
 ```bash
-recap run examples       # moves the image to examples/raw/unbatched/; results in examples/processed/
+# say which stain is in which channel first: recap never guesses, and counts no image before
+recap channels examples/Experiment_Hippoc_org_day_79_Acute_VimentinR_ICP8_G.tif \
+    dapi=2 icp8=1 vimentin=0 --marker vimentin
+recap run examples       # the image is in examples/raw/unbatched/; results in examples/processed/
 recap init path/to/images --from examples/recap.yaml     # your own images: a new workspace
+recap channels path/to/images/*.tif dapi=0 icp8=1        # (or in the app: open an image, step 2)
 recap run path/to/images
 ```
 
@@ -456,8 +463,9 @@ with its buttons numbered.
 
 > **From 5.11 the app is simpler than the list below.** **Home** lists the workspace's images and is
 > where you move between them. Opening one shows it in the image window with five steps in order:
-> **1 Image**, **2 Channels** (*Confirm channels*), **3 Settings** (*Run*), **4 Masks** (*Approve*)
-> and **5 Results** (counts and measurements). A step is locked until the one before it is
+> **1 Image**, **2 Channels** (*Choose stains...*: recap guesses no stain, and an image is counted only
+> once a person chose its channels), **3 Masks** (*Accept*, once per mask) and **4 Results** (the
+> image's report, a notebook). A step is locked until the one before it is
 > submitted. Counting by hand, the report and tuning were removed. See
 > [guide page 3](docs/guide/3-one-image.md); the list below describes 5.10 and is
 > being rewritten.
@@ -526,7 +534,7 @@ belongs to it: the corrected mask (measured by recap, with your marks), else the
 
 ```bash
 recap modules list                                  # modules, versions, what each offers
-recap modules run hsv1-nuclei infection_summary     # an analysis; results in processed/.../modules/
+recap modules run hsv1-nuclei infection_summary     # its one analysis (counts, % ICP8+, sizes, ICP8+ fractions)
 recap run --method otsu-count --jobs 2              # count with a module's method, 2 images at a time
 recap settings set modules.otsu-count.min_area=60   # a method's own settings (also --batch / --image)
 recap modules add builtin:npc-neurons              # one that comes with recap (Add > Comes with recap)

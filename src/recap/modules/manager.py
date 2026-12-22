@@ -786,7 +786,7 @@ class ModuleManager:
             if not missing:
                 return None
             return (f"needs {', '.join(missing)}; this image has {', '.join(shown) or 'no known stains'} "
-                    "(name a channel's stain in Settings > Channels)")  # fmt: skip
+                    "(an image's stains are chosen in step 2, Channels)")  # fmt: skip
 
         out: dict[str, Any] = {"stains": shown, "methods": {}, "analyses": {}}
         for m in self.methods():

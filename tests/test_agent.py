@@ -397,3 +397,51 @@ def rims(ctx):
     assert [s.name for s in steps.for_image(ws, two)][-1] == "vrc"
     pinned = {"first": "0.1.0", "now": "0.1.0", "default": "0.2.0", "newest": "0.2.0"}
     assert steps.versions(ws, two)["bright-cores"] == pinned
+
+
+def test_a_snapshot_shows_what_is_switched_on_and_is_kept_as_a_png(ws):
+    """Whole image, one channel or one mask at a time, a part of it: the same switches as the app's
+    boxes. The picture goes back to the assistant; the file stays in the workspace for the person."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from recap.runner import run_workspace
+
+    c, sha = ctx(ws), _sha(ws)
+    o = tools.snapshot_options(c, "img1.tif")
+    assert o["size"] == [300, 200] and [x["name"] for x in o["channels"]] == ["dapi", "icp8"]
+    assert [m["there"] for m in o["masks"]] == [False, False, False]  # (not counted yet: no masks)
+    run_workspace(ws, [ws.image_path(sha)])
+    o = tools.snapshot_options(c, "img1.tif")
+    assert [(m["name"], m["there"]) for m in o["masks"]][:2] == [("nuclei", True), ("vrc", True)]
+
+    def px(picture):
+        return np.asarray(Image.open(io.BytesIO(picture.data)).convert("RGB")).astype(int)
+
+    whole = tools.snapshot(c, "img1.tif")
+    assert (
+        whole.note.startswith("img1.tif: dapi, icp8, nuclei, vrc\nSaved as ")
+        and "Menu > Snapshots folder" in whole.note
+    )
+    dapi = px(tools.snapshot(c, "img1.tif", channels=["dapi"], masks=[]))  # one channel, no mask: blue only
+    assert dapi[..., 2].max() > 200 and dapi[..., 1].max() < dapi[..., 2].max() and (dapi[..., 0] <= dapi[..., 2]).all()
+    icp8 = px(tools.snapshot(c, "img1.tif", channels=["channel 1"], masks=[]))  # (by number too)
+    assert icp8[..., 1].max() > 200 and (icp8[..., 2] <= icp8[..., 1]).all()
+    nuclei = px(tools.snapshot(c, "img1.tif", channels=[], masks=["nuclei"]))  # one mask over black
+    colours = {tuple(v) for v in nuclei.reshape(-1, 3)}
+    assert colours == {(0, 0, 0), (255, 0, 255), (0, 255, 255)}  # (magenta ICP8+, cyan ICP8-, nothing else)
+    vrc = px(tools.snapshot(c, "img1.tif", channels=[], masks=["vrc"]))
+    assert {tuple(v) for v in vrc.reshape(-1, 3)} - {(0, 0, 0)} and (255, 0, 255) not in {
+        tuple(v) for v in vrc.reshape(-1, 3)
+    }
+    part = tools.snapshot(c, "img1.tif", region=[150, 20, 290, 180], ids=True, title="the infected nucleus")
+    assert part.note.startswith("the infected nucleus\n") and "region [150, 20, 290, 180]" in part.note
+    files = sorted((ws.root / "snapshots").glob("*.png"))
+    assert len(files) == 6 and any(f.name.startswith("img1_dapi_") for f in files)
+    assert any(f.name.startswith("img1_nuclei_") for f in files) and all(f.stat().st_size > 100 for f in files)
+    with pytest.raises(RecapError, match="No mask named cells for this image. It has: nuclei, vrc, marker."):
+        tools.snapshot(c, "img1.tif", masks=["cells"])
+    ws.scan()
+    assert len([r for r in ws.status()]) == 6  # (a snapshot is not an image of the workspace)

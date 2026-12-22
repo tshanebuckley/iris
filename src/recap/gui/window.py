@@ -1458,6 +1458,9 @@ class RecapWindow(QMainWindow):
                                    "that does not fit this image's stains is greyed out.")  # fmt: skip
         self.method_box.activated.connect(self._method_chosen)
         self.methods_menu, self.analyses_menu = QMenu(self), QMenu(self)
+        self.ask_menu = QMenu("Ask the assistant", self)  # (one entry per request: recap.ai.prompts)
+        self.ask_menu.aboutToShow.connect(lambda: self.fill_ask_menu(self.ask_menu))
+        self.fill_ask_menu(self.ask_menu)
         for menu, fill in ((self.methods_menu, self.fill_methods_menu), (self.analyses_menu, self.fill_analyses_menu)):
             menu.setToolTipsVisible(True)
             menu.aboutToShow.connect(fill)
@@ -1502,12 +1505,16 @@ class RecapWindow(QMainWindow):
         c_lay = QVBoxLayout(self.channels_page)
         c_lay.setContentsMargins(0, 0, 0, 0)
         c_lay.addWidget(self.raw, 1)
-        set_channels = QPushButton("Set channels...")
-        set_channels.setToolTip("Say which channel holds DAPI, ICP8 and the other stains (for this image, its batch "
-                                "or every image)")  # fmt: skip
-        set_channels.clicked.connect(lambda: self.for_open(self.images.set_channels))
-        self.channels_ok_btn = QPushButton("Confirm channels")
-        self.channels_ok_btn.setToolTip("Each stain is in the channel named for it: the settings open next")
+        from .planbox import PlanBox
+
+        self.plan_box = PlanBox(self)  # what to run on the image, among what fits its stains
+        c_lay.addWidget(self.plan_box)
+        self.set_channels_btn = set_channels = QPushButton("Change stains...")
+        set_channels.setToolTip("Say again which stain is in which channel of this image")
+        set_channels.clicked.connect(self.choose_stains)
+        self.channels_ok_btn = QPushButton("Choose stains...")
+        self.channels_ok_btn.setToolTip("Say which stain is in each channel (nothing is guessed): needed before the "
+                                        "image can be counted. Once chosen: on to what to run")  # fmt: skip
         self.channels_ok_btn.clicked.connect(self.confirm_channels)
         c_lay.addLayout(footer(set_channels, submit=self.channels_ok_btn))
         self.settings_step = SettingsStep(self, self.settings)
@@ -1639,6 +1646,10 @@ class RecapWindow(QMainWindow):
         )
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
+        menu.addMenu(self.ask_menu)
+        menu.addAction("Snapshots folder", self.open_snapshots).setToolTip(
+            "Open the workspace's snapshots folder: the pictures (PNG files) an assistant took of your images"
+        )
         menu.addAction("Logs folder", self.open_logs).setToolTip(
             "Open the folder of recap's log files (recap.log, the StarDist helper's log)"
         )
@@ -1718,13 +1729,13 @@ class RecapWindow(QMainWindow):
         self.setWindowTitle(TITLE + (f": {ws.root.name}" if ws is not None else ""))
 
     # ---- the steps of working on the open image (recap.workflow) -----------------------------------
-    def for_open(self, action) -> None:
-        """Run an image-list action (Set channels, Set metadata) on the open image."""
+    def for_open(self, action):
+        """Run an image-list action (Set channels, Set metadata) on the open image; what it returns."""
         if C.STATE.sha is None:
             return self.say("Open an image first.")
         self.images.only = [C.STATE.sha]
         try:
-            action()
+            return action()
         finally:
             self.images.only = None
 
@@ -1750,8 +1761,10 @@ class RecapWindow(QMainWindow):
             self.tabs.setTabEnabled(i, s.state != "locked")
         ok = self.steps["channels"].state == "done"
         self.channels_ok_btn.setEnabled(row is not None)
-        self.channels_ok_btn.setText("Next" if ok else "Confirm channels")
+        self.channels_ok_btn.setText("Next" if ok else "Choose stains...")
+        self.set_channels_btn.setVisible(ok)
         self.image_page.refresh(row)
+        self.plan_box.refresh(row)
         self.settings_step.refresh(row)
         self.masks_step.refresh(row)
         self.outlines.show_review()
@@ -1766,14 +1779,21 @@ class RecapWindow(QMainWindow):
         ws, sha = C.STATE.workspace, C.STATE.sha
         if ws is None or sha is None:
             return self.say("Open an image first.")
-        if self.steps["channels"].state != "done":
-            name = C.counter_name(self)
-            if name is None:
+        if self.steps["channels"].state != "done":  # (a person chooses each channel's stain: its dialog)
+            if not self.choose_stains() or self.steps["channels"].state != "done":
                 return
-            ws.confirm_channels([sha], by=name)
-            C.STATE.changed()
-            self.say("Channels confirmed.")
         self.show_tab("masks")
+
+    def choose_stains(self, *_) -> bool:
+        """Choose the open image's stains (the channels dialog). Saved: the channels are shown under
+        their new names and colours, and what can be run on the image is listed. True if saved."""
+        if not self.for_open(self.images.set_channels):
+            return False
+        C.STATE.changed()
+        self.raw.loaded_for = None  # (its rows name the stains: read again)
+        if self.current_tab() == "channels":
+            self.raw.show(True)
+        return True
 
     def locked(self, tab: str) -> str | None:
         """Why a page cannot be opened yet for the open image (None: it can)."""
@@ -1977,26 +1997,51 @@ class RecapWindow(QMainWindow):
             return d
         return None
 
-    def ask_assistant(self, starter=None):
-        """Ask the chosen assistant to make the open image's masks step by step (recap.agentwork.ask):
-        the request is recorded for the agent and copied, and the assistant app opens."""
-        from qtpy.QtWidgets import QApplication
+    def fill_ask_menu(self, menu) -> None:
+        """The requests a person can make of the assistant with one click (recap.ai.prompts)."""
+        from recap.ai import prompts
+
+        menu.clear()
+        menu.setToolTipsVisible(True)
+        for i, p in enumerate(prompts.PROMPTS):
+            if i and p.image != prompts.PROMPTS[i - 1].image:
+                menu.addSeparator()
+            act = menu.addAction(p.button, lambda k=p.key: self.ask_assistant(key=k))
+            act.setToolTip(p.tip + (". You type the rest of the sentence." if p.ask else "")
+                           + " Your request is copied and your assistant opens.")  # fmt: skip
+            act.setData(p.key)
+            act.setEnabled(not p.image or C.STATE.sha is not None)
+
+    def ask_assistant(self, starter=None, key: str = "masks", what: str | None = None):
+        """Ask the chosen assistant for something (recap.ai.prompts; default: make the open image's
+        masks step by step). A request ending in "..." asks for the rest of the sentence first (what:
+        given already). The request is recorded for the agent and copied, and the assistant app opens."""
+        from qtpy.QtWidgets import QApplication, QInputDialog
 
         from recap import agentwork
-        from recap.ai import launch
+        from recap.ai import launch, prompts
         from recap.usersettings import default_counter_name
 
         ws, sha = C.STATE.workspace, C.STATE.sha
-        if ws is None or sha is None:
+        p = prompts.BY_KEY[key]
+        if ws is None or (sha is None and p.image):
             return self.say("Open an image first.")
-        if self.agent.d is not None and self.agent.d["status"] in agentwork.ACTIVE:
+        if key == "masks" and self.agent.d is not None and self.agent.d["status"] in agentwork.ACTIVE:
             return self.say("An AI agent is on this image already (see the bar above the steps).")
         name = launch.chosen()
         if not launch.is_added(name):
             d = self.show_connect()
             d.apps.refresh(f"Add recap to {launch.ASSISTANTS[name]} first (one step), then ask again.")
             return d
-        prompt = agentwork.ask(ws, sha, default_counter_name())
+        if p.ask and what is None:
+            what, ok = QInputDialog.getMultiLineText(self, f"recap: {p.button}", f"{p.ask}\n(e.g. {p.example})")
+            if not ok or not what.strip():
+                return None
+        try:
+            text = prompts.text(key, ws, sha, what or "")
+        except RecapError as e:
+            return self.say(str(e))
+        prompt = agentwork.ask(ws, sha, default_counter_name(), text) if sha else text
         try:
             self.say(launch.ask(name, prompt, ws.root, starter, QApplication.clipboard().setText))
         except RecapError as e:
@@ -2012,6 +2057,20 @@ class RecapWindow(QMainWindow):
 
         log_dir().mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir())))
+
+    def open_snapshots(self) -> None:
+        """The workspace's snapshots folder (pictures an assistant took for you), in the file manager."""
+        from qtpy.QtCore import QUrl
+        from qtpy.QtGui import QDesktopServices
+
+        from recap.agentwork import SNAPSHOTS
+
+        ws = C.STATE.workspace
+        if ws is None:
+            return self.images.say("Open a workspace first.")
+        folder = ws.root / SNAPSHOTS
+        folder.mkdir(exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def show_connect(self):
         """AI setup (recap.gui.connect): the assistant, adding recap to it, what it may see."""
@@ -2035,7 +2094,7 @@ class RecapWindow(QMainWindow):
             self.image_label.setText("<span style='color:gray'>No image open: choose one on Home.</span>")
             self.image_label.setToolTip("")
             return
-        about = [row.get("stains") or "stains not named", workflow.progress(row)]
+        about = [row.get("stains") or "stains not chosen", workflow.progress(row)]
         self.image_label.setText(f"<b>{row['name']}</b> &nbsp;<span style='color:gray'>{' · '.join(about)}</span>")
         meta = "\n".join(f"{k.replace('_', ' ')}: {v}" for k, v in (row.get("metadata") or {}).items())
         self.image_label.setToolTip(f"{row['path']}\n{meta}".strip())

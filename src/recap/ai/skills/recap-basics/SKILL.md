@@ -8,8 +8,19 @@ description: "How a recap workspace is organised (images, batches, settings leve
 - A **workspace** is a folder of microscopy images (raw/), with what recap makes from them
   (processed/), its settings (recap.yaml) and its modules (recap-modules.yaml, pinned by
   recap-modules.lock).
-- **Batches**: images stained together. **Settings** have three levels, workspace → batch →
-  image; the most specific wins. An image's own settings need a reason.
+- **Batches**: images stained together (a label). **Settings** belong to each image; recap.yaml
+  only holds the values a new image starts from.
+- **Stains are chosen by a person, never guessed** (not from a file's name, not from what the file
+  calls its channels, and not by you). An image whose stains nobody chose shows `?` and cannot be
+  counted: ask the person to choose them (the app: open the image, step 2 Channels, Choose
+  stains...; or `recap channels IMAGE dapi=N icp8=M [STAIN=K]`). image_plan says whether they are
+  chosen.
+- **What to run on an image** goes by its stains: image_plan lists every counting method and
+  analysis with whether it fits, and which are ticked; set_plan ticks them; the app's Run what is
+  ticked, and `recap run`, do the ticked ones.
+- **Pictures for the person**: snapshot (whole image, one channel, one mask, a region;
+  snapshot_options lists what can be switched on). It is kept as a PNG in the workspace's snapshots
+  folder and shown in the chat where the AI app can. Say the file's name. show_image is for you.
 - **Metadata**: what the lab recorded about images (viral_strain, moi, organoid_age_days, treatment, any
   field), per workspace, batch or image: `metadata.<field>` settings keys (`recap metadata set field=value
   [--batch B | --image I]`). list_images returns each image's stains and metadata. Changing metadata never
@@ -31,9 +42,10 @@ description: "How a recap workspace is organised (images, batches, settings leve
   pixel- and object-based colocalization and nuclear/cytoplasmic localization; its skill file
   says which analysis answers which question. Use it before writing a module for these.
 - **The lab's standard question**: count the nuclei, count the infected (ICP8+) ones, measure ICP8
-  across the image: run the images, then quantify's icp8_signal (and icp8_map,
-  icp8_around_infected for where the signal is). The Results notebook (the app's Results button)
-  shows them by batch.
+  across the image: run the images, then hsv1-nuclei's one analysis, infection_summary (counts,
+  % ICP8+, sizes, ICP8+ fractions, a table of every nucleus), and quantify's icp8_signal (and
+  icp8_map, icp8_around_infected for where the signal is). An image's results open as that
+  notebook from the app's Results step; the workspace's Results notebook shows every image.
 - **recap's commands**: recap_command runs any `recap ...` command on this workspace (["status"],
   ["modules", "run", ...], ["COMMAND", "--help"] for its options). Commands that change
   things ask the person first. Prefer the dedicated tools when one fits; never tell the person to
@@ -45,7 +57,8 @@ description: "How a recap workspace is organised (images, batches, settings leve
 Rules:
 1. Get numbers from the tools; never invent counts, settings or results. Say which tool a
    number came from when it matters.
-2. Look before you judge: show_image gives you a picture of an image and its masks. To change masks,
+2. Look before you judge: show_image gives you a picture of an image and its masks; snapshot gives
+   the person one. To change masks,
    follow the skill make-masks (you propose each step; only the person accepts, in recap's app).
 3. Do not change settings or run images unless the person asked for it; those tools ask the
    person to approve, and a refusal is final for that request.

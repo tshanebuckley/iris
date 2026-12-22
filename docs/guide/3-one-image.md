@@ -13,9 +13,9 @@ step ends with one button.*
 | Step | What you do | The button that submits it |
 |---|---|---|
 | **1 Image** | Look at the image as it is. Optionally record what you know about it (**Edit metadata...**, or **Mobile device link (lablink)...**). | **Next** |
-| **2 Channels** | Switch each channel on and off; check that DAPI, ICP8 and the marker are where their names say. **Set channels...** renames them. | **Confirm channels** |
+| **2 Channels** | Switch each channel on and off, then say which stain each one holds: recap guesses nothing, and every channel shows **?** until you choose ([page 2](2-workspace-and-images.md#channels-and-stains)). Below them, tick what to run on the image among what fits its stains. **Change stains...** opens the dialog again. | **Choose stains...**, then **Next** |
 | **3 Masks** | Make the image's masks one after the other (below). | **Accept**, once per mask |
-| **4 Results** | Read the counts and the measurements. **Export CSV...**; **Analyses** opens further measurements, each as a notebook. | (the last step) |
+| **4 Results** | The results are a notebook (marimo), not a table in the app: the image's report opens in a window of its own the first time you reach this step. For recap's nuclei / ICP8 counting it is one report, *infection summary*: the counts, % ICP8+, the nuclei's sizes, their ICP8+ fractions and a table of every nucleus. Analyses you ticked in step 2 each have a button. **All images...** opens the workspace's results; **Analyses** every analysis. | **Open the report** |
 
 ### Step 3: the masks, one from the other
 

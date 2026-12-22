@@ -730,7 +730,7 @@ class Workspace:
         ignored = self.ignored_shas()
         stains = self.stains([im.sha256 for im in images if im.sha256 not in ignored])
         meta = self.metadata([im.sha256 for im in images if im.sha256 not in ignored])
-        confirmed = self.channels_confirmed([im.sha256 for im in images if im.sha256 not in ignored])
+        confirmed = self.channels_chosen([im.sha256 for im in images if im.sha256 not in ignored])
         rows = []
         for im in images:
             res, run = latest.get(im.sha256, (None, None))
@@ -762,7 +762,8 @@ class Workspace:
                     "batch": batches.get(im.sha256),
                     # its processing settings are its own (it was run or saved by itself: settings.yaml)
                     "own_settings": im.path in own or self.image_settings_file(im.sha256, method).is_file(),
-                    "stains": stains.get(im.sha256),  # e.g. "dapi, icp8, vimentin" (its settings' channels)
+                    # e.g. "dapi, icp8, vimentin": the stains a person chose (None until then: nothing is guessed)
+                    "stains": stains.get(im.sha256) if confirmed.get(im.sha256) else None,
                     "metadata": meta.get(im.sha256, {}),  # e.g. {"viral_strain": "KOS", "moi": 1}
                     # the masks its numbers are made from (review()): approved (corrected) | approved (automatic)
                     # | not reviewed | None (not run); review_draft: a newer correction waits for approval
@@ -776,8 +777,8 @@ class Workspace:
                         else "not reviewed"
                     ),
                     "review_draft": bool(approvals.get(im.sha256)) and not approvals[im.sha256][-1],
-                    # a person checked its channels (or it was counted with them: results from before 5.10)
-                    "channels_ok": bool(confirmed.get(im.sha256)) or res is not None,
+                    # a person chose its channels (or it was counted before recap 7, with recap.yaml's)
+                    "channels_ok": bool(confirmed.get(im.sha256)),
                     "state": state,  # up to date (run) | not run | ignored
                     "why": why,  # why it is out of date: its settings, or the counting module, changed
                 }
@@ -967,6 +968,98 @@ class Workspace:
         with self.session() as s:
             rows = {r.sha256: r.run_id for r in s.exec(select(ReviewRow).where(ReviewRow.method == self.CHANNELS))}
         return {sha: sha in rows and rows[sha] == self._channel_key(sha, base) for sha in shas}
+
+    def channels_chosen(self, shas: list[str]) -> dict[str, bool]:
+        """Whether a person chose each image's channels: only then is it counted (recap 7: no stain
+        is guessed from a file's name or its channel names, and recap.yaml gives no starting
+        channels). An image counted before recap 7 keeps the channels it was counted with."""
+        ok = self.channels_confirmed(shas)
+        with self.session() as s:
+            counted = set(s.exec(select(ResultRow.sha256)).all())
+        return {sha: bool(ok.get(sha)) or sha in counted for sha in shas}
+
+    def unchosen(self, shas: list[str]) -> list[str]:
+        """The names of the images among these whose channels nobody has chosen yet."""
+        ok = self.channels_chosen(shas)
+        return [self.image(s)["image"]["name"] for s in shas if not ok.get(s)]
+
+    MARKERS = "markers.json"  # recap-data/: every stain name used in this workspace (the lists to choose from)
+    FIXED_STAINS = ("dapi", "icp8")  # (always offered: recap's own counting needs both)
+
+    def markers(self) -> list[str]:
+        """Every stain name this workspace knows, for choosing an image's stains from: dapi, icp8, then
+        the names registered when stains were saved and those in any image's settings."""
+        import json
+
+        names: set[str] = set()
+        f = self.root / DATA_DIR / self.MARKERS
+        try:
+            names |= {str(n) for n in json.loads(f.read_text(encoding="utf-8"))} if f.is_file() else set()
+        except (OSError, ValueError):
+            pass
+        try:
+            for r in self.status():
+                names |= {n for n in str(r.get("stains") or "").split(", ") if n and r["state"] != "ignored"}
+        except (RecapError, ValueError):
+            pass
+        return [*self.FIXED_STAINS, *sorted(n for n in names if n not in (*self.FIXED_STAINS, "vrc", "marker"))]
+
+    def register_markers(self, names) -> None:
+        """Add stain names to the workspace's list (they are offered for the next image)."""
+        import json
+
+        new = sorted({str(n).strip().lower() for n in names if str(n).strip()} - set(self.FIXED_STAINS))
+        if not new:
+            return
+        f = self.root / DATA_DIR / self.MARKERS
+        try:
+            old = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
+        except (OSError, ValueError):
+            old = []
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(sorted(set(old) | set(new)), indent=1), encoding="utf-8")
+
+    def set_stains(
+        self, shas: list[str], stains: dict[str, int], marker: str | None = None, reason: str | None = None,
+        by: str | None = None,
+    ) -> list[str]:  # fmt: skip
+        """A person says which stain is in which channel of these images: {"dapi": 2, "icp8": 1,
+        "vimentin": 0} (dapi and icp8 are needed; a channel left out is not used). marker: the stain
+        the marker mask is made from (None: no marker mask). The choice is recorded as theirs (by),
+        the names are added to the workspace's list, and the images can be counted from now on."""
+        from recap.config import InputConfig
+
+        named = {str(k).strip().lower(): v for k, v in stains.items()}
+        if missing := [n for n in self.FIXED_STAINS if n not in named]:
+            raise RecapError(f"Say which channel holds {' and '.join(missing)}: recap's counting needs both.")
+        if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in named.values()):
+            raise RecapError("A channel is a number from 0 (the first channel of the file).")
+        if len(set(named.values())) != len(named):
+            raise RecapError("Each stain needs its own channel.")
+        other = {k: v for k, v in named.items() if k not in self.FIXED_STAINS}
+        if marker is not None and str(marker).strip().lower() not in other:
+            raise RecapError(
+                f"The marker mask's stain is one of the other stains chosen ({', '.join(other) or 'none'})"
+            )
+        try:
+            InputConfig.model_validate({"stains": other})
+        except ValueError as e:
+            errors = getattr(e, "errors", None)
+            text = str(errors()[0].get("msg", e)) if callable(errors) and errors() else str(e)
+            raise RecapError(text.removeprefix("Value error, ")) from e
+        from recap.io import load_channels
+
+        for sha in shas:
+            n = len(load_channels(self.image_path(sha)))
+            if max(named.values()) >= n:
+                raise RecapError(f"{self.image(sha)['image']['name']} has {n} channel(s): 0 to {n - 1}.")
+        said = self.set_channels(
+            shas, "image", named["dapi"], named["icp8"], other[str(marker).strip().lower()] if marker else None,
+            reason=reason or "stains chosen for this image", stains=other,
+        )  # fmt: skip
+        self.confirm_channels(shas, by=by)
+        self.register_markers(other)
+        return said
 
     # ---- review: a person approves the masks an image's numbers are made from ----------------------
     def review(self, sha: str, method: str | None = None) -> dict[str, Any]:

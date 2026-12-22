@@ -153,6 +153,20 @@ def save_plugin(read_only: bool = False, opener=None) -> str:
     )
 
 
+def save_skills(opener=None) -> str:
+    """recap's skills as files to upload in Claude, for where a plugin cannot be (Settings >
+    Capabilities > Skills). Returns what to tell the person."""
+    from recap import mcp_server
+
+    files = mcp_server.write_skills()
+    (opener or mcp_server.show_in_folder)(files[0])
+    return (
+        f"recap's {len(files)} skills are saved in <b>{files[0].parent}</b>. In Claude: <b>Settings &gt; "
+        "Capabilities &gt; Skills &gt; Upload skill</b>, one file at a time. (Not needed for recap to work: the "
+        "assistant reads the same skills through recap's tools. Uploaded, Claude has them from the first word.)"
+    )
+
+
 def ask(name: str, prompt: str, folder: Path | None, starter=None, copy=None) -> str:
     """Hand the assistant a request made in recap's app. recap cannot type into another app's chat:
     the prompt is put on the clipboard (copy(text)) and the app is opened, so the person pastes it

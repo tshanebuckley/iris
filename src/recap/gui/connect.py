@@ -119,6 +119,13 @@ class AssistantTab(QWidget):
             self.save_plugin,
         )
         drow.addWidget(self.plugin_btn)
+        self.skills_btn = _button(
+            "Save its skills files",
+            "recap's skills (how to make masks, write a module, write a notebook) as files to upload in Claude: "
+            "Settings > Capabilities > Skills. Optional: the assistant also reads them through recap's tools",
+            self.save_skills,
+        )
+        drow.addWidget(self.skills_btn)
         self.folder_btn = _button(
             "Show its settings file", "Open the folder of this AI app's settings file (with the copies recap kept)",
             self.show_file,
@@ -218,6 +225,7 @@ class AssistantTab(QWidget):
             self.text.setPlainText(str(e))
         self.extension_btn.setVisible(claude)
         self.plugin_btn.setVisible(claude)
+        self.skills_btn.setVisible(claude)
         self.folder_btn.setVisible(name in mcp_server.CONNECT)
         self.disconnect_btn.setVisible(name in mcp_server.CONNECT)
         self.disconnect_btn.setEnabled(bool(self._in_file(name)))
@@ -265,6 +273,9 @@ class AssistantTab(QWidget):
 
     def save_plugin(self) -> None:
         self.refresh(launch.save_plugin(self.read_only.isChecked(), self.opener))
+
+    def save_skills(self) -> None:
+        self.refresh(launch.save_skills(self.opener))
 
     def connect(self) -> None:
         """Add recap to the chosen app."""

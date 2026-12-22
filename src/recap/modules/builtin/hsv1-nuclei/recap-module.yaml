@@ -1,5 +1,5 @@
 name: hsv1-nuclei
-version: 1.4.0
+version: 2.0.0
 title: HSV-1 nuclei counting (DAPI + ICP8)
 description: >-
   recap's own counting: recovers fragmented nuclei by combining DAPI with ICP8, segments them

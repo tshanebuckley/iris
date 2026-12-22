@@ -1,7 +1,7 @@
 """The steps of working on one image, and where it stands in each: what the app's step strip shows.
 
     1 Image      the image as it is, and what is known about it (metadata)
-    2 Channels   which channel is which stain                    submitted with: Confirm channels
+    2 Channels   which channel is which stain (chosen by a person) submitted with: Choose stains...
     3 Masks      one mask after the other, each from the ones before it; every sub-step has its
                  settings, its automatic mask, the tools to correct it, and its own Accept:
                    A Nuclei              recovery, model, filters; Run; draw, erase, wand, select, split, merge
@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 STEPS = ("image", "channels", "masks", "results")
 LABELS = {"image": "Image", "channels": "Channels", "masks": "Masks", "results": "Results"}
-SUBMIT = {"channels": "Confirm channels", "masks": "Accept"}  # (what submits a step)
+SUBMIT = {"channels": "Choose stains...", "masks": "Accept"}  # (what submits a step)
 SUBSTEPS = ("nuclei", "icp8", "vrc", "marker")  # of Masks; marker only for an image with a marker channel
 SUB_LABELS = {"nuclei": "A Nuclei", "icp8": "B ICP8+", "vrc": "C VRC", "marker": "D Marker"}
 LATER = SUBSTEPS[1:]  # the ones made from the nuclei: to check again when the nuclei change
@@ -76,13 +76,12 @@ def steps(row: dict | None) -> list[Step]:
     if row is None:
         return [step(k, "todo" if k == "image" else "locked", "Open an image from Home.") for k in STEPS]
     ran = has_run(row)
-    ok = bool(row.get("channels_ok")) or ran  # (an image run before channels were confirmed counts as confirmed)
+    ok = bool(row.get("channels_ok")) or ran  # (an image counted before recap 7 keeps the channels it was run with)
     out = [step("image", "done", "The image as it is, and its metadata.")]
-    check = "Confirmed." if ok else "Check each channel, then confirm."
-    check = "Confirmed." if ok else "Check each channel, then confirm."
-    out.append(step("channels", "done" if ok else "todo", f"Stains: {row.get('stains') or 'unknown'}. {check}"))
+    check = "Chosen." if ok else "Look at each channel and choose its stain: nothing is guessed."
+    out.append(step("channels", "done" if ok else "todo", f"Stains: {row.get('stains') or '?'}. {check}"))
     if not ok:
-        out.append(step("masks", "locked", "Confirm the channels first."))
+        out.append(step("masks", "locked", "Choose the stains of its channels first."))
     elif ran and approved(row):
         out.append(step("masks", "done", f"Masks {row.get('review')}."))
     elif ran:

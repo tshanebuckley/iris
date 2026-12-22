@@ -224,11 +224,12 @@ class ChannelPage(QWidget):
         self._visibility()
 
     def _roles(self) -> dict[int, str]:
-        if self.cfg is None:
-            return {}
+        ws = C.STATE.workspace
+        if self.cfg is None or ws is None or not ws.channels_chosen([self.sha]).get(self.sha):
+            return dict.fromkeys(range(len(self.img)), "?")  # (nobody chose its stains yet: nothing is guessed)
         inp = self.cfg.input
-        roles = {inp.dapi_channel: "DAPI", inp.vrc_channel: "ICP8"}
-        if inp.neuron_channel is not None:
+        roles = {ch: name for name, ch in inp.stains.items()} | {inp.dapi_channel: "DAPI", inp.vrc_channel: "ICP8"}
+        if inp.neuron_channel is not None and inp.neuron_channel not in inp.stains.values():
             roles[inp.neuron_channel] = "marker"
         return {k: v for k, v in roles.items() if 0 <= k < len(self.img)}
 

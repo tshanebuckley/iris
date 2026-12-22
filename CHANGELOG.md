@@ -1,6 +1,56 @@
 # Changelog
 
-## Unreleased
+## 7.0.0 — 2026-12-22
+
+**Breaking.** An image is counted only once a person has chosen its stains; recap's nuclei / ICP8
+module has one analysis instead of three (module hsv1-nuclei 2.0.0).
+
+- **No stain is guessed.** Not from a file's name, not from what the file calls its channels
+  (OME-TIFF, ImageJ, ND2), and recap.yaml gives no starting channels. A new image has every channel
+  as **?** and is in Home's *Unknown* group until a person chooses its stains: the image window's
+  step 2 (**Choose stains...**; right-click > Set channels... for several images), or
+  `recap channels IMAGE... dapi=N icp8=M [STAIN=K ...] [--marker STAIN]`.
+  - The dialog shows a preview of every channel, captioned `channel N: ?`, with a box under each:
+    choose from **every stain the workspace has used**, or type a new name, which joins the list
+    when you save. A channel left at ? is not used. DAPI and ICP8 are needed. What the file calls
+    a channel is in the preview's tooltip, as a hint only.
+  - **An image whose stains nobody chose is not counted**: `recap run`, the app and the assistant's
+    tools refuse it by name (a run of every image counts the chosen ones and names the rest).
+    Images counted before 7.0 keep the channels they were counted with.
+  - An assistant cannot choose stains; it is told to ask the person.
+- **What to run on an image** (new: `recap.plan`). Once its stains are chosen, the box under the
+  channels (step 2) lists every counting method and analysis with a tick box; what does not fit
+  the stains is greyed, with the reason. **Run what is ticked** counts with the ticked methods and
+  runs the ticked analyses. Terminal: `recap plan IMAGE... [-m METHOD] [-a MODULE/ANALYSIS]`, and
+  `recap run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the workspace's
+  own counting method and no analysis, as before.
+- **One report for nuclei / ICP8.** `infection_summary` now holds what `nucleus_sizes` and
+  `icp8_fractions` gave (area percentiles, the median ICP8+ fraction, a table of every nucleus
+  with its area and ICP8+ fraction; option `min_area`); those two are gone. quantify's analyses
+  are unchanged, in Menu > Analyses.
+- **The Results step opens the notebook.** No table in the app: the image's report (the first
+  analysis ticked for it, else its counting method's own) opens as a marimo notebook the first
+  time the step is shown for an image; **Open the report** opens it again. Other ticked analyses
+  each have a button; **All images...** opens the workspace's results notebook. *Export CSV* is
+  gone (the notebook has the tables).
+- **Snapshots** (tools `snapshot`, `snapshot_options`): the assistant takes a picture for you with
+  the same switches as the app's boxes: each channel by its stain, each mask (nuclei, VRC, marker,
+  a module step's), a region, the nuclei's ids; one at a time or together. It is kept as a PNG in
+  the workspace's `snapshots` folder (Menu > Snapshots folder), at up to 4096 pixels, and drawn in
+  the chat by AI apps that show MCP Apps (Claude Desktop), through a small self-contained view.
+  recap cannot put a file into an assistant's cloud workspace; the file on your computer is the
+  copy to keep.
+- **Skills the assistant can read.** recap's skills were resources, which an AI app's model cannot
+  open by itself, so it explored tool by tool. They are now also a tool, `read_skill`, and the
+  server's instructions tell the assistant to read the one for its task first. `recap mcp
+  --skills` (AI setup > Save its skills files) writes them as files to upload in Claude (Settings >
+  Capabilities > Skills), which is optional.
+- **Ask the assistant: requests ready worded** (`recap.ai.prompts`). The button on the Masks tab
+  has an arrow, Results has the button, and Menu has the list: make this image's masks, check
+  them, explain the results, a picture of..., an analysis that..., a module that..., a mask step
+  that..., a plot or table that... (those with ... ask for the rest of the sentence). Each names
+  the tools and the skill to use. The same are prompts of recap's server (in Claude: + > recap),
+  with the skill's text attached.
 - **lablink 0.1.4** (`pixi.toml`, `pixi.lock`): a label's date arrives. The mobile device wrote
   `date_collected: 2026-12-18` unquoted; recap's side of lablink read that as a date, not text,
   and refused the whole message (*sent something recap cannot read: field date_collected*). An

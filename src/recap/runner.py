@@ -138,6 +138,17 @@ def run_workspace(
         )
     if not paths:
         raise ConfigError(f"No images to run in {ws.root}.")
+    # only images whose channels a person chose are counted: no stain is guessed (recap 7)
+    chosen_ok = ws.channels_chosen([ws.sha_of(p) for p in paths])
+    waiting = [p for p in paths if not chosen_ok.get(ws.sha_of(p))]
+    if waiting:
+        names = ", ".join(p.name for p in waiting[:8]) + (f" and {len(waiting) - 8} more" if len(waiting) > 8 else "")
+        how = ("Choose them first: open the image in the app (step 2, Channels), or "
+               "recap channels IMAGE dapi=N icp8=M [STAIN=K ...].")  # fmt: skip
+        if shas or len(waiting) == len(paths):
+            raise ConfigError(f"Nobody has said which channel holds which stain for: {names}. {how}")
+        log.warning("Not counted, their channels are not chosen yet: %s. %s", names, how)
+        paths = [p for p in paths if p not in waiting]
     from recap.layout import COMPARISONS, RUNS
 
     image_dir = None

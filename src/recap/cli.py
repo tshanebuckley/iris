@@ -156,7 +156,10 @@ def init(
     n = len(ws.status())
     typer.echo(f"Workspace ready: {ws.root}\n  settings: {ws.settings_path}\n  database: {ws.db_path}\n  {n} image(s)")
     if from_ is None:
-        typer.echo("Check the channel numbers in recap.yaml (or in the app's Settings tab) before running.")
+        typer.echo(
+            "Say which stain is in which channel of each image before running (recap never guesses): "
+            "recap channels IMAGE... dapi=N icp8=M, or the app (open an image: step 2, Channels)."
+        )
 
 
 def _interactive() -> bool:
@@ -479,12 +482,24 @@ def run(
               "(recap status FOLDER lists the images and which are not run yet.)")  # fmt: skip
     try:
         methods = [None]
+        ticked: dict[str, list[Path]] = {}  # what each image's plan says to count it with (recap plan)
+        planned: list[str] = []
         if method:
             known = [m.id for m in ModuleManager(ws.root).methods()]
             methods = known if "all" in method else list(dict.fromkeys(method))
+        elif not settings:
+            from recap import plan
+
+            ws.scan()
+            planned = [ws.sha_of(ws.current_path(p)) for p in (image or ws.images(cfg))]
+            planned = [h for h in planned if not ws.is_ignored(ws.image_path(h))]
+            by = plan.by_method(ws, planned)
+            if any(plan.get(ws, h)["own"] for h in planned) and by:
+                ticked = {m: [ws.image_path(h) for h in mine] for m, mine in by.items()}
+                methods = list(ticked)
         result = None
         for m in methods:
-            images = list(image or [])
+            images = list(ticked[m]) if ticked else list(image or [])
             label = f" ({m})" if m else ""
             if out_of_date:
                 ws.scan()
@@ -498,6 +513,12 @@ def run(
             result = run_workspace(ws, images or None, settings_file=settings, method=m, jobs=jobs)
             if result.status == "cancelled":
                 break
+        if planned and (result is None or result.status != "cancelled"):
+            from recap import plan
+
+            for r in plan.run_analyses(ws, planned):  # (the analyses ticked for these images)
+                what = f"skipped: {r['skipped']}" if r.get("skipped") else "done"
+                typer.echo(f"{r['image']}: {r['analysis']}: {what}")
     except ConfigError as e:
         _fail(f"Invalid configuration:\n{e}")
     except RecapError as e:
@@ -932,6 +953,104 @@ def _parse_pairs(pairs: list[str]) -> dict:
         k, v = p.split("=", 1)
         out[k.strip()] = yaml.safe_load(v)
     return out
+
+
+@app.command("channels")
+def channels_cmd(
+    args: Annotated[
+        list[str],
+        typer.Argument(help="Image file(s), then STAIN=CHANNEL pairs, e.g. img1.tif img2.tif dapi=2 icp8=1 vimentin=0"),
+    ],
+    marker: Annotated[
+        str | None, typer.Option(help="The stain the marker mask is made from (one of the stains given).")
+    ] = None,
+    reason: Annotated[str | None, typer.Option(help="A note kept with the image's settings (optional).")] = None,
+    by: Annotated[str | None, typer.Option(help="Who chose them (default: your name in recap's settings).")] = None,
+    workspace: WorkspaceOpt = None,
+) -> None:
+    """Say which stain is in which channel of images: recap channels IMAGE... dapi=N icp8=M [STAIN=K ...]
+
+    recap does not guess stains: not from a file's name, not from what the file calls its channels.
+    An image is counted only once a person has chosen its channels, here or in the app (open the
+    image: step 2, Channels). Channels count from 0. dapi and icp8 are needed; a channel left out
+    is not used. A new stain name joins the workspace's list (the app offers it for the next image).
+
+    \b
+    Without pairs: show each image's stains (? where nobody has chosen them).
+
+    \b
+    Examples:
+      recap channels raw/plate1/img07.tif dapi=2 icp8=1 vimentin=0 --marker vimentin
+      recap channels raw/plate1/*.tif dapi=0 icp8=1
+      recap channels raw/plate1/img07.tif
+    """
+    files = [Path(a) for a in args if "=" not in a]
+    pairs = [a for a in args if "=" in a]
+    if not files:
+        _fail("Name the image(s) first: recap channels IMAGE... dapi=N icp8=M")
+    ws = _ws(workspace or files[0])
+    ws.scan()
+    try:
+        shas = _shas(ws, files)
+        if not pairs:
+            ok = ws.channels_chosen(shas)
+            stains = ws.stains(shas)
+            for f, sha in zip(files, shas, strict=True):
+                typer.echo(f"{f.name}: {stains.get(sha) if ok.get(sha) else '? (not chosen: not counted yet)'}")
+            return
+        values = _parse_pairs(pairs)
+        said = ws.set_stains(shas, values, marker, reason=reason or "chosen from the terminal", by=by)
+    except (RecapError, ConfigError, ValueError) as e:
+        _fail(f"ERROR: {e}")
+    for line in said:
+        typer.echo(line)
+    typer.echo(f"Chosen for {len(shas)} image(s): they can be counted now (recap run).")
+
+
+@app.command("plan")
+def plan_cmd(
+    images: Annotated[list[Path], typer.Argument(help="Image file(s).")],
+    method: Annotated[
+        list[str] | None, typer.Option("--method", "-m", help="A counting method to tick (repeatable).")
+    ] = None,
+    analysis: Annotated[
+        list[str] | None, typer.Option("--analysis", "-a", help="An analysis to tick: MODULE/ANALYSIS (repeatable).")
+    ] = None,
+    none: Annotated[bool, typer.Option("--no-analyses", help="Untick every analysis.")] = False,
+    workspace: WorkspaceOpt = None,
+) -> None:
+    """What to run on images: recap plan IMAGE... [-m METHOD ...] [-a MODULE/ANALYSIS ...]
+
+    Once an image's stains are chosen (recap channels), recap knows which counting methods and
+    analyses fit it. Tick the ones you want; recap run then does those (and the app's Run what is
+    ticked). Something that does not fit the image's stains is refused, with the reason.
+
+    \b
+    Without options: show what fits each image and what is ticked ([x]).
+    With -m or -a: the ticked methods, or analyses, become exactly the ones given.
+
+    \b
+    Examples:
+      recap plan raw/plate1/img07.tif
+      recap plan raw/plate1/img07.tif -m hsv1-nuclei -a hsv1-nuclei/infection_summary -a quantify/icp8_map
+    """
+    from recap import plan
+
+    ws = _ws(workspace or images[0])
+    try:
+        shas = _shas(ws, images)
+        for f, sha in zip(images, shas, strict=True):
+            if method or analysis or none:
+                plan.set(ws, sha, method or None, [] if none and not analysis else analysis or None)
+            o = plan.options(ws, sha)
+            typer.echo(f"{f.name}: stains {', '.join(o['stains']) or '? (not chosen)'}")
+            for kind, key in (("methods", "id"), ("analyses", "key")):
+                typer.echo(f"  {kind}:")
+                for x in o[kind]:
+                    mark = "[x]" if x["ticked"] else "[ ]"
+                    typer.echo(f"    {mark} {x[key]}" + ("" if x["fits"] else f"   (does not fit: {x['why']})"))
+    except (RecapError, ConfigError, ValueError) as e:
+        _fail(f"ERROR: {e}")
 
 
 def _level(ws, batch: str | None, image: Path | None) -> tuple[str, str, str]:
@@ -1375,7 +1494,17 @@ def mcp_cmd(
             "Plugins > Add plugin > Upload plugin).",
         ),
     ] = False,
-    to: Annotated[Path | None, typer.Option("--to", help="With --plugin: the file or folder to save it in.")] = None,
+    to: Annotated[
+        Path | None, typer.Option("--to", help="With --plugin or --skills: the file or folder to save in.")
+    ] = None,
+    skills: Annotated[
+        bool,
+        typer.Option(
+            "--skills",
+            help="Claude: save recap's skills as files (<name>.skill, in Downloads/recap-skills or --to FOLDER) to "
+            "upload in Claude (Settings > Capabilities > Skills).",
+        ),
+    ] = False,
     connect: Annotated[
         str | None,
         typer.Option(
@@ -1404,6 +1533,8 @@ def mcp_cmd(
     recap mcp --connect claude-desktop      Claude Desktop: finds its settings file, keeps a copy, removes old
                                             recap entries, adds recap (then quit Claude and start it again)
     recap mcp --connect copilot             GitHub Copilot in VS Code (free for students), the same way
+    recap mcp --skills                      Claude: saves recap's skills as files to upload (Settings >
+                                            Capabilities > Skills); optional, the assistant reads them anyway
     recap mcp --plugin                      Claude, the other way: saves recap.plugin to upload in Claude
                                             (Customize > Plugins > Add plugin > Upload plugin)
     recap mcp --connect opencode            OpenCode, with whichever model you use there
@@ -1433,6 +1564,14 @@ def mcp_cmd(
     if connect == "default":
         plugin, connect = True, None
     try:
+        if skills:
+            files = mcp_server.write_skills(to)
+            typer.echo(f"recap's skills for Claude, in {files[0].parent}:")
+            for f in files:
+                typer.echo(f"  {f.name}")
+            typer.echo("In Claude: Settings > Capabilities > Skills > Upload skill, one file at a time.")
+            typer.echo("(Optional: the assistant also reads them through recap's tool read_skill.)")
+            return
         if plugin:
             from recap.ai import launch
 

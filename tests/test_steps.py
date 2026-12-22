@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("qtpy")
 from qtpy import QtWidgets  # noqa: E402
 
-from recap import workflow  # noqa: E402
+from recap import plan, workflow  # noqa: E402
 from test_window import _open, win  # noqa: E402, F401  (the window on a synthetic workspace; img1 has been run)
 
 
@@ -54,9 +54,11 @@ def test_the_steps_of_an_image_and_what_locks_them():
     assert sub({}, True, True, approved_all=True) == dict.fromkeys(("nuclei", "icp8", "vrc", "marker"), "done")
 
 
-def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
-    from recap.gui import common
+def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeypatch):  # noqa: F811
+    from recap.errors import RecapError
+    from recap.gui import common, messages
     from recap.gui.window import TABS
+    from recap.runner import run_workspace
 
     w = win
     ws = common.STATE.workspace
@@ -67,16 +69,35 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     sha = _open(w, "img2.tif")  # never run: it starts at the first step, and only the next one is open
     assert w.current_tab() == "image"
     assert _tabs(w) == [("1 Image ✓", True), ("2 Channels", True), ("3 Masks", False), ("4 Results", False)]
-    assert w.tabs.tabToolTip(2) == "Locked: Confirm the channels first."
+    assert w.tabs.tabToolTip(2) == "Locked: Choose the stains of its channels first."
     for locked in ("settings", "masks", "results"):  # ("settings": the name of sub-step A's page before 5.16)
         w.show_tab(locked)
         assert w.current_tab() == "image" and w.msg.text().startswith("Locked:")
     w.tabs.setCurrentIndex(3)  # (some other way than a click: back at once)
     assert w.current_tab() == "image"
     w.image_page.next_btn.click()
-    assert w.current_tab() == "channels" and w.channels_ok_btn.text() == "Confirm channels"
-    # step 2 is submitted with its button: Masks opens on its first sub-step, the nuclei
+    assert w.current_tab() == "channels" and w.channels_ok_btn.text() == "Choose stains..."
+    assert w.set_channels_btn.isHidden() and "?" in w.tabs.tabToolTip(1)  # (nothing is guessed: its stains are ?)
+    assert {b.text() for b in w.raw.findChildren(QtWidgets.QCheckBox)} >= {"ch 0 ?", "ch 1 ?"}
+    with pytest.raises(RecapError, match="Nobody has said which channel holds which stain for: img2.tif"):
+        run_workspace(ws, [ws.image_path(sha)])  # (not counted before a person chose its channels)
+    # step 2 is submitted by choosing each channel's stain (its dialog): Masks opens on the nuclei
+    seen = []
+
+    def choose(d):
+        seen.append(d)
+        assert [b.currentText() for b in d.picks] == ["?", "?"] and "dapi and icp8" in d.note.text()
+        assert [c.text() for c in d.captions] == ["channel 0: <b>?</b>", "channel 1: <b>?</b>"]
+        assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "dapi", "icp8"]
+        d.picks[0].setCurrentText("dapi")
+        d.picks[1].setCurrentText("icp8")
+        assert d.captions[0].text() == "channel 0: <b>dapi</b>" and not d.note.text()
+        d._accept()
+        return d.result()
+
+    monkeypatch.setattr(messages, "run", choose)
     w.channels_ok_btn.click()
+    assert len(seen) == 1 and ws.channels_confirmed([sha]) == {sha: True}
     m, o = w.masks_step, w.outlines
     assert w.current_tab() == "masks" and _row(w, "img2.tif")["channels_ok"] and m.sub == "nuclei"
     assert [e for _, e in _tabs(w)] == [True, True, True, False] and w.channels_ok_btn.text() == "Next"
@@ -159,10 +180,27 @@ def test_a_new_image_goes_through_the_steps_in_order(win):  # noqa: F811
     assert w.current_tab() == "results" and [e for _, e in _tabs(w)] == [True] * 4
     assert _tabs(w)[2][0] == "3 Masks ✓" and workflow.progress(_row(w, "img2.tif")) == "approved"
     assert ws.substeps(sha).keys() == {"nuclei", "icp8", "vrc"} and ws.review(sha)["state"] == "approved"
-    t = w.results.table
-    cells = {t.item(i, 0).text(): [t.item(i, c).text() for c in range(1, t.columnCount())] for i in range(t.rowCount())}
-    assert [t.horizontalHeaderItem(c).text() for c in range(1, t.columnCount())] == ["automatic", "corrected ✓"]
-    assert cells["Counts"] == ["", ""] and cells["nuclei"] == ["4", "3"] and "Measurements" in cells
+    # the results are a notebook, not a table in the app: the page names the image's report and opens it
+    r = w.results
+    assert not hasattr(r, "table") and r.reports() == [("hsv1-nuclei", "infection_summary")]
+    assert "<b>hsv1-nuclei / infection summary</b>" in r.head.text() and "approved" in r.head.text()
+    assert r.report_btn.text() == "Open the report (infection summary)" and r.more.count() == 0
+    shown = []
+    monkeypatch.setattr(w, "show_analysis", lambda *a: shown.append(a))
+    r.report_btn.click()
+    assert shown == [("hsv1-nuclei", "infection_summary")] and sha in r.opened
+    plan.set(ws, sha, analyses=["quantify/icp8_signal", "hsv1-nuclei/infection_summary"])  # (ticked in step 2)
+    r.refresh()
+    assert r.report_btn.text() == "Open the report (icp8 signal)" and r.more.count() == 1
+    r.more.itemAt(0).widget().click()
+    assert shown[-1] == ("hsv1-nuclei", "infection_summary")
+    monkeypatch.setattr(type(r), "AUTO_OPEN", True)  # (the first time the page is shown for an image: by itself)
+    r.opened.clear()
+    r.refresh()
+    assert shown[-1] == ("quantify", "icp8_signal") and len(shown) == 3
+    r.refresh()
+    assert len(shown) == 3  # (once per image, not at every refresh)
+    plan.set(ws, sha, analyses=[])
     assert _row(w, "img2.tif")["approved_counts"]["nuclei"] == 3  # Home lists what was approved
     # going back: nuclei changed after the others were accepted. B and C are to check again, the results lock
     w.show_tab("masks")
@@ -242,7 +280,7 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
     assert workflow.steps(row1)[2].state == "done"
 
 
-def test_home_lists_the_images_and_opens_one(win):  # noqa: F811
+def test_home_lists_the_images_and_opens_one(win, real_channels):  # noqa: F811
     from recap.gui import common
 
     w = win
@@ -253,7 +291,7 @@ def test_home_lists_the_images_and_opens_one(win):  # noqa: F811
     t = panel.table
     rows = {t.item(i, 0).text(): [t.item(i, c).text() for c in range(1, 6)] for i in range(t.rowCount())}
     assert rows["img1.tif"] == ["dapi, icp8", "", "4", "1", "masks"] and rows["img2.tif"] == [
-        "dapi, icp8",
+        "?",  # (nobody chose its channels yet: nothing is guessed)
         "",
         "",
         "",

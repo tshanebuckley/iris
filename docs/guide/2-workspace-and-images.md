@@ -28,8 +28,8 @@ the loaded images, with how many images each has:
 
 | In the stain box | Which images |
 |---|---|
-| `dapi, icp8 (12)` and the like | Images whose stains are known: you confirmed their channels (step 2) or ran them, or the file itself names its channels (OME-TIFF, ImageJ TIFF, ND2) |
-| `Unknown (5)` | Images whose channels nobody has named yet. Open one and name its channels (step 2): it joins its stains' group |
+| `dapi, icp8 (12)` and the like | Images whose stains a person chose (step 2, or **Set channels...**), and images counted before recap 7 |
+| `Unknown (5)` | Images whose stains nobody has chosen yet: shown with `?`, and not counted until someone chooses. Open one and choose its stains (step 2): it joins its stains' group |
 | `all stains` | Every image, in one list |
 
 With a combination chosen, the list is in two halves: **To do** (a step is still open) and
@@ -49,11 +49,33 @@ holds no settings of its own (since 6.0: none at all; settings belong to images)
 
 ## Channels and stains
 
-recap needs to know which channel holds DAPI, which ICP8 and, if there is one, the marker (for
-example Vimentin). Step 2 of an image shows every channel and asks you to confirm; right-click >
-**Set channels...** sets them for several selected images at once (each image keeps its own), or
-as the starting values of new images (recap.yaml).
-Terminal: `recap settings set --image IMAGE input.dapi_channel=2 input.vrc_channel=1 input.neuron_channel=0`.
+**recap never guesses a stain** (since 7.0): not from the file's name, not from what the file calls
+its channels, and recap.yaml gives no starting channels. A new image has every channel as **?**,
+and it is **not counted until a person has chosen its stains**.
+
+Step 2 of an image has **Choose stains...** (right-click > **Set channels...** does the same for
+several selected images at once; each keeps its own):
+
+| In the dialog | What it is |
+|---|---|
+| A preview of every channel, captioned `channel 0: ?` | The channel as it is in the file. Its tooltip says what the file calls it, as a hint only |
+| A box under each preview | Choose the stain from the list, or type a new name. **?** means the channel is not used. DAPI and ICP8 are needed |
+| The list | Every stain this workspace has used. A name you type joins it when you press **Save** |
+| **Marker mask from** | The stain the marker mask (step D of Masks) is made from, or none |
+| **Save** | Records the choice as yours. From now on the image can be counted |
+
+Terminal: `recap channels IMAGE... dapi=2 icp8=1 vimentin=0 --marker vimentin` (without pairs it
+shows each image's stains, `?` where nobody has chosen).
+
+## What to run on an image
+
+Once an image's stains are chosen, recap knows which counting methods and analyses fit them. Under
+the channels (step 2) the box **What to run on this image** lists them all with a tick box each;
+what does not fit is greyed, with the reason as its tooltip. A tick is saved at once.
+**Run what is ticked** counts the image with each ticked method and runs the ticked analyses (one
+that needs approved masks waits until they are, and says so). Nothing ticked by you yet: the
+workspace's own counting method, and no analysis.
+Terminal: `recap plan IMAGE... [-m METHOD] [-a MODULE/ANALYSIS]`; `recap run` does what is ticked.
 
 ## Metadata, and the mobile device link (lablink)
 

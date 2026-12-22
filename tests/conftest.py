@@ -58,6 +58,43 @@ def _own_user_settings(tmp_path, monkeypatch):
     monkeypatch.delenv("RECAP_AI_DEVICE", raising=False)
 
 
+from recap.workspace import Workspace as _Workspace  # noqa: E402
+
+_REAL_CHANNELS_CHOSEN = _Workspace.channels_chosen
+
+
+@pytest.fixture(autouse=True)
+def _channels_chosen(request, monkeypatch):
+    """recap 7 counts an image only once a person chose its channels. Most tests are about something
+    else, so for them every image counts as chosen, with the channels of the synthetic image (DAPI 0,
+    ICP8 1: recap.yaml's). A test marked `real_channels` gets the rule as it is."""
+    if request.node.get_closest_marker("real_channels"):
+        return
+    from recap.workspace import Workspace
+
+    monkeypatch.setattr(Workspace, "channels_chosen", lambda self, shas: dict.fromkeys(shas, True))
+
+
+@pytest.fixture(autouse=True)
+def _no_report_opened_by_itself(monkeypatch):
+    """The Results page opens the image's report (a marimo notebook, served by a process of its own)
+    when it is first shown: not in tests, except the one that is about it."""
+    try:
+        from recap.gui import steps
+    except ImportError:  # (no Qt here)
+        return
+    monkeypatch.setattr(steps.ResultsPage, "AUTO_OPEN", False)
+
+
+@pytest.fixture
+def real_channels(monkeypatch):
+    """The rule as it is, from here on in a test whose own fixtures counted images first (ask for it
+    after them): only images a person chose the channels of, or that were counted, are chosen."""
+    from recap.workspace import Workspace
+
+    monkeypatch.setattr(Workspace, "channels_chosen", _REAL_CHANNELS_CHOSEN)
+
+
 @pytest.fixture
 def synth_dir(tmp_path):
     """Folder with six synthetic images (different noise, so different file hashes)."""

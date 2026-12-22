@@ -124,7 +124,9 @@ class ImagePage(QWidget):
         details = [f"{size} px" if size else "", f"{n_ch} channels" if isinstance(n_ch, int) else "",
                    f"{px:.3g} µm per px" if isinstance(px, (int, float)) and px else "",
                    f"batch {row['batch']}" if row.get("batch") else "no batch"]  # fmt: skip
-        self.facts.setText(" · ".join(d for d in details if d) + f"<br>Stains: {row.get('stains') or 'not named yet'}")
+        self.facts.setText(
+            " · ".join(d for d in details if d) + f"<br>Stains: {row.get('stains') or '? (not chosen yet: step 2)'}"
+        )
         meta = row.get("metadata") or {}
         C.fill(self.table, [[k.replace("_", " "), v] for k, v in meta.items()], sortable=False)
 
@@ -176,11 +178,17 @@ class MasksStep(QWidget):
             bar.addWidget(b)
         bar.addStretch()
         lay.addLayout(bar)
-        self.ask_btn = QPushButton("Ask the assistant")
+        from qtpy.QtWidgets import QToolButton
+
+        self.ask_btn = QToolButton()  # (a click: this image's masks; its arrow: the other ready-worded requests)
+        self.ask_btn.setText("Ask the assistant")
         self.ask_btn.setToolTip(
             "Ask your AI assistant to make this image's masks step by step. It opens with the request copied "
-            "(paste it there, or type: go); each step it finishes waits here for you to accept"
+            "(paste it there, or type: go); each step it finishes waits here for you to accept. The arrow: other "
+            "requests, ready worded (check these masks, a picture, an analysis that..., a module that...)"
         )
+        self.ask_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.ask_btn.setMenu(self.win.ask_menu)
         self.ask_btn.clicked.connect(lambda: self.win.ask_assistant())
         bar.addWidget(self.ask_btn)
         self.hint = QLabel()
@@ -717,46 +725,99 @@ class SettingsStep(QWidget):
 
 
 class ResultsPage(QWidget):
-    """Step 5: what the approved masks say. Counts (how many) and measurements (areas), the automatic
-    masks beside the corrected ones when both exist."""
+    """Step 4: the results are a notebook (marimo), not a table in the app. The page opens the
+    image's report: the analysis ticked for it (else its counting method's own: for recap's nuclei /
+    ICP8 counting, infection summary), with its parameters, the numbers, the table of every nucleus
+    and the result drawn on the image. The first time the page is shown for an image the report
+    opens by itself; the button opens it again."""
+
+    AUTO_OPEN = True  # (the report opens when the page is first shown for an image)
 
     def __init__(self, win):
         super().__init__()
         self.win = win
         self.stats = None
+        self.opened: set[str] = set()  # images whose report was opened from here in this session
         lay = QVBoxLayout(self)
         self.head = QLabel()
         self.head.setWordWrap(True)
         lay.addWidget(self.head)
-        self.table = C.table(["", "value"])
-        self.table.setToolTip("Counts: how many nuclei. Measurements: their areas. The column marked ✓ is the "
-                              "approved one: analyses use it.")  # fmt: skip
-        lay.addWidget(self.table, 1)
-        self.export_btn = QPushButton("Export CSV...")
-        self.export_btn.setToolTip("Save this table as a CSV file")
-        self.export_btn.clicked.connect(self.export)
+        self.report_btn = QPushButton("Open the report")
+        self.report_btn.setToolTip(
+            "This image's results as a notebook (marimo), in a window of its own: the numbers, the table of every "
+            "nucleus, and the result drawn on the image"
+        )
+        self.report_btn.clicked.connect(lambda: self.open_report())
+        lay.addWidget(primary(self.report_btn))
+        self.more = QVBoxLayout()  # one button per further analysis ticked for the image
+        lay.addLayout(self.more)
+        lay.addStretch(1)
+        self.all_btn = QPushButton("All images...")
+        self.all_btn.setToolTip("The workspace's results notebook: every image's counts, recap beside the corrected "
+                                "masks, every saved analysis")  # fmt: skip
+        self.all_btn.clicked.connect(lambda: win.images.open_notebook("analysis"))
         self.analyses_btn = QPushButton("Analyses")
-        self.analyses_btn.setToolTip("Further measurements of the approved masks, each in a window of its own")
+        self.analyses_btn.setToolTip(
+            "Every analysis of the workspace's modules, each a notebook in a window of its own"
+        )
         self.analyses_btn.setMenu(win.analyses_menu)
-        lay.addLayout(footer(self.export_btn, self.analyses_btn))
+        self.ask_btn = QPushButton("Ask the assistant")
+        self.ask_btn.setToolTip(
+            "Requests to your AI assistant, ready worded: explain these results, a picture, an analysis that..., a "
+            "plot or table that..."
+        )
+        self.ask_btn.setMenu(win.ask_menu)
+        lay.addLayout(footer(self.all_btn, self.analyses_btn, self.ask_btn))
+
+    def reports(self) -> list[tuple[str, str]]:
+        """The open image's reports, the main one first: the analyses ticked for it (recap.plan), else
+        the first analysis of its counting method's module."""
+        from recap import plan
+        from recap.modules.manager import ModuleManager
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return []
+        try:
+            ticked = [tuple(a.split("/", 1)) for a in plan.get(ws, sha)["analyses"]]
+            if ticked:
+                return ticked
+            mm = ModuleManager(ws.root)
+            method = mm.method(ws.active_method())
+            module = method.id if method.module is None else method.module.name  # (None: recap's own)
+            own = list(mm.load_all()[module].module.analyses)
+            return [(module, own[0])] if own else []
+        except (RecapError, ValueError, KeyError, OSError, AttributeError):
+            return []
+
+    def open_report(self, which: tuple[str, str] | None = None) -> None:
+        found = self.reports()
+        which = which or (found[0] if found else None)
+        if which is None:  # (a counting method without an analysis of its own: the workspace's notebook)
+            return self.win.images.open_notebook("analysis")
+        if C.STATE.sha:
+            self.opened.add(C.STATE.sha)
+        self.win.show_analysis(*which)
 
     def refresh(self) -> None:
-        from qtpy.QtGui import QFont
-
         from recap import stats
 
         ws, sha = C.STATE.workspace, C.STATE.sha
         self.stats = None
+        while self.more.count():
+            w = self.more.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
         if ws is None or sha is None:
             self.head.setText("Open an image from Home.")
-            return C.fill(self.table, [], sortable=False)
+            return self.report_btn.setEnabled(False)
+        self.report_btn.setEnabled(True)
         try:
             st = self.stats = stats.image_statistics(ws, sha)
         except (RecapError, OSError, ValueError) as e:
             self.head.setText(str(e))
-            return C.fill(self.table, [], sortable=False)
-        sources = st["sources"]
-        used = next((x for x in sources if x["used"] and x["key"] == "corrected"), None)
+            return
+        used = next((x for x in st["sources"] if x["used"] and x["key"] == "corrected"), None)
         if used is not None:  # (kept, so Home lists the approved numbers without measuring the mask again)
             row = self.win.open_row() or {}
             want = {k: used["values"].get(k) for k in ("nuclei", "icp8_pos", "vrc")}
@@ -765,37 +826,15 @@ class ResultsPage(QWidget):
             }:
                 ws.remember_counts(sha, want)
                 self.win.images.refresh()
-        self.head.setText(f"Masks {st['review']['text']}")
-        self.export_btn.setEnabled(bool(sources))
-        self.table.setColumnCount(1 + len(sources))
-        self.table.setHorizontalHeaderLabels(["", *(s["short"] + (" ✓" if s["used"] else "") for s in sources)])
-        rows, bold = [], []
-        for title, keep in (("Counts", lambda k: k in COUNTS), ("Measurements", lambda k: k not in COUNTS)):
-            have = [(k, label) for k, label, _ in stats.MEASURES if keep(k) and any(k in s["values"] for s in sources)]
-            body = [
-                [stats.named(label, sources), *("" if s["values"].get(k) is None else s["values"][k] for s in sources)]
-                for k, label in have
-            ]
-            if body:
-                bold.append(len(rows))
-                rows += [[title] + [""] * len(sources), *body]
-        C.fill(self.table, rows, sortable=False)
-        tips = {stats.named(label, sources): tip for _, label, tip in stats.MEASURES}
-        for i in range(self.table.rowCount()):
-            item = self.table.item(i, 0)
-            item.setToolTip(tips.get(item.text(), ""))
-            if i in bold:
-                f = QFont(item.font())
-                f.setBold(True)
-                item.setFont(f)
-        for k, s in enumerate(sources):
-            tip = s["label"] + (": the approved masks" if s["used"] else "")
-            self.table.horizontalHeaderItem(1 + k).setToolTip(tip)
-        self.table.resizeColumnsToContents()
-
-    def export(self) -> None:
-        from recap import stats
-        from recap.gui.results import save_csv
-
-        if C.STATE.workspace is not None and C.STATE.sha:
-            save_csv(self, stats.table(C.STATE.workspace, C.STATE.sha), "results")
+        found = self.reports()
+        name = " / ".join(found[0]).replace("_", " ") if found else "the workspace's results"
+        self.head.setText(f"Masks {st['review']['text']}<br>The results are a notebook: <b>{name}</b>. It opens in a "
+                          "window of its own.")  # fmt: skip
+        self.report_btn.setText(f"Open the report ({found[0][1].replace('_', ' ')})" if found else "Open the report")
+        for key in found[1:]:
+            b = QPushButton("Open: " + " / ".join(key).replace("_", " "))
+            b.setToolTip("Another analysis ticked for this image (step 2), as a notebook in a window of its own")
+            b.clicked.connect(lambda *_, k=key: self.open_report(k))
+            self.more.addWidget(b)
+        if self.AUTO_OPEN and sha not in self.opened:  # (refresh runs only while this page is the one shown)
+            self.open_report()

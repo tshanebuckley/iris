@@ -46,6 +46,8 @@ def outputs(tmp_path_factory):
     base = "input: {}\nnormalization: {vrc_range: [150, 3000]}\n"
     settings = d / "recap.yaml"  # one workspace; its settings change between the runs
     settings.write_text(base + "filters: {min_circularity: 0.8}\n", encoding="utf-8")
+    # (a module's fixture: set up before the tests' own "every image's channels are chosen"; so they are chosen here)
+    assert run_cli("channels", *sorted((d / "data").glob("*.tif")), "dapi=0", "icp8=1", "--workspace", d).exit_code == 0
     assert run_cli("run", d).exit_code == 0  # -> processed/runs/<date>/ and processed/unbatched/<image>/
     other = d / "other.yaml"
     other.write_text(base + "output: {directory: rb}\n", encoding="utf-8")

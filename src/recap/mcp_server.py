@@ -56,6 +56,22 @@ When a chat starts, or the person says only "go" or pastes a request from recap:
 workspace_overview. If it shows request_from_the_person (they pressed "Ask the assistant" on an image
 in recap's app), do what its prompt says.
 
+Be quick: before the first step of a task, read the one skill for it with read_skill (one call; it
+is the short way through the task and saves many calls): make-masks (an image's masks),
+write-a-module (a new analysis, module or mask step), write-a-notebook (plots and tables),
+recap-basics (anything else about a workspace). read_skill() without a name lists them all,
+the modules' own too. Then go straight to the tools the skill names; do not explore tools one by one.
+
+Stains: recap never guesses which stain is in which channel, and neither do you. An image is
+counted only once a person chose its stains (recap's app: step 2 Channels; or `recap channels`).
+image_plan says whether they are chosen, what fits them and what is ticked to run; set_plan ticks.
+If they are not chosen, ask the person to choose them; do not set input.* channels yourself.
+
+Pictures: snapshot takes a picture for the person (whole image, single channels, single masks, a
+region; snapshot_options lists what can be switched on) and keeps it as a PNG in the workspace's
+snapshots folder. Use it whenever you show or explain something on an image, and say the file's name.
+show_image is for you to look closely while you work.
+
 Typical work:
 1. workspace_overview, then list_images (state: 'not run', 'out of date', 'up to date').
 2. run_images counts images (asks the person first; can take minutes).
@@ -83,9 +99,66 @@ Typical work:
 
 Rules: report numbers that tools returned; never invent values. Settings changes and runs need
 the person's approval. show_image returns pictures: look at them before and after you change masks,
-and show the person the ones that explain what you did. Channels are named by role (dapi, icp8, marker) or number: check
-get_settings or image_statistics before choosing. The skills (resources recap://skills/...)
-explain recap's methods and good practice; read the relevant one before advising.
+and show the person the ones that explain what you did. Channels are named by their stain (dapi, icp8, a name the
+person chose) or number: check image_plan or snapshot_options before choosing. The skills (read_skill;
+also resources recap://skills/...) explain recap's methods and good practice.
+"""
+
+# ---- a snapshot in the chat (MCP Apps, https://github.com/modelcontextprotocol/ext-apps) ---------------
+# An AI app that shows MCP Apps (Claude Desktop does) reads the tool's _meta.ui.resourceUri, loads this
+# page in a sandboxed frame and hands it the tool's result: the page shows the picture the tool returned
+# and the note under it. Other AI apps ignore it: the tool's result is the same either way. The page is
+# self-contained (inline script, the picture as a data: address), so it needs no network and no CSP entry.
+SNAPSHOT_URI = "ui://recap/snapshot.html"
+SNAPSHOT_VIEW = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>recap snapshot</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 0; padding: 8px; }
+  img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 6px; background: #000; }
+  #note { margin: 8px 2px 2px; white-space: pre-wrap; overflow-wrap: anywhere; opacity: .85; }
+</style></head>
+<body>
+<img id="picture" alt="recap snapshot" hidden>
+<div id="note">Waiting for the snapshot...</div>
+<script>
+  // The View's side of MCP Apps, by hand: JSON-RPC 2.0 over postMessage with the host.
+  const pending = new Map(); let next = 0, ready = false;
+  const send = (m) => window.parent.postMessage(Object.assign({ jsonrpc: "2.0" }, m), "*");
+  const request = (method, params) => new Promise((ok, fail) => {
+    const id = ++next; pending.set(id, [ok, fail]); send({ id, method, params });
+  });
+  const size = () => ready && send({ method: "ui/notifications/size-changed",
+    params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } });
+  function show(result) {
+    const parts = (result && result.content) || [];
+    const picture = parts.find((p) => p.type === "image" && p.data);
+    const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+    const img = document.getElementById("picture");
+    if (picture) {
+      img.onload = size;
+      img.src = "data:" + (picture.mimeType || "image/png") + ";base64," + picture.data;
+      img.hidden = false;
+    }
+    document.getElementById("note").textContent = text || (picture ? "" : "No picture in this result.");
+    size();
+  }
+  window.addEventListener("message", (ev) => {
+    const m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.method === "ui/notifications/tool-result") return show(m.params);
+    if (m.method === undefined && m.id !== undefined && pending.has(m.id)) {
+      const [ok, fail] = pending.get(m.id); pending.delete(m.id);
+      return m.error ? fail(m.error) : ok(m.result);
+    }
+    if (m.method !== undefined && m.id !== undefined) send({ id: m.id, result: {} });  // (ping, teardown)
+  });
+  request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "recap snapshot", version: "1" },
+    clientInfo: { name: "recap snapshot", version: "1" }, appCapabilities: {} })
+    .then(() => { send({ method: "ui/notifications/initialized", params: {} }); ready = true; size(); })
+    .catch(() => { document.getElementById("note").textContent = "This app did not start the snapshot view."; });
+  new ResizeObserver(size).observe(document.body);
+</script>
+</body></html>
 """
 
 READ = {"read_only_hint": True, "open_world_hint": False}
@@ -108,8 +181,14 @@ TOOLS: dict[str, dict] = {
     "run_analysis": WRITES_RESULTS,
     "change_settings": CHANGES,
     "run_images": CHANGES,
+    # what to run on an image: the counting methods and analyses ticked for it (recap.plan)
+    "image_plan": READ,
+    "set_plan": WRITES_RESULTS,
     # the masks of one image, step by step, a person accepting each step in the app (recap.agentwork)
     "show_image": READ,
+    # a picture for the person: a PNG in the workspace's snapshots folder, drawn in the chat (SNAPSHOT_VIEW)
+    "snapshot_options": READ,
+    "snapshot": WRITES_RESULTS,
     "list_nuclei": READ,
     "mask_work_status": READ,
     "wait_for_review": READ,
@@ -135,7 +214,7 @@ TOOLS: dict[str, dict] = {
     # recap's command line (commands that change things: the AI app asks the person)
     "recap_command": CHANGES,
 }
-CHANGING = {"change_settings", "run_images", "write_notebook", "create_module_draft", "edit_module",
+CHANGING = {"change_settings", "run_images", "set_plan", "write_notebook", "create_module_draft", "edit_module",
             "write_draft_file", "test_draft", "recap_command", "start_mask_work", "segment_nuclei", "edit_masks",
             "set_icp8_threshold", "submit_step", "use_current_module"}  # fmt: skip
 
@@ -252,7 +331,8 @@ def _image(out):
         return out
     from mcp.server.mcpserver import Image
 
-    return Image(data=out.data, format="png")
+    picture = Image(data=out.data, format="png")
+    return [picture, out.note] if out.note else picture  # (a snapshot: the picture, then where its file is)
 
 
 def build_server(root: Path | None = None, read_only: bool = False):
@@ -265,7 +345,19 @@ def build_server(root: Path | None = None, read_only: bool = False):
     for name, hint in TOOLS.items():
         if read_only and name in CHANGING:
             continue
-        server.tool(name=name, annotations=ToolAnnotations(**hint))(_wrap(name, session))
+        # (a snapshot is also drawn in the chat by AI apps that show MCP Apps: its view, SNAPSHOT_VIEW)
+        meta = {"ui": {"resourceUri": SNAPSHOT_URI}} if name == "snapshot" else None
+        server.tool(name=name, annotations=ToolAnnotations(**hint), meta=meta)(_wrap(name, session))
+
+    @server.resource(
+        SNAPSHOT_URI,
+        name="recap snapshot",
+        description="Shows a snapshot (the tool snapshot) in the chat",
+        mime_type="text/html;profile=mcp-app",
+        meta={"ui": {"prefersBorder": True}},
+    )
+    def snapshot_view() -> str:
+        return SNAPSHOT_VIEW
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
     @_quiet
@@ -321,29 +413,90 @@ def build_server(root: Path | None = None, read_only: bool = False):
         return "\n".join(parts) or str(getattr(result, "data", result))
 
     _skill_resources(server, session)
+    _skill_tool(server, session)
+    _prompts(server, session)
     return server
 
 
-def _skill_resources(server, session: Session) -> None:
-    """recap's skills (and those of the workspace's modules) as resources recap://skills/<name>."""
+def skills(root: Path | None) -> dict[str, dict[str, str]]:
+    """recap's skills and those of the workspace's modules: {name: {"description", "text"}} (a
+    module's skill is named <module>-<skill>)."""
     from recap.ai import SKILLS_DIR
 
     folders = {d.name: d for d in SKILLS_DIR.iterdir() if (d / "SKILL.md").is_file()}
-    if session.root is not None:
+    if root is not None:
         from recap.modules.manager import ModuleManager
 
         try:
-            for mod, lm in ModuleManager(session.root).load_all().items():
+            for mod, lm in ModuleManager(root).load_all().items():
                 sd = lm.skills_dir()
                 for d in sorted(sd.iterdir()) if sd else []:
                     if (d / "SKILL.md").is_file():
                         folders[f"{mod}-{d.name}"] = d
         except RecapError:
             pass
+    out = {}
     for name, d in sorted(folders.items()):
         text = (d / "SKILL.md").read_text(encoding="utf-8")
         lines = [ln for ln in text.splitlines() if ln.startswith("description:")]
-        desc = lines[0].split(":", 1)[1].strip().strip('"') if lines else ""
+        out[name] = {"description": lines[0].split(":", 1)[1].strip().strip('"') if lines else "", "text": text}
+    return out
+
+
+def _skill_tool(server, session: Session) -> None:
+    """read_skill: the skills as a tool (an AI app's model cannot open a server's resources by itself)."""
+    from mcp.types import ToolAnnotations
+
+    @server.tool(annotations=ToolAnnotations(**READ))
+    @_quiet
+    def read_skill(name: str = "") -> str:
+        """A recap skill: the short, tested way through one kind of task (which tools, in which order,
+        what to check). Read the one for your task before its first step: make-masks (an image's masks,
+        step by step), write-a-module (a new analysis, module or mask step), write-a-notebook (plots and
+        tables), recap-basics (how a workspace is organised). Without a name: the list of every skill,
+        the modules' own too, each with what it is for."""
+        found = skills(session.root)
+        if not name:
+            return "\n".join(f"- {n}: {v['description']}" for n, v in found.items())
+        key = name.strip().lower().removeprefix("recap://skills/")
+        if key not in found:
+            raise ValueError(f"No skill named {name}. There are: {', '.join(found)}.")
+        return found[key]["text"]
+
+
+def _prompts(server, session: Session) -> None:
+    """The requests of the app's Ask the assistant menu as prompts of this server (recap.ai.prompts):
+    an AI app offers them itself (Claude: + > recap), each with its skill's text, so the assistant
+    starts with the way through the task in front of it."""
+    from recap.ai import prompts
+
+    def make(p):
+        def prompt(image: str = "", what: str = "") -> str:
+            ws = session.deps.ws
+            sha = None
+            if p.image:
+                from recap.ai import tools
+
+                sha = tools._sha(ws, image) if image else None
+                if sha is None:
+                    raise ValueError(f"Which image? Give its file name (list_images lists them): {p.button}.")
+            text = prompts.text(p.key, ws, sha, what)
+            skill = skills(session.root).get(p.skill)
+            return text + (f"\n\n--- recap's skill {p.skill} (follow it) ---\n{skill['text']}" if skill else "")
+
+        prompt.__name__ = f"recap_{p.key}"
+        prompt.__doc__ = p.tip
+        return prompt
+
+    for p in prompts.PROMPTS:
+        args = ("image: the image's file name. " if p.image else "") + (f"what: {p.ask} " if p.ask else "")
+        server.prompt(name=p.key, title=p.button, description=f"{p.tip}. {args}".strip())(make(p))
+
+
+def _skill_resources(server, session: Session) -> None:
+    """recap's skills (and those of the workspace's modules) as resources recap://skills/<name>."""
+    for name, found in skills(session.root).items():
+        text, desc = found["text"], found["description"]
 
         def reader(text: str):
             def read() -> str:
@@ -644,6 +797,32 @@ def write_plugin(path: Path | None = None, read_only: bool = False) -> Path:
             z.writestr(name, text)
     tmp.replace(path)
     return path
+
+
+def write_skills(folder: Path | None = None) -> list[Path]:
+    """Write each of recap's skills as a file Claude takes by itself (<name>.skill: a zip of the
+    skill's folder), in `folder` (default: Downloads/recap-skills). For Claude where a plugin cannot
+    be uploaded: Settings > Capabilities > Skills > Upload skill, one file at a time. The skills are
+    also read by the assistant itself through recap's tool read_skill, with nothing to upload."""
+    import zipfile
+
+    from recap.ai import SKILLS_DIR
+
+    folder = Path(folder) if folder else default_plugin_path().parent / "recap-skills"
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for d in sorted(SKILLS_DIR.iterdir()):
+        if not (d / "SKILL.md").is_file():
+            continue
+        path = folder / f"{d.name}.skill"
+        tmp = path.with_name(path.name + ".recap-tmp")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(d.rglob("*")):
+                if f.is_file() and "__pycache__" not in f.parts:
+                    z.write(f, f"{d.name}/{f.relative_to(d).as_posix()}")
+        tmp.replace(path)
+        out.append(path)
+    return out
 
 
 def show_in_folder(path: Path) -> bool:
