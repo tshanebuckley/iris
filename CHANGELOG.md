@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **lablink 0.1.4** (`pixi.toml`, `pixi.lock`): a label's date arrives. The mobile device wrote
+  `date_collected: 2026-12-18` unquoted; recap's side of lablink read that as a date, not text,
+  and refused the whole message (*sent something recap cannot read: field date_collected*). An
+  unquoted value is now empty, true / false, a plain number or else text, the same on both sides,
+  so a date, a time like `12:30` or the word `yes` stays text. This fixes it with any version of
+  the mobile app; LabelForge after 1.0.18 also writes such text quoted.
 - **AI setup lists the Claude Desktops it found**, the one last used first, and adds recap to the
   one chosen (before: to every one found). The choice is kept; if that install is gone, the one
   last used is offered again. *Every one found* writes them all, as before. If Claude does not
