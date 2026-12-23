@@ -136,10 +136,35 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     d._marker_picked()
     assert "vimentin" not in ws.markers()  # (registered on save, not before)
     d._accept()  # (one of the selected images has no channel 2: said, and nothing is saved)
-    assert not d.result() and "img1.tif has 2 channel" in d.note.text() and "vimentin" not in ws.markers()
+    assert not d.result() and "Not saved: img1.tif has 2 channel" in d.note.text() and "vimentin" not in ws.markers()
     d.shas = [sha["three.tif"]]
-    d._accept()
+    # Save never asks anything and never does nothing: the name is shown in the dialog (changed with
+    # its button), and whatever stops the save is said. (Save used to ask for the name in a window of
+    # its own; closed or not seen, Save then did nothing, without a word.)
+    asked = []
+    monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: asked.append(ask) or "ana")
+    assert "chosen by <b>" in d.by_label.text() and d.by
+    d.by_btn.click()
+    assert asked == [True] and d.by == "ana" and d.by_label.text() == "Recorded as chosen by <b>ana</b>"
+    monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: None)  # (the question closed: as it was)
+    d.by_btn.click()
+    assert d.by == "ana"
+
+    def locked(*a, **k):
+        raise PermissionError(13, "Permission denied: recap.yaml")
+
+    real = type(ws).set_stains
+    monkeypatch.setattr(type(ws), "set_stains", locked)
+    save.click()  # (a real click on Save, with a failure recap does not expect)
+    assert not d.result() and d.note.text().startswith("Not saved: PermissionError") and "recap.log" in d.note.text()
+    monkeypatch.setattr(type(ws), "set_stains", real)
+    monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: pytest.fail("Save asked for the name"))
+    save.click()
     assert d.result() and "vimentin" in ws.markers()
+    with ws.session() as s:
+        from recap.db import ReviewRow
+
+        assert s.get(ReviewRow, (sha["three.tif"], ws.CHANNELS)).approved_by == "ana"
     assert ws.channels_confirmed([sha["three.tif"]]) == {sha["three.tif"]: True}
     inp = ws.resolve(sha["three.tif"]).cfg.input
     assert (inp.dapi_channel, inp.vrc_channel, inp.neuron_channel, inp.stains) == (0, 1, 2, {"vimentin": 2})

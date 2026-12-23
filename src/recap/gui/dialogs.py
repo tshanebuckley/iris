@@ -390,6 +390,22 @@ class ChannelsDialog(QDialog):
         self.reason.setPlaceholderText("a note (optional), e.g. exported with channels swapped")
         self.reason.setToolTip("Kept with the image's settings, for whoever reads them next")
         lay.addWidget(self.reason)
+        # Who chose: shown here and changed here, so that Save never has to ask (a question that opened
+        # on Save and was closed, or not seen, left Save doing nothing without a word).
+        from recap.usersettings import default_counter_name
+
+        self.by = default_counter_name()
+        who = QHBoxLayout()
+        self.by_label = QLabel()
+        self.by_label.setToolTip("The name the choice is recorded under: the one recap remembers for you, else "
+                                 "this computer's login name")  # fmt: skip
+        who.addWidget(self.by_label, 1)
+        self.by_btn = QPushButton("Your name...")
+        self.by_btn.setToolTip("Change the name counts, corrected masks and this choice are saved under")
+        self.by_btn.clicked.connect(self._ask_name)
+        who.addWidget(self.by_btn)
+        lay.addLayout(who)
+        self._show_name()
         self.note = QLabel("")
         self.note.setStyleSheet("color: #e8a33d")
         self.note.setWordWrap(True)
@@ -455,20 +471,36 @@ class ChannelsDialog(QDialog):
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not why)
         return not why
 
-    def _accept(self) -> None:
+    def _show_name(self) -> None:
+        self.by_label.setText(f"Recorded as chosen by <b>{self.by}</b>")
+
+    def _ask_name(self) -> None:
         from recap.gui import common as C
+
+        name = C.counter_name(self, ask=True)
+        if name:
+            self.by = name
+            self._show_name()
+
+    def _accept(self) -> None:
+        """Save. Whatever stops it is said in the dialog (and logged): Save never does nothing."""
+        import logging
 
         if not self._check():
             return
-        name = C.counter_name(self)
-        if name is None:
-            return
         try:
             self.said = self.ws.set_stains(
-                self.shas, self.stains(), self.marker_stain(), reason=self.reason.text().strip() or None, by=name
+                self.shas, self.stains(), self.marker_stain(), reason=self.reason.text().strip() or None, by=self.by
             )
         except (RecapError, ValueError) as e:
-            self.note.setText(str(e))
+            self.note.setText(f"Not saved: {e}")
+            return
+        except Exception as e:  # noqa: BLE001  (a locked or read-only file, the database busy...: said, not a crash)
+            logging.getLogger(__name__).exception("the stains could not be saved")
+            from recap.logs import log_dir
+
+            self.note.setText(f"Not saved: {type(e).__name__}: {e}. The details are in recap's log "
+                              f"({log_dir() / 'recap.log'}).")  # fmt: skip
             return
         self.accept()
 

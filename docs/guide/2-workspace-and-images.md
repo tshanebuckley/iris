@@ -54,6 +54,7 @@ channels...**):
 | The box under each | The stain: choose it from the list, or type a new name. **?**: not used. DAPI and ICP8 are needed |
 | The list | Every stain this workspace has used; a name you type joins it on **Save** |
 | **Marker mask from** | The stain the marker mask (step 3 D) is made from, or none |
+| **Recorded as chosen by** | The name the choice is saved under; **Your name...** changes it. A save that fails says why here |
 
 Terminal: `recap channels IMAGE... dapi=2 icp8=1 vimentin=0 --marker vimentin`.
 

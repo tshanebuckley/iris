@@ -207,6 +207,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   were accepted already, or choosing another image while Results was shown, opened its notebook.
   The report now opens by itself only when you accept an image's last mask; otherwise with
   **Open the report**.
+- **Fixed: Save in Choose stains could do nothing.** Save asked for your name in a window of its
+  own when recap did not know it yet; closed or not seen, Save then neither saved nor said why.
+  The name is now shown in the dialog (*Recorded as chosen by ...*, changed with **Your name...**),
+  Save asks nothing, and whatever stops a save (a locked or read-only settings file, for one) is
+  said in the dialog and written to the log.
 - **Fixed: analyses opened as empty windows.** The notebook server serves the notebooks that were
   in the workspace when it started, so an analysis opened for the first time after another
   notebook (or a notebook an assistant had just written) answered "File not found". recap now
