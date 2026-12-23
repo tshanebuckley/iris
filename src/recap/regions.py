@@ -230,7 +230,7 @@ def _new(d: dict, step: str, box: list[int], nuclei: list[int], kind: str, reaso
         "box": [int(v) for v in box],
         "nuclei": [int(i) for i in nuclei],
         "kind": kind,
-        "reason": " ".join(str(reason).split())[:400],
+        "reason": " ".join(str(reason).split())[:400] or "to be looked at",
         "question": " ".join(str(question).split())[:200],
         "source": source,
         "by": by,
@@ -280,10 +280,19 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
     the person to look at. Returns the step's regions to check."""
     from recap import agentwork
 
-    unsure = list(unsure or [])[:MAX_FOUND]
-    for u in unsure:
+    wrong = 'each entry of unsure is {"nuclei": [ids]} or {"region": [x0, y0, x1, y1]}, with "reason"'
+    if unsure is not None and not isinstance(unsure, list | tuple):
+        raise RecapError(wrong)
+    said, unsure = list(unsure or [])[:MAX_FOUND], []
+    for u in said:
         if not isinstance(u, dict) or not (u.get("nuclei") or u.get("region")):
-            raise RecapError('each entry of unsure is {"nuclei": [ids]} or {"region": [x0, y0, x1, y1]}, with "reason"')
+            raise RecapError(wrong)
+        ids = u.get("nuclei") or []
+        try:
+            ids = [int(i) for i in (ids if isinstance(ids, list | tuple) else [ids])]
+        except (TypeError, ValueError):
+            raise RecapError(wrong + " (ids are the numbers list_nuclei gives)") from None
+        unsure.append({**u, "nuclei": ids})
     try:
         edit, img, cfg = agentwork.load_edit(ws, sha)
     except RecapError:
@@ -301,6 +310,11 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
             kept.append(r)
         elif r["source"] == PERSON or r.get("corrected"):
             kept.append(r)
+        else:  # (recap's or the assistant's earlier doubt about this step: listed anew below, its picture with it)
+            try:
+                (Path(ws.root) / r["picture"]).unlink(missing_ok=True)
+            except (OSError, KeyError, TypeError):
+                pass
     d["regions"] = kept
     there = {_key(r) for r in kept if r["step"] == step}
     try:

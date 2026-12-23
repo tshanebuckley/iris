@@ -1304,6 +1304,15 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     x0, y0, x1, y1 = first["box"]
     assert abs(cam.center[-1] - (x0 + x1) / 2) < 1 and abs(cam.center[-2] - (y0 + y1) / 2) < 1 and not d.isVisible()
     assert w.current_tab() == "masks" and f"Region {first['id']}" in w.msg.text()
+    # a window that is a moment older than the list (the region was cleared elsewhere) does nothing wrong
+    stale = strip.open(third["id"])
+    regions.resolve(ws, sha, third["id"], regions.ACCEPTED, "ana")
+    for press in (stale.accept_btn, stale.goto_btn, stale.ai_btn):
+        stale = strip.windows.get((sha, third["id"])) or stale
+        press.click()
+        assert f"Region {third['id']} is no longer listed" in w.msg.text()
+    assert regions.get(ws, sha, third["id"])["status"] == "accepted" and not w.agent.locked
+    listed = [r for r in listed if r["id"] != third["id"]]
     # Accept: the region leaves the list; the step is not accepted
     strip.open(second["id"]).accept_btn.click()
     assert second["id"] not in [r["id"] for r in regions.listing(ws, sha)] and ws.substeps(sha) == {}

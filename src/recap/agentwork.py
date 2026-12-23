@@ -370,7 +370,10 @@ def stop(ws, sha: str, by: str | None = None) -> dict | None:
     out = _write(ws, sha, d)
     from recap import regions
 
-    regions.give_back(ws, sha)  # (what was sent to it is the person's to check again)
+    try:
+        regions.give_back(ws, sha)  # (what was sent to it is the person's to check again)
+    except OSError:
+        pass
     return out
 
 

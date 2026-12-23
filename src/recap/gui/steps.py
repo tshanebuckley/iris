@@ -611,7 +611,10 @@ class MasksStep(QWidget):
             return win.say(str(e))
         o.nuclei_accepted()
         for r in left:  # (accepting the step accepts what was still listed for it)
-            regions.resolve(ws, sha, r["id"], regions.ACCEPTED, name)
+            try:
+                regions.resolve(ws, sha, r["id"], regions.ACCEPTED, name)
+            except (RecapError, OSError):
+                pass  # (it left the list meanwhile)
         win.regions.refresh(force=True)
         win.agent.accepted(sub)  # (an agent waiting for this step goes on with the next one)
         needed = [k for k in was if k != sub]

@@ -2,6 +2,8 @@
 assistant hands a step over (recap's own checks, what the assistant says it is unsure of) or by a
 person; each with a picture; cleared, shown, or sent to the assistant from the app."""
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -55,6 +57,9 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     # a wrong `unsure` is refused and nothing is submitted
     with pytest.raises(RecapError, match="each entry of unsure"):
         tools.submit_step(c, "img1.tif", "done", unsure=[{"reason": "?"}])
+    for bad in ("nucleus 3", [{"nuclei": ["three"], "reason": "?"}]):
+        with pytest.raises(RecapError, match="each entry of unsure"):
+            tools.submit_step(c, "img1.tif", "done", unsure=bad)
     assert agentwork.state(ws, sha)["status"] == "working"
     # the assistant says where it guessed: regions with pictures, sent back to it and kept as PNG files
     out = tools.submit_step(
@@ -110,6 +115,8 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     )
     answer = out[0]
     by_id = {r["region"]: r for r in answer["regions_to_check"]}
+    kept = {f.name for f in (ws.root / "snapshots" / "regions").glob("*.png")}
+    assert kept == {Path(r["picture"]).name for r in regions.listing(ws, sha, status=None) if r.get("picture")}
     assert by_id[one].get("corrected") and two not in by_id
     assert not [r for r in by_id.values() if r["box"] == [200, 100, 260, 160]]  # (the person accepted that place)
     # a person flags a place themselves; it survives the assistant's next hand-over

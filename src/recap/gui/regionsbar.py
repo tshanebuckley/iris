@@ -42,7 +42,10 @@ def listed_by(r: dict) -> str:
 def pixmap(ws, sha: str, r: dict, fresh: bool = False) -> QPixmap:
     """The region's picture: as it was listed (the strip), or, fresh, as the masks are now (its window)."""
     pm = QPixmap()
-    png = regions.picture(ws, sha, r, fresh)
+    try:
+        png = regions.picture(ws, sha, r, fresh)
+    except Exception:  # noqa: BLE001 (a picture that cannot be made is left out; the list is still shown)
+        png = None
     if png:
         pm.loadFromData(png, "PNG")
     return pm
@@ -166,8 +169,6 @@ class RegionStrip(QFrame):
         if ws is None or sha is None or win.outlines.edit is None:
             win.say("Open an image with masks first.")
             return None
-        if win.outlines.unsaved() and not win.agent.locked:
-            win.outlines.save(approve=False)  # (the region is of the masks as they are drawn now)
         lab = win.outlines.selected
         what = f"nucleus {lab}" if lab else "what the view shows now"
         if not isinstance(reason, str):
@@ -175,6 +176,8 @@ class RegionStrip(QFrame):
             if not ok:
                 return None
         try:
+            if win.outlines.unsaved() and not win.agent.locked:
+                win.outlines.save(approve=False)  # (the region is of the masks as they are drawn now)
             r = regions.flag(ws, sha, None if lab else win.view_box(), [int(lab)] if lab else None,
                              reason.strip(), by=_who(), step=win.masks_step.sub)  # fmt: skip
         except (RecapError, OSError, ValueError) as e:
@@ -184,28 +187,47 @@ class RegionStrip(QFrame):
         win.say(f"Region {r['id']} is listed above the steps: click it, then Correct with AI.")
         return r
 
-    def go_to(self, r: dict) -> None:
+    def _still(self, r: dict, sha: str | None) -> bool:
+        """Whether the region is still one of the open image's to check (its window may be a moment
+        older than the list: another image was opened, or the assistant handed the step over again)."""
+        ws = C.STATE.workspace
+        ok = ws is not None and sha == C.STATE.sha and r["id"] in {x["id"] for x in regions.listing(ws, sha)}
+        if not ok:
+            self.refresh(force=True)
+            self.win.say(f"Region {r['id']} is no longer listed for the open image.")
+        return ok
+
+    def go_to(self, r: dict, sha: str | None = None) -> None:
         """Show the region in the main view, on its mask step."""
         win = self.win
+        if not self._still(r, sha or C.STATE.sha):
+            return
         win.show_box(r["box"])
         win.show_tab("masks")
         if win.masks_step.state.get(r["step"], "locked") != "locked":
             win.masks_step.show_sub(r["step"])
         win.say(f"Region {r['id']}: {r['reason']}.")
 
-    def accept(self, r: dict) -> None:
+    def accept(self, r: dict, sha: str | None = None) -> None:
         from recap.gui.agentbar import _who
 
-        regions.resolve(C.STATE.workspace, C.STATE.sha, r["id"], regions.ACCEPTED, _who())
+        if not self._still(r, sha or C.STATE.sha):
+            return
+        try:
+            regions.resolve(C.STATE.workspace, C.STATE.sha, r["id"], regions.ACCEPTED, _who())
+        except (RecapError, OSError) as e:
+            return self.win.say(str(e))
         self.refresh(force=True)
         self.win.say(f"Region {r['id']} accepted as it is.")
 
-    def correct(self, r: dict, note: str = "", starter=None) -> bool:
+    def correct(self, r: dict, note: str = "", starter=None, sha: str | None = None) -> bool:
         """Send the region to the assistant. True if it went."""
         from recap import agentwork
         from recap.ai import launch
         from recap.gui.agentbar import _who
 
+        if not self._still(r, sha or C.STATE.sha):
+            return False
         win, ws, sha = self.win, C.STATE.workspace, C.STATE.sha
         o = win.outlines
         waiting = (agentwork.state(ws, sha) or {}).get("status") == "review"
@@ -217,7 +239,7 @@ class RegionStrip(QFrame):
             if o.unsaved() and not win.agent.locked:
                 o.save(approve=False)  # (what the person corrected meanwhile: the assistant goes on from it)
             out = regions.send(ws, sha, r["id"], note, _who())
-        except RecapError as e:
+        except (RecapError, OSError) as e:
             win.say(str(e))
             return False
         self.refresh(force=True)
@@ -251,7 +273,7 @@ class RegionDialog(QDialog):
         x0, y0, x1, y1 = r["box"]
         ids = ", ".join(str(i) for i in r["nuclei"][:12]) + (" ..." if len(r["nuclei"]) > 12 else "")
         self.text = QLabel(
-            f"<b>{r['reason'][0].upper() + r['reason'][1:]}.</b><br>"
+            f"<b>{r['reason'][:1].upper() + r['reason'][1:]}.</b><br>"
             f"Step {r['step']}; listed by {listed_by(r)}; x {x0} to {x1}, y {y0} to {y1}"
             + (f"; nuclei {ids}" if ids else "")
             + ("<br><i>The assistant corrected this: look, then Accept.</i>" if r.get("corrected") else "")
@@ -281,13 +303,13 @@ class RegionDialog(QDialog):
         lay.addLayout(row)
 
     def correct(self) -> None:
-        if self.strip.correct(self.r, self.note.text()):
+        if self.strip.correct(self.r, self.note.text(), sha=self.sha):
             self.close()
 
     def go_to(self) -> None:
-        self.strip.go_to(self.r)
+        self.strip.go_to(self.r, self.sha)
         self.close()
 
     def accept_region(self) -> None:
-        self.strip.accept(self.r)
+        self.strip.accept(self.r, self.sha)
         self.close()
