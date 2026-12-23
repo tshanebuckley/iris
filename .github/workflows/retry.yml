@@ -5,7 +5,7 @@ name: Retry CI
 # tell those from a real failure, so a test that really fails is run three times before it stays red.
 on:
   workflow_run:
-    workflows: [CI, "Offline bundles", recap-fast]
+    workflows: [CI, "CI (Mac)", "Offline bundles", recap-fast]
     types: [completed]
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
       RUN: ${{ github.event.workflow_run.id }}
     steps:
       - name: Run the failed jobs again
-        # (by job, not `--failed`: the Mac job may fail without failing the run; see ci.yml)
+        # (by job, not `--failed`: in recap-fast the Mac job may fail without failing the run)
         run: |
           failed=$(gh run view "$RUN" --json jobs -q '.jobs[] | select(.conclusion == "failure") | .databaseId')
           if [ -z "$failed" ]; then echo "No failed job."; exit 0; fi

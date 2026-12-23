@@ -7,16 +7,15 @@ on:
 
 jobs:
   test:
-    # The three systems the lab uses: Linux (also stands in for WSL2), Windows 11, Apple-silicon Mac.
+    # Linux (also stands in for WSL2) and Windows 11. The Apple-silicon Mac is tested by CI (Mac)
+    # (ci-mac.yml), a run of its own: GitHub often has no Mac runner to give ("The job was not acquired
+    # by Runner"), which fails a run before any step and which continue-on-error does not cover, so
+    # in this run it turned every result red. The steps below are the same in both files.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # The Mac is rarely used for now, and GitHub often has no Mac runner to give ("The job was not acquired
-    # by Runner"): a failed Mac job shows its own red mark but does not turn the run red. Retry CI
-    # (retry.yml) runs a failed job again. Remove this line when the Mac must hold a release back.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 40   # (a run takes 7 to 9; a test that hangs must not hold a runner for six hours)
     steps:
       - uses: actions/checkout@v7

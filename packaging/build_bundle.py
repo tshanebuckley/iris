@@ -147,8 +147,18 @@ def fast_wheel() -> Path | None:
     shutil.rmtree(wheels, ignore_errors=True)
     why = "cargo (the Rust toolchain) is not installed" if shutil.which("cargo") is None else ""
     if not why:
-        cmd = [sys.executable, "-m", "pip", "wheel", str(ROOT / "rust" / "recap-fast"), "--no-deps", "-q",
-               "-w", str(wheels)]  # fmt: skip
+        # maturin itself (not pip's build of the project): it checks the Linux wheel and names it for the
+        # oldest system it runs on (manylinux), the form installers expect; pip's build would call it
+        # plain "linux". The one on PATH, else one fetched by pixi, else pip's build as a last resort.
+        crate = ROOT / "rust" / "recap-fast"
+        build = ["build", "--release", "--manifest-path", str(crate / "Cargo.toml"), "-i", sys.executable,
+                 "--out", str(wheels)]  # fmt: skip
+        if shutil.which("maturin"):
+            cmd = ["maturin", *build]
+        elif shutil.which("pixi"):
+            cmd = ["pixi", "exec", "--spec", "maturin>=1.7,<2", "maturin", *build]
+        else:
+            cmd = [sys.executable, "-m", "pip", "wheel", str(crate), "--no-deps", "-q", "-w", str(wheels)]
         print("+", " ".join(cmd), flush=True)
         if subprocess.run(cmd).returncode != 0:
             why = "building it failed (see above)"

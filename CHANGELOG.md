@@ -172,9 +172,9 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - The Masks step's assistant button is **Ask AI**: with four sub-steps and their ticks the longer
   name pushed the page wider than its panel.
 - The tick boxes of *What to run on this image* look like the app's other tick boxes.
-- CI: a failed Mac job no longer turns the run red (GitHub often has no Mac runner to give), and a
-  new workflow, Retry CI, runs the failed jobs of a CI run or of a release's bundle run again, up to
-  three attempts.
+- CI: the Mac tests run in a workflow of their own, CI (Mac), so a Mac runner that GitHub cannot
+  give no longer turns CI red when Linux and Windows pass. A new workflow, Retry CI, runs the
+  failed jobs of a CI, CI (Mac), recap-fast or release bundle run again, up to three attempts.
 - **Compiled steps, optional (recap-fast).** A Rust package (`rust/recap-fast`, PyO3) that does
   recap's slowest steps faster with the same results; recap uses it when it is installed and its
   plain twin when it is not (`RECAP_FAST=0` switches it off). First step: the seeds of the classical
