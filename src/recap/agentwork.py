@@ -276,6 +276,9 @@ def check(ws, sha: str, working: bool = True) -> dict:
             f"{name}: {lab(d)} is with the person for review. Call wait_for_review; change nothing "
             "until they accept it or send it back."
         )
+    if working and d.get("pending"):  # (a region a person sent while no agent was on the image: it has started)
+        d.pop("pending")
+        d = _write(ws, sha, d)
     return d
 
 
@@ -361,8 +364,14 @@ def stop(ws, sha: str, by: str | None = None) -> dict | None:
     if d is None or d["status"] not in ACTIVE:
         return d
     d["status"], d["stop"] = "stopped", {"by": by, "at": _now()}
+    d.pop("pending", None)
+    d.pop("region", None)
     _log(d, f"{by or 'The person'} stopped the agent.")
-    return _write(ws, sha, d)
+    out = _write(ws, sha, d)
+    from recap import regions
+
+    regions.give_back(ws, sha)  # (what was sent to it is the person's to check again)
+    return out
 
 
 def clear(ws, sha: str) -> None:

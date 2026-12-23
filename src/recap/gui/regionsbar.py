@@ -39,9 +39,10 @@ def listed_by(r: dict) -> str:
     return f"{who} {r['by']}" if r["source"] == regions.PERSON and r.get("by") else who
 
 
-def pixmap(ws, sha: str, r: dict) -> QPixmap:
+def pixmap(ws, sha: str, r: dict, fresh: bool = False) -> QPixmap:
+    """The region's picture: as it was listed (the strip), or, fresh, as the masks are now (its window)."""
     pm = QPixmap()
-    png = regions.picture(ws, sha, r)
+    png = (regions.draw(ws, sha, dict(r)) if fresh else None) or regions.picture(ws, sha, r)
     if png:
         pm.loadFromData(png, "PNG")
     return pm
@@ -240,7 +241,7 @@ class RegionDialog(QDialog):
         lay = QVBoxLayout(self)
         self.picture = QLabel()
         self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        pm = pixmap(C.STATE.workspace, sha, r)
+        pm = pixmap(C.STATE.workspace, sha, r, fresh=True)
         if not pm.isNull():
             self.picture.setPixmap(pm.scaled(460, 460, Qt.AspectRatioMode.KeepAspectRatio,
                                              Qt.TransformationMode.SmoothTransformation))  # fmt: skip

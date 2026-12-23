@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +60,12 @@ def _write(ws, sha: str, d: dict) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    tmp.replace(f)
+    for _ in range(5):  # (Windows: the other program may be reading it this instant)
+        try:
+            tmp.replace(f)
+            break
+        except PermissionError:
+            time.sleep(0.05)
 
 
 def stamp(ws, sha: str) -> float:
@@ -258,7 +264,16 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
     the person to look at. Returns the step's regions to check."""
     from recap import agentwork
 
-    edit, img, cfg = agentwork.load_edit(ws, sha)
+    unsure = list(unsure or [])[:MAX_FOUND]
+    for u in unsure:
+        if not isinstance(u, dict) or not (u.get("nuclei") or u.get("region")):
+            raise RecapError('each entry of unsure is {"nuclei": [ids]} or {"region": [x0, y0, x1, y1]}, with "reason"')
+    try:
+        edit, img, cfg = agentwork.load_edit(ws, sha)
+    except RecapError:
+        if unsure:
+            raise
+        return []  # (no masks to look at yet: nothing to list)
     d = _read(ws, sha)
     cleared = {_key(r) for r in d["regions"] if r["status"] == ACCEPTED}
     kept = []
@@ -278,9 +293,7 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
         table = None
     found = found_in(table, step, float(cfg.measurement.icp8_min_mean), edit.current_marks())
     new = [(RECAP, None, f) for f in found]
-    for u in list(unsure or [])[:MAX_FOUND]:
-        if not isinstance(u, dict) or not (u.get("nuclei") or u.get("region")):
-            raise RecapError('each entry of unsure is {"nuclei": [ids]} or {"region": [x0, y0, x1, y1]}, with "reason"')
+    for u in unsure:
         new.append((ASSISTANT, by, {"nuclei": [int(i) for i in u.get("nuclei") or []], "box": u.get("region"),
                                     "kind": "unsure", "reason": u.get("reason") or "the assistant is not sure here",
                                     "question": u.get("question") or ""}))  # fmt: skip
@@ -309,6 +322,18 @@ def resolve(ws, sha: str, rid: int, status: str = ACCEPTED, by: str | None = Non
             _write(ws, sha, d)
             return r
     raise RecapError(f"this image has no region {rid} to check")
+
+
+def give_back(ws, sha: str) -> list[int]:
+    """The assistant will not correct what was sent to it (the person stopped it): those regions are
+    the person's to check again. Returns their ids."""
+    d = _read(ws, sha)
+    back = [r for r in d["regions"] if r["status"] == SENT]
+    for r in back:
+        r.update(status=OPEN, at=_now())
+    if back:
+        _write(ws, sha, d)
+    return [r["id"] for r in back]
 
 
 def forget(ws, sha: str) -> None:
@@ -346,6 +371,20 @@ def request(ws, sha: str, r: dict, note: str = "") -> str:
     )
 
 
+def _may_start(ws, sha: str, step: str) -> None:
+    """RecapError (for the person) when an assistant could not start on this step of the image, so
+    that nothing is locked for a request it would have to refuse."""
+    from recap import agentwork
+    from recap import steps as _steps
+
+    if step not in agentwork.available_steps(ws, sha):
+        raise RecapError(f"This image has no step {step} any more: Accept the region, or correct it by hand.")
+    spec = _steps.find(ws, sha, step)
+    missing = [n for n in spec.needs if n not in ws.substeps(sha)]
+    if missing:
+        raise RecapError(f"{spec.title} needs {', '.join(missing)} accepted first: accept that step, then send this.")
+
+
 def send(ws, sha: str, rid: int, note: str = "", by: str | None = None) -> dict:
     """A person sends a region to the assistant. While the assistant waits for the review of that
     image, the step goes back to it with the request (it hears of it at once: {"how": "sent back"});
@@ -360,7 +399,11 @@ def send(ws, sha: str, rid: int, note: str = "", by: str | None = None) -> dict:
     if d and d["status"] == "working":
         raise RecapError("The assistant is working on this image now: send it the region when it hands the step over.")
     text = request(ws, sha, r, note)
+    start = f"Start with start_mask_work on step {r['step']}. "
     if d and d["status"] == "review":
+        if d["step"] != r["step"]:  # (the region is of another step than the one in review: it goes there first)
+            _may_start(ws, sha, r["step"])
+            text = start + text
         agentwork.answer(ws, sha, False, text, by)
         now = agentwork.state(ws, sha)
         now["region"] = r["id"]  # (the bar says which region it is on)
@@ -369,7 +412,7 @@ def send(ws, sha: str, rid: int, note: str = "", by: str | None = None) -> dict:
         return {"how": "sent back", "prompt": text, "region": r["id"]}
     # no assistant is on the image: it is locked from now, until the assistant takes it up and hands the
     # step over, or the person presses Stop (recap.agentwork.reserve)
+    _may_start(ws, sha, r["step"])
     agentwork.reserve(ws, sha, r["step"], r["id"], by)
     resolve(ws, sha, rid, SENT, by)
-    start = f"Start with start_mask_work on step {r['step']}. "
     return {"how": "request", "prompt": start + text, "region": r["id"]}

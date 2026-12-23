@@ -128,13 +128,49 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     d = agentwork.state(ws, sha)
     assert d["status"] == "review" and "region" not in d and not agentwork.locked(ws, sha)
     assert regions.get(ws, sha, r["id"])["corrected"]
-    # the person can have the image back while the assistant has not come
+    # the person can have the image back while the assistant has not come: the region is theirs again
     other = regions.flag(ws, sha, [10, 10, 80, 70], None, "again", by="ana", step="nuclei")
     agentwork.stop(ws, sha, "ana")
     regions.send(ws, sha, other["id"], "", "ana")
-    assert agentwork.locked(ws, sha)
+    assert agentwork.locked(ws, sha) and regions.get(ws, sha, other["id"])["status"] == "sent"
     agentwork.stop(ws, sha, "ana")
-    assert not agentwork.locked(ws, sha) and agentwork.state(ws, sha)["status"] == "stopped"
+    d = agentwork.state(ws, sha)
+    assert not agentwork.locked(ws, sha) and d["status"] == "stopped" and "pending" not in d and "region" not in d
+    assert regions.get(ws, sha, other["id"])["status"] == "open"
+    # an assistant that starts changing without start_mask_work has started all the same
+    regions.send(ws, sha, other["id"], "", "ana")
+    assert agentwork.state(ws, sha)["pending"]
+    tools.edit_masks(c, "img1.tif", [{"op": "draw", "circle": [40, 40, 9]}])
+    assert "pending" not in agentwork.state(ws, sha)
+    # a region of a step whose earlier steps nobody accepted cannot be sent: nothing is locked for it
+    agentwork.stop(ws, sha, "ana")
+    late = regions.flag(ws, sha, [10, 10, 80, 70], None, "call?", by="ana", step="icp8")
+    with pytest.raises(RecapError, match="accepted first"):
+        regions.send(ws, sha, late["id"], "", "ana")
+    assert not agentwork.locked(ws, sha) and regions.get(ws, sha, late["id"])["status"] == "open"
+    # a region of another step than the one in review: the assistant is told where to start
+    ws.accept_substep(sha, "nuclei", "ana")
+    tools.start_mask_work(c, "img1.tif", "Claude", resume_after_stop=True)
+    assert agentwork.state(ws, sha)["step"] == "icp8"
+    tools.submit_step(c, "img1.tif", "threshold set")
+    went = regions.send(ws, sha, other["id"], "", "ana")
+    back = tools.wait_for_review(c, "img1.tif", 0)
+    assert went["how"] == "sent back" and back["note"].startswith("Start with start_mask_work on step nuclei. Correct")
+    assert tools.start_mask_work(c, "img1.tif", "Claude", step="nuclei")["step"] == "nuclei"
+    tools.submit_step(c, "img1.tif", "fixed")
+    assert regions.get(ws, sha, other["id"])["corrected"]
     assert regions.stamp(ws, sha) > 0
     regions.forget(ws, sha)
     assert regions.listing(ws, sha, status=None) == [] and regions.stamp(ws, sha) == 0
+
+
+def test_a_step_without_masks_is_handed_over_with_nothing_listed(ws, monkeypatch):
+    sha = tools._sha(ws, "img1.tif")
+
+    def none(*a, **k):
+        raise RecapError("no masks yet")
+
+    monkeypatch.setattr(agentwork, "load_edit", none)
+    assert regions.refresh(ws, sha, "nuclei") == [] and regions.stamp(ws, sha) == 0
+    with pytest.raises(RecapError, match="no masks yet"):
+        regions.refresh(ws, sha, "nuclei", [{"nuclei": [1], "reason": "?"}])

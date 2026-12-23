@@ -161,7 +161,8 @@ def test_an_ai_app_writes_a_notebook_and_a_module_draft(synth_dir):
 
     out = anyio.run(go)
     text = str(out)
-    assert '"passed": true' in text and "mine" in text and "ring-area" in text
+    # (the answer's JSON is written with or without spaces, by the mcp package's version)
+    assert '"passed":true' in text.replace(" ", "") and "mine" in text and "ring-area" in text
     assert (root / "notebooks" / "mine.py").is_file() and (root / "modules" / "drafts" / "ring-area").is_dir()
     from recap.modules.manager import ModuleManager
 

@@ -138,12 +138,11 @@ def init(
     """Make a folder of images a workspace: its settings file recap.yaml and recap-data/.
 
     \b
-    recap.yaml holds the settings for every image in the folder (list images to leave out in
-    .recapignore: recap ignore). Batches and single images can then change some values (recap
-    settings set, or the app's Settings tab); those are written into recap.yaml too, under
-    batches: and images:. The images are moved into raw/unbatched/ (raw/batches/<batch>/ once
-    they are in a batch), and recap's outputs go to processed/. Starting from an existing settings
-    file copies it.
+    recap.yaml holds the settings images start from (list images to leave out in .recapignore:
+    recap ignore). Settings then belong to each image: what an image is run with is kept with it
+    (the app's Masks step, or recap settings set); there is no batch level. The images are moved
+    into raw/unbatched/ (raw/batches/<batch>/ once they are in a batch), and recap's outputs go
+    to processed/. Starting from an existing settings file copies it.
     Example:
       recap init experiment --from old_settings.yaml
     """
