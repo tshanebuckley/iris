@@ -49,6 +49,7 @@ infection (ICP8+) in fluorescence images, with a person checking every mask.
 | [Command line](docs/command-line.md), [install](docs/install.md) | Reference |
 | [Architecture](docs/architecture.md), [the app's code](docs/gui.md), [contributing](CONTRIBUTING.md) | For developers |
 | [Changelog](CHANGELOG.md) | What changed in each version |
+| [Roadmap](docs/roadmap.md) | What is planned, in which order, and why |
 
 ## Known limitations
 
