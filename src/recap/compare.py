@@ -19,12 +19,13 @@ import numpy as np
 import pandas as pd
 import tifffile
 import yaml
-from skimage import io, segmentation
+from skimage import segmentation
 
 from recap.compat import read_table
 from recap.config import PipelineConfig
 from recap.errors import RecapError
 from recap.io import load_channels
+from recap.pipeline import save_png
 
 
 def latest(folder: Path, pattern: str) -> Path:
@@ -143,7 +144,7 @@ def compare_runs(
         rgb = np.stack([d, d, d], -1)
         rgb[segmentation.find_boundaries(la, mode="inner")] = [1, 0, 1]
         rgb[segmentation.find_boundaries(lb, mode="inner")] = [0, 1, 0]
-        io.imsave(out / f"{stem}_compare.png", (rgb * 255).astype(np.uint8), check_contrast=False)
+        save_png(out / f"{stem}_compare.png", (rgb * 255).astype(np.uint8))
 
     df = pd.DataFrame(rows)
     df.to_csv(out / "comparison.csv", index=False)

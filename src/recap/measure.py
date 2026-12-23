@@ -10,6 +10,7 @@ from scipy import ndimage as ndi
 from skimage import filters, measure
 from skimage.segmentation import expand_labels
 
+from recap import memo
 from recap.config import MeasurementConfig
 from recap.geometry import clipping_estimate, ellipse_area_scale
 from recap.segment import drop_small
@@ -65,7 +66,10 @@ def find_vrcs(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig) ->
     smoothed (vrc_sigma) so that a compartment stays bright and puncta fade, then cut at vrc_level
     (never below the ICP8+ pixel threshold)."""
     out = np.zeros(labels.shape, np.int32)
-    sm = filters.gaussian(vrc_n, meas.vrc_sigma, preserve_range=True) if meas.vrc_sigma > 0 else vrc_n
+    sm = vrc_n
+    if meas.vrc_sigma > 0:  # (of the image alone: kept for the next time, recap.memo)
+        sm = memo.keep(("smooth", memo.digest(vrc_n), float(meas.vrc_sigma)),
+                       lambda: filters.gaussian(vrc_n, meas.vrc_sigma, preserve_range=True))  # fmt: skip
     bright = sm > max(meas.vrc_threshold, meas.vrc_level)
     for r in measure.regionprops(np.asarray(labels).astype(np.int32)):
         sl, m = r.slice, r.image
@@ -86,14 +90,19 @@ def count_puncta(labels: np.ndarray, vrc_n: np.ndarray, meas: MeasurementConfig)
     labels = np.asarray(labels).astype(np.int32)
     if not labels.any():
         return {}
-    v = np.asarray(vrc_n, float)
     sigma = max(float(meas.puncta_sigma), 0.5)
-    dog = filters.gaussian(v, sigma, preserve_range=True) - filters.gaussian(v, 2.5 * sigma, preserve_range=True)
+
+    def band_passed():
+        v = np.asarray(vrc_n, float)
+        return filters.gaussian(v, sigma, preserve_range=True) - filters.gaussian(v, 2.5 * sigma, preserve_range=True)
+
+    # (of the image alone, not of the mask: kept for the next measurement, recap.memo)
+    dog = memo.keep(("puncta", memo.digest(vrc_n), sigma), band_passed)
     peaks = peak_local_max(dog, min_distance=max(1, int(round(sigma))), threshold_abs=float(meas.puncta_contrast),
                            labels=labels, exclude_border=False)  # fmt: skip
     if not len(peaks):
         return {}
-    ok = v[peaks[:, 0], peaks[:, 1]] > meas.vrc_threshold
+    ok = np.asarray(vrc_n)[peaks[:, 0], peaks[:, 1]].astype(float) > meas.vrc_threshold
     labs = labels[peaks[ok, 0], peaks[ok, 1]]
     ids, n = np.unique(labs, return_counts=True)
     return {int(i): int(k) for i, k in zip(ids, n, strict=True) if i}

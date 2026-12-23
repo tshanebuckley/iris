@@ -48,7 +48,6 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 from scipy import ndimage as ndi
-from scipy import stats
 from scipy.spatial import cKDTree
 from skimage import filters
 
@@ -214,6 +213,8 @@ def _coloc_pixels(a: np.ndarray, b: np.ndarray, ta: float, tb: float) -> dict:
     if n < 3 or np.ptp(a) == 0 or np.ptp(b) == 0:
         return out | {k: np.nan for k in ("pearson", "spearman", "manders_m1", "manders_m2", "overlap", "li_icq")}
     out["pearson"] = float(np.corrcoef(a, b)[0, 1])
+    from scipy import stats  # (here, not at the top: it takes 0.4 s to load and only this line needs it)
+
     out["spearman"] = float(stats.spearmanr(a, b).statistic)
     above_a, above_b = a > ta, b > tb
     sa, sb = a[above_a].sum(), b[above_b].sum()

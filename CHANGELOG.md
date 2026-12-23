@@ -185,6 +185,17 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   of the editing tools), 0.6 s to 0.16 s at 2048 px, bit for bit what scipy gives.
   Not in the installers yet: only a source checkout can build it. `docs/roadmap.md` has the
   profile and the plan.
+- **Faster without changing a result.** (1) What recap works out from the image alone (the
+  normalised channels, the smoothed ICP8 that puncta and VRCs are found in) is kept in memory
+  between measurements (`recap.memo`, at most `RECAP_KEEP_MB` megabytes, default 256; 0 keeps
+  nothing), so the table after a correction of a mask comes in about 0.45 s instead of 0.8 s on a
+  2048 px image with 220 nuclei. (2) Every command starts about 0.3 s sooner (a pydantic plugin
+  recap does not use is no longer loaded), a run another 0.4 s (scipy's statistics load only when
+  a colocalisation needs them). (3) The QC and comparison pictures are written at PNG compression
+  level 3: the same pixels, 0.4 s instead of 1.1 s, files about 4 % larger. (4) A run no longer
+  slows down with the number of earlier runs in the workspace: their logs are read with libyaml
+  (60 ms each before, 6 ms now). A whole run of the example image: about 8.5 s to about 6.5 s,
+  with the table and the label images byte for byte the same.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

@@ -11,6 +11,14 @@ Library use (no printing; see docs/architecture.md):
     result = process_file(ws.resolve(sha).cfg, path)    # one image with its own settings
 """
 
+import os as _os
+
+# pydantic loads every plugin installed beside it when its first model is made. Logfire (recap's
+# OpenTelemetry client, used only when an OTLP endpoint is set) installs one that recap does not
+# use, and loading it costs each command about 0.3 s. Named here so that pydantic leaves it out;
+# a value already set (also an empty one) is kept as it is.
+_os.environ.setdefault("PYDANTIC_DISABLE_PLUGINS", "logfire-plugin")
+
 __version__ = "7.0.0"
 
 _API = {

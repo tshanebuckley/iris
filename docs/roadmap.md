@@ -45,12 +45,12 @@ change):
 
 | Where | Time | Rust? |
 |---|---|---|
-| Starting Python, imports, loading modules, the database | about 4 s | No (lazy imports would help) |
+| Starting Python, imports, loading modules, the database | about 4 s | No. Done in Python: an unused plugin and scipy's statistics are no longer loaded (0.7 s less), and earlier runs' logs are read ten times faster |
 | Watershed seeds: `h_maxima` (grayscale reconstruction) | 2.8 s | **Done**: 0.12 s, identical seeds |
 | Distance transform of the classical segmentation | 0.6 s | **Done**: 0.16 s, bit for bit the same |
 | Rest of the classical segmentation (watershed, smoothing, closing) | 1.2 s | Already compiled code |
-| QC picture (PNG encoding 0.85 s) | 1.8 s | No (a lower compression level) |
-| Measuring the nuclei: `object_features`, puncta, VRCs | 0.8 s (1.2 s after an edit in the app) | No: profiled, and the time is Gaussian filters in compiled library code, not the loop over nuclei. Most of them depend on the image alone, so keeping them between edits (Python) would save about half |
+| QC picture (PNG encoding 0.85 s) | 1.8 s | No. Done in Python: compression level 3, the same pixels, 0.7 s less |
+| Measuring the nuclei: `object_features`, puncta, VRCs | 0.8 s (1.2 s after an edit in the app) | No: profiled, and the time is Gaussian filters in compiled library code, not the loop over nuclei. Those that depend on the image alone are now kept between edits (`recap.memo`): 0.8 s to 0.45 s after an edit |
 | Editing tools (draw, erase, split, merge, move) | 15 to 150 ms each | No: fast enough, and the time is in compiled library code |
 
 | Step | State |

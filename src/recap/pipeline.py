@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import tifffile
-from skimage import filters, io, segmentation
+from skimage import filters, segmentation
 from skimage.segmentation import expand_labels
 
 from recap.config import FilterConfig, PipelineConfig
@@ -43,7 +43,16 @@ def save_qc(path: Path, dapi_n, vrc_n, labels, df, excluded_labels=None) -> None
     inf = expand_labels(infected_label_image(labels, df), 1) > 0
     rgb[b] = [1, 1, 1]
     rgb[b & inf] = [1, 0.2, 0.2]
-    io.imsave(path, (rgb * 255).astype(np.uint8), check_contrast=False)
+    save_png(path, (rgb * 255).astype(np.uint8))
+
+
+def save_png(path, rgb: np.ndarray) -> None:
+    """An 8-bit picture as a PNG file. The pixels are what they would be at any compression level
+    (PNG loses nothing); level 3 instead of the usual 6 writes a 2048 px picture in 0.4 s instead
+    of 1.1 s for a file about 4 % larger."""
+    from PIL import Image
+
+    Image.fromarray(np.ascontiguousarray(rgb)).save(path, "PNG", compress_level=3)
 
 
 def stage_counts(table) -> dict:

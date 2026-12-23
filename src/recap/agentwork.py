@@ -1054,7 +1054,7 @@ def render(
                 (cx - 3 * len(str(i)), cy - 5), str(i), fill=(255, 255, 255), stroke_width=1, stroke_fill=(0, 0, 0)
             )
     buf = io.BytesIO()
-    im.save(buf, "PNG")
+    im.save(buf, "PNG", compress_level=3)
     return buf.getvalue()
 
 

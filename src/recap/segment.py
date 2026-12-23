@@ -33,9 +33,18 @@ def vrc_range_for(vrc: np.ndarray, norm: NormalizationConfig) -> tuple[float, fl
 
 
 def combine(dapi, vrc, norm: NormalizationConfig):
-    dapi_n = normalize(dapi, tuple(np.percentile(dapi, norm.dapi_percentiles)))
-    vrc_n = normalize(vrc, vrc_range_for(vrc, norm))
-    return dapi_n, vrc_n, np.maximum(dapi_n, norm.vrc_weight * vrc_n)
+    """The normalised DAPI, the normalised ICP8 and the two combined (float32 each). They depend on
+    the image and the normalization settings alone, so they are kept (recap.memo) for the next
+    measurement of the same image; the arrays are read-only."""
+    from recap import memo
+
+    def make():
+        dapi_n = normalize(dapi, tuple(np.percentile(dapi, norm.dapi_percentiles)))
+        vrc_n = normalize(vrc, vrc_range_for(vrc, norm))
+        return dapi_n, vrc_n, np.maximum(dapi_n, norm.vrc_weight * vrc_n)
+
+    settings = (tuple(norm.dapi_percentiles), None if norm.vrc_range is None else tuple(norm.vrc_range))
+    return memo.keep(("combine", memo.digest(dapi), memo.digest(vrc), settings, float(norm.vrc_weight)), make)
 
 
 _THRESHOLDS: dict[str, Callable] = {

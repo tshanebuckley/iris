@@ -415,11 +415,16 @@ class Organizer:
         from recap.runlog import dump_yaml
 
         ws = self.ws
+        if not absolute:
+            return
+        # Every earlier run's log is read here, on every run: with libyaml's reader where PyYAML has
+        # it (the same values, about ten times faster than the Python one; 60 ms a log otherwise).
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
         for lf in ws.root.rglob("run_log_*.yaml"):
             if (ws.data in lf.parents) or not lf.is_file() or lf.resolve() in keep:
                 continue
             try:
-                rl = yaml.safe_load(lf.read_text(encoding="utf-8"))
+                rl = yaml.load(lf.read_text(encoding="utf-8"), Loader=loader)  # noqa: S506  (a safe loader)
             except (OSError, yaml.YAMLError):
                 continue
             new = _replace_strings(rl, absolute)
