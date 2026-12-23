@@ -1,7 +1,8 @@
 """Which assistant the app's Assistant button opens, adding recap to it, and opening it.
 
     claude-desktop   Claude (the default): recap is added as a plugin file the person uploads there
-    opencode         OpenCode, in a terminal in the workspace's folder, with whichever model it uses
+    opencode         OpenCode with whichever model it uses (free ones too): its desktop app (OpenCode 2)
+                     opened on the workspace's folder, else the terminal one in that folder
     claude-code      Claude Code, in a terminal in the workspace's folder
 
 The three apps use recap through `recap mcp` (recap.mcp_server), started by them on this computer.
@@ -34,7 +35,8 @@ ABOUT = {
     "(old recap entries are taken out). You then quit Claude and start it again.",
     "copilot": "GitHub's assistant inside VS Code; free for verified students (GitHub Education). recap adds "
     "itself to Copilot's settings; VS Code opens in the workspace's folder.",
-    "opencode": "A terminal assistant that works with many AI models. It opens in the workspace's folder.",
+    "opencode": "An open-source assistant that works with many AI models, free ones too. Its desktop app "
+    "(OpenCode 2) opens on the workspace's folder; without it, the terminal one opens there.",
     "claude-code": "Anthropic's terminal assistant. It opens in the workspace's folder.",
 }
 
@@ -118,7 +120,11 @@ def add(name: str, read_only: bool = False, opener=None, runner=None, only: Path
         files = mcp_server.connect("opencode", None, read_only)
         mark_added(name)
         where = ", ".join(str(f) for f in files)
-        return f"recap is in OpenCode's settings ({where}). The Assistant button now opens OpenCode."
+        how = "its desktop app" if opencode_desktop_command(Path.home()) else "it"
+        return (
+            f"recap is in OpenCode's settings ({where}), with recap's skills. Quit OpenCode and start it again; the "
+            f"Assistant button now opens {how} on the workspace."
+        )
     if name == "claude-code":
         exe = shutil.which(PROGRAM[name])
         if not exe:
@@ -261,6 +267,35 @@ def claude_desktop_command() -> list[str] | None:
     return None
 
 
+def opencode_desktop_command(folder: Path) -> list[str] | None:
+    """How to open OpenCode's desktop app (OpenCode 2) on a folder, or None if it is not found on
+    this computer. The app registers the opencode:// link; opencode://open-project?directory=<folder>
+    opens that folder as a project (in the running app, if it is running), so recap, started there by
+    the app, works on that workspace."""
+    from urllib.parse import quote
+
+    url = "opencode://open-project?directory=" + quote(str(Path(folder)), safe="")
+    home = Path.home()
+    if _system() == "mac":
+        apps = [Path("/Applications/OpenCode.app"), home / "Applications" / "OpenCode.app"]
+        return ["open", url] if any(a.exists() for a in apps) else None
+    if _system() == "windows":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "opencode") as key:
+                winreg.QueryValueEx(key, "URL Protocol")
+        except (ImportError, OSError):
+            return None
+        return ["rundll32.exe", "url.dll,FileProtocolHandler", url]  # (the link's handler; no shell reads the link)
+    opener = shutil.which("xdg-open")
+    mime = shutil.which("xdg-mime")
+    if not opener or not mime:
+        return None
+    code, out = _run([mime, "query", "default", "x-scheme-handler/opencode"], timeout=10)
+    return [opener, url] if code == 0 and out.strip() else None
+
+
 def terminal_command(program: str, folder: Path) -> list[str] | None:
     """A new terminal window in `folder` running `program` (which stays open when it ends), or None
     if recap knows no terminal on this computer."""
@@ -289,6 +324,7 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
     person; RecapError with what to do when it cannot be opened."""
     label = ASSISTANTS[name]
     start = starter or (lambda argv, cwd: subprocess.Popen(argv, cwd=cwd, close_fds=True))  # noqa: S603
+    desktop = False
     if name == "claude-desktop":
         argv = claude_desktop_command()
         if argv is None:
@@ -308,13 +344,18 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
             )
         argv = (["cmd.exe", "/c"] if code.lower().endswith((".cmd", ".bat")) else []) + [code, str(folder)]
         cwd = str(folder)
+    elif name == "opencode" and folder is not None and opencode_desktop_command(Path(folder)):
+        argv = opencode_desktop_command(Path(folder))  # (its desktop app, when this computer has it)
+        cwd = str(folder)
+        desktop = True
     elif name in PROGRAM:
         if folder is None:
             raise RecapError(f"Open a workspace first: {label} starts in its folder.")
         if not shutil.which(PROGRAM[name]):
+            extra = " (nor its desktop app: opencode.ai/download)" if name == "opencode" else ""
             raise RecapError(
-                f"{label} was not found on this computer (the `{PROGRAM[name]}` command). Install it, or choose "
-                "another assistant in AI setup."
+                f"{label} was not found on this computer (the `{PROGRAM[name]}` command{extra}). Install it, or "
+                "choose another assistant in AI setup."
             )
         argv = terminal_command(PROGRAM[name], Path(folder))
         if argv is None:
@@ -330,6 +371,11 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
         return (
             f"VS Code is opening {Path(folder).name}. Open Copilot Chat there, choose Agent, and ask about this "
             "workspace."
+        )
+    if desktop:
+        return (
+            f"OpenCode's desktop app is opening on {Path(folder).name}. Ask it about this workspace: it uses "
+            "recap's tools."
         )
     where = f" in {Path(folder).name}" if name in PROGRAM else ""
     return f"{label} is opening{where}. Ask it about this workspace: it uses recap's tools."

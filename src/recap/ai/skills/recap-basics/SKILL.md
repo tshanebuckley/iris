@@ -46,6 +46,11 @@ description: "How a recap workspace is organised (images, batches, settings leve
   % ICP8+, sizes, ICP8+ fractions, a table of every nucleus), and quantify's icp8_signal (and
   icp8_map, icp8_around_infected for where the signal is). An image's results open as that
   notebook from the app's Results step; the workspace's Results notebook shows every image.
+- **Showing results**: open_notebook opens a notebook on the person's screen as recap's app does:
+  a report in a window of its own, the code hidden. An image's report:
+  open_notebook(module="hsv1-nuclei", analysis="infection_summary"); every image:
+  open_notebook("analysis"). Never start marimo yourself or hand over a browser address;
+  edit=true only when the person asks for the code.
 - **recap's commands**: recap_command runs any `recap ...` command on this workspace (["status"],
   ["modules", "run", ...], ["COMMAND", "--help"] for its options). Commands that change
   things ask the person first. Prefer the dedicated tools when one fits; never tell the person to

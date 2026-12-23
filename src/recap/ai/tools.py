@@ -760,7 +760,27 @@ def read_notebook(ctx: RunContext[Deps], name: str) -> str:
     return notebook_authoring.read(ctx.deps.ws.root, name)
 
 
-@toolset_builder.tool(requires_approval=True)
+@toolset_builder.tool
+def open_notebook(
+    ctx: RunContext[Deps], name: str = "", module: str = "", analysis: str = "", edit: bool = False
+) -> dict:
+    """Open a notebook on the person's screen, the way recap's app opens a report: in a window of
+    its own, as a report (controls and results, the code hidden). This is the only way to show a
+    notebook: never start marimo yourself, never give a browser address, never use `recap notebook`.
+    name: one of list_notebooks ("analysis" is the workspace's Results notebook; a notebook you just
+    wrote). Or module + analysis (describe_analyses): that analysis's own notebook, which is an
+    image's report (hsv1-nuclei / infection_summary). Neither: the list of the workspace's notebooks.
+    edit true only when the person asks to see or change the code (marimo edit; the code shows)."""
+    from recap import notebook
+
+    if bool(module) != bool(analysis):
+        raise RecapError("give module and analysis together (describe_analyses lists them), or a notebook's name")
+    if name and module:
+        raise RecapError("give a notebook's name, or module and analysis, not both")
+    return notebook.open_for_person(ctx.deps.ws.root, name or None, (module, analysis) if module else None, edit=edit)
+
+
+@toolset_builder.tool
 def data_dictionary(ctx: RunContext[Deps], table: str | None = None) -> list[dict]:
     """What every column of recap's tables means: [{table, column, label, unit, meaning}]. Tables:
     "nuclei" (one row per nucleus), "image_summary" (one row per image of a run), "images" (the
@@ -786,11 +806,13 @@ def data_dictionary(ctx: RunContext[Deps], table: str | None = None) -> list[dic
     return [{k: ("" if v is None or v != v else v) for k, v in r.items()} for r in rows]
 
 
+@toolset_builder.tool(requires_approval=True)
 def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
     """Write a whole marimo notebook into the workspace (new, or a changed version of one): recap
     checks it (marimo check, then a run from top to bottom on this workspace) and saves it only if
     both pass, keeping the version it replaces; otherwise the errors come back: fix and write it
-    again. Follow the skill write-a-notebook. The person approves each write (its code runs)."""
+    again. Follow the skill write-a-notebook. The person approves each write (its code runs).
+    When it is saved, show it to the person with open_notebook (a report: the code hidden)."""
     from recap import notebook_authoring
 
     return notebook_authoring.write(ctx.deps.ws.root, name, content)

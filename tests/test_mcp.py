@@ -4,6 +4,7 @@ would start it), and in-process."""
 import json
 import os
 import sys
+from pathlib import Path
 
 import anyio
 import pytest
@@ -197,11 +198,23 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert (
         data["mcp"]["servers"]["recap"]["type"] == "local" and data["mcp"]["servers"]["recap"]["command"][-1] == "mcp"
     )
+    # OpenCode 2 (its desktop app too): recap's tools on the model's own list, and recap's skills folder
+    assert data["mcp"]["servers"]["recap"]["codemode"] is False
+    (skills_dir,) = data["skills"]
+    assert (Path(skills_dir) / "make-masks" / "SKILL.md").is_file()
+    data["skills"].insert(0, "~/mine")
+    oc.write_text(json.dumps(data), encoding="utf-8")
+    assert run_cli("mcp", "--connect", "opencode").exit_code == 0  # (again: not listed twice, theirs kept)
+    assert json.loads(oc.read_text(encoding="utf-8"))["skills"] == ["~/mine", skills_dir]
+    assert run_cli("mcp", "--disconnect", "opencode").exit_code == 0
+    data = json.loads(oc.read_text(encoding="utf-8"))
+    assert data["skills"] == ["~/mine"] and "recap" not in data["mcp"]["servers"]
     oc.write_text(json.dumps({"mcp": {"jira": {"type": "remote", "url": "https://x"}}, "model": "m"}), encoding="utf-8")
     assert run_cli("mcp", root, "--connect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))
     assert data["mcp"]["recap"] == {"type": "local", "command": data["mcp"]["recap"]["command"], "enabled": True}
     assert data["mcp"]["jira"]["url"] == "https://x" and data["model"] == "m" and "servers" not in data["mcp"]
+    assert "skills" not in data and "codemode" not in data["mcp"]["recap"]  # (OpenCode 1 knows neither)
     assert data["mcp"]["recap"]["command"][-2:] == ["mcp", str(root.resolve())]
     # the server it wrote starts and answers (what the app will do)
     cmd = data["mcp"]["recap"]["command"]
@@ -705,3 +718,68 @@ def test_general_science_skills_come_with_recap_and_the_rest_on_request(synth_di
     assert len(files) == 4 and len(list((tmp_path / "out" / "science").glob("*.skill"))) == 17
     names = zipfile.ZipFile(tmp_path / "out" / "science" / "statistical-analysis.skill").namelist()
     assert "statistical-analysis/SKILL.md" in names and all(n.startswith("statistical-analysis/") for n in names)
+
+
+def test_an_assistant_opens_a_notebook_as_recap_does(synth_dir, monkeypatch):
+    """open_notebook: the workspace's notebook server and a window of its own, as the app opens a
+    report: report mode (the code hidden) unless the person asked for the code."""
+    from recap import mcp_server, notebook
+    from recap.ai import tools
+    from recap.errors import RecapError
+    from recap.workspace import Workspace
+
+    root = _workspace(synth_dir)
+    ws = Workspace(root)
+    calls = []
+
+    def serve(r, name=None, edit=False, quiet=False):
+        calls.append(("serve", name, edit, quiet))
+        return f"http://127.0.0.1:1/?access_token=t&file={name}.py"
+
+    monkeypatch.setattr(notebook, "serve", serve)
+    monkeypatch.setattr(notebook, "show", lambda url, quiet=False: calls.append(("show", url, quiet)) or True)
+    ctx = mcp_server._Ctx(type("D", (), {"ws": ws})())
+    out = tools.open_notebook(ctx, "analysis")
+    assert calls == [("serve", "analysis", False, True), ("show", calls[1][1], True)]
+    assert out["mode"].startswith("report") and "code hidden" in out["mode"] and "window of its own" in out["opened_in"]
+    calls.clear()
+    out = tools.open_notebook(ctx, module="hsv1-nuclei", analysis="infection_summary")  # (an image's report)
+    assert calls[0] == ("serve", "hsv1-nuclei-infection_summary", False, True) and out["file"].endswith(".py")
+    assert (root / "notebooks" / "hsv1-nuclei-infection_summary.py").is_file()
+    calls.clear()
+    assert tools.open_notebook(ctx, "analysis.py", edit=True)["mode"].startswith("edit") and calls[0][2] is True
+    for bad in ({"name": "nope"}, {"module": "quantify"}, {"name": "analysis", "module": "a", "analysis": "b"}):
+        with pytest.raises(RecapError):
+            tools.open_notebook(ctx, **bad)
+    # offered to every assistant, also read-only; and the texts say to use it, not marimo or a browser
+    assert mcp_server.TOOLS["open_notebook"] == mcp_server.READ and "open_notebook" not in mcp_server.CHANGING
+    assert "write_notebook" in tools.NEEDS_APPROVAL and "data_dictionary" not in tools.NEEDS_APPROVAL
+    text = mcp_server.skills(None)["write-a-notebook"]["text"]
+    assert "open_notebook" in text and "code is hidden" in text and "hide_code=True" in text
+    assert "open_notebook" in mcp_server.INSTRUCTIONS and "Never start" in mcp_server.INSTRUCTIONS
+    # the command a report is served with shows no code (marimo run, without --include-code)
+    argv = notebook.command(root / "notebooks", root, browser=False)
+    assert argv[3] == "run" and "--include-code" not in argv and "--headless" in argv
+
+
+def test_the_assistant_button_opens_opencodes_desktop_app(tmp_path, monkeypatch):
+    from recap.ai import launch
+    from recap.errors import RecapError
+
+    folder = tmp_path / "my ws"
+    folder.mkdir()
+    monkeypatch.setattr(launch, "_system", lambda: "mac")
+    monkeypatch.setattr(launch.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(launch.shutil, "which", lambda name, *a, **k: None)
+    assert launch.opencode_desktop_command(folder) is None
+    with pytest.raises(RecapError, match="desktop app"):
+        launch.open_app("opencode", folder, starter=lambda a, cwd: None)
+    (tmp_path / "Applications" / "OpenCode.app").mkdir(parents=True)
+    argv = launch.opencode_desktop_command(folder)
+    assert argv[0] == "open" and argv[1].startswith("opencode://open-project?directory=") and "my%20ws" in argv[1]
+    started = []
+    said = launch.open_app("opencode", folder, starter=lambda a, cwd: started.append((a, cwd)))
+    assert started == [(argv, str(folder))] and "desktop app" in said
+    copied = []
+    said = launch.ask("opencode", "do it", folder, starter=lambda a, cwd: None, copy=copied.append)
+    assert copied == ["do it"] and "Ctrl+V" in said

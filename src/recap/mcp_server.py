@@ -48,7 +48,11 @@ workspace the person has open in recap's app (it follows them when they open ano
 says which. open_workspace changes to another folder.
 
 Notebooks: the workspace's results are marimo notebooks. list_notebooks / read_notebook /
-write_notebook work on their files; data_dictionary says what every column means;
+write_notebook work on their files; data_dictionary says what every column means. To show one
+to the person, call open_notebook: it opens the way recap's app opens a report, in a window of
+its own, as a report with the code hidden (edit=true only when they ask for the code). Never start
+marimo yourself, never give a browser address or a localhost link, and do not tell the person to
+open it themselves when you can open it.
 notebook_live_tools and notebook_live_call reach marimo itself, to see what a notebook the person
 has open shows now (cells, outputs, errors, variables).
 
@@ -86,8 +90,8 @@ Typical work:
    returned.
 4. Plots and comparisons across images are marimo notebooks in the workspace (list_notebooks,
    read_notebook, write_notebook; the skill write-a-notebook): recap checks a notebook by running
-   it before saving it. The person opens them with the app's Results button or
-   `recap notebook NAME`.
+   it before saving it. Then open_notebook shows it to the person (a report, the code hidden);
+   an image's report is open_notebook with module and analysis.
 5. New image processing (another way of segmenting or counting, a new per-image measurement) is a
    module: create_module_draft, write_draft_file, test_draft (the skill write-a-module). A person
    enables it (Modules > Drafts, or `recap ai drafts enable NAME`); then it runs like recap's own.
@@ -205,6 +209,8 @@ TOOLS: dict[str, dict] = {
     "data_dictionary": READ,  # what every column of the tables means (the same text the notebooks show)
     "list_notebooks": READ,
     "read_notebook": READ,
+    # shows a notebook to the person as recap's app does: a report in a window of its own, the code hidden
+    "open_notebook": READ,
     "write_notebook": CHANGES,
     # modules: new segmentation / counting pipelines and per-image measurements, written as drafts;
     # a person enables them (Modules > Drafts, or `recap ai drafts enable`)
@@ -566,6 +572,12 @@ CLIENTS = {
 CONNECT = ("claude-desktop", "opencode", "copilot")  # recap writes these apps' files (`recap mcp --connect`)
 DEFAULT_CLIENT = "claude-desktop"  # the AI app recap offers first, everywhere
 OPENCODE_SCHEMA = "https://opencode.ai/config.json"
+OPENCODE_SKILLS = Path(__file__).resolve().parent / "ai" / "skills"  # recap's skills, for OpenCode 2's `skills`
+
+
+def _is_recap_skills(entry) -> bool:
+    """Whether an entry of OpenCode's `skills` list is a recap's skills folder (this one or an older one)."""
+    return isinstance(entry, str) and entry.replace("\\", "/").rstrip("/").endswith("recap/ai/skills")
 
 
 def _client(client: str) -> str:
@@ -711,7 +723,15 @@ def client_entry(client: str, root: Path | None, read_only: bool = False, fmt: s
     line = [c["command"], *c["args"]]
     if (fmt or "v2") == "v1":
         return {"$schema": OPENCODE_SCHEMA, "mcp": {"recap": {"type": "local", "command": line, "enabled": True}}}
-    return {"$schema": OPENCODE_SCHEMA, "mcp": {"servers": {"recap": {"type": "local", "command": line}}}}
+    # OpenCode 2 (its desktop app too). codemode false: recap's tools are on the model's own tool list
+    # and not behind OpenCode's Code Mode, so a picture a tool returns (snapshot, show_image) reaches
+    # the model as a picture, and a small free model calls the tools directly. skills: recap's
+    # skills folder, which OpenCode lists by itself (the same texts read_skill returns).
+    return {
+        "$schema": OPENCODE_SCHEMA,
+        "mcp": {"servers": {"recap": {"type": "local", "command": line, "codemode": False}}},
+        "skills": [str(OPENCODE_SKILLS)],
+    }
 
 
 def client_text(client: str, root: Path | None, read_only: bool = False, fmt: str | None = None) -> str:
@@ -1051,6 +1071,13 @@ def _take_out(client: str, data: dict) -> list[str]:
         for key in [k for k, v in place.items() if k != "servers" or client != "opencode" if _is_recap(k, v)]:
             del place[key]
             gone.append(key)
+    if client == "opencode" and isinstance(data.get("skills"), list):  # (recap's skills folder, OpenCode 2)
+        kept = [s for s in data["skills"] if not _is_recap_skills(s)]
+        if len(kept) != len(data["skills"]):
+            data["skills"] = kept
+            if not kept:
+                del data["skills"]
+            gone.append("recap's skills folder")
     return gone
 
 
@@ -1196,7 +1223,7 @@ def setup(
         before = copy.deepcopy(data)
         use = fmt or (opencode_format(data) if client == "opencode" else None)
         entry = client_entry(client, root, read_only, use)
-        out.removed[path] = [k for k in _take_out(client, data) if k != "recap"]
+        out.removed[path] = [k for k in _take_out(client, data) if k not in ("recap", "recap's skills folder")]
         if client == "opencode":
             data.setdefault("$schema", OPENCODE_SCHEMA)
             mcp = data.setdefault("mcp", {})
@@ -1204,6 +1231,8 @@ def setup(
                 mcp["recap"] = entry["mcp"]["recap"]
             else:
                 mcp.setdefault("servers", {})["recap"] = entry["mcp"]["servers"]["recap"]
+                if isinstance(data.get("skills", []), list):  # (v2's list; an older {paths, urls} is left alone)
+                    data["skills"] = [s for s in data.get("skills", []) if not _is_recap_skills(s)] + entry["skills"]
         else:
             data.setdefault("mcpServers", {})["recap"] = entry["mcpServers"]["recap"]
         out.changed[path] = data != before or not path.is_file()
@@ -1253,7 +1282,16 @@ def setup(
             "mcp-server-recap.log.",
         ]
     else:
-        out.steps = ["Start OpenCode again (in the workspace's folder): recap's tools are in its list."]
+        out.steps = [
+            "Quit OpenCode (its desktop app or the terminal one) and start it again; recap's Assistant button "
+            "opens it on the workspace.",
+            "In a new session, ask: 'What is open in recap?'. recap's tools are in its list (Settings > MCP shows "
+            "recap as connected), and its skills are listed too.",
+            "Ready-worded requests are slash commands there: /recap:masks, /recap:check, /recap:snapshot, "
+            "/recap:analysis, /recap:module, /recap:notebook.",
+            "Free models: choose one in OpenCode's model list. Choose one that takes pictures if you want it to "
+            "look at masks; one that does not can still run counts, analyses and notebooks.",
+        ]
     return out
 
 

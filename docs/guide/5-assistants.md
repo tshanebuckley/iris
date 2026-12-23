@@ -97,14 +97,16 @@ the entry for `.vscode/mcp.json`. Not tried with the real VS Code by the develop
 
 ## OpenCode and Claude Code
 
-OpenCode works with many models, including one that runs on this computer, so nothing has to leave it.
+OpenCode works with many models: free ones, and one that runs on this computer, so nothing has to
+leave it. recap works with **OpenCode 2 and its desktop app** as it does with Claude: the same
+tools, the same skills, the same ready-worded requests.
 
 
 | In the app | In a terminal |
 |---|---|
 | **AI setup**, *The Assistant button opens:* OpenCode or Claude Code | `recap ai assistant opencode` |
 | **Add recap to OpenCode** / **Add recap to Claude Code** | `recap mcp --connect opencode` / `claude-code` |
-| **Assistant** (Home, or Menu): opens a terminal in the workspace's folder and starts `opencode` / `claude` there | |
+| **Assistant** (Home, or Menu): opens OpenCode's desktop app on the workspace's folder when this computer has it; else a terminal in that folder running `opencode` (Claude Code: `claude`) | |
 
 **Claude Code.** recap runs Claude Code's own command for you (`claude mcp add --scope user recap --
 ...`), so recap is there in every folder. Without the `claude` command on this computer, the dialog
@@ -118,6 +120,29 @@ asks the installed `opencode --version`, and writes the newer shape when OpenCod
 (`--opencode-format v1` or `v2` says which). `recap mcp --disconnect opencode` takes it out. A
 settings file with comments (`opencode.jsonc`) is left alone: recap says so and shows the entry to
 paste.
+
+With OpenCode 2 (the desktop app reads the same file) recap's entry also says:
+
+- `"codemode": false`: recap's tools are on the model's own tool list and not behind OpenCode's
+  Code Mode, so a picture a tool returns (a snapshot, the masks) reaches the model as a picture, and
+  a small free model calls the tools directly.
+- `"skills"`: recap's skills folder, so OpenCode lists recap's skills by itself (`@make-masks`
+  loads one by hand). The assistant can also read them, and the science skills, with `read_skill`.
+
+What is the same and what differs from Claude:
+
+| | Claude Desktop | OpenCode 2 (desktop or terminal) |
+|---|---|---|
+| recap's tools, with the person approving changes | yes | yes (OpenCode's permissions decide what asks) |
+| Skills | uploaded, or read through recap | listed from recap's folder, or read through recap |
+| Ready-worded requests | + > recap | slash commands: `/recap:masks`, `/recap:analysis`, `/recap:notebook`... |
+| The Assistant button | opens Claude | opens the desktop app on the workspace (a link, `opencode://open-project`) |
+| Snapshots | the PNG file, and drawn in the chat | the PNG file; the picture goes to the model. OpenCode does not draw recap's in-chat view: open the file (Menu > Snapshots folder) |
+| Notebooks | opened by recap (`open_notebook`) | the same |
+| Looking at masks | yes | only with a model that takes pictures; others can still count, run analyses and write notebooks |
+
+After adding recap, quit OpenCode and start it again. Free models are chosen in OpenCode's own
+model list; recap does not choose the model.
 
 ## The other ways for Claude Desktop (by hand)
 
@@ -251,6 +276,12 @@ and reads them, reads the **data dictionary** (what every column means) and writ
 recap checks and runs what it wrote before saving, keeps the version it replaces in
 `notebooks/.kept/`, and an open notebook shows the new version at once. Ask, for example: *"add a
 plot of % active replication by batch to the analysis notebook"*. Each write asks you first.
+
+**How an assistant shows a notebook.** With the tool `open_notebook`: recap opens it the way the app
+opens a report, in a window of its own, as a **report** (controls and results; the code is hidden).
+The assistant does not start marimo itself and does not hand you a browser address. It opens a
+notebook for editing (the code shows) only when you ask for the code. The window closes when the AI
+app that started recap closes.
 
 **Seeing what an open notebook shows.** Claude Desktop, OpenCode and the other apps connected to
 recap also reach marimo itself, through recap: which notebooks are open now, their cells, outputs,

@@ -117,6 +117,22 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   mostly outline. Each analysis's notebook and Measure have an **Outline width** slider;
   `notebook_data.outlines(labels, width)` and `widgets.image_view(..., outline_px=)` take a width
   (default: `notebook_data.outline_width`). Spot rings are a little heavier too.
+- **Assistants open notebooks the way recap does.** A new tool, `open_notebook` (a notebook's name,
+  or a module and an analysis for an image's report): the workspace's notebook server and a window
+  of its own, as recap's app opens a report, in **report mode with the code hidden**; for editing
+  only when the person asks for the code. The instructions and the skills (write-a-notebook,
+  recap-basics) tell the assistant to use it after writing a notebook, never to start marimo itself
+  and never to hand over a browser address; notebooks it writes fold their code away
+  (`@app.cell(hide_code=True)`) and read as a report.
+- **OpenCode 2 and its desktop app.** Everything built for Claude works there, so free models can be
+  used. `recap mcp --connect opencode` (AI setup > Add recap to OpenCode) now also writes
+  `"codemode": false` (recap's tools on the model's own tool list, so pictures reach the model) and
+  recap's skills folder into `skills`; `--disconnect` takes both out. The Assistant button opens
+  the desktop app on the workspace's folder when this computer has it (the terminal one otherwise).
+  recap's requests are slash commands there (`/recap:masks`...). The guide has a table of what is
+  the same and what differs (OpenCode does not draw the in-chat snapshot view; masks need a model
+  that takes pictures).
+- Fixed: `write_notebook` was not marked as needing approval and `data_dictionary` was (swapped).
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

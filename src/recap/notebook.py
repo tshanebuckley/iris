@@ -399,17 +399,46 @@ def kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-def show(url: str) -> bool:
+def show(url: str, quiet: bool = False) -> bool:
     """Open the address in an app window recap can close again (True), else in the default browser
-    (False: that tab stays open when recap closes, and says the notebook has stopped)."""
+    (False: that tab stays open when recap closes, and says the notebook has stopped). quiet: the
+    window's process writes nothing to this process's output (recap mcp: stdout is the protocol)."""
     import webbrowser
 
     argv = app_window_command(url)
     if argv:
-        _WINDOWS.append(_popen(argv))
+        out = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL} if quiet else {}
+        _WINDOWS.append(_popen(argv, **out))
         return True
     webbrowser.open(url)
     return False
+
+
+def open_for_person(root: Path, name: str | None = None, analysis: tuple[str, str] | None = None,
+                    edit: bool = False, quiet: bool = True) -> dict:  # fmt: skip
+    """Open a notebook of the workspace for the person, the way recap's app opens a report: from the
+    workspace's notebook server (serve), in a window of its own (show). By default as a report
+    (marimo run): controls and results, the code hidden. edit: to change it (marimo edit; the code
+    shows). name None and no analysis: the list of the workspace's notebooks. analysis (module,
+    analysis): that analysis's notebook, made the first time. Used by assistants (the tool
+    open_notebook), so nothing is written to this process's output."""
+    root = Path(root).resolve()
+    if analysis is not None:
+        name = prepare_analysis(root, *analysis).stem
+    elif name is not None:
+        name = name[:-3] if name.endswith(".py") else name
+        if name not in available(root):
+            raise RecapError(f"no notebook {name} in this workspace: one of {', '.join(sorted(available(root)))}")
+    own_window = show(serve(root, name, edit=edit, quiet=quiet), quiet=quiet)
+    return {
+        "notebook": name or "(the list of the workspace's notebooks)",
+        "file": f"notebooks/{name}.py" if name else "notebooks/",
+        "mode": "edit: the code shows and can be changed" if edit else "report: controls and results, the code hidden",
+        "opened_in": "a window of its own, on the person's screen"
+        if own_window
+        else "the person's default browser (no Edge or Chrome was found for a window of its own)",
+        "stays_open": "until the AI app that started recap closes (or recap mcp ends)",
+    }
 
 
 def stop_all() -> None:

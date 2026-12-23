@@ -15,15 +15,28 @@ shows it.
 **Steps.** list_notebooks; read_notebook the closest one (the person's own, or recap's
 `starter`: it has every piece below); write_notebook the whole new text. recap checks it
 (`marimo check`, then a run from top to bottom on this workspace) and saves it only if both
-pass, keeping the version it replaces; if not, read the errors, fix, write again. Then tell the
-person its name and that the app's **Results** button (or `recap notebook NAME`) opens it.
+pass, keeping the version it replaces; if not, read the errors, fix, write again. Then
+**open_notebook(name)** and tell the person its name.
 Never change `analysis` or `measure` (recap's own) unless asked: write a new notebook.
+
+**Showing a notebook.** open_notebook is the only way: it opens the notebook the way recap's app
+opens a report, in a window of its own on the person's screen, as a **report** (controls and
+results; the code is hidden). Do not start marimo yourself (no `marimo edit`, `marimo run`,
+`recap notebook`, no shell), do not give a browser address or a localhost link, and do not ask
+the person to open it when you can. An image's report is open_notebook(module=..., analysis=...);
+the workspace's Results notebook is open_notebook("analysis"). Pass edit=true only when the
+person asks to see or change the code. A notebook that is already open shows a new version at
+once: do not open it a second time after write_notebook.
 
 ## marimo rules (the check fails otherwise)
 
 - The file: `import marimo`, `__generated_with = "0.26.1"`, `app = marimo.App(width="medium",
-  app_title="...")`, cells as `@app.cell` functions, and at the end
+  app_title="...")`, cells as `@app.cell(hide_code=True)` functions (the code stays folded away
+  when someone opens the notebook to edit, too; a report never shows it), and at the end
   `if __name__ == "__main__":\n    app.run()`.
+- It is read as a report: every cell that shows something shows a result a person can read (a
+  sentence of `mo.md` saying what the plot or table is, then the plot or table), never code,
+  raw dicts or debug prints.
 - A cell's parameters are the names it uses from other cells; it `return`s a tuple of the names
   it defines for others. Each name is defined in **one cell only**; names starting with `_` are
   private to their cell (use them for loop variables, figures, temporaries).

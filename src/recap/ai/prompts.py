@@ -91,7 +91,8 @@ PROMPTS: tuple[Prompt, ...] = (
         "The assistant writes or changes a results notebook (marimo)",
         "Use recap to make a notebook that {what}, in the workspace {workspace}. Read the skill write-a-notebook "
         "first (read_skill), look at the data (data_dictionary, list_notebooks, read_notebook), then write_notebook "
-        "(recap runs it before saving) and tell me its name so I can open it.",
+        "(recap runs it before saving), open it for me with open_notebook (as a report, the code hidden) and "
+        "tell me its name.",
         ask="What should the plot or table show?", example="shows % ICP8+ by viral strain as a box plot",
         skill="write-a-notebook",
     ),
