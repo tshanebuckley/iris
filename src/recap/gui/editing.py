@@ -629,40 +629,96 @@ class OutlineEdit:
         return new_ids
 
     def _join(self, labs: list[int], within: np.ndarray | None = None, reach: int = 6) -> int:
-        """Make the nuclei labs one (the largest keeps its label) and fill the background between
-        them: inside their convex hull, and inside `within` (a lasso) or, without one, within `reach`
-        pixels of two of the pieces. Other nuclei are never overwritten."""
-        sizes = {lab: int((self.labels == lab).sum()) for lab in labs}
-        keep = max(sizes, key=sizes.get)
-        pieces = [self.labels == lab for lab in labs]
-        union = np.logical_or.reduce(pieces)
-        sl = ndi.find_objects(union.astype(np.int32))[0]
-        pad = tuple(slice(max(s.start - reach, 0), s.stop + reach) for s in sl)
-        hull = morphology.convex_hull_image(union[pad])
-        if within is not None:
-            room = within[pad]
-        else:
-            near = sum(ndi.binary_dilation(p[pad], morphology.disk(reach)).astype(np.int8) for p in pieces)
-            room = near >= 2
-        fill = ndi.binary_fill_holes(union[pad] | (hull & room & (self.labels[pad] == 0)))
-        fill &= (self.labels[pad] == 0) | union[pad]
-        # (only what hangs together with the pieces: no islands)
-        parts = measure.label(fill)
-        fill = np.isin(parts, np.unique(parts[union[pad]]))
+        """Make the nuclei labs one (the largest keeps its label), shaped like one nucleus made of
+        them rather than the pieces with a thin bridge.
+
+        A nucleus is every pixel of its label, on top or hidden under another (recap.overlap), so a
+        nucleus that lies inside or under another one is a piece like any other. The pieces are
+        joined by a closing with a disk as large as the smaller piece (larger by half the gap
+        between them, so it spans it): a disk that fits nowhere between the pieces without touching
+        two of them fills that place. Two touching round pieces become one body with a smooth
+        waist; a small piece becomes a bump on the large one; a piece inside another, or a ring
+        around it, becomes solid; fragments that cover less than 60% of their convex hull (the
+        crescents of an infected nucleus) become the whole body they outline. The result stays
+        inside the pieces' convex hull, never takes a pixel of another nucleus, loses no pixel of
+        the pieces, has no holes (but where another nucleus lies), and is one piece.
+        within (a lasso or a brush stroke): what it encloses between the pieces is filled too.
+        reach: the least radius of the closing, in pixels."""
         from recap import overlap
 
+        pieces = [self.full(lab) for lab in labs]
+        sizes = {lab: int(p.sum()) for lab, p in zip(labs, pieces, strict=True)}
+        keep = max(sizes, key=sizes.get)
+        union = np.logical_or.reduce(pieces)
+        # how far apart the pieces are: each one's distance to the nearest other one (the largest of them)
+        gap = 0.0
+        if len(pieces) > 1:
+            for n, piece in enumerate(pieces):
+                others = np.logical_or.reduce([q for m, q in enumerate(pieces) if m != n])
+                sl = ndi.find_objects((piece | others).astype(np.int32))[0]
+                gap = max(gap, float(ndi.distance_transform_edt(~others[sl])[piece[sl]].min()))
+        small = float(np.sqrt(min(sizes.values()) / np.pi))  # the smaller piece's radius, were it round
+        radius = float(np.clip(max(small + gap / 2, reach), 2, 80))
+        sl = ndi.find_objects(union.astype(np.int32))[0]
+        r = int(np.ceil(radius)) + 2
+        pad = tuple(slice(max(a.start - r, 0), a.stop + r) for a in sl)
+        mine = union[pad]
+        free = (self.labels[pad] == 0) | mine  # (never another nucleus's pixels)
+        # closing by a disk, through distances (fast for any radius): grow by the radius, shrink by it.
+        # The crop is padded with background first: at the image's edge a nucleus must not grow along it.
+        grown = ndi.distance_transform_edt(~np.pad(mine, r)) <= radius
+        closed = (ndi.distance_transform_edt(grown) > radius)[r:-r, r:-r]
+        hull = morphology.convex_hull_image(mine)
+        if mine.sum() < 0.6 * hull.sum():
+            closed = hull  # (fragments, e.g. the crescents of an infected nucleus: the whole body)
+        fill = mine | (closed & hull)
+        if within is not None:
+            fill |= within[pad] & hull
+        fill = ndi.binary_fill_holes(fill & free | mine) & free | mine
+        parts = measure.label(fill)
+        ids = np.unique(parts[mine])
+        if len(ids) > 1:  # (another nucleus lies between them: joined along the straight way that is free)
+            fill |= hull & free
+            parts = measure.label(fill)
+            ids = np.unique(parts[mine])
+        fill = np.isin(parts, ids)
+        # the outline smoothed where it was added (a pixel of the pieces is never lost)
+        smooth = ndi.binary_opening(fill, morphology.disk(max(1, int(round(min(radius, 6) / 3)))))
+        fill = mine | (smooth & free)
+        fill = np.isin(measure.label(fill), np.unique(measure.label(fill)[mine]))
         for lab in labs:
             if lab != keep:
                 self.vrc[self.vrc == lab] = keep
                 self.under[self.under == lab] = keep
                 self.marks.pop(lab, None)
-        self.labels[union] = keep
         self.labels[pad][fill] = keep
         self.under = overlap.tidy(self.labels, self.under)
         return keep
 
+    def labels_at(self, y: float, x: float) -> list[int]:
+        """Every nucleus at a pixel: the one on top first, then those hidden under it."""
+        r, c = int(round(y)), int(round(x))
+        if not (0 <= r < self.labels.shape[0] and 0 <= c < self.labels.shape[1]):
+            return []
+        found = (
+            [int(self.labels[r, c]), *(int(v) for v in self.under[:, r, c])]
+            if len(self.under)
+            else [int(self.labels[r, c])]
+        )
+        return list(dict.fromkeys(v for v in found if v))
+
+    def pair_at(self, first: list[int], second: list[int]) -> tuple[int, int] | None:
+        """The two nuclei meant by two clicks, each given as the nuclei at its pixel (labels_at): the
+        ones on top where they differ, else one on top and one hidden under it (a nucleus that lies
+        inside another: both clicks land on the outer one's pixels)."""
+        for a in first:
+            for b in second:
+                if a != b:
+                    return a, b
+        return None
+
     def merge(self, a: int, b: int, gap: int = 6) -> bool:
-        """Make nucleus b part of nucleus a (two clicks), filling the seam between them."""
+        """Make nucleus b part of nucleus a (two clicks): one nucleus shaped of both (_join)."""
         if not a or not b or a == b:
             return False
         self._push()
@@ -671,16 +727,22 @@ class OutlineEdit:
 
     def merge_lasso(self, path: np.ndarray) -> int | None:
         """Make one nucleus of the pieces a region touches: every nucleus with at least min(5 pixels,
-        half its area) inside it, so a small loop or a brush stroke across the seam between two pieces
-        joins them, as a lasso around both does. The background between them, inside the region, is
-        filled. Returns the nucleus's label, or None with fewer than two pieces touched. (Before 5.19
-        a piece needed half its area inside: a loop across the seam did nothing.)"""
+        half its area) inside it, on top or hidden under another, so a small loop or a brush stroke
+        across the seam between two pieces joins them, as a lasso around both does, and a nucleus
+        inside another is joined with it. Returns the nucleus's label, or None with fewer than two
+        pieces touched."""
         inside = self._inside(path)
         if inside is None:
             return None
-        hit, n_in = np.unique(self.labels[inside], return_counts=True)
-        total = np.bincount(self.labels.ravel())
-        labs = [int(v) for v, n in zip(hit, n_in, strict=True) if v and n >= min(5, 0.5 * total[v])]
+        planes = [self.labels, *self.under] if len(self.under) else [self.labels]
+        n_in: dict[int, int] = {}
+        total: dict[int, int] = {}
+        for plane in planes:
+            for v, n in zip(*np.unique(plane[inside], return_counts=True), strict=True):
+                n_in[int(v)] = n_in.get(int(v), 0) + int(n)
+            for v, n in zip(*np.unique(plane, return_counts=True), strict=True):
+                total[int(v)] = total.get(int(v), 0) + int(n)
+        labs = [v for v, n in n_in.items() if v and n >= min(5, 0.5 * total[v])]
         if len(labs) < 2:
             return None
         self._push()

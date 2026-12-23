@@ -411,6 +411,84 @@ def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypa
         launch.choose("recap")
 
 
+def test_merging_makes_one_nucleus_shaped_of_its_pieces():
+    """Merged nuclei are one body shaped of the pieces, not the pieces with a thin bridge; a nucleus
+    inside or hidden under another is a piece like any other; no pixel of a piece is lost, no other
+    nucleus is touched, and the result is one piece without holes."""
+    from scipy import ndimage as ndi
+    from skimage import draw, measure
+
+    from recap.gui.editing import OutlineEdit
+
+    def disk(lab, centre, radius, value):
+        rr, cc = draw.disk(centre, radius, shape=lab.shape)
+        lab[rr, cc] = value
+
+    def merged(lab, labs, **kw):
+        e = OutlineEdit(lab.copy())
+        e._push()
+        keep = e._join(list(labs), **kw)
+        mine = np.isin(lab, labs)
+        assert (e.labels[mine] == keep).all()  # (nothing of the pieces is lost)
+        assert (e.labels[~np.isin(lab, [0, *labs])] == lab[~np.isin(lab, [0, *labs])]).all()  # (others: untouched)
+        body = e.labels == keep
+        holes = ndi.binary_fill_holes(body) & ~body
+        assert measure.label(body).max() == 1 and (e.labels[holes] > 0).all()  # (no hole but another nucleus)
+        return e, body
+
+    # two touching round nuclei: a waist most of the way across, not a few pixels
+    lab = np.zeros((110, 150), np.int32)
+    disk(lab, (55, 50), 25, 1)
+    disk(lab, (55, 100), 25, 2)
+    _, body = merged(lab, [1, 2])
+    assert body[:, 75].sum() >= 30 and body.sum() > np.isin(lab, [1, 2]).sum() + 150
+    # apart: the gap is spanned by a neck as wide as a good part of the pieces
+    lab = np.zeros((110, 150), np.int32)
+    disk(lab, (55, 42), 22, 1)
+    disk(lab, (55, 104), 22, 2)
+    _, body = merged(lab, [1, 2])
+    assert body[:, 73].sum() >= 20
+    # a nucleus inside the hole of another: solid
+    lab = np.zeros((110, 150), np.int32)
+    disk(lab, (55, 75), 34, 1)
+    disk(lab, (55, 75), 20, 0)
+    disk(lab, (55, 75), 9, 2)
+    e, body = merged(lab, [1, 2])
+    assert body[55, 60] and e.n_nuclei == 1
+    # fragments around a gap (the crescents of an infected nucleus): the body they outline
+    lab = np.zeros((110, 150), np.int32)
+    disk(lab, (55, 75), 36, 1)
+    disk(lab, (55, 75), 26, 0)
+    lab[:, 60:] = 0
+    disk(lab, (30, 95), 12, 2)
+    disk(lab, (82, 95), 12, 3)
+    _, body = merged(lab, [1, 2, 3])
+    assert body[55, 75] and body.sum() > 2.5 * np.isin(lab, [1, 2, 3]).sum()
+    # another nucleus between or beside the pieces keeps every pixel
+    lab = np.zeros((110, 150), np.int32)
+    disk(lab, (55, 40), 20, 1)
+    disk(lab, (55, 110), 20, 2)
+    disk(lab, (55, 75), 10, 3)
+    e, _ = merged(lab, [1, 2])
+    assert (e.labels == 3).sum() == (lab == 3).sum()
+    # a nucleus hidden under another (its outline shows inside the outer one): two clicks, or a shape over it
+    lab = np.zeros((110, 150), np.int32)
+    disk(lab, (55, 75), 30, 1)
+    under = np.zeros((1, 110, 150), np.int32)
+    disk(under[0], (55, 75), 10, 2)
+    e = OutlineEdit(lab.copy(), under=under.copy())
+    assert e.n_nuclei == 2 and e.label_at(55, 75) == 1 and e.labels_at(55, 75) == [1, 2] and e.labels_at(55, 100) == [1]
+    assert e.pair_at([1, 2], [1]) == (2, 1) and e.pair_at([1], [1]) is None and e.pair_at([1], [1, 2]) == (1, 2)
+    assert e.merge(*e.pair_at(e.labels_at(55, 75), e.labels_at(55, 100))) and e.n_nuclei == 1
+    assert not len(e.under) or not e.under.any()
+    e = OutlineEdit(lab.copy(), under=under.copy())
+    loop = np.zeros(lab.shape, bool)
+    disk(loop, (55, 75), 12, True)
+    assert e.merge_lasso(loop) == 1 and e.n_nuclei == 1 and (e.labels == 1).sum() == (lab == 1).sum()
+    e.undo()
+    assert e.n_nuclei == 2 and e.labels_at(55, 75) == [1, 2]
+
+
 def test_lasso_merge_and_split_and_several_vrcs_in_a_nucleus():
     box = lambda y0, x0, y1, x1: np.array([(y0, x0), (y0, x1), (y1, x1), (y1, x0)], float)  # noqa: E731
     lab = np.zeros((60, 80), np.int32)

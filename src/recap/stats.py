@@ -6,6 +6,7 @@ approved corrected masks first, else the automatic masks.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -200,11 +201,29 @@ def _corrected(ws, sha: str, m: dict, channels, cfg) -> dict[str, Any]:
     return values
 
 
+SOURCES = ("automatic", "assistant", "corrected", "draft")  # an image's results, by who made the masks
+FILE = "results_by_source.csv"  # in the method's folder of an image: one row per source (record())
+
+
+def by_assistant(name: str | None) -> bool:
+    """Whether masks were saved by an AI agent (recap.agentwork saves them as "<its name> (AI)")."""
+    return str(name or "").rstrip().endswith("(AI)")
+
+
 def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
     """{"image", "method", "review": Workspace.review, "in_use": the source statistics and analyses use
     ("corrected" | "automatic" | None), "sources": [{"key", "label", "used": bool, "values": {measure:
-    value}}], "notes": [what differs between the sources, for people]}. Sources, in order: automatic,
-    corrected (the approved one), draft (a newer correction not approved yet)."""
+    value}, "mask": its file, "by", "at", "approved_by"}], "notes": [what differs between the sources,
+    for people]}.
+
+    An image's results are kept by source, so that what the method made, what an assistant made of
+    it and what a person approved can be compared at any time. Sources, in order:
+      automatic   the counting method's own masks, as its latest run made them
+      assistant   an AI agent's masks as it last saved them (only if one worked on the image)
+      corrected   the masks a person approved (corrected by hand, or the assistant's accepted unchanged)
+      draft       a person's newer correction, not approved yet
+    Every source has its own mask file (corrected masks are numbered versions; none is written over
+    by another source), and record() keeps the rows as a table beside the method's results."""
     from recap.io import load_channels
 
     method = method or ws.active_method()
@@ -227,6 +246,7 @@ def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
                 pass
         values = of_table(table) or {"nuclei": r.get("n_nuclei"), "icp8_pos": r.get("n_icp8_pos")}
         sources.append({"key": "automatic", "label": f"automatic ({method}, run {r.get('stamp')})", "values": values})
+        sources[-1] |= {"mask": r.get("labels_path"), "by": method, "at": r.get("stamp"), "approved_by": None}
     masks = info["masks"]
     if masks:
         try:
@@ -234,18 +254,34 @@ def image_statistics(ws, sha: str, method: str | None = None) -> dict[str, Any]:
         except (RecapError, ValueError):
             cfg = None
         channels = load_channels(ws.image_path(sha))
-        approved = [(k + 1, m) for k, m in enumerate(masks) if m.get("approved_at")]
+        numbered = [(k + 1, m) for k, m in enumerate(masks)]
+        approved = [(k, m) for k, m in numbered if m.get("approved_at")]
+        made = [(k, m) for k, m in numbered if by_assistant(m.get("edited_by"))]
+        values: dict[int, dict] = {}  # (a mask that is two sources is measured once)
+
+        def source(key: str, k: int, m: dict, label: str) -> None:
+            if k not in values:
+                values[k] = _corrected(ws, sha, m, channels, cfg)
+            sources.append({"key": key, "values": values[k], "label": label, "mask": m.get("path"),
+                            "by": m.get("edited_by"), "at": m.get("edited_at"),
+                            "approved_by": m.get("approved_by") if m.get("approved_at") else None})  # fmt: skip
+
+        if made:  # what the assistant left: its masks as it last saved them, whoever accepted or changed them later
+            k, m = made[-1]
+            state = "approved as they are" if m.get("approved_at") else "not approved by a person"
+            source("assistant", k, m, f"assistant's mask {k} ({m.get('edited_by')}), {state}")
         if approved:
             k, m = approved[-1]
-            sources.append({"key": "corrected", "values": _corrected(ws, sha, m, channels, cfg),
-                            "label": f"corrected mask {k} ({m.get('edited_by') or '?'}), approved"})  # fmt: skip
-        if not masks[-1].get("approved_at"):
-            m = masks[-1]
-            sources.append({"key": "draft", "values": _corrected(ws, sha, m, channels, cfg),
-                            "label": f"corrected mask {len(masks)} ({m.get('edited_by') or '?'}), draft"})  # fmt: skip
+            who = m.get("edited_by") or "?"
+            how = (f"the assistant's, approved unchanged by {m.get('approved_by') or '?'}"
+                   if by_assistant(who) else f"{who}, approved")  # fmt: skip
+            source("corrected", k, m, f"corrected mask {k} ({how})")
+        last_k, last = numbered[-1]
+        if not last.get("approved_at") and not by_assistant(last.get("edited_by")):  # (an assistant's: listed above)
+            source("draft", last_k, last, f"corrected mask {last_k} ({last.get('edited_by') or '?'}), draft")
     for s in sources:
         s["used"] = s["key"] == review["basis"]
-        s["short"] = s["key"]  # (a column heading: automatic, corrected, draft)
+        s["short"] = s["key"]  # (a column heading: automatic, assistant, corrected, draft)
     return {"image": info["image"]["name"], "method": method, "review": review, "in_use": review["basis"],
             "sources": sources,
             "notes": _notes(sources) + [s["values"]["note"] for s in sources if s["values"].get("note")]}  # fmt: skip
@@ -282,3 +318,46 @@ def table(ws, sha: str, method: str | None = None) -> pd.DataFrame:
                 {"measure": named(label, st["sources"])} | {s["label"]: s["values"].get(key) for s in st["sources"]}
             )
     return pd.DataFrame(rows, columns=["measure", *(s["label"] for s in st["sources"])])
+
+
+def by_source(ws, sha: str, method: str | None = None) -> pd.DataFrame:
+    """An image's results as rows, one per source (automatic, assistant, corrected, draft): image,
+    method, source, what it is, its mask file, who made it and when, who approved it, whether
+    analyses use it, then every measure as a column."""
+    st = image_statistics(ws, sha, method)
+    keys = [k for k, _, _ in MEASURES if any(k in s["values"] for s in st["sources"])]
+    rows = [
+        {"image": st["image"], "method": st["method"], "source": s["key"], "what": s["label"],
+         "mask_file": ws.rel(ws.abs(s["mask"])) if s.get("mask") else None, "by": s.get("by"), "at": s.get("at"),
+         "approved_by": s.get("approved_by"), "in_use": bool(s["used"])}
+        | {k: s["values"].get(k) for k in keys}
+        for s in st["sources"]
+    ]  # fmt: skip
+    cols = ["image", "method", "source", "what", "mask_file", "by", "at", "approved_by", "in_use", *keys]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def record(ws, sha: str, method: str | None = None) -> Path | None:
+    """Keep the image's results by source as a table beside the method's results
+    (results_by_source.csv in the method's folder of the image). Written after a run, when an
+    assistant hands a step over and when a person accepts or approves, so the three (the method's,
+    the assistant's, the person's) are on disk whatever is opened later. None: nothing to keep yet."""
+    method = method or ws.active_method()
+    df = by_source(ws, sha, method)
+    if df.empty:
+        return None
+    folder = ws.method_folder(sha, method)
+    folder.mkdir(parents=True, exist_ok=True)
+    f = folder / FILE
+    df.to_csv(f, index=False)
+    return f
+
+
+def record_quietly(ws, sha: str, method: str | None = None) -> None:
+    """record(), for where it is a side effect (a run, an approval): a failure is logged, not raised."""
+    import logging
+
+    try:
+        record(ws, sha, method)
+    except Exception as e:  # noqa: BLE001 (keeping the table never stops the work it follows)
+        logging.getLogger(__name__).warning("The results by source of an image could not be kept: %s", e)

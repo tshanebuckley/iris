@@ -45,6 +45,27 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   server's instructions tell the assistant to read the one for its task first. `recap mcp
   --skills` (AI setup > Save its skills files) writes them as files to upload in Claude (Settings >
   Capabilities > Skills), which is optional.
+- **General science skills** (`recap.ai.science`): 17 skills from Scientific Agent Skills by K-Dense
+  (MIT; copied unchanged at a named commit, with its license and a NOTICE) come with recap:
+  statistics, statistical power, experimental design, plots, exploratory data analysis, microscopy
+  image analysis, scientific writing and review. The assistant reads them through `read_skill` as
+  `science-NAME` (and a skill's reference files with `file=`). The whole collection (177 skills,
+  about 27 MB) is fetched only on request: AI setup > Get all science skills, or
+  `recap ai science-skills --fetch` (`--remove` takes it away). recap does not run their scripts.
+- **Merging makes one nucleus shaped of its pieces.** Before, two pieces were joined by a bridge of
+  a few pixels. Now they are joined by a closing sized to the smaller piece (and to the gap):
+  touching pieces get a smooth waist, a small piece becomes a bump, fragments that cover less than
+  60% of their convex hull (an infected nucleus's crescents) become the whole body, a ring with a
+  piece inside becomes solid. No pixel of a piece is lost; no other nucleus is touched.
+  **A nucleus inside or hidden under another can be merged with it** (before: both clicks landed
+  on the outer one and nothing happened; a shape over it found one nucleus only).
+- **Three results are kept per image and method**, by who made the masks: *automatic* (the
+  method's own), *assistant* (an AI agent's, where one worked on the image) and *corrected* (what
+  a person approved; the assistant's accepted unchanged counts as both). Each has its own mask
+  file and its row of numbers, saved as `results_by_source.csv` beside the image's results after a
+  run, when an assistant hands a step over and when a person accepts or approves
+  (`recap.stats.by_source`, `record`). The workspace's results notebook shows them (*Results by
+  source*); `notebook_data.results_by_source(ws)` gives the table.
 - **Ask the assistant: requests ready worded** (`recap.ai.prompts`). The button on the Masks tab
   has an arrow, Results has the button, and Menu has the list: make this image's masks, check
   them, explain the results, a picture of..., an analysis that..., a module that..., a mask step

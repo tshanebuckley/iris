@@ -304,3 +304,30 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     assert not a.ask_first.isChecked() and not ai_config.load().ask_before_enabling
     a.ask_first.setChecked(True)
     assert ai_config.load().ask_before_enabling
+
+
+def test_ai_setup_gets_all_science_skills_only_when_asked(app, tmp_path, monkeypatch):
+    import zipfile
+
+    from qtpy.QtWidgets import QMessageBox
+
+    from recap.ai import science
+    from recap.gui import connect, messages
+
+    d = connect.ConnectDialog(None)
+    a = d.apps
+    assert a.science_btn.text() == "Get all science skills" and "27 MB" in a.science_btn.toolTip()
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    asked = []
+    monkeypatch.setattr(messages, "question", lambda parent, title, text, *x, **k: asked.append(text) or answers.pop(0))
+    archive = tmp_path / "c.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("top/skills/qutip/SKILL.md", "---\nname: qutip\ndescription: Quantum.\n---\n")
+    fetched = []
+    a.downloader = lambda url, file: fetched.append(url) or file.write_bytes(archive.read_bytes())
+    a.fetch_science()  # (No: nothing is downloaded)
+    assert fetched == [] and "17 general science skills come with recap" in asked[0] and not science.is_fetched()
+    a.fetch_science()
+    assert fetched == [science.URL] and science.is_fetched() and "All 1 science skills are in" in a.state.text()
+    a.fetch_science()  # (there already: said, not asked or downloaded again)
+    assert len(asked) == 2 and len(fetched) == 1 and "1 more you downloaded" in a.state.text()

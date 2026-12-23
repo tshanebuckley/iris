@@ -60,7 +60,10 @@ Be quick: before the first step of a task, read the one skill for it with read_s
 is the short way through the task and saves many calls): make-masks (an image's masks),
 write-a-module (a new analysis, module or mask step), write-a-notebook (plots and tables),
 recap-basics (anything else about a workspace). read_skill() without a name lists them all,
-the modules' own too. Then go straight to the tools the skill names; do not explore tools one by one.
+the modules' own too, and general science skills (science-statistical-analysis,
+science-experimental-design, science-scientific-visualization, science-scientific-writing...):
+read one of those when the person asks for statistics, a figure, a design or a text. Then go
+straight to the tools the skill names; do not explore tools one by one.
 
 Stains: recap never guesses which stain is in which channel, and neither do you. An image is
 counted only once a person chose its stains (recap's app: step 2 Channels; or `recap channels`).
@@ -449,18 +452,34 @@ def _skill_tool(server, session: Session) -> None:
 
     @server.tool(annotations=ToolAnnotations(**READ))
     @_quiet
-    def read_skill(name: str = "") -> str:
-        """A recap skill: the short, tested way through one kind of task (which tools, in which order,
-        what to check). Read the one for your task before its first step: make-masks (an image's masks,
+    def read_skill(name: str = "", file: str = "") -> str:
+        """A skill: the short, tested way through one kind of task (which tools, in which order, what
+        to check). Read the one for your task before its first step: make-masks (an image's masks,
         step by step), write-a-module (a new analysis, module or mask step), write-a-notebook (plots and
         tables), recap-basics (how a workspace is organised). Without a name: the list of every skill,
-        the modules' own too, each with what it is for."""
+        each with what it is for: recap's own, the modules', and general science skills named
+        science-... (statistics, statistical power, experimental design, plots, exploratory data
+        analysis, microscopy image analysis, scientific writing). file: another text file of a science
+        skill, as its text names it (e.g. "references/test_selection.md")."""
+        from recap.ai import science
+
         found = skills(session.root)
         if not name:
-            return "\n".join(f"- {n}: {v['description']}" for n, v in found.items())
+            own = "\n".join(f"- {n}: {v['description']}" for n, v in found.items())
+            return (
+                f"recap's skills (the way through a task in recap):\n{own}\n\nGeneral science skills (statistics, "
+                "plots, experimental design, image analysis, writing; from Scientific Agent Skills by K-Dense, "
+                f"MIT). Read one when the task calls for its subject:\n{science.listing()}"
+            )
         key = name.strip().lower().removeprefix("recap://skills/")
-        if key not in found:
-            raise ValueError(f"No skill named {name}. There are: {', '.join(found)}.")
+        try:
+            if key.startswith(science.PREFIX):
+                return science.read(key, file)
+            if key not in found:
+                raise RecapError(f"No skill named {name}. There are: {', '.join(found)}; science skills: "
+                                 f"{', '.join(science.PREFIX + n for n in science.folders())}.")  # fmt: skip
+        except RecapError as e:
+            raise ValueError(str(e)) from None
         return found[key]["text"]
 
 
@@ -822,6 +841,20 @@ def write_skills(folder: Path | None = None) -> list[Path]:
                     z.write(f, f"{d.name}/{f.relative_to(d).as_posix()}")
         tmp.replace(path)
         out.append(path)
+    from recap.ai import science
+
+    extra = folder / "science"  # (general science skills, from Scientific Agent Skills: recap.ai.science)
+    extra.mkdir(exist_ok=True)
+    for name, d in science.folders().items():
+        if name not in science.bundled():
+            continue  # (the whole collection, where fetched, is not written out again: upload from its folder)
+        path = extra / f"{name}.skill"
+        tmp = path.with_name(path.name + ".recap-tmp")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(d.rglob("*")):
+                if f.is_file() and "__pycache__" not in f.parts:
+                    z.write(f, f"{d.name}/{f.relative_to(d).as_posix()}")
+        tmp.replace(path)
     return out
 
 

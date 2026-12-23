@@ -445,3 +445,70 @@ def test_a_snapshot_shows_what_is_switched_on_and_is_kept_as_a_png(ws):
         tools.snapshot(c, "img1.tif", masks=["cells"])
     ws.scan()
     assert len([r for r in ws.status()]) == 6  # (a snapshot is not an image of the workspace)
+
+
+def test_an_images_results_are_kept_by_source_the_methods_the_assistants_the_persons(ws):
+    """Three results stay side by side for a method: what it made (automatic), what an assistant made
+    of it (if one worked on the image) and what a person approved. Each has its own mask file, and
+    the rows are kept as a table beside the method's results."""
+    import pandas as pd
+    import tifffile
+
+    from recap import notebook_data as nd
+    from recap import stats
+    from recap.runner import run_workspace
+
+    sha = _sha(ws)
+    run_workspace(ws, [ws.image_path(sha)])
+    f = ws.method_folder(sha) / stats.FILE
+    kept = pd.read_csv(f)  # (written by the run)
+    assert list(kept.source) == ["automatic"] and kept.nuclei[0] == 4 and kept.icp8_pos[0] == 1
+    automatic = ws.abs(kept.mask_file[0])
+    labels = tifffile.imread(automatic)
+    # an assistant deletes a nucleus and hands the step over: its masks are a source of their own
+    c = ctx(ws)
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    some = tools.list_nuclei(c, "img1.tif")["nuclei"][0]["id"]
+    tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": some}])
+    tools.submit_step(c, "img1.tif", "one piece of debris removed")
+    kept = pd.read_csv(f)
+    assert list(kept.source) == ["automatic", "assistant"] and list(kept.nuclei) == [4, 3]
+    assert kept.by[1] == "Claude (AI)" and pd.isna(kept.approved_by[1]) and "not approved by a person" in kept.what[1]
+    assistants = ws.abs(kept.mask_file[1])
+    # a person corrects further and approves: a third row; the other two and their files stay as they were
+    agentwork.stop(ws, sha, "ana")
+    mine = tifffile.imread(assistants).copy()
+    mine[mine == int(mine.max())] = 0
+    ws.save_mask(sha, mine, edited_by="ana")
+    ws.approve(sha, by="ana")
+    st = stats.image_statistics(ws, sha)
+    assert [s["key"] for s in st["sources"]] == ["automatic", "assistant", "corrected"] and st["in_use"] == "corrected"
+    kept = pd.read_csv(f)
+    assert list(kept.source) == ["automatic", "assistant", "corrected"] and list(kept.nuclei) == [4, 3, 2]
+    assert list(kept.in_use) == [False, False, True] and kept.approved_by[2] == "ana" and kept.by[2] == "ana"
+    files = [ws.abs(m) for m in kept.mask_file]
+    assert len(set(files)) == 3 and all(p.is_file() for p in files)
+    assert (tifffile.imread(automatic) == labels).all() and len(set(tifffile.imread(assistants).ravel())) - 1 == 3
+    # the same rows for every image, for a notebook
+    table = nd.results_by_source(ws)
+    assert list(table.source) == ["automatic", "assistant", "corrected"] and set(table.image) == {"img1.tif"}
+    assert set(nd.SOURCE_COLUMNS) <= set(table.columns)
+
+
+def test_an_assistants_masks_a_person_approved_unchanged_are_two_rows_of_one_mask(ws):
+    from recap import stats
+    from recap.runner import run_workspace
+
+    sha = _sha(ws)
+    run_workspace(ws, [ws.image_path(sha)])
+    c = ctx(ws)
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": tools.list_nuclei(c, "img1.tif")["nuclei"][0]["id"]}])
+    tools.submit_step(c, "img1.tif")
+    agentwork.stop(ws, sha, "ana")
+    ws.approve(sha, by="ana")  # (the assistant's masks, as they are)
+    df = stats.by_source(ws, sha)
+    assert list(df.source) == ["automatic", "assistant", "corrected"] and df.mask_file[1] == df.mask_file[2]
+    assert "approved as they are" in df.what[1] and "the assistant's, approved unchanged by ana" in df.what[2]
+    assert list(df.nuclei) == [4, 3, 3] and df.approved_by[2] == "ana" and bool(df.in_use[2])
+    assert stats.by_assistant("Claude (AI)") and not stats.by_assistant("ana") and not stats.by_assistant(None)

@@ -224,6 +224,14 @@ def run_workspace(
         return result
     ws.record_run(out_dir / f"run_log_{stamp}.yaml")
     ws.scan()
+    if result.status != "cancelled":  # each image's results by source, the method's own among them (stats.record)
+        from recap import stats
+
+        for p in paths:
+            try:
+                stats.record_quietly(ws, ws.sha_of(ws.current_path(p)), m.id)
+            except (RecapError, OSError):
+                pass
     if images is not None and len(paths) == 1 and result.status != "cancelled":
         # one image, run on purpose: the settings it was run with are its own from now on, and what
         # the next image of its staining batch starts from (Workspace.save_image_settings)

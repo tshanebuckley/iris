@@ -264,7 +264,11 @@ def submit(ws, sha: str, message: str = "") -> dict:
     d = check(ws, sha)
     d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
     _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else "."))
-    return _write(ws, sha, d)
+    out = _write(ws, sha, d)
+    from recap import stats
+
+    stats.record_quietly(ws, sha)  # (what the assistant made, kept as a row of the image's results)
+    return out
 
 
 def review(ws, sha: str, wait_s: float = 0, tick: float = 0.5) -> dict:
@@ -613,7 +617,7 @@ def apply_one(edit, img, cfg, op: dict) -> str:
     if kind == "merge":
         if op.get("nuclei") is not None:
             ids = [int(i) for i in op["nuclei"]]
-            if len(set(ids)) < 2 or any(not (edit.labels == i).any() for i in ids):
+            if len(set(ids)) < 2 or any(not edit.full(i).any() for i in ids):
                 raise RecapError("merge: give at least two ids of nuclei that exist")
             edit._push()
             return f"merged into nucleus {edit._join(ids)}"

@@ -4,16 +4,28 @@
 
 ## Step 4: an image's results
 
-Step 4 opens once the image's masks are approved. It shows the image's numbers side by side for
-each source (the automatic masks, your corrected masks, a draft), with the one in use ticked:
+Step 4 opens once the image's masks are approved. Since 7.0 it has no table of its own: the
+image's **report** opens as a notebook in a window of its own (by itself the first time, then with
+**Open the report**). For recap's nuclei / ICP8 counting that is one report, *infection summary*:
+the counts, % ICP8+, the nuclei's sizes, their ICP8+ fractions and a table of every nucleus.
 
-- **Counts**: nuclei, ICP8+ and ICP8−, the stages (ICP8 free, early, mid, late), active
-  replication (mid + late), NPCs and neurons with a marker channel and the stages of each,
-  overlapping nuclei, VRC+ nuclei.
-- **Measurements**: nucleus area, ICP8+ share of a nucleus, puncta per early nucleus, VRCs per mid
-  nucleus, ICP8 intensity per nucleus.
+### Three results are kept for every image
 
-Rest the pointer on a row to read what it means. **Export** writes the table as CSV.
+For each counting method recap keeps an image's results **by who made the masks**, so they can be
+compared at any time:
+
+| Source | What it is |
+|---|---|
+| **automatic** | The counting method's own masks, as its latest run made them |
+| **assistant** | An AI agent's masks as it last saved them (only when one worked on the image) |
+| **corrected** | The masks a person approved: corrected by hand, or the assistant's accepted unchanged |
+
+Each has its own mask file (corrected masks are numbered versions; no source writes over another),
+and its row of numbers: nuclei, ICP8+, % ICP8+, the stages, VRC+ and the measurements. The rows are
+saved as `results_by_source.csv` beside the image's results after a run, when an assistant hands a
+step over and when you accept or approve; the workspace's results notebook shows them for every
+image (**Results by source**, with a CSV download). A person's correction that is not approved yet
+is a fourth row, *draft*.
 
 ## The files
 

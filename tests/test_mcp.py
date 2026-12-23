@@ -630,3 +630,78 @@ def test_ready_requests_in_words():
     assert all(
         not p.skill or f"skill {p.skill}" in p.template or p.key in ("masks", "explain") for p in prompts.PROMPTS
     )
+
+
+def test_general_science_skills_come_with_recap_and_the_rest_on_request(synth_dir, tmp_path, monkeypatch):
+    """17 skills of Scientific Agent Skills (K-Dense, MIT) are inside recap: statistics, plots,
+    experimental design, image analysis, writing. An assistant reads them through read_skill, as
+    science-NAME. The whole collection is fetched on request into recap's settings folder."""
+    import zipfile
+
+    from recap import mcp_server
+    from recap.ai import launch, science
+    from recap.errors import RecapError
+
+    own = science.bundled()
+    assert len(own) == 17 and {"statistical-analysis", "experimental-design", "scientific-visualization",
+                               "scientific-writing", "cellprofiler", "statsmodels"} <= set(own)  # fmt: skip
+    assert "MIT License" in (science.BUNDLED / "LICENSE.md").read_text(encoding="utf-8")
+    assert science.COMMIT[:12] in (science.BUNDLED / "NOTICE.md").read_text(encoding="utf-8")
+    assert not science.is_fetched() and science.fetched_dir() == tmp_path / "user-settings" / "science-skills"
+    server = mcp_server.build_server(_workspace(synth_dir))
+
+    async def call(args):
+        try:
+            return _text(await server.call_tool("read_skill", args))
+        except Exception as e:  # noqa: BLE001 (in-process a tool's error is raised)
+            return f"ERROR {e}"
+
+    async def go():
+        return [await call(a) for a in (
+            {}, {"name": "science-statistical-analysis"},
+            {"name": "science-statistical-analysis", "file": "references/test_selection_guide.md"},
+            {"name": "science-statsmodels", "file": "../../launch.py"}, {"name": "science-astrology"},
+        )]  # fmt: skip
+
+    listed, skill, ref, outside, missing = anyio.run(go)
+    assert listed.startswith("recap's skills") and "- make-masks: " in listed and "General science skills" in listed
+    assert "- science-statistical-analysis: " in listed and "K-Dense" in listed and len(listed) < 6000
+    assert skill.startswith("---\nname: statistical-analysis") and len(ref) > 500 and not ref.startswith("ERROR")
+    assert "has no file" in outside and "No science skill named science-astrology" in missing
+    # the rest, on request: fetched from the collection's archive (here: one made for the test)
+    archive = tmp_path / "collection.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        top = f"scientific-agent-skills-{science.COMMIT}"
+        z.writestr(f"{top}/LICENSE.md", "MIT License")
+        z.writestr(f"{top}/README.md", "not a skill")
+        z.writestr(f"{top}/skills/qutip/SKILL.md", "---\nname: qutip\ndescription: Quantum physics.\n---\n# QuTiP\n")
+        z.writestr(f"{top}/skills/qutip/references/a.md", "more")
+        z.writestr(f"{top}/skills/statsmodels/SKILL.md", "---\nname: statsmodels\ndescription: Newer.\n---\n")
+        z.writestr(f"{top}/../outside.txt", "no")
+    asked = []
+    got = science.fetch(lambda url, file: asked.append(url) or file.write_bytes(archive.read_bytes()))
+    assert asked == [science.URL] and got["skills"] == 2 and science.is_fetched()
+    assert (
+        not (science.fetched_dir().parent / "outside.txt").exists()
+        and not (science.fetched_dir() / "README.md").exists()
+    )
+    assert len(science.folders()) == 18 and science.read("science-qutip").endswith("# QuTiP\n")
+    assert "Newer." in science.read("science-statsmodels")  # (a fetched skill takes the place of recap's copy)
+    assert "and 1 more (read one to see what it is for): science-qutip" in science.listing()
+    assert "and 1 more you downloaded" in launch.science_skills_state()
+    r = run_cli("ai", "science-skills")
+    assert r.exit_code == 0 and "18 science skills (17 come with recap, 1 more downloaded" in r.output
+    assert "Removed the downloaded collection." in run_cli("ai", "science-skills", "--remove").output
+    assert not science.is_fetched() and len(science.folders()) == 17
+
+    def no_network(url, file):
+        raise OSError("no route to host")
+
+    with pytest.raises(RecapError, match="could not be fetched .*no route to host.*17 go on working"):
+        science.fetch(no_network)
+    assert not science.is_fetched() and not science.fetched_dir().with_name("science-skills.recap-tmp").exists()
+    # with recap's skills as files for Claude: the science ones in a folder of their own
+    files = mcp_server.write_skills(tmp_path / "out")
+    assert len(files) == 4 and len(list((tmp_path / "out" / "science").glob("*.skill"))) == 17
+    names = zipfile.ZipFile(tmp_path / "out" / "science" / "statistical-analysis.skill").namelist()
+    assert "statistical-analysis/SKILL.md" in names and all(n.startswith("statistical-analysis/") for n in names)

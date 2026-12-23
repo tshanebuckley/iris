@@ -66,6 +66,7 @@ packages = ["src/recap"]
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
+extend-exclude = ["src/recap/ai/science_skills"]  # (other people's skills, carried unchanged: NOTICE.md there)
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP"]

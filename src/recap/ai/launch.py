@@ -167,6 +167,26 @@ def save_skills(opener=None) -> str:
     )
 
 
+def science_skills_state() -> str:
+    """What to say about the science skills in AI setup."""
+    from recap.ai import science
+
+    n, own = len(science.folders()), len(science.bundled())
+    more = f" and {n - own} more you downloaded" if science.is_fetched() else ""
+    return (
+        f"{own} general science skills come with recap{more} (statistics, plots, experimental design, image "
+        "analysis, writing; Scientific Agent Skills by K-Dense, MIT). The assistant reads them through recap."
+    )
+
+
+def fetch_science_skills(download=None) -> str:
+    """Get the whole collection of science skills (recap.ai.science.fetch). Returns what to tell the person."""
+    from recap.ai import science
+
+    got = science.fetch(download)
+    return f"All {got['skills']} science skills are in <b>{got['folder']}</b>. The assistant reads them through recap."
+
+
 def ask(name: str, prompt: str, folder: Path | None, starter=None, copy=None) -> str:
     """Hand the assistant a request made in recap's app. recap cannot type into another app's chat:
     the prompt is put on the clipboard (copy(text)) and the app is opened, so the person pastes it

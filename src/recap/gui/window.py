@@ -196,7 +196,8 @@ class OutlinesTab(QWidget):
         "merge": (
             "Merge",
             "Join the pieces of one nucleus: enclose them, or draw across the seam between them (any nucleus the "
-            "shape touches is joined). Or click one piece, then the other.",
+            "shape touches is joined). Or click one piece, then the other. The result is one nucleus shaped of the "
+            "pieces. A nucleus inside another: click it, then the outer one, or draw over it.",
         ),
         "toggle": (
             "Flip ICP8+ / ICP8-",
@@ -263,7 +264,7 @@ class OutlinesTab(QWidget):
         self.step_mask, self._step_changed, self._step_undo = None, None, []  # a module step's mask (edit_step)
         self.step_title = ""  # its title while it is shown (the tools' texts name it)
         self.nudge = 1  # pixels the selected nucleus moves per Alt + arrow key (Alt + Shift: 5)
-        self._first: int | None = None
+        self._first: list[int] | None = None  # (merge by two clicks: the nuclei at the first click)
         self.poly: list[np.ndarray] = []  # the corners of a polygon being clicked
         self.selected: int | None = None  # the nucleus the Select tool holds
         self.handles: np.ndarray | None = None  # its corner points
@@ -1077,13 +1078,17 @@ class OutlinesTab(QWidget):
                 self.show_calls()  # (at once; the counts follow)
                 self.win.say("Set to ICP8+." if now else "Set to ICP8-.")
         elif self.tool == "merge" and not moved:
-            lab = self.edit.label_at(y, x)
-            if not lab:
+            here = self.edit.labels_at(y, x)  # (the nucleus on top, then any hidden under it)
+            if not here:
                 return self.win.say("Click inside an outline.")
-            if self._first is None or self._first == lab:
-                self._first = lab
+            if self._first is None:
+                self._first = here
                 return self.win.say("Now click the other piece.")
-            self.edit.merge(self._first, lab)
+            pair = self.edit.pair_at(self._first, here)
+            if pair is None:  # (the same nucleus again, and nothing lies under it)
+                self._first = here
+                return self.win.say("That is the same nucleus: now click the other piece.")
+            self.edit.merge(*pair)
             self._first = None
             self.win.say("Merged.")
         self._update()

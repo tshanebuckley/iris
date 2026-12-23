@@ -85,6 +85,44 @@ def images(ws, method: str | None = None) -> pd.DataFrame:
     return df[[c for c in dict.fromkeys(keep) if c in df.columns]]
 
 
+def results_by_source(ws, method: str | None = None, images: list[str] | None = None) -> pd.DataFrame:
+    """Every image's results by who made the masks, one row per image and source: "automatic" (the
+    counting method's own), "assistant" (an AI agent's, if one worked on the image), "corrected"
+    (what a person approved), "draft" (a person's correction not approved yet). Columns: image,
+    method, source, what, mask_file, by, at, approved_by, in_use (the one analyses use), then the
+    measures (nuclei, icp8_pos, pct_icp8_pos, vrc...). Each image's rows are also kept as
+    results_by_source.csv beside the method's results (recap.stats.record). images: file names
+    (default: every image that was counted)."""
+    from recap import stats
+    from recap.errors import RecapError
+
+    out = []
+    for r in ws.status(method):
+        if r["state"] in ("ignored", "not run") or (images is not None and r["name"] not in images):
+            continue
+        try:
+            out.append(stats.by_source(ws, r["sha256"], method))
+            stats.record_quietly(ws, r["sha256"], method)
+        except (RecapError, OSError, ValueError):
+            continue
+    if not out:
+        return pd.DataFrame(columns=["image", "method", "source", "what", "mask_file", "by", "at", "approved_by",
+                                     "in_use", "nuclei", "icp8_pos", "pct_icp8_pos"])  # fmt: skip
+    return pd.concat(out, ignore_index=True)
+
+
+SOURCE_COLUMNS = {
+    "source": "Who made the masks these numbers come from: automatic (the counting method), assistant (an AI "
+    "agent), corrected (approved by a person), draft (a person's correction, not approved yet).",
+    "what": "The source in words: the run, or the mask's number, who saved it and whether it is approved.",
+    "mask_file": "The mask's file in the workspace (every source keeps its own).",
+    "by": "Who made the masks: the method, the assistant's name, or the person.",
+    "at": "When they were made.",
+    "approved_by": "The person who approved them (empty: not approved).",
+    "in_use": "True for the source that statistics and analyses use for this image.",
+}
+
+
 def metadata(ws) -> pd.DataFrame:
     """One row per image with its metadata fields as columns (image, batch, then the fields): what the
     lab recorded about it (strain, MOI, age...). Join it to any table by image."""

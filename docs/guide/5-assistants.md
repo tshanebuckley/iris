@@ -182,6 +182,16 @@ To give Claude the skills before the first word, upload them: **AI setup > Save 
 files** (or `recap mcp --skills`), then in Claude **Settings > Capabilities > Skills > Upload
 skill**, one file at a time. This is optional.
 
+**General science skills.** recap also carries 17 skills from
+[Scientific Agent Skills](https://github.com/K-Dense-AI/scientific-agent-skills) by K-Dense (MIT):
+statistics and statistical power, experimental design, plots and figures, exploratory data
+analysis, microscopy image analysis (CellProfiler, pathology slides), data frames, and scientific
+writing and review. The assistant reads them the same way (`read_skill`, names `science-...`) when
+you ask for statistics, a figure or a text. The whole collection (177 skills, about 27 MB) is
+downloaded only if you ask: **AI setup > Get all science skills**, or
+`recap ai science-skills --fetch`. It goes into recap's settings folder. recap never runs the
+skills' scripts.
+
 ## An agent makes the masks, you accept each step
 
 *As a lab member, I let an assistant work through an image's settings and masks, and I decide at

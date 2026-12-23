@@ -135,6 +135,41 @@ def drafts_discard(name: str, workspace: Annotated[Path, typer.Option("--workspa
     typer.echo(f"Draft {name} deleted.")
 
 
+@ai_app.command("science-skills")
+def ai_science_skills(
+    fetch: Annotated[
+        bool, typer.Option("--fetch", help="Download the whole collection (177 skills, about 27 MB) from GitHub.")
+    ] = False,
+    remove: Annotated[bool, typer.Option("--remove", help="Take the downloaded collection away again.")] = False,
+) -> None:
+    """General science skills for the assistant: recap ai science-skills [--fetch | --remove]
+
+    recap carries 17 skills from Scientific Agent Skills by K-Dense (MIT): statistics, statistical
+    power, experimental design, plots, exploratory data analysis, microscopy image analysis,
+    scientific writing. The assistant reads them through recap (read_skill, as science-NAME);
+    nothing is installed. --fetch adds the rest of the collection, in recap's settings folder.
+    Without an option: what is there."""
+    from recap.ai import science
+
+    try:
+        if fetch:
+            got = science.fetch()
+            typer.echo(f"Fetched {got['skills']} science skills into {got['folder']}.")
+        elif remove:
+            typer.echo("Removed the downloaded collection." if science.remove() else "Nothing was downloaded.")
+    except RecapError as e:
+        typer.echo(f"ERROR: {e}", err=True)
+        raise typer.Exit(1) from None
+    found = science.folders()
+    own = science.bundled()
+    typer.echo(f"{len(found)} science skills ({len(own)} come with recap"
+               + (f", {len(found) - len(own)} more downloaded: {science.fetched_dir()}" if science.is_fetched()
+                  else "; the rest: recap ai science-skills --fetch") + "):")  # fmt: skip
+    for n in own:
+        typer.echo(f"  science-{n}")
+    typer.echo(f"From https://github.com/{science.REPO} (MIT), commit {science.COMMIT[:12]}.")
+
+
 @ai_app.command("assistant")
 def ai_assistant(
     name: Annotated[str | None, typer.Argument(help="claude-desktop (Claude), opencode or claude-code.")] = None,

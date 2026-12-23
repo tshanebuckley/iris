@@ -1109,6 +1109,7 @@ class Workspace:
                     row.approved_by, row.approved_at = by, now()
                     s.add(row)
                     s.commit()
+            self._keep_results_by_source(sha, method)
             return f"{name}: corrected mask {len(info['masks'])} approved"
         runs = [r for r in info["results"] if r.get("counting_method") == method]
         if not runs:
@@ -1119,7 +1120,15 @@ class Workspace:
             s.add(row)
             s.commit()
         self._keep_settings_with(sha, self.method_folder(sha, method) / self.APPROVED_SETTINGS, method)
+        self._keep_results_by_source(sha, method)
         return f"{name}: the automatic masks of {method} approved"
+
+    def _keep_results_by_source(self, sha: str, method: str | None = None) -> None:
+        """Write the image's results by source (the method's own, an assistant's, a person's) beside
+        the method's results: recap.stats.record. Called where one of them comes about."""
+        from recap import stats
+
+        stats.record_quietly(self, sha, method)
 
     def withdraw_approval(self, sha: str, method: str | None = None) -> str:
         """Take back the approval in force: the latest approved correction becomes a draft again, or
@@ -1680,6 +1689,7 @@ class Workspace:
         f = self.method_folder(sha, method) / self.SUBSTEPS_FILE
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        self._keep_results_by_source(sha, method)
         return d
 
     def reopen_substeps(self, sha: str, names: tuple[str, ...] | None = None, method: str | None = None) -> None:

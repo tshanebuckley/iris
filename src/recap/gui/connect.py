@@ -56,6 +56,7 @@ class AssistantTab(QWidget):
     def __init__(self, parent=None, changed=None, opener=None, runner=None, starter=None):
         super().__init__(parent)
         self.changed, self.opener, self.runner, self.starter = changed, opener, runner, starter
+        self.downloader = None  # (how the science skills' archive is fetched: recap.ai.science.fetch's default)
         lay = QVBoxLayout(self)
         form = QFormLayout()
         self.app = QComboBox()
@@ -126,6 +127,14 @@ class AssistantTab(QWidget):
             self.save_skills,
         )
         drow.addWidget(self.skills_btn)
+        self.science_btn = _button(
+            "Get all science skills",
+            "recap comes with 17 general science skills for the assistant (statistics, plots, experimental design, "
+            "image analysis, writing; Scientific Agent Skills by K-Dense, MIT). This downloads the whole collection "
+            "(177 skills, about 27 MB) from GitHub into recap's settings folder",
+            self.fetch_science,
+        )
+        drow.addWidget(self.science_btn)
         self.folder_btn = _button(
             "Show its settings file", "Open the folder of this AI app's settings file (with the copies recap kept)",
             self.show_file,
@@ -276,6 +285,30 @@ class AssistantTab(QWidget):
 
     def save_skills(self) -> None:
         self.refresh(launch.save_skills(self.opener))
+
+    def fetch_science(self) -> None:
+        """Download the whole collection of science skills (asked first: about 27 MB from GitHub)."""
+        from recap.ai import science
+
+        if science.is_fetched():
+            return self.refresh(launch.science_skills_state())
+        from qtpy.QtWidgets import QApplication, QMessageBox
+
+        asked = messages.question(
+            self, "recap: science skills",
+            f"{launch.science_skills_state()}\n\nDownload the whole collection too (177 skills, about 27 MB, from "
+            "github.com/K-Dense-AI/scientific-agent-skills)? It goes into recap's settings folder.",
+        )  # fmt: skip
+        if asked != QMessageBox.StandardButton.Yes:
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.refresh(launch.fetch_science_skills(self.downloader))
+        except RecapError as e:
+            self.refresh(str(e))
+        finally:
+            QApplication.restoreOverrideCursor()
+        return None
 
     def connect(self) -> None:
         """Add recap to the chosen app."""

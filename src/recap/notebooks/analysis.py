@@ -1,4 +1,4 @@
-# recap notebook 5.15.1 (recap replaces its own notebooks when this line changes; the old one is kept)
+# recap notebook 7.0.0 (recap replaces its own notebooks when this line changes; the old one is kept)
 import marimo
 
 __generated_with = "0.26.1"
@@ -63,6 +63,21 @@ def _(batches, imgs, mo, nd, ws):
         }),
     ])  # fmt: skip
     return shown, table
+
+
+@app.cell
+def _(method, mo, nd, shown, ws):
+    # each image's results by who made the masks: the method, an assistant (if one worked on it), a person
+    _by = nd.results_by_source(ws, method.value, list(shown.name))
+    mo.vstack([
+        mo.md(f"## Results by source ({_by.image.nunique()} images)\n\nOne row per image and source: "
+              "**automatic** (the counting method's own masks), **assistant** (an AI agent's, where one worked "
+              "on the image), **corrected** (what a person approved). Each keeps its own mask file; the rows are "
+              "also saved as `results_by_source.csv` beside each image's results."),
+        nd.table(mo, _by, nd.SOURCE_COLUMNS, ws=ws, label="One row per image and source"),
+        mo.download(_by.to_csv(index=False).encode(), filename="results_by_source.csv", label="Download (CSV)"),
+    ])  # fmt: skip
+    return
 
 
 @app.cell
