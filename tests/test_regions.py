@@ -114,7 +114,27 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     agentwork.stop(ws, sha, "ana")
     went = regions.send(ws, sha, r["id"], "", "ana")
     assert went["how"] == "request" and "start_mask_work on step nuclei" in went["prompt"]
-    assert "resume_after_stop=true" in went["prompt"] and f"Correct region {r['id']}" in went["prompt"]
+    assert f"Correct region {r['id']}" in went["prompt"]
+    # ... and the image is locked from now, before the assistant has started: until it hands over, or Stop
+    d = agentwork.state(ws, sha)
+    assert d["status"] == "working" and d["pending"] and d["region"] == r["id"] and agentwork.locked(ws, sha)
+    assert agentwork.headline(d).startswith(f"Waiting for Claude to start on region {r['id']} of A Nuclei")
+    assert "sent region" in d["log"][-1]["text"]
+    started = tools.start_mask_work(c, "img1.tif", "Claude")  # (no resume_after_stop needed: the person asked)
+    d = agentwork.state(ws, sha)
+    assert started["step"] == "nuclei" and "pending" not in d and d["region"] == r["id"]
+    assert agentwork.headline(d).startswith(f"Claude is correcting region {r['id']} of A Nuclei")
+    tools.submit_step(c, "img1.tif", "drew it")
+    d = agentwork.state(ws, sha)
+    assert d["status"] == "review" and "region" not in d and not agentwork.locked(ws, sha)
+    assert regions.get(ws, sha, r["id"])["corrected"]
+    # the person can have the image back while the assistant has not come
+    other = regions.flag(ws, sha, [10, 10, 80, 70], None, "again", by="ana", step="nuclei")
+    agentwork.stop(ws, sha, "ana")
+    regions.send(ws, sha, other["id"], "", "ana")
+    assert agentwork.locked(ws, sha)
+    agentwork.stop(ws, sha, "ana")
+    assert not agentwork.locked(ws, sha) and agentwork.state(ws, sha)["status"] == "stopped"
     assert regions.stamp(ws, sha) > 0
     regions.forget(ws, sha)
     assert regions.listing(ws, sha, status=None) == [] and regions.stamp(ws, sha) == 0

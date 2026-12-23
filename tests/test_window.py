@@ -1314,6 +1314,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     d.ai_btn.click()
     assert tools.wait_for_review(c, "img1.tif", 0)["note"].startswith(f"Correct region {first['id']}")
     assert w.agent.locked and "with the assistant" in w.msg.text() and not d.isVisible()
+    assert f"is correcting region {first['id']}" in w.agent.text.text() and not w.tabs.widget(2).isEnabled()
     assert first["id"] not in [r["id"] for r in regions.listing(ws, sha)]
     tools.submit_step(c, "img1.tif", "split")
     w.agent.tick()
@@ -1336,3 +1337,28 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     monkeypatch.setattr(messages, "ask", lambda parent, text, title="recap": True)
     w.masks_step.accept()
     assert "nuclei" in ws.substeps(sha) and regions.listing(ws, sha, "nuclei") == []
+    # Correct with AI when no assistant is waiting (the step is accepted, its work is over): the image
+    # locks at once, the request is copied and the assistant opens; Stop gives the image back
+    from recap.ai import launch
+
+    w.agent.tick()
+    w.agent.stop()  # (it had gone on with the next step: the person takes the image)
+    assert not w.agent.locked
+    w.outlines.select(None)
+    late = strip.flag("one more look")
+    monkeypatch.setattr(launch, "is_added", lambda name: False)
+    shown = []
+    monkeypatch.setattr(
+        w, "show_connect", lambda: shown.append(1) or SimpleNamespace(apps=SimpleNamespace(refresh=lambda t: None))
+    )
+    assert strip.correct(late) is False and shown and not w.agent.locked  # (nobody to send it to: nothing locks)
+    monkeypatch.setattr(launch, "is_added", lambda name: True)
+    handed = []
+    monkeypatch.setattr(launch, "ask", lambda name, prompt, folder, starter, copy: handed.append(prompt) or "opened")
+    assert strip.correct(late) is True and f"Correct region {late['id']}" in handed[0]
+    assert w.agent.locked and not w.tabs.widget(2).isEnabled() and not w.agent.stop_btn.isHidden()
+    assert f"Waiting for Claude to start on region {late['id']}" in w.agent.text.text()
+    w.masks_step.accept()
+    assert "AI agent is working" in w.msg.text()
+    w.agent.stop()
+    assert not w.agent.locked and w.tabs.widget(2).isEnabled()

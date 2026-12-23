@@ -350,8 +350,9 @@ def send(ws, sha: str, rid: int, note: str = "", by: str | None = None) -> dict:
     """A person sends a region to the assistant. While the assistant waits for the review of that
     image, the step goes back to it with the request (it hears of it at once: {"how": "sent back"});
     otherwise the request is to be handed over as any other ({"how": "request", "prompt": ...};
-    recap.agentwork.ask, the app's Ask the assistant). An assistant that is working cannot be sent
-    one (RecapError)."""
+    recap.agentwork.ask, the app's Ask the assistant). Either way the image is locked in the app
+    from now, as while an agent works, until the assistant hands the step over or the person
+    presses Stop. An assistant that is working cannot be sent one (RecapError)."""
     from recap import agentwork
 
     r = get(ws, sha, rid)
@@ -361,10 +362,14 @@ def send(ws, sha: str, rid: int, note: str = "", by: str | None = None) -> dict:
     text = request(ws, sha, r, note)
     if d and d["status"] == "review":
         agentwork.answer(ws, sha, False, text, by)
+        now = agentwork.state(ws, sha)
+        now["region"] = r["id"]  # (the bar says which region it is on)
+        agentwork._write(ws, sha, now)
         resolve(ws, sha, rid, SENT, by)
         return {"how": "sent back", "prompt": text, "region": r["id"]}
-    start = f"Start with start_mask_work on step {r['step']}" + (
-        " (I ask you to go on with this image: resume_after_stop=true). " if d and d["status"] == "stopped" else ". "
-    )
+    # no assistant is on the image: it is locked from now, until the assistant takes it up and hands the
+    # step over, or the person presses Stop (recap.agentwork.reserve)
+    agentwork.reserve(ws, sha, r["step"], r["id"], by)
     resolve(ws, sha, rid, SENT, by)
+    start = f"Start with start_mask_work on step {r['step']}. "
     return {"how": "request", "prompt": start + text, "region": r["id"]}

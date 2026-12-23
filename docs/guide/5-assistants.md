@@ -256,7 +256,7 @@ the region opens in a window of its own with why it is listed and three buttons.
 
 | Button | What it does |
 |---|---|
-| **Correct with AI** | Sends the region to the assistant, with what you typed in the box if anything. While it waits for your review it starts on it at once; otherwise your request is copied and the assistant opens, as with *Ask the assistant*. If the picture does not settle it, the assistant asks you in its chat first (*how many nuclei are here?*). It changes only that region and submits again; the region comes back marked as corrected, for you to look at |
+| **Correct with AI** | Sends the region to the assistant, with what you typed in the box if anything. While it waits for your review it starts on it at once; otherwise your request is copied and the assistant opens, as with *Ask the assistant*. If the picture does not settle it, the assistant asks you in its chat first (*how many nuclei are here?*). It changes only that region and submits again; the region comes back marked as corrected, for you to look at. **The image is locked from the moment you press it** (no edits, no run, no accept), as while an agent works, and the bar says which region the assistant is on, or that recap is waiting for it to start; it unlocks when the assistant hands the step over. If the assistant never comes, **Stop the agent** gives the image back |
 | **Go to Section** | Shows that part of the image in the main view, on its mask step, to look closely or correct it by hand |
 | **Accept** | It is fine as it is: the region leaves the list. This does not accept the mask step |
 

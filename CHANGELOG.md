@@ -140,7 +140,8 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   assistant > Flag a region to correct...**). In the app they are a row of small pictures above the
   steps; a click opens the region in a window of its own with **Correct with AI** (the assistant
   gets the region at once while it waits for the review, else the request is copied and it opens;
-  it may ask in its chat first: how many nuclei are here?), **Go to Section** (the main view shows
+  it may ask in its chat first: how many nuclei are here?; the image is locked from that moment
+  until the assistant hands the step over, or Stop), **Go to Section** (the main view shows
   it) and **Accept** (the region leaves the list). The pictures are sent to the assistant with
   `submit_step`'s answer and `regions_to_check`, and kept as PNGs in `snapshots/regions/`.
   Accepting a step with regions still listed asks once. (`recap.regions`.)

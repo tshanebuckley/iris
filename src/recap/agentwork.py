@@ -202,7 +202,8 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
         )
     steps = available_steps(ws, sha)
     accepted = ws.substeps(sha)
-    step = step or next((s for s in steps if s not in accepted), steps[0])
+    asked = d if d and d["status"] == "working" and d.get("region") else None  # (a region a person sent: its step)
+    step = step or (asked["step"] if asked else None) or next((s for s in steps if s not in accepted), steps[0])
     if step not in steps:
         raise RecapError(f"{_name(ws, sha)} has no step {step!r}: one of {', '.join(steps)}")
     spec = _steps.find(ws, sha, step)
@@ -225,11 +226,38 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
         "log": (d or {}).get("log", []) if d and d["status"] in ACTIVE else [],
     }
     new["started"] = new["started"] or _now()
+    if asked and asked["step"] == step:
+        new["region"] = asked["region"]  # (the bar goes on saying which region it is on)
     for s in _steps.for_image(ws, sha):  # (the image keeps the modules' versions its work starts with)
         if not s.own:
             _steps.pin(ws, sha, s.module)
     _log(new, f"{agent} started on {lab(new)}.")
     _taken(ws, sha)
+    return _write(ws, sha, new)
+
+
+def reserve(ws, sha: str, step: str, region: int, by: str | None = None, agent: str | None = None) -> dict:
+    """A person sent a region to the assistant while none was on the image (recap.regions.send): the
+    image is locked from now, as while an agent works, until the assistant takes it up
+    (start_mask_work), hands the step over, or the person presses Stop. The state is "working" with
+    "pending": the assistant has not started yet."""
+    d = state(ws, sha)
+    new = {
+        "sha": sha,
+        "image": _name(ws, sha),
+        "agent": agent or (d or {}).get("agent") or "The assistant",
+        "status": "working",
+        "step": step,
+        "note": "",
+        "started": _now(),
+        "answer": None,
+        "stop": None,
+        "labels": _steps.labels(_steps.for_image(ws, sha)),
+        "log": (d or {}).get("log", []),
+        "region": int(region),
+        "pending": True,
+    }
+    _log(new, f"{by or 'The person'} sent region {region} of {lab(new)} to the assistant. The image is locked.")
     return _write(ws, sha, new)
 
 
@@ -268,6 +296,8 @@ def submit(ws, sha: str, message: str = "", unsure: list[dict] | None = None) ->
     d = check(ws, sha)
     listed = regions.refresh(ws, sha, d["step"], unsure, d.get("agent"))  # (a wrong `unsure` is refused here)
     d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
+    d.pop("region", None)
+    d.pop("pending", None)
     _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else ".")
          + (f" {len(listed)} region(s) to check." if listed else ""))  # fmt: skip
     out = _write(ws, sha, d)
@@ -356,8 +386,15 @@ def headline(d: dict) -> str:
     """One line on where the agent's work on an image stands, for people."""
     step = lab(d)
     agent = d.get("agent") or "The agent"
+    if d["status"] == "working" and d.get("pending"):
+        return (
+            f"Waiting for {agent[0].lower() + agent[1:] if agent.startswith('The ') else agent} to start on region "
+            f"{d.get('region')} of {step} (asked {ago(d) or '?'}). The image is locked: paste your request in its "
+            "chat, or Stop the agent to have the image back."
+        )
     if d["status"] == "working":
-        return f"{agent} is working on {step} (last activity {ago(d) or '?'}). The image is locked."
+        what = f"correcting region {d['region']} of {step}" if d.get("region") else f"working on {step}"
+        return f"{agent} is {what} (last activity {ago(d) or '?'}). The image is locked."
     if d["status"] == "review":
         said = f' It says: "{d["note"]}"' if d.get("note") else ""
         return f"{agent} finished {step} and waits for you: look, correct if needed, then accept or send back.{said}"

@@ -201,10 +201,17 @@ class RegionStrip(QFrame):
 
     def correct(self, r: dict, note: str = "", starter=None) -> bool:
         """Send the region to the assistant. True if it went."""
+        from recap import agentwork
+        from recap.ai import launch
         from recap.gui.agentbar import _who
 
         win, ws, sha = self.win, C.STATE.workspace, C.STATE.sha
         o = win.outlines
+        waiting = (agentwork.state(ws, sha) or {}).get("status") == "review"
+        if not waiting and not launch.is_added(launch.chosen()):  # (nobody to send it to yet: nothing is locked)
+            d = win.show_connect()
+            d.apps.refresh(f"Add recap to {launch.ASSISTANTS[launch.chosen()]} first (one step), then send the region.")
+            return False
         try:
             if o.unsaved() and not win.agent.locked:
                 o.save(approve=False)  # (what the person corrected meanwhile: the assistant goes on from it)
@@ -218,6 +225,7 @@ class RegionStrip(QFrame):
             win.say(f"Region {r['id']} is with the assistant: it works on it now (it may ask you in its chat).")
         else:
             win.hand_to_assistant(out["prompt"], starter)
+            win.agent.tick()  # (the image is locked from now, until the assistant hands the step over or Stop)
         return True
 
 
