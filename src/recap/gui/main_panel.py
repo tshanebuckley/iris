@@ -134,7 +134,7 @@ class RecapPanel(QWidget):
         row.addStretch()
         more = QToolButton()
         more.setText("More")
-        more.setToolTip("Batches, the metadata table, the settings file, uninstalling")
+        more.setToolTip("Batches, the metadata table, the settings file")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
         sections = (
@@ -149,7 +149,6 @@ class RecapPanel(QWidget):
                 ("Import settings file...", self.import_settings),
                 ("Your name...", lambda: C.counter_name(self, True)),
             )),
-            ("recap", (("Uninstall recap...", self.uninstall_app),)),
         )  # fmt: skip
         for title, items in sections:
             menu.addSection(title)
@@ -857,27 +856,3 @@ class RecapPanel(QWidget):
         from recap.gui.results import open_notebook
 
         open_notebook(self, name)
-
-    def uninstall_app(self) -> None:
-        """Uninstall recap (same as `recap uninstall`), then close the app so its folder can go."""
-        from qtpy.QtWidgets import QApplication
-
-        from recap import uninstall as u
-        from recap.gui.dialogs import UninstallDialog
-
-        d = UninstallDialog(self)
-        if not messages.run(d):
-            return
-        p = d.plan()
-        win = self.window()
-        if p.install is not None and hasattr(win, "confirm_leave") and not win.confirm_leave():
-            return  # (unsaved work: saved, discarded or stayed)
-        try:
-            done = u.uninstall(p)
-        except (RecapError, OSError) as e:
-            return self.say(f"Not uninstalled: {e}")
-        if p.install is None:
-            return self.say("; ".join(done) or "Nothing to remove.")
-        messages.information(self, "recap", "recap is uninstalled; it closes now.\n\n" + "\n".join(done))
-        self.uninstalled = True
-        QApplication.instance().quit()

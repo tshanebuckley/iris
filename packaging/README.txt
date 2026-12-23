@@ -26,6 +26,6 @@ Add plugin > Upload plugin). Updating recap later does not need a new plugin.
 
 Documentation: docs/guide/ in the recap repository (start with docs/guide/README.md).
 
-Uninstalling: in the app, Home > Uninstall recap...; on Windows also Settings >
-Apps > recap > Uninstall; or in a terminal, the launcher with "uninstall". It removes the
+Uninstalling: on Windows, Settings > Apps > recap > Uninstall; on any
+system, in a terminal, the launcher with "uninstall". It removes the
 program, its icons and its Apps entry; your workspaces (images, counts, masks) are not touched.

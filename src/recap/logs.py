@@ -177,7 +177,7 @@ def span(template: str, /, **attributes):
 
 def startup_info(command: str | None = None) -> dict[str, Any]:
     """What is useful at the top of a log: which recap, from where, which Python and system."""
-    from recap import __version__
+    from recap import __version__, fast
     from recap.usersettings import settings_path
 
     launcher = os.environ.get("RECAP_LAUNCHER")
@@ -189,6 +189,7 @@ def startup_info(command: str | None = None) -> dict[str, Any]:
         "installed": str(Path(launcher).parent) if launcher else f"from source ({Path(__file__).parents[2]})",
         "settings": str(settings_path().parent),
         "log_file": str(log_dir() / "recap.log"),
+        "steps": fast.describe(),  # (whether the compiled package recap-fast is in use)
         "telemetry": f"OpenTelemetry to {otlp_endpoint()}" if otlp_endpoint() else "local only",
     }
 

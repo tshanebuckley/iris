@@ -43,7 +43,7 @@ while it works) and the regions to check (`gui/regionsbar.py`).
 | `gui/lightview.py` | The tray of open images and the compare window |
 | `gui/method_window.py`, `gui/jobs.py` | A counting method in a window of its own; training |
 | `gui/modules_window.py` | The Modules window |
-| `gui/dialogs.py`, `gui/phone.py` | Choose stains, batches, add images, metadata, delete, uninstall; the mobile device link |
+| `gui/dialogs.py`, `gui/phone.py` | Choose stains, batches, add images, metadata, delete; the mobile device link |
 | `gui/messages.py`, `gui/notify.py`, `gui/tips.py` | Every question and message; toasts; tooltips |
 | `gui/common.py`, `gui/data.py` | Shared state (`STATE`), background work; what an image view contains |
 | `stardist_worker.py` | StarDist (and its training) in a helper process |

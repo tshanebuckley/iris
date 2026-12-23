@@ -183,7 +183,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   Second step (recap-fast 0.2.0): the distance transform (the watershed's distance image, the
   outlines of the notebooks, the margins and bands of the measurements, the brush and the merge
   of the editing tools), 0.6 s to 0.16 s at 2048 px, bit for bit what scipy gives.
-  Not in the installers yet: only a source checkout can build it. `docs/roadmap.md` has the
+  `docs/roadmap.md` has the
   profile and the plan.
 - **Faster without changing a result.** (1) What recap works out from the image alone (the
   normalised channels, the smoothed ICP8 that puncta and VRCs are found in) is kept in memory
@@ -196,6 +196,16 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   slows down with the number of earlier runs in the workspace: their logs are read with libyaml
   (60 ms each before, 6 ms now). A whole run of the example image: about 8.5 s to about 6.5 s,
   with the table and the label images byte for byte the same.
+- **recap-fast in the installers.** The bundle of each system now builds the recap-fast wheel
+  (`packaging/build_bundle.py`, with the runner's Rust) and installs it with recap, so lab
+  computers get the compiled steps. If it cannot be built the bundle is made without it and the
+  release run shows a warning; recap then works as before with its plain steps. The first line
+  of recap's log says which is in use (`steps='recap-fast 0.2.0 (compiled steps)'`).
+- **The app no longer uninstalls recap.** Home > More > Uninstall recap... is gone (it could fail
+  while the app it was removing was still open). Uninstall from Windows' Settings > Apps > recap,
+  or with `recap uninstall` in a terminal; both work as before.
+- A pandas warning in the measurement of overlapping nuclei is gone (the same values; the old
+  line would have stopped working in a later pandas).
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

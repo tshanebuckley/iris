@@ -59,7 +59,7 @@ change):
 | 2. `h_maxima` | Done: the whole run above 11.6 s to 9.1 s; table and label image byte for byte the same |
 | 3. The distance transform | Done (0.2.0): 0.6 s to 0.16 s per call, used by the segmentation, the measurements, the notebooks' outlines and the editing tools |
 | 4. Profile on a lab image with StarDist | Next. On the example image nothing else is a Python loop worth compiling |
-| 5. Put the wheel into the offline bundles and recap Setup, so lab computers get it | After 4 (until then only a source checkout can use it) |
+| 5. Put the wheel into the offline bundles and recap Setup, so lab computers get it | Done in the bundle build (it warns and goes on without the wheel if it cannot be built). Not yet seen on GitHub's runners: the next release candidate is its first test |
 
 Rules: profile before writing; a compiled step must give the same values as its plain twin (a test
 compares them), and the plain one stays; no step is compiled whose arithmetic cannot be matched

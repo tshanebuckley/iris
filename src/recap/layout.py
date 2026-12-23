@@ -181,8 +181,9 @@ class Organizer:
         zip_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-                for f in files:
-                    z.write(f, f.name)
+                for f in files:  # (a picture is compressed already: squeezing it again only takes time)
+                    packed = f.suffix.lower() in (".png", ".jpg", ".jpeg")
+                    z.write(f, f.name, compress_type=zipfile.ZIP_STORED if packed else zipfile.ZIP_DEFLATED)
             with zipfile.ZipFile(zip_path) as z:
                 if z.testzip() is not None or sorted(z.namelist()) != sorted(f.name for f in files):
                     raise OSError("the zip did not check out")

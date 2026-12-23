@@ -211,7 +211,8 @@ def measure_nuclei(labels, dapi, vrc, vrc_n, meas: MeasurementConfig, neuron=Non
         )
         one = np.where(full[sl], lab, 0).astype(np.int32)
         row = _measure(one, dapi[sl], vrc[sl], vrc_n[sl], meas, None if neuron is None else neuron[sl], cov[sl])
-        row[["y", "x"]] += (sl[0].start, sl[1].start)
+        row["y"] += sl[0].start  # (the crop's place in the image)
+        row["x"] += sl[1].start
         rows.append(row)
     if rows:
         redone = pd.concat(rows, ignore_index=True)

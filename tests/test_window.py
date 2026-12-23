@@ -155,29 +155,15 @@ def _select(panel, names):
             )
 
 
-def test_uninstall_from_the_app(win, tmp_path, monkeypatch):
-    from recap import uninstall as u
+def test_the_app_does_not_uninstall_recap(win):
+    """Uninstalling is the installed program's own job (`recap uninstall`, Windows' Settings > Apps):
+    the app has no menu item, dialog or method for it."""
     from recap.gui import dialogs
 
-    w = win
-    monkeypatch.delenv("RECAP_LAUNCHER", raising=False)
-    d = dialogs.UninstallDialog(w)
-    assert "source folder" in d.what.text() and not d.go.isEnabled()  # pixi checkout, no icon: nothing to do
-    inst = tmp_path / "recap" / "5.5.0"
-    (inst / "env").mkdir(parents=True)
-    (inst / "recap").write_text("", encoding="utf-8")
-    (inst / "activate.sh").write_text("", encoding="utf-8")
-    monkeypatch.setenv("RECAP_LAUNCHER", str(inst / "recap"))
-    d = dialogs.UninstallDialog(w)
-    assert str(inst.resolve()) in d.what.text() and d.go.text() == "Uninstall and close recap"
-    assert "workspaces are not touched" in "".join(lb.text() for lb in d.findChildren(QtWidgets.QLabel))
-    calls, quits = [], []
-    monkeypatch.setattr(dialogs.UninstallDialog, "exec", lambda self: True)
-    monkeypatch.setattr(u, "uninstall", lambda p, wait_for_pid=None: calls.append(p) or ["removed x"])
-    monkeypatch.setattr(messages, "information", lambda *a, **k: None)
-    monkeypatch.setattr(QtWidgets.QApplication.instance(), "quit", lambda: quits.append(1))
-    w.images.uninstall_app()
-    assert calls[0].install == inst.resolve() and quits == [1]
+    labels = [a.text() for m in win.findChildren(QtWidgets.QMenu) for a in m.actions()]
+    labels += [b.text() for b in win.findChildren(QtWidgets.QAbstractButton)]
+    assert labels and not [x for x in labels if "ninstall" in x]
+    assert not hasattr(win.images, "uninstall_app") and not hasattr(dialogs, "UninstallDialog")
 
 
 def test_modules_window_analysis_and_drafts(win, monkeypatch):

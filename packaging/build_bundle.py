@@ -132,6 +132,36 @@ def wheel() -> Path:
 PART_BYTES = 1900 * 2**20  # a release file's parts: each under GitHub's 2 GiB limit
 
 
+def must_have_fast() -> bool:
+    return os.environ.get("RECAP_REQUIRE_FAST", "").strip().lower() in ("1", "yes", "true")
+
+
+def fast_wheel() -> Path | None:
+    """The wheel of recap-fast (rust/recap-fast: recap's compiled steps), built here for this
+    system, or None when it cannot be built (no Rust toolchain: recap then installs without it and
+    gives the same results with its plain steps). RECAP_REQUIRE_FAST=1 makes a failure an error;
+    without it the bundle is made anyway and the release workflow's test warns. The wheel
+    is for the stable ABI (abi3, Python 3.11 and later), so it fits the bundle's Python."""
+    must = must_have_fast()
+    wheels = ROOT / "dist" / "wheel-fast"
+    shutil.rmtree(wheels, ignore_errors=True)
+    why = "cargo (the Rust toolchain) is not installed" if shutil.which("cargo") is None else ""
+    if not why:
+        cmd = [sys.executable, "-m", "pip", "wheel", str(ROOT / "rust" / "recap-fast"), "--no-deps", "-q",
+               "-w", str(wheels)]  # fmt: skip
+        print("+", " ".join(cmd), flush=True)
+        if subprocess.run(cmd).returncode != 0:
+            why = "building it failed (see above)"
+    found = sorted(wheels.glob("recap_fast-*.whl")) if not why else []
+    if found:
+        return found[0]
+    why = why or "the build made no wheel"
+    if must:
+        raise SystemExit(f"recap-fast is not in the bundle: {why}")
+    print(f"WARNING: recap-fast is not in the bundle: {why}. recap works the same, slower.", flush=True)
+    return None
+
+
 def split_file(path: Path, limit: int = PART_BYTES) -> list[Path]:
     """<file>.part1ofN ... in place of a file too large for one release file (joined again by putting
     the parts one after the other; recap Setup does it). A file within the limit is left as it is."""
@@ -169,14 +199,28 @@ def main() -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     whl = wheel()
+    fast = fast_wheel()
     pixi_pack = ["pixi", "exec", "--spec", f"pixi-pack=={PIXI_PACK}", "pixi-pack"]
     env_file = out / f"recap-env.{PLATFORMS[platform]}"
     windows = platform == "win-64"
     if windows:
         shutil.copy2(pixi_unpack_exe(), out / "pixi-unpack.exe")
     # recap is installed editable in the lock (not a wheel): skip that entry and inject the built wheel
-    run([*pixi_pack, "-e", "default", "-p", platform, *([] if windows else ["--create-executable"]),
-         "--ignore-pypi-non-wheel", "--inject", str(whl), "-o", str(env_file), str(ROOT / "pixi.toml")])  # fmt: skip
+    pack = [*pixi_pack, "-e", "default", "-p", platform, *([] if windows else ["--create-executable"]),
+            "--ignore-pypi-non-wheel", "--inject", str(whl)]  # fmt: skip
+    to = ["-o", str(env_file), str(ROOT / "pixi.toml")]
+    if fast is None:
+        run([*pack, *to])
+    else:
+        try:
+            run([*pack, "--inject", str(fast), *to])
+        except subprocess.CalledProcessError:
+            if must_have_fast():
+                raise
+            # (the compiled steps are optional: a bundle without them beats no bundle)
+            print("WARNING: packing with recap-fast failed; packing without it.", flush=True)
+            env_file.unlink(missing_ok=True)
+            run([*pack, *to])
     stardist_model(out / "stardist-models")
     files = ["README.txt"] + (["install.ps1"] if windows else ["install.sh"])
     if windows and not installer_exe(out, v):

@@ -38,10 +38,12 @@ touched, and AI apps that recap was added to keep working.
 
 ## Uninstall
 
-| In the app | In a terminal |
+| Where | How |
 |---|---|
-| Home > More > **Uninstall recap...** | `recap uninstall` (`--all-versions`, `--remove-settings`, `--remove-model`) |
-| Windows: Settings > Apps > **recap** > Uninstall | |
+| Windows | Settings > Apps > **recap** > Uninstall |
+| A terminal (any system) | `recap uninstall` (`--all-versions`, `--remove-settings`, `--remove-model`) |
+
+The app itself has no uninstall button (7.0.0).
 
 It removes the program, its icons and its Settings > Apps entry; optionally older versions, your
 recap settings and the downloaded StarDist model. **Your workspaces are never touched.** The
