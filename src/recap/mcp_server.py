@@ -100,7 +100,11 @@ Typical work:
    make-masks): start_mask_work locks the image for you; then for each step (nuclei, icp8, vrc,
    marker) look (list_nuclei, show_image), make the mask (segment_nuclei with settings first,
    edit_masks for what is left, set_icp8_threshold), submit_step, wait_for_review. The person
-   watches in the app, can stop you, and is the only one who accepts.
+   watches in the app, can stop you, and is the only one who accepts. With submit_step, say where
+   you are unsure (unsure: nuclei or a box, a reason, a question): the person sees those regions,
+   and recap's own doubts, as pictures in the app, and sends one back to you with "Correct with AI".
+   If the picture does not settle it, ask them in the chat (how many nuclei are here?) before you
+   change anything, and change only that region.
 7. Anything else recap's command line does: recap_command (["status"],
    ["COMMAND", "--help"]); it runs in the workspace's folder.
 
@@ -205,6 +209,8 @@ TOOLS: dict[str, dict] = {
     "set_icp8_threshold": DRAFTS,
     "use_current_module": DRAFTS,
     "submit_step": DRAFTS,
+    # the low-confidence places of the masks, as pictures (recap.regions): the person clears each in the app
+    "regions_to_check": READ,
     # notebooks: analyses that combine and plot results (checked, then saved; the old version kept)
     "data_dictionary": READ,  # what every column of the tables means (the same text the notebooks show)
     "list_notebooks": READ,
@@ -336,6 +342,14 @@ def _image(out):
     """A tool's picture (show_image) as MCP image content; anything else as it is."""
     from recap.ai import tools
 
+    if isinstance(out, list) and any(isinstance(o, tools.Image) for o in out):
+        # an answer with pictures (the regions to check): the answer as text, then each picture
+        import json
+
+        from mcp.server.mcpserver import Image
+
+        return [Image(data=o.data, format="png") if isinstance(o, tools.Image)
+                else o if isinstance(o, str) else json.dumps(o, default=str) for o in out]  # fmt: skip
     if not isinstance(out, tools.Image):
         return out
     from mcp.server.mcpserver import Image

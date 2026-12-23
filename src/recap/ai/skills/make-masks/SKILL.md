@@ -44,10 +44,19 @@ not expect a change to reach an image otherwise, and never move other images.
 5. **Look at the result** (`show_image`, with a region around what you changed). When a picture
    explains what you did, take it for the person with `snapshot` (the same region; one mask or one
    channel at a time if that is clearer) and say the file's name.
-6. `submit_step(image, "what you did; what you are unsure of")`, then `wait_for_review(image)`.
+6. `submit_step(image, "what you did", unsure=[...])`, then `wait_for_review(image)`.
+   `unsure` lists every place you guessed: `{"nuclei": [ids]}` or `{"region": [x0, y0, x1, y1]}`,
+   with `"reason"` and `"question"` (what you would ask: "How many nuclei are here?"). recap adds
+   its own doubts (odd sizes and outlines, ICP8 means close to the threshold) and answers with the
+   regions and a picture of each: show the pictures in the chat and say why each is listed. The
+   person sees the same regions in recap's app and clears, corrects or sends back each one.
    - `waiting`: tell the person the step waits for them in recap, and call it again.
    - `accepted`: go on with `next_step` (none left: the image is done).
-   - `sent back`: the note says what to fix. Fix that, submit again.
+   - `sent back`: the note says what to fix. Fix that, submit again. A note that starts
+     "Correct region N" is one region the person sent you (Correct with AI): look at it
+     (`show_image` with its box); if the picture does not settle it, **ask the person one short
+     question in the chat and wait** (how many nuclei are here? is this one ICP8 positive?);
+     change only that region; submit again. `regions_to_check(image)` lists what is still open.
    - `stopped`: leave the image alone. Do not start it again unless the person asks you to.
 
 ## Judgment

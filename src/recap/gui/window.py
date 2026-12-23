@@ -1535,6 +1535,10 @@ class RecapWindow(QMainWindow):
 
         self.agent = AgentBar(self)  # an AI agent's work on the open image (locks it while it works)
         r_lay.addWidget(self.agent)  # (just above the steps)
+        from recap.gui.regionsbar import RegionStrip
+
+        self.regions = RegionStrip(self)  # the low-confidence places of the open image's masks, as pictures
+        r_lay.addWidget(self.regions)
         r_lay.addWidget(self.tabs, 1)
         self.msg = QLabel("")  # the latest message, on one line (all of them: Menu > Messages)
         self.msg.setObjectName("status")
@@ -2016,6 +2020,13 @@ class RecapWindow(QMainWindow):
                            + " Your request is copied and your assistant opens.")  # fmt: skip
             act.setData(p.key)
             act.setEnabled(not p.image or C.STATE.sha is not None)
+        menu.addSeparator()
+        flag = menu.addAction("Flag a region to correct...", lambda: self.regions.flag())
+        flag.setToolTip(
+            "List a place of this image's masks yourself (the selected nucleus, else what the view shows now): it "
+            "appears above the steps with the low-confidence regions, where Correct with AI sends it to the assistant"
+        )
+        flag.setEnabled(C.STATE.sha is not None)
 
     def ask_assistant(self, starter=None, key: str = "masks", what: str | None = None):
         """Ask the chosen assistant for something (recap.ai.prompts; default: make the open image's
@@ -2052,6 +2063,50 @@ class RecapWindow(QMainWindow):
         except RecapError as e:
             self.say(f"Your request is copied: paste it into your assistant's chat. ({e})")
         return None
+
+    def hand_to_assistant(self, text: str, starter=None):
+        """Hand the chosen assistant a request about the open image in recap's own words (a region to
+        correct): recorded for the agent, copied, and the assistant app opens."""
+        from qtpy.QtWidgets import QApplication
+
+        from recap import agentwork
+        from recap.ai import launch
+        from recap.usersettings import default_counter_name
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return self.say("Open an image first.")
+        name = launch.chosen()
+        if not launch.is_added(name):
+            d = self.show_connect()
+            d.apps.refresh(f"Add recap to {launch.ASSISTANTS[name]} first (one step), then ask again.")
+            return d
+        prompt = agentwork.ask(ws, sha, default_counter_name(), text)
+        try:
+            self.say(launch.ask(name, prompt, ws.root, starter, QApplication.clipboard().setText))
+        except RecapError as e:
+            self.say(f"Your request is copied: paste it into your assistant's chat. ({e})")
+        return None
+
+    def view_box(self) -> list[float]:
+        """What the main view shows now, as [x0, y0, x1, y1] in image pixels."""
+        cam = camera(self.viewer)
+        zoom = max(float(getattr(cam, "zoom", 1.0) or 1.0), 1e-6)
+        canvas = getattr(self, "canvas", None)
+        w, h = (canvas.width(), canvas.height()) if canvas is not None else (800, 600)
+        cy, cx = float(cam.center[-2]), float(cam.center[-1])
+        return [cx - w / zoom / 2, cy - h / zoom / 2, cx + w / zoom / 2, cy + h / zoom / 2]
+
+    def show_box(self, box) -> None:
+        """Bring a part of the image [x0, y0, x1, y1] to the middle of the main view, filling most of it."""
+        x0, y0, x1, y1 = (float(v) for v in box)
+        cam = camera(self.viewer)
+        canvas = getattr(self, "canvas", None)
+        w, h = (canvas.width(), canvas.height()) if canvas is not None else (800, 600)
+        c = list(cam.center)
+        c[-2], c[-1] = (y0 + y1) / 2, (x0 + x1) / 2
+        cam.center = tuple(c)
+        cam.zoom = float(np.clip(0.8 * min(w / max(x1 - x0, 1.0), h / max(y1 - y0, 1.0)), 0.01, 200.0))
 
     def open_logs(self) -> None:
         """The folder of recap's logs, in the file manager."""

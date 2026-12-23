@@ -548,12 +548,53 @@ def use_current_module(ctx: RunContext[Deps], image: str, module: str) -> dict:
 
 
 @toolset_builder.tool(requires_approval=True)
-def submit_step(ctx: RunContext[Deps], image: str, message: str = "") -> dict:
+def submit_step(ctx: RunContext[Deps], image: str, message: str = "", unsure: list[dict] | None = None):
     """Hand the step you are on to the person: recap's app shows it to them for review with your
-    message (what you did, what you are unsure of: one or two sentences). Then call wait_for_review."""
+    message (what you did: one or two sentences). unsure: the places you are not sure of, each
+    {"nuclei": [ids]} or {"region": [x0, y0, x1, y1]} (image pixels), "reason" (what is doubtful)
+    and "question" (what you would ask the person about it, e.g. "How many nuclei are here?"). Be
+    honest: list every place you guessed. recap adds its own checks (odd sizes and outlines, ICP8
+    means close to the threshold). The person sees these regions as pictures in the app and, for
+    each, clears it, corrects it, or sends it back to you ("Correct with AI": wait_for_review then
+    says "sent back" with the region; ask them the question in the chat if the picture does not
+    settle it, fix only that region, submit again). Returns the regions with their pictures (PNG
+    files in the workspace's snapshots/regions folder too): show them to the person in the chat.
+    Then call wait_for_review."""
     ws = ctx.deps.ws
-    d = agentwork.submit(ws, _sha(ws, image), message)
-    return {"image": d["image"], "status": "review", "step": d["step"], "do": "Call wait_for_review."}
+    sha = _sha(ws, image)
+    d = agentwork.submit(ws, sha, message, unsure)
+    out = {"image": d["image"], "status": "review", "step": d["step"], "do": "Call wait_for_review."}
+    return _with_regions(ws, sha, out, d["step"])
+
+
+def _with_regions(ws, sha: str, out: dict, step: str | None = None):
+    """A tool's answer with the image's regions to check: the answer alone when there are none, else
+    [answer, picture, picture...] (at most regions.MAX_SENT pictures, in the regions' order)."""
+    from recap import regions
+
+    listed = regions.listing(ws, sha, step)
+    out["regions_to_check"] = [regions.brief(r) for r in listed]
+    if not listed:
+        return out
+    out["about_the_regions"] = (
+        f"{len(listed)} low-confidence region(s); the person sees them in recap's app (pictures in the same order "
+        f"follow{'; the first ' + str(regions.MAX_SENT) if len(listed) > regions.MAX_SENT else ''}). Show them the "
+        "pictures and say why each is listed. Do not change them unless the person sends one back."
+    )
+    pictures = [regions.picture(ws, sha, r) for r in listed[: regions.MAX_SENT]]
+    return [out, *[Image(p, note=f"region {r['id']}") for p, r in zip(pictures, listed, strict=False) if p]]
+
+
+@toolset_builder.tool
+def regions_to_check(ctx: RunContext[Deps], image: str):
+    """The low-confidence regions of the image's masks that the person has not cleared yet, with
+    their pictures: each {region (its id), step, box [x0, y0, x1, y1] in image pixels, nuclei (ids
+    now in it), why, listed_by (recap's checks, the assistant, or a person who flagged it),
+    you_may_ask}. They are listed when a step is submitted (submit_step) and when a person flags a
+    place in recap's app. Looking changes nothing; correct a region only when the person asks."""
+    ws = ctx.deps.ws
+    sha = _sha(ws, image)
+    return _with_regions(ws, sha, {"image": agentwork._name(ws, sha)})
 
 
 @toolset_builder.tool

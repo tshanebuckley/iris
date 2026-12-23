@@ -102,10 +102,12 @@ class AgentBar(QFrame):
         self._stamp, self.d = -1.0, None
         self._masks = self._mask_key(ws, sha) if ws is not None and sha else None
         self.tick()
+        self.win.regions.refresh(force=True)
 
     def tick(self) -> None:
         """Once a second: has the agent's record of the open image changed, or its masks?"""
         ws, sha = C.STATE.workspace, C.STATE.sha
+        self.win.regions.refresh()  # (the regions to check: listed when the agent hands a step over)
         if ws is None or sha is None:
             if self.d is not None:
                 self.d = None

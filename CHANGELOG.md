@@ -133,6 +133,17 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   the same and what differs (OpenCode does not draw the in-chat snapshot view; masks need a model
   that takes pictures).
 - Fixed: `write_notebook` was not marked as needing approval and `data_dictionary` was (swapped).
+- **Regions to check.** When an assistant hands a mask step over, recap lists the low-confidence
+  places of that step: its own checks (a nucleus much larger or smaller than the others, an outline
+  with deep dents, an ICP8 mean within 15% of the threshold), what the assistant says it guessed
+  (`submit_step`'s new `unsure`, with a reason and a question), and places a person flags (**Ask the
+  assistant > Flag a region to correct...**). In the app they are a row of small pictures above the
+  steps; a click opens the region in a window of its own with **Correct with AI** (the assistant
+  gets the region at once while it waits for the review, else the request is copied and it opens;
+  it may ask in its chat first: how many nuclei are here?), **Go to Section** (the main view shows
+  it) and **Accept** (the region leaves the list). The pictures are sent to the assistant with
+  `submit_step`'s answer and `regions_to_check`, and kept as PNGs in `snapshots/regions/`.
+  Accepting a step with regions still listed asks once. (`recap.regions`.)
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

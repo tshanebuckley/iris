@@ -583,6 +583,16 @@ class MasksStep(QWidget):
         if name is None:
             return
         sub = self.sub
+        from recap import regions
+
+        left = regions.listing(ws, sha, sub)  # (low-confidence regions of this step nobody cleared)
+        if left:
+            from recap.gui import messages
+
+            n = len(left)
+            if not messages.ask(win, f"{n} region{'s' if n != 1 else ''} to check {'are' if n != 1 else 'is'} still "
+                                f"listed for this step (above the steps). Accept the step anyway?"):  # fmt: skip
+                return win.say("Not accepted: look at the regions to check first.")
         was = self.states(win.open_row())
         if sub in self.extra:
             from recap import steps
@@ -600,6 +610,9 @@ class MasksStep(QWidget):
         except RecapError as e:
             return win.say(str(e))
         o.nuclei_accepted()
+        for r in left:  # (accepting the step accepts what was still listed for it)
+            regions.resolve(ws, sha, r["id"], regions.ACCEPTED, name)
+        win.regions.refresh(force=True)
         win.agent.accepted(sub)  # (an agent waiting for this step goes on with the next one)
         needed = [k for k in was if k != sub]
         if all(k in now for k in needed) and not redo:

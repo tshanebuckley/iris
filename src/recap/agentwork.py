@@ -259,11 +259,17 @@ def note(ws, sha: str, text: str) -> None:
         _write(ws, sha, d)
 
 
-def submit(ws, sha: str, message: str = "") -> dict:
-    """The agent hands the step to the person: the app unlocks the image for review."""
+def submit(ws, sha: str, message: str = "", unsure: list[dict] | None = None) -> dict:
+    """The agent hands the step to the person: the app unlocks the image for review. The step's
+    low-confidence places are listed for the person (recap.regions: recap's own checks, and `unsure`,
+    what the agent says it is not sure of)."""
+    from recap import regions
+
     d = check(ws, sha)
+    listed = regions.refresh(ws, sha, d["step"], unsure, d.get("agent"))  # (a wrong `unsure` is refused here)
     d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
-    _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else "."))
+    _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else ".")
+         + (f" {len(listed)} region(s) to check." if listed else ""))  # fmt: skip
     out = _write(ws, sha, d)
     from recap import stats
 

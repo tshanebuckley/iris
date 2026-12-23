@@ -239,6 +239,32 @@ through the same four sub-steps as you would on the Masks tab: **A Nuclei**, **B
 | or **you send it back** | **Send back...** and a note on what to fix. The agent works on the same step again | the note comes back from `wait_for_review` |
 | or **you stop it** | **Stop the agent** (while it works) or **Take over** (while it waits). The image is yours, with its masks so far as a draft; every tool of the agent's refuses this image until you ask it to go on | `recap agent stop IMAGE` does the same |
 
+### Regions to check: where the masks are low-confidence
+
+When the agent submits a step, recap lists the places of that step's masks that nobody is sure of:
+
+| Listed by | What |
+|---|---|
+| **recap's own checks** | A nucleus much larger than the others (several drawn as one?), much smaller (a piece, debris?), an outline with deep dents; in step B, an ICP8 mean within 15% of the threshold |
+| **the assistant** | What it says it guessed (`submit_step`'s `unsure`), with its reason and the question it would ask |
+| **you** | **Ask the assistant > Flag a region to correct...**: the selected nucleus, else what the view shows now, with what is wrong there |
+
+They appear above the steps as a row of small pictures (the arrows move through them; nothing is
+shown when there are none). The same pictures go to the assistant's chat with its `submit_step`
+answer, and are kept as PNG files in the workspace's `snapshots/regions/` folder. Click a picture:
+the region opens in a window of its own with why it is listed and three buttons.
+
+| Button | What it does |
+|---|---|
+| **Correct with AI** | Sends the region to the assistant, with what you typed in the box if anything. While it waits for your review it starts on it at once; otherwise your request is copied and the assistant opens, as with *Ask the assistant*. If the picture does not settle it, the assistant asks you in its chat first (*how many nuclei are here?*). It changes only that region and submits again; the region comes back marked as corrected, for you to look at |
+| **Go to Section** | Shows that part of the image in the main view, on its mask step, to look closely or correct it by hand |
+| **Accept** | It is fine as it is: the region leaves the list. This does not accept the mask step |
+
+Accepting a step while some of its regions are still listed asks once (*N regions to check are
+still listed. Accept the step anyway?*); yes clears them. What you cleared stays cleared when the
+assistant submits again. The assistant can read the list with `regions_to_check`; it cannot clear
+a region.
+
 **Steps a module adds.** A module can add a step anywhere among A to D (for example *Nucleoli* after
 the nuclei). The assistant can write such a module itself; once its tests pass, the step has its own
 button on the Masks tab (with its own settings form and Add / Erase / Delete) and its place in the loop. [Modules](../modules.md) describes the interface.

@@ -1,0 +1,120 @@
+"""Regions to check (recap.regions): the low-confidence places of an image's masks, listed when an
+assistant hands a step over (recap's own checks, what the assistant says it is unsure of) or by a
+person; each with a picture; cleared, shown, or sent to the assistant from the app."""
+
+import pandas as pd
+import pytest
+
+from helpers import make_ws
+from recap import agentwork, regions
+from recap.ai import tools
+from recap.errors import RecapError
+from recap.workspace import Workspace
+
+
+@pytest.fixture
+def ws(synth_dir):
+    return Workspace(make_ws(synth_dir))
+
+
+def ctx(ws):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+
+
+def test_recaps_own_checks_find_odd_sizes_dented_outlines_and_means_close_to_the_threshold():
+    t = pd.DataFrame({
+        "label": range(1, 9),
+        "area": [400, 410, 390, 405, 395, 1100, 90, 400],
+        "solidity": [0.97, 0.96, 0.98, 0.97, 0.95, 0.82, 0.97, 0.7],
+        "icp8_mean_norm": [0.02, 0.03, 0.11, 0.13, 0.5, 0.6, 0.01, 0.125],
+    })  # fmt: skip
+    found = {f["nuclei"][0]: f for f in regions.found_in(t, "nuclei")}
+    assert {k: f["kind"] for k, f in found.items()} == {6: "merged", 7: "small", 8: "shape"}
+    assert found[6]["question"] == "How many nuclei are here?" and "2.8 times" in found[6]["reason"]
+    assert regions.found_in(t, "nuclei")[0]["nuclei"] == [6]  # (the most doubtful first)
+    assert regions.found_in(t.head(4), "nuclei") == []  # (too few nuclei to compare sizes)
+    near = regions.found_in(t, "icp8", 0.12, by_hand=[4])
+    assert [f["nuclei"][0] for f in near] == [8, 3] and all(f["kind"] == "threshold" for f in near)
+    assert (
+        "called ICP8-, but only just" in near[1]["reason"] and near[0]["question"] == "Is this nucleus ICP8 positive?"
+    )
+    assert regions.found_in(t, "vrc", 0.12) == [] and regions.found_in(None, "nuclei") == []
+    big = pd.DataFrame({"label": range(1, 41), "area": [400] * 20 + [1500] * 20, "solidity": [0.97] * 40})
+    assert len(regions.found_in(big, "icp8")) == 0 and len(regions.found_in(big, "nuclei")) <= regions.MAX_FOUND
+
+
+def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_answers_each(ws):
+    c = ctx(ws)
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    sha = tools._sha(ws, "img1.tif")
+    tools.segment_nuclei(c, "img1.tif", None)
+    ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif")["nuclei"]]
+    assert regions.listing(ws, sha) == [] and tools.regions_to_check(c, "img1.tif")["regions_to_check"] == []
+    # a wrong `unsure` is refused and nothing is submitted
+    with pytest.raises(RecapError, match="each entry of unsure"):
+        tools.submit_step(c, "img1.tif", "done", unsure=[{"reason": "?"}])
+    assert agentwork.state(ws, sha)["status"] == "working"
+    # the assistant says where it guessed: regions with pictures, sent back to it and kept as PNG files
+    out = tools.submit_step(
+        c, "img1.tif", "segmented",
+        unsure=[{"nuclei": [ids[0]], "reason": "may be two nuclei", "question": "How many nuclei are here?"},
+                {"region": [200, 100, 260, 160], "reason": "something faint here"}],
+    )  # fmt: skip
+    answer, *pictures = out
+    listed = answer["regions_to_check"]
+    mine = [r for r in listed if r["listed_by"] == "assistant"]
+    assert len(mine) == 2 and mine[0]["nuclei"] == [ids[0]] and mine[0]["you_may_ask"] == "How many nuclei are here?"
+    assert (
+        mine[1]["box"] == [200, 100, 260, 160]
+        and answer["status"] == "review"
+        and "Show them" in answer["about_the_regions"]
+    )
+    assert len(pictures) == len(listed) and all(p.data[:4] == b"\x89PNG" for p in pictures)
+    for r in listed:
+        f = ws.root / r["picture"]
+        assert f.is_file() and f.parent == ws.root / "snapshots" / "regions"
+    assert "region(s) to check" in agentwork.state(ws, sha)["log"][-1]["text"]
+    one, two = (r["region"] for r in mine)
+    # through MCP: the answer as text, then each picture
+    from recap import mcp_server
+
+    sent = mcp_server._image(out)
+    assert isinstance(sent[0], str) and '"regions_to_check"' in sent[0] and len(sent) == len(out)
+    assert all(type(s).__name__ == "Image" for s in sent[1:])
+    # the person: Accept clears one; Correct with AI sends the other back to the waiting assistant
+    regions.resolve(ws, sha, two, regions.ACCEPTED, "ana")
+    assert two not in [r["id"] for r in regions.listing(ws, sha)]
+    went = regions.send(ws, sha, one, 'these are "two" nuclei', "ana")
+    assert went["how"] == "sent back" and regions.get(ws, sha, one)["status"] == "sent"
+    back = tools.wait_for_review(c, "img1.tif", 0)
+    assert back["status"] == "sent back" and back["note"].startswith(f"Correct region {one} of img1.tif")
+    assert "these are 'two' nuclei" in back["note"] and "ask the person one short question" in back["note"]
+    assert "How many nuclei are here?" in back["note"]
+    with pytest.raises(RecapError, match="working on this image now"):
+        regions.send(ws, sha, one, "", "ana")
+    # it corrects and hands over again: its region is back, marked corrected; the cleared one stays cleared
+    out = tools.submit_step(
+        c, "img1.tif", "split it", unsure=[{"region": [200, 100, 260, 160], "reason": "still faint"}]
+    )
+    answer = out[0]
+    by_id = {r["region"]: r for r in answer["regions_to_check"]}
+    assert by_id[one].get("corrected") and two not in by_id
+    assert not [r for r in by_id.values() if r["box"] == [200, 100, 260, 160]]  # (the person accepted that place)
+    # a person flags a place themselves; it survives the assistant's next hand-over
+    r = regions.flag(ws, sha, [10, 10, 80, 70], None, "a nucleus is missing here", by="ana", step="nuclei")
+    assert r["source"] == "person" and r["kind"] == "flagged" and (ws.root / r["picture"]).is_file()
+    with pytest.raises(RecapError, match="outside the image"):
+        regions.flag(ws, sha, [900, 900, 950, 950], None, "x")
+    with pytest.raises(RecapError, match="no nucleus"):
+        regions.flag(ws, sha, None, [999], "x")
+    assert tools.regions_to_check(c, "img1.tif")[0]["regions_to_check"][-1]["listed_by"] == "person"
+    # no assistant waiting (the person took over): the request is one to hand over, with where to start
+    agentwork.stop(ws, sha, "ana")
+    went = regions.send(ws, sha, r["id"], "", "ana")
+    assert went["how"] == "request" and "start_mask_work on step nuclei" in went["prompt"]
+    assert "resume_after_stop=true" in went["prompt"] and f"Correct region {r['id']}" in went["prompt"]
+    assert regions.stamp(ws, sha) > 0
+    regions.forget(ws, sha)
+    assert regions.listing(ws, sha, status=None) == [] and regions.stamp(ws, sha) == 0

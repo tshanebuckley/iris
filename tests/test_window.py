@@ -1255,3 +1255,84 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_c
     box.setCurrentIndex(0)
     p.refresh()
     assert len(names()) == 7 and p.applies.isHidden()
+
+
+def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three_answers(win, monkeypatch):
+    from types import SimpleNamespace
+
+    from recap import regions
+    from recap.ai import tools
+    from recap.gui import common
+
+    def ctx(ws):
+        return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+
+    w = win
+    ws = common.STATE.workspace
+    sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
+    w.images.open_image(sha)
+    w.show_tab("masks")
+    c, strip = ctx(ws), w.regions
+    assert strip.isHidden() and strip.list.count() == 0
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif")["nuclei"]]
+    tools.submit_step(c, "img1.tif", "done", unsure=[
+        {"nuclei": [ids[0]], "reason": "may be two nuclei", "question": "How many nuclei are here?"},
+        {"nuclei": [ids[1]], "reason": "border unclear"},
+        {"nuclei": [ids[2]], "reason": "debris?"},
+    ])  # fmt: skip
+    w.agent.tick()
+    listed = regions.listing(ws, sha)
+    assert not strip.isHidden() and strip.list.count() == len(listed) >= 3
+    assert f"{len(listed)} regions to check" in strip.head.text() and not strip.list.item(0).icon().isNull()
+    strip.list.setCurrentRow(0)
+    strip.move(1)
+    assert strip.list.currentRow() == 1
+    strip.move(-2)
+    assert strip.list.currentRow() == len(listed) - 1  # (a carousel: it goes round)
+    first, second, third = (r for r in listed if r["source"] == "assistant")
+    # a click opens the region in a window of its own (one per region), with its three buttons
+    d = strip.open(first["id"])
+    assert strip.open(first["id"]) is d and "May be two nuclei." in d.text.text() and not d.picture.pixmap().isNull()
+    assert [b.text() for b in (d.ai_btn, d.goto_btn, d.accept_btn)] == ["Correct with AI", "Go to Section", "Accept"]
+    assert "How many nuclei are here?" in d.note.toolTip()
+    # Go to Section: the main view shows it
+    d.goto_btn.click()
+    from recap.gui.window import camera
+
+    cam = camera(w.viewer)
+    x0, y0, x1, y1 = first["box"]
+    assert abs(cam.center[-1] - (x0 + x1) / 2) < 1 and abs(cam.center[-2] - (y0 + y1) / 2) < 1 and not d.isVisible()
+    assert w.current_tab() == "masks" and f"Region {first['id']}" in w.msg.text()
+    # Accept: the region leaves the list; the step is not accepted
+    strip.open(second["id"]).accept_btn.click()
+    assert second["id"] not in [r["id"] for r in regions.listing(ws, sha)] and ws.substeps(sha) == {}
+    assert strip.list.count() == len(listed) - 1
+    # Correct with AI: the waiting assistant gets it at once, with what the person typed
+    d = strip.open(first["id"])
+    d.note.setText("two nuclei")
+    d.ai_btn.click()
+    assert tools.wait_for_review(c, "img1.tif", 0)["note"].startswith(f"Correct region {first['id']}")
+    assert w.agent.locked and "with the assistant" in w.msg.text() and not d.isVisible()
+    assert first["id"] not in [r["id"] for r in regions.listing(ws, sha)]
+    tools.submit_step(c, "img1.tif", "split")
+    w.agent.tick()
+    assert regions.get(ws, sha, first["id"])["corrected"] and "corrected by the assistant" in strip.head.text()
+    # the person flags a place themselves (the selected nucleus), from the Ask the assistant menu
+    w.fill_ask_menu(w.ask_menu)
+    assert "Flag a region to correct..." in [a.text() for a in w.ask_menu.actions()]
+    w.outlines.select(ids[3])
+    mine = strip.flag("its border is wrong")
+    assert mine["nuclei"] == [ids[3]] and mine["source"] == "person" and mine["step"] == "nuclei"
+    w.outlines.select(None)
+    box = [round(v) for v in w.view_box()]
+    assert box[2] > box[0] and box[3] > box[1]
+    # accepting the step with regions still listed asks first; yes clears them
+    left = len(regions.listing(ws, sha, "nuclei"))
+    asked = []
+    monkeypatch.setattr(messages, "ask", lambda parent, text, title="recap": asked.append(text) or False)
+    w.masks_step.accept()
+    assert f"{left} regions to check are still listed" in asked[0] and ws.substeps(sha) == {}
+    monkeypatch.setattr(messages, "ask", lambda parent, text, title="recap": True)
+    w.masks_step.accept()
+    assert "nuclei" in ws.substeps(sha) and regions.listing(ws, sha, "nuclei") == []
