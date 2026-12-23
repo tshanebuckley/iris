@@ -80,7 +80,9 @@ def _(analysis, ctx, mo, offered):
             return mo.ui.checkbox(value=bool(f["default"]), label=label)
         return mo.ui.text(value="" if f["default"] is None else str(f["default"]), label=label)
 
-    params = mo.ui.dictionary({f["name"]: control(f) for f in chosen["params"]})
+    # (the controls one under the other, as a form: a report shows no braces or quoted names)
+    _controls = {f["name"]: control(f) for f in chosen["params"]}
+    params = mo.md("\n\n".join("{" + _n + "}" for _n in _controls) or "&nbsp;").batch(**_controls)
     mo.vstack([mo.md(f"**{analysis.value}**: {chosen['description']}"), params])
     return chosen, params
 

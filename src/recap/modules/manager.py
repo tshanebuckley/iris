@@ -1113,10 +1113,12 @@ def _check_channel(ws, sha: str, what: str, params, r: Readiness) -> None:
     what = what.strip().lower()
     if cfg.input.stain_channels().get(what) is None:
         if what == "marker":
-            r.missing.append("no marker channel in its settings: set it in Settings > Channels (Marker)")
+            r.missing.append(
+                "no marker stain chosen: open the image, step 2 Channels > Change stains... (Marker mask from)"
+            )
         else:
             r.missing.append(f"it has no {what} stain (its stains: {', '.join(cfg.input.stain_list())}): if a channel "
-                             f"is {what}, name it in Settings > Channels")  # fmt: skip
+                             f"is {what}, name it in step 2 Channels > Change stains...")  # fmt: skip
         r.fix = r.fix or "settings"
 
 

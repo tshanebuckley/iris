@@ -2205,7 +2205,7 @@ class RecapWindow(QMainWindow):
         except RecapError:
             w = None
         if w is not None:
-            C.run_in_background(lambda: w.call("versions"), lambda _r: None, lambda _e: None)
+            C.run_in_background(lambda: w.call("ping"), lambda _r: None, lambda _e: None)  # (it starts, and answers)
 
     def _channels_changed(self, sha: str) -> None:
         """The image's channels were saved differently: show its stains again under their new names."""

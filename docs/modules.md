@@ -193,9 +193,9 @@ its mask, and the mask it leaves. recap's own steps are `nuclei`, `icp8`, `vrc` 
 module adds one anywhere in that order:
 
 ```python
-@MODULE.step(title="Nucleoli", after="nuclei")       # or before="vrc"; neither: last
+@MODULE.step(title="Nucleoli", after="nuclei")  # or before="vrc"; neither: last
 def nucleoli(ctx: ImageContext):
-    """Dark DAPI holes inside each nucleus."""          # shown as the step's description
+    """Dark DAPI holes inside each nucleus."""  # shown as the step's description
     dapi = ctx.channel("dapi")
     return (ctx.labels > 0) & (dapi < 0.4 * dapi[ctx.labels > 0].mean())
 ```
@@ -281,10 +281,10 @@ code is imported again in each worker). Some QC checks need columns only recap's
 for the workspace, a batch or an image, like recap's own settings (`recap settings set
 modules.otsu-count.min_area=60 --batch B`), checked against the model when saved, and given to
 the pipeline as `ctx.options`. Changing them makes only this module's methods out of date. The
-app's Settings tab shows them as a form when the method is active, with a live preview.
+app shows them as a form in step 3 (Masks, A) when the method is chosen, with a live preview.
 
-**Preview** (`@MODULE.preview`, a function like the pipeline): what the Settings tab runs on
-every change; give one when the pipeline is too slow for that (default: the pipeline itself).
+**Preview** (`@MODULE.preview`, a function like the pipeline): what the app runs on
+every change of a setting; give one when the pipeline is too slow for that (default: the pipeline itself).
 
 **Tuning** was removed in recap 5.11 (with counting by hand). `Module(tuning=...)` is still
 accepted, so modules written before load, and is not used.

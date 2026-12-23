@@ -1,15 +1,16 @@
-"""Make the pictures in docs/images/ from the lab's example image.
+"""Make the pictures in docs/images/ from the app itself.
 
-    xvfb-run -a -s "-screen 0 1700x1100x24" \\
-        pixi run python docs/images/make_screenshots.py PATH/TO/Experiment_Hippoc_org_day_79_Acute_VimentinR_ICP8_G.tif
+    xvfb-run -a -s "-screen 0 1700x1100x24" python docs/images/make_screenshots.py [IMAGE]
 
-(or without xvfb-run on a desktop: a recap window opens and closes by itself). The image is not
-in the repository and is not copied into it: the script builds a demo workspace in a temporary
-folder (the image, four quarter-size crops of it as more rows for the table, a staining batch,
-an image's own settings, a run, a manual total, a corrected mask), opens the app on it, captures
-each tab and marks its buttons with numbered callouts (the numbers are explained in the guide
-pages that show the pictures), and draws the recovery figure for docs/pipeline.md.
-Only the PNG files are written to docs/images/; the temporary folder is deleted.
+(or without xvfb-run on a desktop: recap's windows open and close by themselves). Without IMAGE the
+pictures show a made-up example image (drawn by this script: round nuclei, some with ICP8 and bright
+compartments, a marker around some). With IMAGE (a 3-channel image: marker, ICP8, DAPI) they show
+that image; it is not copied into the repository.
+
+The script builds a demo workspace in a temporary folder (the image and three more, their stains
+chosen, a run, an assistant's hand-over with regions to check), opens the app on it and saves a
+picture of each window and step. Only PNG files are written, to docs/images/; the temporary folder
+is deleted. recovery.png (docs/pipeline.md) is not made here.
 """
 
 from __future__ import annotations
@@ -25,365 +26,336 @@ import numpy as np
 import tifffile
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
-BATCH = "stain 2026-10-03"
-ORANGE = "#ff9f1c"
+NAMES = ("organoid_day79_01.tif", "organoid_day79_02.tif", "organoid_day79_03.tif", "organoid_day79_04.tif")
+SIZE = 1100
+
+
+# ----------------------------------------------------------------------------- the example image
+def example_image(seed: int, size: int = SIZE, n: int = 170) -> np.ndarray:
+    """A made-up fluorescence image, (3, size, size) uint16: marker (fibres around some nuclei),
+    ICP8 (in about a third of the nuclei, with bright compartments in some), DAPI (every nucleus)."""
+    from scipy import ndimage as ndi
+
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:size, :size].astype(np.float32)
+    dapi = np.zeros((size, size), np.float32)
+    icp8 = np.zeros_like(dapi)
+    marker = np.zeros_like(dapi)
+    centres: list[tuple[float, float, float]] = []
+    tries = 0
+    while len(centres) < n and tries < 20000:
+        tries += 1
+        cy, cx = rng.uniform(30, size - 30, 2)
+        r = rng.uniform(15, 24)
+        near = [np.hypot(cy - y, cx - x) / (r + q) for y, x, q in centres]
+        if near and min(near) < (0.72 if rng.random() < 0.12 else 1.05):  # (a few touch or overlap a little)
+            continue
+        centres.append((cy, cx, r))
+        a, b, t = r * rng.uniform(0.85, 1.2), r * rng.uniform(0.8, 1.0), rng.uniform(0, np.pi)
+        u = (xx - cx) * np.cos(t) + (yy - cy) * np.sin(t)
+        v = -(xx - cx) * np.sin(t) + (yy - cy) * np.cos(t)
+        inside = (u / a) ** 2 + (v / b) ** 2 < 1
+        level = rng.uniform(0.55, 1.0)
+        dapi[inside] = np.maximum(dapi[inside], level)
+        kind = rng.random()
+        if kind < 0.36:  # infected: ICP8 across the nucleus, and bright compartments in most of them
+            icp8[inside] = np.maximum(icp8[inside], rng.uniform(0.18, 0.4))
+            if kind < 0.27:
+                for _ in range(int(rng.integers(1, 4))):
+                    oy, ox = rng.uniform(-0.45, 0.45, 2) * r
+                    spot = (yy - cy - oy) ** 2 + (xx - cx - ox) ** 2 < (r * rng.uniform(0.25, 0.42)) ** 2
+                    icp8[spot & inside] = rng.uniform(0.7, 1.0)
+                dapi[inside] *= 0.75  # (chromatin pushed aside in late infection)
+        if rng.random() < 0.4:  # a marker-positive cell: fibres around its nucleus
+            ring = ((u / (a * 1.9)) ** 2 + (v / (b * 1.9)) ** 2 < 1) & ~inside
+            marker[ring] = np.maximum(marker[ring], rng.uniform(0.3, 0.8))
+    texture = ndi.gaussian_filter(rng.normal(0, 1, (size, size)).astype(np.float32), 2.5)
+    dapi = ndi.gaussian_filter(dapi, 1.6) * (1 + 0.5 * texture)
+    icp8 = ndi.gaussian_filter(icp8, 1.4) * (1 + 0.3 * texture)
+    fibres = np.abs(ndi.gaussian_filter(rng.normal(0, 1, (size, size)).astype(np.float32), (1.2, 6)))
+    marker = ndi.gaussian_filter(marker, 3) * fibres / max(float(fibres.max()), 1e-6) * 3
+    out = []
+    for ch, gain in ((marker, 2200), (icp8, 2600), (dapi, 3000)):
+        noisy = np.clip(ch, 0, None) * gain + 180 + rng.normal(0, 7, ch.shape)
+        out.append(np.clip(noisy, 0, 65535).astype(np.uint16))
+    return np.stack(out)
 
 
 # ----------------------------------------------------------------------------- the workspace
 def recap(*args: str, cwd: Path) -> None:
-    subprocess.run([sys.executable, "-m", "recap", *args], cwd=cwd, check=True)
+    subprocess.run([sys.executable, "-m", "recap", *args], cwd=cwd, check=True, capture_output=True)
 
 
-def build_workspace(image: Path, root: Path) -> None:
-    """The image (day79_01.tif) and its four quarters, run with the example workspace's settings."""
+def build_workspace(image: Path | None, root: Path) -> None:
+    """Four images; the stains of three are chosen and they are counted, the fourth is left as it
+    arrives (its channels are "?")."""
     root.mkdir(parents=True)
-    img = tifffile.imread(image)  # (Y, X, 3) RGB export
-    shutil.copy(image, root / "day79_01.tif")
-    h, w = img.shape[0] // 2, img.shape[1] // 2
-    for i, (y, x) in enumerate(((0, 0), (0, w), (h, 0), (h, w)), 2):
-        tifffile.imwrite(root / f"day79_{i:02d}.tif", np.ascontiguousarray(img[y : y + h, x : x + w]))
-    shutil.copy(REPO / "examples" / "recap.yaml", root / "start.yaml")
-    recap("init", ".", "--from", "start.yaml", cwd=root)
-    (root / "start.yaml").unlink()
-    recap("batch", "assign", BATCH, "day79_01.tif", "day79_02.tif", "day79_03.tif", cwd=root)
-    recap("run", ".", cwd=root)
-    recap("import-counts", "day79_01.tif", "--nuclei", "472", "--no-infection", "--by", "ana", cwd=root)
-    from recap.workspace import open_workspace
-
-    ws = open_workspace(root)
-    first = next(r for r in ws.status() if r["name"] == "day79_01.tif")
-    labels = tifffile.imread(ws.image_folder(first["sha256"]) / "day79_01_labels.tif")
-    ws.save_mask(first["sha256"], labels, edited_by="ana")
-    # after the run: an image's own settings (so it shows "own settings" and "out of date")
-    recap("settings", "set", "normalization.vrc_weight=1.3", "--image", "day79_05.tif",
-          "--reason", "weak DAPI in this corner", cwd=root)  # fmt: skip
+    for k, name in enumerate(NAMES):
+        if k == 0 and image is not None:
+            shutil.copy(image, root / name)
+        else:
+            tifffile.imwrite(root / name, example_image(7 + k))
+    recap("init", ".", cwd=root)
+    recap("channels", *NAMES[:3], "dapi=2", "icp8=1", "vimentin=0", "--marker", "vimentin", "--by", "ana", cwd=root)
+    recap("batch", "assign", "stained 2026-12-01", *NAMES[:3], cwd=root)
+    recap("plan", NAMES[0], "-a", "hsv1-nuclei/infection_summary", "-a", "quantify/icp8_signal", cwd=root)
+    recap("run", "--all", cwd=root)
 
 
 # ----------------------------------------------------------------------------- pictures
-def recovery_figure(image: Path, labels_file: Path, out: Path) -> None:
-    """DAPI alone, ICP8, and the combined image the model sees, on the region with the most
-    nuclei (as found by recap) that are dim in DAPI but clear in ICP8; those are circled."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from skimage import measure
-
-    from recap.config import load_config
-    from recap.io import load_channels
-    from recap.segment import combine
-
-    _, cfg, _ = load_config(REPO / "examples" / "recap.yaml")
-    img = load_channels(image, cfg.input.exclude_regions)
-    dapi_n, vrc_n, comb = combine(img[cfg.input.dapi_channel], img[cfg.input.vrc_channel], cfg.normalization)
-    labels = tifffile.imread(labels_file)
-    weak = [
-        (r.centroid, r.equivalent_diameter_area / 2)
-        for r in measure.regionprops(labels, np.stack([dapi_n, vrc_n], -1))
-        if r.intensity_mean[0] < 0.3 and r.intensity_mean[1] > 2 * r.intensity_mean[0]
-    ]
-    half, best = 130, None
-    for (cy, cx), _ in weak:  # the window (centred on one of them) holding the most of them
-        cy, cx = int(np.clip(cy, half, dapi_n.shape[0] - half)), int(np.clip(cx, half, dapi_n.shape[1] - half))
-        n = sum(abs(y - cy) < half - 10 and abs(x - cx) < half - 10 for (y, x), _ in weak)
-        if best is None or n > best[0]:
-            best = (n, cy, cx)
-    _, cy, cx = best
-    sl = (slice(cy - half, cy + half), slice(cx - half, cx + half))
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 4.3), dpi=110)
-    panels = (
-        (dapi_n, "DAPI (scaled)"),
-        (vrc_n, "ICP8 (scaled with the ICP8 range)"),
-        (comb, "combined = max(DAPI, weight × ICP8)"),
-    )
-    for ax, (a, title) in zip(axes, panels):
-        ax.imshow(a[sl], cmap="gray", vmin=0, vmax=1)
-        for (y, x), r in weak:
-            if abs(y - cy) < half and abs(x - cx) < half:
-                ax.add_patch(plt.Circle((x - cx + half, y - cy + half), r + 5, fill=False, color=ORANGE, lw=1.6))
-        ax.set_title(title, fontsize=10)
-        ax.axis("off")
-    fig.suptitle("Recovery: circled nuclei are dim in DAPI but clear in ICP8, "
-                 "so they are whole in the combined image the model sees", fontsize=11)  # fmt: skip
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
-    fig.savefig(out, facecolor="white")
-    plt.close(fig)
-    print("wrote", out.name)
-
-
 class Shooter:
-    """Captures the recap window (or one of its dialogs) and draws numbered callouts on it."""
+    def __init__(self, out: Path):
+        self.out = out
+        self.made: list[str] = []
 
-    def __init__(self, win, out: Path):
-        self.win, self.out = win, out
-
-    def wait(self, ms: int = 600) -> None:
+    def wait(self, ms: int = 700) -> None:
         from qtpy.QtTest import QTest
 
         QTest.qWait(ms)
 
-    def button(self, text: str, within=None):
-        from qtpy.QtWidgets import QAbstractButton
+    def shoot(self, name: str, widget, crop=None) -> None:
+        """A picture of a window or of one widget (as it is on the screen). crop: a QRect of it."""
+        from qtpy.QtCore import QPoint
 
-        for b in (within or self.win).findChildren(QAbstractButton):
-            if b.text().replace("&", "") == text and b.isVisible():
-                return b
-        raise LookupError(f"no visible button {text!r}")
-
-    def shoot(self, name: str, marks: list, region=None, top=None, trim: bool = False) -> None:
-        """marks, in callout order 1, 2, ...: a widget, a tuple of widgets (one box around them),
-        or (widget(s), side) with side "left" (default), "right" or "above" for the number.
-        region: the widget to picture (default: top, the whole window); trim: cut the picture
-        below the lowest box."""
-        from qtpy.QtCore import QPoint, QRect, Qt
-        from qtpy.QtGui import QColor, QFont, QPainter, QPen, QPixmap
-
-        top = top or self.win
-        base = region or top
         self.wait()
-        origin = base.mapToGlobal(QPoint(0, 0))
-        shot = base.screen().grabWindow(0, origin.x(), origin.y(), base.width(), base.height())
-        pad = 30  # a margin, so the numbers can sit outside the boxes
-        pix = QPixmap(shot.width() + 2 * pad, shot.height() + 2 * pad)
-        pix.fill(QColor("white"))
-        p = QPainter(pix)
-        p.drawPixmap(pad, pad, shot)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = QFont()
-        font.setBold(True)
-        font.setPixelSize(15)
-        p.setFont(font)
-        lowest = 0
-        for n, mark in enumerate(marks, 1):
-            side = "left"
-            if isinstance(mark, tuple) and mark and isinstance(mark[-1], str):
-                mark, side = mark[0], mark[-1]
-            rect = QRect()
-            for w in mark if isinstance(mark, tuple) else (mark,):
-                at = w.mapToGlobal(QPoint(0, 0)) - origin
-                rect = rect.united(QRect(at, w.size()))
-            rect = rect.translated(pad, pad).adjusted(-3, -3, 3, 3)
-            p.setPen(QPen(QColor(ORANGE), 3))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(rect, 6, 6)
-            lowest = max(lowest, rect.bottom())
-            r = 13
-            c = {
-                "left": QPoint(rect.left() - r - 2, rect.center().y()),
-                "right": QPoint(rect.right() + r + 2, rect.center().y()),
-                "above": QPoint(rect.left() + r, rect.top() - r - 2),
-            }[side]
-            p.setPen(QPen(QColor("white"), 2))
-            p.setBrush(QColor(ORANGE))
-            p.drawEllipse(c, r, r)
-            p.setPen(QColor("black"))
-            p.drawText(QRect(c.x() - r, c.y() - r, 2 * r, 2 * r), Qt.AlignmentFlag.AlignCenter, str(n))
-        p.end()
-        if trim:
-            pix = pix.copy(0, 0, pix.width(), min(pix.height(), lowest + pad))
+        at = widget.mapToGlobal(QPoint(0, 0))
+        pix = widget.screen().grabWindow(0, at.x(), at.y(), widget.width(), widget.height())
+        if crop is not None:
+            pix = pix.copy(crop)
         pix.save(str(self.out / name))
+        self.made.append(name)
         print("wrote", name)
 
+    def shrink(self) -> None:
+        """Save every picture again with 256 colours (about a quarter of the size; they look the same)."""
+        try:
+            from PIL import Image
+        except ImportError:
+            return
+        for name in self.made:
+            f = self.out / name
+            Image.open(f).convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT).save(f, optimize=False)
 
-def capture_all(root: Path, out: Path) -> None:
-    import pandas as pd
+
+def capture(root: Path, out: Path) -> None:
+    from types import SimpleNamespace
+
+    from qtpy.QtCore import QRect
     from qtpy.QtWidgets import QMessageBox
 
+    from recap import agentwork, regions
+    from recap.ai import launch, tools
     from recap.gui import common as C
-    from recap.gui.window import TABS, camera, open_window, start
-
-    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Discard)  # no prompts
     from recap.gui.app import keep_tensorflow_out
-    from recap.stardist_worker import use_worker
+    from recap.gui.window import camera, open_window, start
 
-    keep_tensorflow_out()  # StarDist in its helper process, as in the app (TensorFlow next to OpenGL can crash)
+    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)  # (no prompts)
+    keep_tensorflow_out()
+    from recap.gui.steps import ResultsPage
+
+    ResultsPage.AUTO_OPEN = False  # (the report is pictured by itself: notebook_picture)
     app, win = open_window(root)
-    win.resize(1500, 930)
+    win.resize(1480, 900)
     win.move(0, 0)
     start(win, root)
-    s = Shooter(win, out)
+    s = Shooter(out)
     s.wait(2500)
-    rows = {r["name"]: r["sha256"] for r in C.STATE.workspace.status()}
+    ws = C.STATE.workspace
+    rows = {r["name"]: r["sha256"] for r in ws.status()}
+    first, new = rows[NAMES[0]], rows[NAMES[3]]
+    side = win.split.widget(1)
 
-    def label(text, within):
-        from qtpy.QtWidgets import QLabel
-
-        return next(w for w in within.findChildren(QLabel) if w.text() == text and w.isVisible())
-
-    def look(sha, zoom=None, center=None):
+    def open_image(sha, tab, zoom=None, centre=None):
         win.images.open_image(sha)
-        s.wait(1500)
+        win.show()
+        win.raise_()
+        s.wait(1800)
+        win.show_tab(tab)
         cam = camera(win.viewer)
         if zoom:
             cam.zoom = zoom
-        if center:
-            cam.center = center
-        s.wait(800)
+        if centre:
+            c = list(cam.center)
+            c[-2], c[-1] = centre
+            cam.center = tuple(c)
+        s.wait(900)
 
-    # 1. the window: top bar, tabs, Show bar
-    win.tabs.setCurrentIndex(TABS.index("images"))
-    look(rows["day79_01.tif"])
-    s.shoot("window.png", [
-        s.button("Add images"),
-        ((*[s.button(t) for t in ("Tuning and training", "Modules", "Assistant")], win.method_box), "above"),
-        (s.button("◀"), win.image_box, s.button("▶")), win.tabs.tabBar(), win.view_bar,
-        ((win.view.lock, win.view.width), "above"), win.legend,
-    ])  # fmt: skip
-    # 2. the Images tab, wider so every column shows, with an out-of-date image open (the banner shows)
-    win.split.setSizes([560, 940])
-    look(rows["day79_05.tif"])
-    p = win.images
-    s.shoot("images_tab.png", [
-        (label("Workspace:", p), p.ws_combo, s.button("Open...", p), s.button("New...", p)), p.filter, p.table,
-        (s.button("Run selected", p), s.button("Run out-of-date", p), s.button("Run all", p)),
-        (s.button("Open image", p), s.button("Set batch...", p), s.button("Summary", p)),
-        (s.button("More", p), "right"), p.banner,
-    ], region=win.split.widget(1), trim=True)  # fmt: skip
-    # the right-click menu of the table, and its Set channels... dialog
-    from qtpy.QtCore import QPoint
+    # Home: the workspace and its images
+    home = win.home
+    home.resize(1100, 620)
+    home.move(40, 40)
+    home.show()
+    home.raise_()
+    s.shoot("home.png", home)
+    home.hide()
 
+    # an image as it arrives: its channels are "?" until a person chooses the stains
+    open_image(new, "channels")
+    s.shoot("step2_channels_unknown.png", win)
     from recap.gui.dialogs import ChannelsDialog
 
-    p.table.selectRow(0)
-    menu = p.table_menu()
-    menu.popup(p.table.viewport().mapToGlobal(QPoint(80, 30)))
-    s.wait(800)
-    s.shoot("table_menu.png", [], region=menu, top=menu)
-    menu.close()
-    d = ChannelsDialog(C.STATE.workspace, [rows["day79_01.tif"]], win)
-    d.move(60, 60)
+    d = ChannelsDialog(ws, [new], win)
+    d.move(120, 80)
     d.show()
-    s.wait(800)
-    s.shoot("channels_dialog.png", [
-        d.thumbs, (tuple(d.boxes.values()), "right"), tuple(d.level_buttons.values()), d.reason,
-    ], top=d)  # fmt: skip
-    d.close()
-    win.split.setSizes([1000, 500])
-    # 3. Raw image: the recovery merge (DAPI and ICP8, the weight on ICP8) thresholded, zoomed in
-    look(rows["day79_01.tif"], zoom=2.0, center=(520, 700))
-    win.tabs.setCurrentIndex(TABS.index("raw"))
-    s.wait(1500)
-    r = win.raw
-    r.source.setCurrentIndex(r.source.findData("merge"))
-    r.run_threshold()
-    s.shoot("raw_tab.png", [
-        (s.button("Open in new window", r), "above"), r.grid_box, (r.source, "right"), r.merge_box,
-        (r.method, r.diameter, r.sigma, r.split), (s.button("Find objects", r), r.result),
-    ])  # fmt: skip
-    # 4. Masks: only the nuclei and what is inside them
-    win.tabs.setCurrentIndex(TABS.index("masks"))
-    s.wait(1500)
-    m = win.masks
-    m.content_btn.setChecked(True)
-    m._mask_visibility()
-    s.shoot("masks_tab.png", [m.mask_src, (m.pos_box, m.neg_box), (m.outlines_btn, m.content_btn), win.legend])
-    m.outlines_btn.setChecked(True)
-    m._mask_visibility()
-    # 5. Count: some clicks on recap's nuclei, zoomed in
-    look(rows["day79_01.tif"], zoom=2.0, center=(520, 700))
-    win.tabs.setCurrentIndex(TABS.index("count"))
-    s.wait(800)
-    nuc = pd.read_csv(next((root / "processed").rglob("day79_01_nuclei.csv")))
-    for _, r in nuc[(abs(nuc.y - 520) < 140) & (abs(nuc.x - 700) < 230)].head(30).iterrows():
-        win.count.click(r.y, r.x, shift=bool(r.icp8_pos))
-    c = win.count
-    s.shoot("count_tab.png", [
-        c.totals, (s.button("Undo", c), s.button("Clear", c), s.button("Save count", c)),
-        s.button("Count this image in Fiji instead", c),
-    ])  # fmt: skip
-    c.edit.points, c.saved_points = [], []
-    c.redraw()
-    # 6. Fix outlines
-    win.tabs.setCurrentIndex(TABS.index("outlines"))
-    s.wait(800)
-    o = win.outlines
-    s.shoot("outlines_tab.png", [
-        tuple(o.buttons.values()), o.how, (s.button("Undo", o), s.button("Save corrected mask", o)),
-    ])  # fmt: skip
-    # 7. Settings (Guided), with the preview
-    win.tabs.setCurrentIndex(TABS.index("settings"))
-    s.wait(8000)  # the preview's first segmentation
-    g = win.guided
-    g.rows["filters.min_focus"].use.setChecked(True)  # an unsaved change, to show how it is marked
-    g.rows["filters.min_focus"].edit.setValue(0.55)
-    s.wait(4000)
-    s.shoot("settings_tab.png", [
-        g.scroll, g.readout, g.changes,
-        (label("Save to:", g), g.level, g.save_btn, g.undo_btn),
-    ])  # fmt: skip
-    g.discard()
-    # 8. the Tuning and training window: both tabs
-    from qtpy.QtWidgets import QTabWidget
-
-    d = win.show_jobs()
-    d.move(40, 40)
-    s.wait(1500)
-    tabs = d.findChild(QTabWidget)
-    tune = tabs.widget(0)
-    s.shoot("tuning_window.png", [
-        tabs.tabBar(), (label("Trials", d), tune.trials), s.button("Run tuning", d),
-        (label("Use the best settings for:", d), tune.target, s.button("Apply", d)),
-    ], top=d)  # fmt: skip
-    tabs.setCurrentIndex(1)
     s.wait(1200)
-    s.shoot("training_window.png", [
-        s.button("Train new version", d),
-        (s.button("Compare all versions", d), s.button("Use selected version", d), s.button("Use standard model", d)),
-        (s.button("Export selected version...", d), s.button("Import a model...", d)),
-    ], top=d)  # fmt: skip
+    picks = list(d.picks.values()) if isinstance(d.picks, dict) else list(d.picks)
+    for box, stain in zip(picks, ("vimentin", "icp8", "dapi"), strict=False):
+        box.setCurrentText(stain)
+    s.shoot("channels_dialog.png", d)
     d.close()
-    modules_and_assistant(win, s, label)
+
+    # the four steps on a counted image
+    open_image(first, "image")
+    s.shoot("step1_image.png", win)
+    win.show_tab("channels")
+    s.shoot("step2_channels.png", win)
+    s.shoot("plan_box.png", win.plan_box)
+    open_image(first, "masks")
+    s.shoot("window.png", win)
+    s.shoot("step3_nuclei.png", side)
+    open_image(first, "masks", zoom=2.2, centre=(SIZE * 0.45, SIZE * 0.5))
+    s.shoot("masks_close.png", win)
+
+    # the Ask the assistant menu, and AI setup
+    win.fill_ask_menu(win.ask_menu)
+    from qtpy.QtCore import QPoint
+
+    win.ask_menu.popup(win.mapToGlobal(QPoint(900, 200)))
+    s.shoot("ask_menu.png", win.ask_menu)
+    win.ask_menu.close()
+    for name, file in (("claude-desktop", "ai_setup.png"), ("opencode", "ai_setup_opencode.png")):
+        launch.choose(name)
+        c = win.show_connect()
+        c.move(100, 60)
+        c.apps.app.setCurrentIndex(c.apps.app.findData(name))
+        c.apps.refresh()
+        s.shoot(file, c)
+        c.close()
+    launch.choose("claude-desktop")
+
+    # an assistant works on the image: locked, then its hand-over with the regions to check
+    ctx = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
+    open_image(first, "masks")
+    tools.start_mask_work(ctx, NAMES[0], "Claude")
+    win.agent.tick()
+    s.shoot("agent_working.png", win)
+    ids = [r["id"] for r in tools.list_nuclei(ctx, NAMES[0])["nuclei"]]
+    tools.submit_step(ctx, NAMES[0], "Segmented with diameter 40; split two merged pairs.", unsure=[
+        {"nuclei": [ids[len(ids) // 3]], "reason": "may be two nuclei drawn as one",
+         "question": "How many nuclei are here?"},
+        {"nuclei": [ids[len(ids) // 2]], "reason": "its border on the left is unclear"},
+    ])  # fmt: skip
+    win.agent.tick()
+    s.wait(1500)
+    s.shoot("agent_review.png", win)
+    s.shoot("regions_strip.png", win.regions)
+    listed = regions.listing(ws, first)
+    d = win.regions.open(listed[0]["id"])
+    d.move(200, 120)
+    s.shoot("region_window.png", d)
+    d.goto_btn.click()
+    s.wait(1200)
+    s.shoot("region_go_to.png", win)
+    late = win.regions.open(listed[1]["id"])
+    late.note.setText("these are two nuclei")
+    launch.mark_added("claude-desktop")
+    late.ai_btn.click()
+    win.agent.tick()
+    s.shoot("agent_region.png", side, QRect(0, 0, side.width(), 230))
+    agentwork.stop(ws, first, "ana")
+    win.agent.tick()
+    win.agent.dismiss()
+    regions.forget(ws, first)
+    win.regions.refresh(force=True)
+
+    # a snapshot, as the assistant takes one (the PNG it keeps in the workspace's snapshots folder)
+    snap = agentwork.snapshot(ws, first, ["dapi", "icp8"], ["nuclei", "vrc"],
+                              [SIZE * 0.3, SIZE * 0.3, SIZE * 0.7, SIZE * 0.6], 900, False)  # fmt: skip
+    (out / "snapshot.png").write_bytes(snap["png"])
+    s.made.append("snapshot.png")
+
+    # the sub-steps of Masks, each accepted in turn; then the results
+    C.counter_name = lambda parent, ask=False: "ana"
+    open_image(first, "masks", zoom=2.2, centre=(SIZE * 0.45, SIZE * 0.5))
+    for sub, name in (("nuclei", None), ("icp8", "step3_icp8.png"), ("vrc", "step3_vrc.png"),
+                      ("marker", "step3_marker.png")):  # fmt: skip
+        if sub not in win.masks_step.state:
+            continue
+        win.masks_step.show_sub(sub)
+        s.wait(900)
+        if name:
+            s.shoot(name, win)
+        win.masks_step.accept()
+        s.wait(1200)
+    open_image(first, "results")
+    s.shoot("step4_results.png", win)
+
+    # other windows: modules, the counting method, comparing images
+    for name, call in (("modules_window.png", win.show_modules), ("method_window.png", win.show_method),
+                       ("training_window.png", win.show_jobs), ("compare_window.png", win.show_compare)):  # fmt: skip
+        try:
+            w = call()
+            if w is None:
+                continue
+            w.move(60, 40)
+            s.wait(1500)
+            s.shoot(name, w)
+            w.close()
+        except Exception as e:  # noqa: BLE001
+            print("skipped", name, e)
+    notebook_picture(ws.root, out, s)
+    s.shrink()
     win.close()
-    use_worker(False)
     app.quit()
 
 
-def modules_and_assistant(win, s, label) -> None:
-    """9. The Modules window (an analysis run, a draft)."""
-    from qtpy.QtWidgets import QGroupBox
+def notebook_picture(root: Path, out: Path, s: Shooter) -> None:
+    """The image's report as recap opens it (a marimo notebook, the code hidden), pictured with a
+    browser (needs the playwright package and Chrome or Edge; left out without them)."""
+    from recap import notebook
 
-    from recap.ai import drafts
-    from recap.gui import common as C
-
-    ws = C.STATE.workspace
-    drafts.create(
-        ws.root, "icp8-vrc-intensity", "Mean ICP8 of ICP8+ nuclei", "Mean ICP8 intensity of each ICP8+ nucleus"
-    )
-    m = win.show_modules()
-    m.resize(1000, 820)
-    m.move(40, 40)
-    m.module_box.setCurrentIndex(m.module_box.findText("hsv1-nuclei"))
-    m.analysis_box.setCurrentText("infection_summary")
-    m.on_box.setCurrentIndex(2)  # every image with results
-    m.run_analysis()
-    m.refresh()
-    s.wait(1200)
-    analysis = next(b for b in m.findChildren(QGroupBox) if b.title() == "Run an analysis")
-    draft_box = next(b for b in m.findChildren(QGroupBox) if b.title().startswith("Drafts"))
-    s.shoot("modules_window.png", [
-        m.table,
-        tuple(s.button(t, m) for t in ("Add", "Remove", "Use for counting", "Update", "Lock", "Export...")),
-        tuple(s.button(t, m) for t in ("New module...", "Test", "Release...", "Publish to GitHub...")),
-        analysis, draft_box,
-    ], top=m)  # fmt: skip
-    m.close()
+    exe = next((p for p in (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser", "msedge")) if p),
+               None)  # fmt: skip
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        exe = None
+    if exe is None:
+        print("skipped notebook_report.png: playwright, or Chrome / Edge, is not here")
+        return
+    name = notebook.prepare_analysis(root, "hsv1-nuclei", "infection_summary").stem
+    url = notebook.serve(root, name, quiet=True)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--no-proxy-server"])
+            page = browser.new_page(viewport={"width": 1100, "height": 2250})
+            page.goto(url)
+            page.wait_for_selector("img, canvas, table", timeout=120000)
+            page.wait_for_timeout(15000)  # (the cells run: the tables, then the picture)
+            page.screenshot(path=str(out / "notebook_report.png"))
+            browser.close()
+        s.made.append("notebook_report.png")
+        print("wrote notebook_report.png")
+    finally:
+        notebook.stop_all()
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
+    image = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
+    if len(sys.argv) > 2 or (image is not None and not image.is_file()):
         sys.exit(__doc__)
-    image = Path(sys.argv[1]).resolve()
     tmp = Path(tempfile.mkdtemp(prefix="recap-docs-"))
     os.environ["RECAP_CONFIG_DIR"] = str(tmp / "user-settings")  # leave your own recap settings alone
-    os.environ["RECAP_SECRETS_FILE"] = str(tmp / "user-settings" / "secrets.json")  # (no password store)
+    os.environ["RECAP_SECRETS_FILE"] = str(tmp / "user-settings" / "secrets.json")
     os.environ["RECAP_MODULE_CACHE"] = str(tmp / "module-cache")
     os.environ["USER"] = os.environ["LOGNAME"] = os.environ["USERNAME"] = "ana"  # the name shown in the app
+    os.environ["HOME"] = os.environ["USERPROFILE"] = str(tmp / "ana")  # (AI apps' settings files: not yours)
+    os.environ.pop("XDG_CONFIG_HOME", None)
+    (tmp / "ana").mkdir()
     root = tmp / "my-experiment"
     try:
         build_workspace(image, root)
-        recovery_figure(image, next((root / "processed").rglob("day79_01_labels.tif")), HERE / "recovery.png")
-        capture_all(root, HERE)
+        capture(root, Path(os.environ.get("RECAP_SHOTS_TO") or HERE))  # (RECAP_SHOTS_TO: another folder, to try it)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # the copies of the image go with it
 

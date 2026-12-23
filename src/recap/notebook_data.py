@@ -457,7 +457,10 @@ def not_ready(ws, module: str, analysis: str, names: list[str] | None = None) ->
             by.setdefault(c.message(), []).append(c.name)
         for why, who in by.items():
             lines.append(f"- **{len(who)} image(s): {why}** ({', '.join(who[:3])}{', ...' if len(who) > 3 else ''})")
-        lines.append("\n  In the app: Images > Run out-of-date (or Settings > Channels); in a terminal: `recap run`.")
+        lines.append(
+            "\n  In the app: open the image from Home and go through its steps (2 Channels, 3 Masks); in a "
+            "terminal: `recap channels`, then `recap run`."
+        )
     if stale:
         lines.append(f"- {len(stale)} image(s) have counts that are out of date: run them again for current results.")
     return (f"**Not ready yet** for {module} / {analysis}:\n" + "\n".join(lines)) if lines else ""

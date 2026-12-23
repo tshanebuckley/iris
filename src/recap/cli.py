@@ -22,12 +22,12 @@ app = typer.Typer(
     no_args_is_help=True,
     help="recap (Reconstruction of Cellular Architecture and Phenotypes): count nuclei and score "
     "HSV-1 infection (ICP8+) in fluorescence images.\n\n"
-    "A workspace is a folder of images with one settings file (recap.yaml: every setting, also those of "
-    "batches and single images), one database (recap-data/recap.db: runs, counts, masks, models) and "
+    "A workspace is a folder of images with a settings file (recap.yaml: what new images start from; each "
+    "image then keeps its own settings), a database (recap-data/recap.db: runs, counts, masks, models) and "
     "optionally .recapignore (images to leave out). Start with `recap init FOLDER` (or `recap gui` and "
-    "New... in the Images tab), "
-    "check it with `recap validate FOLDER`, then `recap run FOLDER`. Commands use the workspace of the "
-    "current folder when none is given. Run `recap COMMAND --help` for details; the full guide is README.md.",
+    "New... on Home), say which stain is in which channel (`recap channels`: recap never guesses), then "
+    "`recap run`. Commands use the workspace of the current folder when none is given. Run `recap COMMAND "
+    "--help` for details; the guide is docs/guide/README.md.",
 )
 
 
@@ -613,9 +613,9 @@ def gui(
 ) -> None:
     """Open the recap desktop app.
 
-    Home lists the workspace's images; opening one shows it with its five steps: Image, Channels,
-    Settings (with a preview; Run), Masks (correct, Approve) and Results. Only one copy of the app
-    runs at a time: starting it again brings the open window to the front.
+    Home lists the workspace's images; opening one shows it with its four steps: Image, Channels
+    (choose the stains), Masks (settings with a preview, Run, correct, Accept) and Results (the
+    report). Only one copy of the app runs at a time: starting it again brings its window to the front.
     """
     if sys.platform == "win32" and not foreground and os.environ.get("RECAP_GUI_CHILD") != "1":
         from recap.gui.launch import start_detached
@@ -692,7 +692,7 @@ def uninstall(
 
     \b
     Your workspaces (images, counts, corrected masks, settings, trained models) are never touched.
-    The program's folder is deleted a moment after recap closes. In the app: Images tab > More >
+    The program's folder is deleted a moment after recap closes. In the app: Home > More >
     Uninstall recap... From a source folder (pixi) only the icons are removed.
     Example:
       recap uninstall --all-versions

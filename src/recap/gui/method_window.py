@@ -64,8 +64,8 @@ class MethodWindow(QWidget):
         )
         s_lay.addWidget(self.settings_table, 1)
         self.edit_btn = QPushButton("Edit with a live preview...")
-        self.edit_btn.setToolTip("Show this method in the image window and open its Settings tab, where every "
-                                 "change is previewed on the open image before it is saved")  # fmt: skip
+        self.edit_btn.setToolTip("Show this method in the image window and open its settings (step 3, Masks), where "
+                                 "every change is previewed on the open image before it is saved")  # fmt: skip
         self.edit_btn.clicked.connect(self.edit_settings)
         s_lay.addWidget(self.edit_btn)
         self.tabs.addTab(settings, "Settings")

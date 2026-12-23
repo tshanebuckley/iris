@@ -190,6 +190,8 @@ class MasksStep(QWidget):
         self.ask_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.ask_btn.setMenu(self.win.ask_menu)
         self.ask_btn.clicked.connect(lambda: self.win.ask_assistant())
+        # (room for its text and its arrow: a tool button with a menu is otherwise cut short by the style)
+        self.ask_btn.setMinimumWidth(self.ask_btn.fontMetrics().horizontalAdvance(self.ask_btn.text()) + 44)
         bar.addWidget(self.ask_btn)
         self.hint = QLabel()
         self.hint.setWordWrap(True)

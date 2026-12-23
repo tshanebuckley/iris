@@ -429,7 +429,7 @@ class GuidedPage(QWidget):
             return True
         answer = C.ask_unsaved(
             parent or self,
-            f"The Settings tab has {len(changes)} unsaved change(s) for this image "
+            f"The Masks step has {len(changes)} unsaved settings change(s) for this image "
             f"({', '.join(k.split('.', 1)[1] for k in changes)}).",
         )  # fmt: skip
         if answer == "save":

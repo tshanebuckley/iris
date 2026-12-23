@@ -155,6 +155,18 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   `regions_to_check`), in Claude as well.
 - Fixed: the snapshot view's script had a line break inside a string, so the view stopped before
   drawing anything (in every AI app). A test now checks the script.
+- **Documentation rewritten, with pictures of the app.** The README is one page; the user guide's
+  pages are short tables around 28 pictures made from the app itself by
+  `docs/images/make_screenshots.py` (a made-up example image; give it an image of your own to
+  picture that instead). The install details and the command list moved to `docs/install.md` and
+  `docs/command-line.md`; `docs/gui.md` and the glossary describe the app as it is.
+- Texts in the app and its help that still named earlier tabs (Images tab, Settings tab, step 4
+  Masks, five steps) say what is there now.
+- Reports show an analysis's parameters as a plain form (no braces or quoted names).
+- A region's picture shows the nuclei and the mask of its own step only.
+- Fixed: the segmentation helper was not started ahead of the first preview (the app asked it
+  something it no longer answers), so the first preview waited for it.
+- Fixed: **Ask the assistant** on the Masks step was cut short.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

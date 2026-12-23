@@ -189,7 +189,14 @@ def draw(ws, sha: str, r: dict, max_size: int = 512, scene: dict | None = None) 
     from recap import agentwork
 
     try:
-        png = agentwork.render(ws, sha, None, None, [float(v) for v in r["box"]], max_size, True, scene=scene)
+        # (the nuclei, and the mask of the region's own step: the other masks would only be in the way)
+        own = {"vrc": ["nuclei", "vrc"], "marker": ["nuclei", "marker"]}.get(r["step"], ["nuclei"])
+        if r["step"] not in ("nuclei", "icp8", "vrc", "marker"):
+            own = ["nuclei", r["step"]]
+        try:
+            png = agentwork.render(ws, sha, None, own, [float(v) for v in r["box"]], max_size, True, scene=scene)
+        except RecapError:  # (a mask of that name is not there: the nuclei alone)
+            png = agentwork.render(ws, sha, None, ["nuclei"], [float(v) for v in r["box"]], max_size, True, scene=scene)
         f = _picture_file(ws, sha, r)
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(png)

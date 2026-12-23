@@ -66,7 +66,7 @@ class _JobPanel(QWidget):
             return
         masks = len(ws.reference_masks())
         self.where.setText(
-            f"Workspace {ws.root.name}: {masks} image(s) with an approved corrected mask (step 4, Masks)."
+            f"Workspace {ws.root.name}: {masks} image(s) with an approved corrected mask (step 3, Masks)."
         )
 
     def workspace(self):

@@ -241,8 +241,8 @@ def check_channels(cfg: PipelineConfig, n_channels: int, name: str = "This image
         raise ConfigError(
             f"{name} has {n_channels} channel(s) (0 to {n_channels - 1}), but its settings use "
             + ", ".join(f"channel {c} for {k}" for k, c in bad.items())
-            + ". Set its channels: Images tab, right-click the image > Set channels..., or Settings tab, "
-            "step 0 (terminal: recap settings set input.dapi_channel=N --image IMAGE)."
+            + ". Choose its stains again: open the image, step 2 Channels > Change stains... (terminal: recap "
+            "channels IMAGE dapi=N icp8=M)."
         )
 
 

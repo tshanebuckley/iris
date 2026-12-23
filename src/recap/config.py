@@ -518,10 +518,9 @@ def workspace_template() -> str:
     """The settings file of a new workspace (recap.yaml): every image in the folder."""
     return TEMPLATE.replace(
         "# recap (Reconstruction of Cellular Architecture and Phenotypes) configuration\n",
-        "# recap workspace settings: every image in this folder (except those in .recapignore).\n"
-        "# Staining batches and single images can change some of these values: they are kept at the\n"
-        "# end of this file under batches: and images: (the app's Settings tab and `recap settings set`\n"
-        "# write them there).\n",
+        "# recap workspace settings: what the images in this folder start from (except those in\n"
+        "# .recapignore). Each image then keeps its own settings beside its results (the app's Masks\n"
+        "# step and `recap settings set` write them there).\n",
     )
 
 

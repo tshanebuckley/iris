@@ -58,7 +58,7 @@ def _(imgs, mo):
 
 @app.cell
 def _(image, mo, nd, q, widgets, ws):
-    mo.stop(image.value is None, mo.md("_Run some images first (the app's Images tab)._"))
+    mo.stop(image.value is None, mo.md("_Count some images first (open one from Home and go through its steps)._"))
     ctx = nd.image_context(ws, image.value)
     _labels = ctx.require_labels()
     per_nucleus = q.signal_per_nucleus(ctx.channel("icp8"), _labels, q.vrc_status(_labels, ctx.table, ctx.vrc_marks))
