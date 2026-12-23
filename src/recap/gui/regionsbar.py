@@ -42,7 +42,7 @@ def listed_by(r: dict) -> str:
 def pixmap(ws, sha: str, r: dict, fresh: bool = False) -> QPixmap:
     """The region's picture: as it was listed (the strip), or, fresh, as the masks are now (its window)."""
     pm = QPixmap()
-    png = (regions.draw(ws, sha, dict(r)) if fresh else None) or regions.picture(ws, sha, r)
+    png = regions.picture(ws, sha, r, fresh)
     if png:
         pm.loadFromData(png, "PNG")
     return pm

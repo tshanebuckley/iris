@@ -183,12 +183,13 @@ def _picture_file(ws, sha: str, r: dict) -> Path:
     return Path(ws.root) / agentwork.SNAPSHOTS / PICTURES / f"{stem}_{r['step']}_region{r['id']}.png"
 
 
-def draw(ws, sha: str, r: dict, max_size: int = 512) -> bytes | None:
-    """The region's picture as the masks are now, kept as its PNG file. None if it cannot be drawn."""
+def draw(ws, sha: str, r: dict, max_size: int = 512, scene: dict | None = None) -> bytes | None:
+    """The region's picture as the masks are now, kept as its PNG file. None if it cannot be drawn.
+    scene (recap.agentwork.scene): for several regions of one image, so it is read and measured once."""
     from recap import agentwork
 
     try:
-        png = agentwork.render(ws, sha, None, None, [float(v) for v in r["box"]], max_size, True)
+        png = agentwork.render(ws, sha, None, None, [float(v) for v in r["box"]], max_size, True, scene=scene)
         f = _picture_file(ws, sha, r)
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(png)
@@ -198,12 +199,27 @@ def draw(ws, sha: str, r: dict, max_size: int = 512) -> bytes | None:
     return png
 
 
-def picture(ws, sha: str, r: dict) -> bytes | None:
-    """The region's PNG (drawn now if its file is gone)."""
+def picture(ws, sha: str, r: dict, fresh: bool = False) -> bytes | None:
+    """The region's PNG (drawn now if its file is gone). fresh: drawn again if the image's masks
+    were saved after the picture was made (a person corrected them since), so it shows them as they are."""
     try:
-        return (Path(ws.root) / r["picture"]).read_bytes()
+        f = Path(ws.root) / r["picture"]
+        if fresh and _masks_changed_at(ws, sha) > f.stat().st_mtime:
+            return draw(ws, sha, dict(r)) or f.read_bytes()
+        return f.read_bytes()
     except (OSError, KeyError, TypeError):
         return draw(ws, sha, dict(r))
+
+
+def _masks_changed_at(ws, sha: str) -> float:
+    """When the image's latest masks (corrected, else its run's) were written; 0 if unknown."""
+    try:
+        info = ws.image(sha)
+        last = info["masks"][-1] if info["masks"] else (info["results"][-1] if info["results"] else {})
+        path = last.get("path") or last.get("labels_path")
+        return Path(ws.abs(path)).stat().st_mtime if path else 0.0
+    except (RecapError, OSError, KeyError, TypeError):
+        return 0.0
 
 
 def _new(d: dict, step: str, box: list[int], nuclei: list[int], kind: str, reason: str, question: str, source: str,
@@ -292,11 +308,12 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
     except (RecapError, ValueError, KeyError):
         table = None
     found = found_in(table, step, float(cfg.measurement.icp8_min_mean), edit.current_marks())
-    new = [(RECAP, None, f) for f in found]
+    new = []  # (what the assistant is unsure of first, then recap's own doubts, the most doubtful first)
     for u in unsure:
         new.append((ASSISTANT, by, {"nuclei": [int(i) for i in u.get("nuclei") or []], "box": u.get("region"),
                                     "kind": "unsure", "reason": u.get("reason") or "the assistant is not sure here",
                                     "question": u.get("question") or ""}))  # fmt: skip
+    new += [(RECAP, None, f) for f in found]
     for source, who, f in new:
         b = _box(edit, f["nuclei"], f.get("box"))
         r = {"step": step, "kind": f["kind"], "box": b}
@@ -304,9 +321,10 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
             continue
         there.add(_key(r))
         _new(d, step, b, f["nuclei"] or _inside(edit, b), f["kind"], f["reason"], f["question"], source, who)
+    sc = agentwork.scene(ws, sha, edit, img, cfg, table)  # (the image is read and measured once for them all)
     for r in d["regions"]:
         if r["step"] == step and r["status"] == OPEN:
-            draw(ws, sha, r)  # (as the masks are now)
+            draw(ws, sha, r, scene=sc)  # (as the masks are now)
     _write(ws, sha, d)
     return [r for r in d["regions"] if r["step"] == step and r["status"] == OPEN]
 

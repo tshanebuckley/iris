@@ -931,6 +931,14 @@ def picture(ws, sha: str, show: str = "both", region: list[float] | None = None,
     return render(ws, sha, [] if show == "masks" else channels, [] if show == "image" else None, region, max_size, ids)
 
 
+def scene(ws, sha: str, edit=None, img=None, cfg=None, table=None) -> dict[str, Any]:
+    """What render() needs of an image, to draw several pictures of it without reading and measuring
+    it again for each (the regions to check): pass it as render(..., scene=...). What is given here
+    (the masks, the channels, the settings, the nuclei's table) is used as it is; the rest is read
+    when a picture first needs it and kept."""
+    return {"edit": edit, "img": img, "cfg": cfg, "table": table, "levels": {}}
+
+
 def render(
     ws,
     sha: str,
@@ -940,6 +948,7 @@ def render(
     max_size: int = 1024,
     ids: bool = True,
     limit: int = 1568,
+    scene: dict | None = None,
 ) -> bytes:
     """A PNG of the image as the app would show it with these things switched on. channels: names
     from view_options (a stain: "dapi", "icp8", "vimentin", ...; "marker"; or "channel N"); None:
@@ -952,9 +961,13 @@ def render(
     from PIL import Image, ImageDraw
     from skimage.segmentation import find_boundaries
 
-    cfg = ws.resolve(sha).cfg
-    img = _channels(ws, sha)
-    opts = view_options(ws, sha)
+    sc = scene if scene is not None else {"levels": {}}
+    cfg = sc.get("cfg") if sc.get("cfg") is not None else ws.resolve(sha).cfg
+    img = sc.get("img") if sc.get("img") is not None else _channels(ws, sha)
+    if "opts" not in sc:
+        sc["opts"] = view_options(ws, sha)
+    opts = sc["opts"]
+    sc["cfg"], sc["img"] = cfg, img
     h, w = img.shape[1:]
     x0, y0, x1, y1 = (0, 0, w, h) if not region else (int(round(float(v))) for v in region)
     x0, y0, x1, y1 = max(0, min(x0, x1)), max(0, min(y0, y1)), min(w, max(x0, x1)), min(h, max(y0, y1))
@@ -974,19 +987,22 @@ def render(
     rgb = np.zeros((y1 - y0, x1 - x0, 3), np.float32)
     for k in dict.fromkeys(known[c]["channel"] for c in wanted):
         colour = next(c["colour"] for c in opts["channels"] if c["channel"] == k)
-        ch = img[k].astype(np.float32)
-        lo, hi = np.percentile(ch, (0.5, 99.8))  # (of the whole image: a region looks as it does in the app)
-        part = np.clip((ch[y0:y1, x0:x1] - lo) / max(hi - lo, 1e-6), 0, 1)
+        if k not in sc["levels"]:  # (of the whole image: a region looks as it does in the app)
+            sc["levels"][k] = tuple(float(v) for v in np.percentile(img[k], (0.5, 99.8)))
+        lo, hi = sc["levels"][k]
+        part = np.clip((img[k][y0:y1, x0:x1].astype(np.float32) - lo) / max(hi - lo, 1e-6), 0, 1)
         rgb += part[..., None] * (np.asarray([int(colour[i : i + 2], 16) for i in (1, 3, 5)], np.float32) / 255)
     out = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
     scale = min(1.0, max(64, min(int(max_size), int(limit))) / max(out.shape[:2]))
     centres = []
     edit = None
     if on:
-        try:
-            edit, _, _ = load_edit(ws, sha)
-        except RecapError:
-            edit = None
+        if sc.get("edit") is None and not sc.get("no_edit"):
+            try:
+                sc["edit"], _, _ = load_edit(ws, sha)
+            except RecapError:
+                sc["no_edit"] = True
+        edit = sc.get("edit")
     if edit is not None:
         lab = edit.labels[y0:y1, x0:x1]
         if "marker" in on and edit.marker is not None:
@@ -995,7 +1011,9 @@ def render(
             vrc = edit.vrc[y0:y1, x0:x1] > 0
             out[vrc] = (0.45 * out[vrc] + 0.55 * np.asarray(VRC)).astype(np.uint8)
         if "nuclei" in on:
-            t = table(edit, img, cfg)
+            if sc.get("table") is None:
+                sc["table"] = table(edit, img, cfg)
+            t = sc["table"]
             pos = (
                 set(t.loc[t["icp8_pos"].astype(bool), "label"].astype(int))
                 if "icp8_pos" in t and "label" in t

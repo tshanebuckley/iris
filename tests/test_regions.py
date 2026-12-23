@@ -45,7 +45,7 @@ def test_recaps_own_checks_find_odd_sizes_dented_outlines_and_means_close_to_the
     assert len(regions.found_in(big, "icp8")) == 0 and len(regions.found_in(big, "nuclei")) <= regions.MAX_FOUND
 
 
-def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_answers_each(ws):
+def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_answers_each(ws, monkeypatch):
     c = ctx(ws)
     tools.start_mask_work(c, "img1.tif", "Claude")
     sha = tools._sha(ws, "img1.tif")
@@ -77,6 +77,16 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
         assert f.is_file() and f.parent == ws.root / "snapshots" / "regions"
     assert "region(s) to check" in agentwork.state(ws, sha)["log"][-1]["text"]
     one, two = (r["region"] for r in mine)
+    assert listed[:2] == mine  # (what the assistant is unsure of comes first)
+    # several pictures of one image read and measure it once (a scene), and look the same
+    sc = agentwork.scene(ws, sha)
+    box = [float(v) for v in mine[0]["box"]]
+    plain = agentwork.render(ws, sha, None, None, box, 512, True)
+    assert agentwork.render(ws, sha, None, None, box, 512, True, scene=sc) == plain and sc["table"] is not None
+    measured, real = [], agentwork.table
+    monkeypatch.setattr(agentwork, "table", lambda *a: measured.append(1))
+    assert agentwork.render(ws, sha, None, None, box, 512, True, scene=sc) == plain and not measured
+    monkeypatch.setattr(agentwork, "table", real)
     # through MCP: the answer as text, then each picture
     from recap import mcp_server
 
