@@ -603,13 +603,35 @@ OPENCODE_SKILLS = Path(__file__).resolve().parent / "ai" / "skills"  # recap's s
 
 def opencode_pictures() -> bool:
     """Whether recap also switches on OpenCode's drawing of a tool's view in the chat when it adds
-    itself (the person's choice, off unless they ask: AI setup, or recap mcp --connect opencode
-    --pictures-in-chat). OpenCode's desktop app does not show a picture a tool returns; with its
+    itself: yes, unless the person switched it off (AI setup, or recap mcp --connect opencode
+    --no-pictures-in-chat). OpenCode's desktop app does not show a picture a tool returns; with its
     experimental setting `experimental.mcp_apps` (OpenCode 2.5 or newer) it draws recap's view, as
-    Claude does: a snapshot, and the regions to check."""
+    Claude does: a snapshot, and the regions to check. Not written for an OpenCode known to be
+    older than 2.5 (opencode_version), which does not have the setting."""
     from recap.ai import config
 
-    return config.load().extra.get("opencode_pictures") == "yes"
+    if config.load().extra.get("opencode_pictures") == "no":
+        return False
+    v = opencode_version()
+    return v is None or v >= (2, 5)
+
+
+def opencode_version() -> tuple[int, int] | None:
+    """The installed OpenCode's version (its `opencode` command), or None when it is not found (the
+    desktop app alone has no command to ask)."""
+    import re
+    import shutil
+    import subprocess
+
+    exe = shutil.which("opencode")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"(\d+)\.(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def _mark_mcp_apps(put_in: bool | None = None) -> bool:
@@ -632,9 +654,9 @@ def set_opencode_pictures(on: bool) -> None:
 
     s = config.load()
     if on:
-        s.extra["opencode_pictures"] = "yes"
+        s.extra.pop("opencode_pictures", None)  # (on is how it comes)
     else:
-        s.extra.pop("opencode_pictures", None)
+        s.extra["opencode_pictures"] = "no"
     config.save(s)
 
 
@@ -801,20 +823,8 @@ def opencode_format(data: dict | None = None) -> str:
         if isinstance(servers, dict) and "type" not in servers and "command" not in servers:
             return "v2"
         return "v1"
-    import re
-    import shutil
-    import subprocess
-
-    exe = shutil.which("opencode")
-    if exe:
-        try:
-            out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
-            m = re.search(r"(\d+)\.\d+", out)
-            if m:
-                return "v2" if int(m.group(1)) >= 2 else "v1"
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return "v2"
+    v = opencode_version()
+    return "v1" if v is not None and v[0] < 2 else "v2"
 
 
 def client_entry(client: str, root: Path | None, read_only: bool = False, fmt: str | None = None) -> dict:
@@ -1187,6 +1197,8 @@ def _take_out(client: str, data: dict) -> list[str]:
             del data["experimental"]
         _mark_mcp_apps(False)
         gone.append("recap's pictures in the chat")
+    elif client == "opencode" and not (isinstance(exp, dict) and exp.get("mcp_apps")) and _mark_mcp_apps():
+        _mark_mcp_apps(False)  # (the person took the setting out themselves: it is no longer recap's)
     if client == "opencode" and isinstance(data.get("skills"), list):  # (recap's skills folder, OpenCode 2)
         kept = [s for s in data["skills"] if not _is_recap_skills(s)]
         if len(kept) != len(data["skills"]):
@@ -1413,10 +1425,10 @@ def setup(
             "/recap:analysis, /recap:module, /recap:notebook.",
             (
                 "recap's pictures are drawn in the chat (OpenCode's experimental setting mcp_apps is on; OpenCode 2.5 "
-                "or newer). "
+                "or newer; untick it in AI setup and add recap again if OpenCode complains about its settings). "
                 if opencode_pictures()
                 else "OpenCode's chat does not show a picture a tool returns: "
-                "snapshots and regions are in the workspace's snapshots folder. AI setup can switch on drawing them "
+                "snapshots and regions are in the workspace's snapshots folder. AI setup switches on drawing them "
                 "in the chat (experimental, OpenCode 2.5 or newer). "
             ),
             "Free models: choose one in OpenCode's model list. Choose one that takes pictures if you want it to "

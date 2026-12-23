@@ -1529,8 +1529,9 @@ def mcp_cmd(
         bool | None,
         typer.Option(
             "--pictures-in-chat/--no-pictures-in-chat",
-            help="With --connect opencode: also switch on OpenCode's experimental drawing of recap's pictures "
-            "(snapshots, regions to check) in its chat (OpenCode 2.5 or newer). Kept until changed.",
+            help="With --connect opencode: whether recap also switches on OpenCode's experimental drawing of "
+            "its pictures (snapshots, regions to check) in the chat (OpenCode 2.5 or newer). On unless switched "
+            "off; kept until changed.",
         ),
     ] = None,
 ) -> None:

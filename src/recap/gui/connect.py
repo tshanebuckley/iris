@@ -84,12 +84,14 @@ class AssistantTab(QWidget):
         lay.addWidget(self.read_only)
         self.pictures = QCheckBox("Draw recap's pictures in OpenCode's chat (experimental, OpenCode 2.5 or newer)")
         self.pictures.setToolTip(
-            "OpenCode's desktop app does not show a picture a tool returns. Ticked, adding recap also switches on "
-            "OpenCode's experimental setting mcp_apps, with which it draws recap's snapshots and regions to check in "
-            "the chat, as Claude does. Unticked and added again, recap takes the setting out (if recap put it in)."
+            "OpenCode's desktop app does not show a picture a tool returns. Ticked (as it comes), adding recap also "
+            "switches on OpenCode's experimental setting mcp_apps, with which it draws recap's snapshots and regions "
+            "to check in the chat, as Claude does. Untick it and add recap again if your OpenCode is older than 2.5 "
+            "or complains about its settings: recap then takes the setting out (if recap put it in)."
         )
         self.pictures.setChecked(mcp_server.opencode_pictures())
         self.pictures.toggled.connect(mcp_server.set_opencode_pictures)
+        self.pictures.toggled.connect(lambda *_: self.refresh())  # (the entry shown under the other ways follows)
         lay.addWidget(self.pictures)
         row = QHBoxLayout()
         self.connect_btn = _button("", "", self.connect)

@@ -194,6 +194,15 @@ def test_ai_setup_lists_the_claude_desktops_found_and_adds_recap_to_the_one_chos
     # another assistant: no list
     b.app.setCurrentIndex(b.app.findData("opencode"))
     assert b.install.isHidden()
+    # OpenCode: recap's pictures in its chat, ticked as it comes; the person's choice is kept
+    assert not b.pictures.isHidden() and b.pictures.isChecked() and mcp_server.opencode_pictures()
+    b.pictures.setChecked(False)
+    fifth = connect.ConnectDialog(None)
+    assert not mcp_server.opencode_pictures() and not fifth.apps.pictures.isChecked()
+    b.pictures.setChecked(True)
+    assert mcp_server.opencode_pictures()
+    b.app.setCurrentIndex(b.app.findData("claude-desktop"))
+    assert b.pictures.isHidden()
     launch.choose("claude-desktop")
 
 

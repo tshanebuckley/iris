@@ -229,9 +229,17 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert run_cli("mcp", "--connect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))
     assert data["model"] == "m,}" and data["mcp"]["servers"]["jira"]["url"] == "u" and "recap" in data["mcp"]["servers"]
-    # pictures in OpenCode's chat: only when the person asks; recap takes out only what it put in
-    assert "experimental" not in data and "does not show a picture" in run_cli("mcp", "--connect", "opencode").output
-    res = run_cli("mcp", "--connect", "opencode", "--pictures-in-chat")
+    # pictures in OpenCode's chat: on as it comes, off when the person says so; recap takes out only what it put in
+    assert data["experimental"] == {"mcp_apps": True}
+    res = run_cli("mcp", "--connect", "opencode", "--no-pictures-in-chat")
+    assert "experimental" not in json.loads(oc.read_text(encoding="utf-8")) and "does not show a picture" in res.output
+    assert run_cli("mcp", "--connect", "opencode").exit_code == 0  # (the choice is kept)
+    assert "experimental" not in json.loads(oc.read_text(encoding="utf-8"))
+    monkeypatch.setattr(mcp_server, "opencode_version", lambda: (2, 4))  # (older than 2.5: it has no such setting)
+    assert run_cli("mcp", "--connect", "opencode", "--pictures-in-chat").exit_code == 0
+    assert "experimental" not in json.loads(oc.read_text(encoding="utf-8"))
+    monkeypatch.setattr(mcp_server, "opencode_version", lambda: (2, 5))
+    res = run_cli("mcp", "--connect", "opencode")
     data = json.loads(oc.read_text(encoding="utf-8"))
     assert data["experimental"] == {"mcp_apps": True} and "pictures are drawn in the chat" in res.output
     assert '"mcp_apps": true' in run_cli("mcp", root, "--config").output
