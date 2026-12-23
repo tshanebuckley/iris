@@ -1,4 +1,4 @@
-# recap notebook 5.15.1 (recap replaces its own notebooks when this line changes; the old one is kept)
+# recap notebook 7.0.0 (recap replaces its own notebooks when this line changes; the old one is kept)
 import marimo
 
 __generated_with = "0.26.1"
@@ -45,6 +45,18 @@ def _(mo, offered, ready):
 def _(image, nd, ws):
     ctx = nd.image_context(ws, image.value)
     return (ctx,)
+
+
+@app.cell
+def _(ctx, mo, nd):
+    # how thick the outlines are drawn on the image below: by default easy to see at the figure's size
+    try:
+        _labels = ctx.require_labels()
+    except Exception:
+        _labels = None
+    _width = nd.outline_width(ctx.channels[0].shape, labels=_labels)
+    outline = mo.ui.slider(1, 25, value=_width, label="Outline width (image pixels)", show_value=True)
+    return (outline,)
 
 
 @app.cell
@@ -97,7 +109,7 @@ def _(chosen, ctx, mo, nd, params, ws):
 
 
 @app.cell
-def _(chosen, ctx, mo, nd, np, params, plt):
+def _(chosen, ctx, mo, nd, np, outline, params, plt):
     _fig, _ax = plt.subplots(figsize=(7, 7))
     _ax.imshow(nd.composite(ctx))
     _colors = {"nuclei": "white", "cell": "yellow", "cytoplasm": "yellow", "objects A": "magenta", "objects B": "cyan"}
@@ -108,18 +120,18 @@ def _(chosen, ctx, mo, nd, np, params, plt):
         except Exception:
             pass
     for _name, _lab in _layers["masks"]:
-        _edge = nd.outlines(_lab)
+        _edge = nd.outlines(_lab, outline.value)
         _rgba = np.zeros((*_edge.shape, 4))
         _rgba[_edge] = plt.matplotlib.colors.to_rgba(_colors.get(_name, "white"))
-        _ax.imshow(_rgba)
+        _ax.imshow(_rgba, interpolation="nearest")
     if _layers["points"] is not None and len(_layers["points"]):
-        _ax.scatter(_layers["points"].x, _layers["points"].y, s=30, facecolors="none", edgecolors="red", linewidths=1)
+        _ax.scatter(_layers["points"].x, _layers["points"].y, s=40, facecolors="none", edgecolors="red", linewidths=1.5)
     _ax.set_axis_off()
     _ax.set_title(
         ", ".join(n for n, _ in _layers["masks"]) + (", spots (red)" if _layers["points"] is not None else "")
     )
     _fig.tight_layout()
-    _fig
+    mo.vstack([outline, _fig])
     return
 
 

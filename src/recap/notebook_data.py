@@ -370,11 +370,36 @@ def composite(ctx, lo: float = 0.5, hi: float = 99.8) -> np.ndarray:
     return rgb
 
 
-def outlines(labels: np.ndarray) -> np.ndarray:
-    """Pixels on the border of a labelled object (bool)."""
+def outline_width(shape, shown_px: int = 700, labels: np.ndarray | None = None) -> int:
+    """An outline width, in image pixels, that is easy to see when the image is drawn about shown_px
+    wide (a notebook's figure): two to three pixels on screen, so 1 for a small image and 7 for one
+    2048 pixels across (a one-pixel outline of a large image is thinner than a screen pixel and all
+    but vanishes). With `labels`, never so thick that a typical object is mostly outline."""
+    longest = max(int(v) for v in tuple(shape)[-2:])
+    width = min(25, max(1, round(2.5 * longest / max(int(shown_px), 1))))
+    if labels is not None:
+        areas = np.bincount(np.asarray(labels).ravel())[1:]
+        areas = areas[areas > 0]
+        if len(areas):
+            radius = float(np.sqrt(np.median(areas) / np.pi))
+            width = min(width, max(1, int(radius / 2.5)))
+    return int(width)
+
+
+def outlines(labels: np.ndarray, width: int | None = None) -> np.ndarray:
+    """Pixels on the border of each labelled object (bool), `width` image pixels thick, inside the
+    object (so a thick outline does not make it look larger). width None: outline_width() of the
+    image, easy to see in a notebook's figure; 1: the border pixels alone."""
+    from scipy import ndimage as ndi
     from skimage.segmentation import find_boundaries
 
-    return find_boundaries(np.asarray(labels), mode="inner")
+    labels = np.asarray(labels)
+    edge = find_boundaries(labels, mode="inner")
+    width = outline_width(labels.shape, labels=labels) if width is None else max(1, int(width))
+    if width <= 1 or not edge.any():
+        return edge
+    # every pixel of an object within `width` pixels of its own border
+    return (labels > 0) & (ndi.distance_transform_edt(~edge) < width)
 
 
 def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:

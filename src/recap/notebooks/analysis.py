@@ -351,7 +351,7 @@ def _(method, mo, nd, npc_image, surround, ws):
     _t = npc_cells.table
     _colours = {int(lb): _palette.get(g, (255, 255, 255)) for lb, g in zip(_t.label, _t.group, strict=True)}
     npc_view = mo.ui.anywidget(_widgets.image_view(
-        _ctx, colours=_colours, outline_px=2,
+        _ctx, colours=_colours,
         caption="NPC ICP8+ orange, NPC ICP8- yellow, neuron ICP8+ magenta, neuron ICP8- cyan; click one"))  # fmt: skip
     _n = npc_cells.numbers
     mo.vstack([

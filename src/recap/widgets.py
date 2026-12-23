@@ -119,24 +119,20 @@ class ImageView(anywidget.AnyWidget):
 
 
 def image_view(ctx, values: pd.Series | dict | None = None, points: pd.DataFrame | None = None,
-               cmap: str = "viridis", vrc_colours: bool = True, outline_px: int = 1,
+               cmap: str = "viridis", vrc_colours: bool = True, outline_px: int | None = None,
                colours: dict | None = None, caption: str | None = None) -> ImageView:  # fmt: skip
     """The image (a context from recap.notebook_data.image_context) with its nuclei outlined:
     coloured by `values` (label -> number, e.g. each nucleus's ICP8 mean) if given, or by
     `colours` (label -> (r, g, b), e.g. by cell type), else ICP8+ magenta / ICP8- cyan; `points` (a
-    table with x, y, optional colour) drawn on top; `caption` replaces the default one."""
-    from skimage.segmentation import find_boundaries
-
+    table with x, y, optional colour) drawn on top; `caption` replaces the default one. outline_px:
+    how thick the outlines are, in image pixels (default: easy to see at the size it is shown,
+    notebook_data.outline_width: thicker for a larger image)."""
     from recap import notebook_data as nd
     from recap import quantify as q
 
     labels = ctx.require_labels()
     rgb = (np.clip(nd.composite(ctx), 0, 1) * 255).astype(np.uint8)
-    edge = find_boundaries(labels, mode="inner")
-    if outline_px > 1:
-        from scipy import ndimage as ndi
-
-        edge = ndi.binary_dilation(edge, iterations=outline_px - 1) & (labels > 0)
+    edge = nd.outlines(labels, outline_px)
     over = np.zeros((*labels.shape, 4), np.uint8)
     if colours is not None:
         series = pd.Series(dtype=float)

@@ -49,6 +49,19 @@ def test_one_image_live_and_overlays(ws):
     rgb = nd.composite(ctx)
     assert rgb.shape == (*ctx.channels.shape[1:], 3) and 0 <= rgb.min() and rgb.max() <= 1
     assert nd.outlines(ctx.require_labels()).any()
+    # outlines are easy to see by default: as thick as the image is large (a figure is about 700 px wide)
+    assert nd.outline_width((200, 300)) == 1 and nd.outline_width((3, 2048, 2048)) == 7
+    assert nd.outline_width((512, 512)) == 2 and nd.outline_width((20000, 20000)) == 25
+    big = np.zeros((1000, 1000), np.int32)
+    big[200:500, 200:500] = 1
+    big[500:800, 500:800] = 2
+    thin, easy = nd.outlines(big, 1), nd.outlines(big)
+    assert thin.sum() == 2 * (4 * 300 - 4) and easy.sum() > 3.5 * thin.sum()  # (4 px at this size)
+    assert not easy[big == 0].any() and easy[203, 350] and not easy[205, 350] and not thin[201, 350]
+    small = np.zeros((2048, 2048), np.int32)  # (small nuclei in a large image: not mostly outline)
+    small[100:120, 100:120] = 1
+    assert nd.outline_width(small.shape, labels=small) == 4 and not nd.outlines(small)[110, 110]
+    assert (nd.outlines(big, 4) == easy).all() and not nd.outlines(np.zeros((50, 50), int)).any()
     lay = nd.overlay(ctx, "object_colocalization", {"channel_a": "icp8", "channel_b": "dapi", "objects": "otsu"})
     assert [n for n, _ in lay["masks"]] == ["nuclei", "cell", "objects A", "objects B"]
     assert nd.overlay(ctx, "spots", {"channel": "dapi"})["points"] is not None

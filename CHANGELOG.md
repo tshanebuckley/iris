@@ -109,6 +109,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   connection (each code has its own service; an answer from Windows' cache of an earlier code
   can lack it). recap's log now says the MTU, whether the code's service was found, the
   subscription, and why a link was lost after connecting.
+- **Outlines in the notebooks are easy to see.** The images in the analysis notebooks (each
+  analysis's notebook, Measure, and the clickable image views of the Analysis notebook) drew
+  outlines one image pixel wide, which nearly vanish when a large image is shown small. The default
+  width now follows the image: two to three pixels on screen (7 image pixels for a 2048 pixel
+  image, 1 for a small one), drawn inside each object and never so thick that a typical nucleus is
+  mostly outline. Each analysis's notebook and Measure have an **Outline width** slider;
+  `notebook_data.outlines(labels, width)` and `widgets.image_view(..., outline_px=)` take a width
+  (default: `notebook_data.outline_width`). Spot rings are a little heavier too.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an
