@@ -173,7 +173,8 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   name pushed the page wider than its panel.
 - The tick boxes of *What to run on this image* look like the app's other tick boxes.
 - CI: a failed Mac job no longer turns the run red (GitHub often has no Mac runner to give), and a
-  new workflow, Retry CI, runs a run's failed jobs again, up to three attempts.
+  new workflow, Retry CI, runs the failed jobs of a CI run or of a release's bundle run again, up to
+  three attempts.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

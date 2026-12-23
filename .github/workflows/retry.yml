@@ -1,11 +1,11 @@
 name: Retry CI
 
-# Runs the failed jobs of a CI run again, up to three attempts in all. For the jobs GitHub fails before
+# Runs the failed jobs of a CI run, or of a release's Offline bundles run, again: up to three attempts in all. For the jobs GitHub fails before
 # any step ran (no runner to give, mostly the Mac), which nothing inside the job can retry. It cannot
 # tell those from a real failure, so a test that really fails is run three times before it stays red.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, "Offline bundles"]
     types: [completed]
 
 permissions:
