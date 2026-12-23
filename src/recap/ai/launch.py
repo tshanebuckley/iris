@@ -209,9 +209,63 @@ def ask(name: str, prompt: str, folder: Path | None, starter=None, copy=None) ->
             start = starter or (lambda a, cwd: subprocess.Popen(a, cwd=cwd, close_fds=True))  # noqa: S603
             start(argv, str(folder))
             return f"{label} is opening with your request. The image locks when it starts."
+    if name == "claude-desktop":
+        # Claude's desktop app opens a new chat with the request already written in it (its claude://
+        # link): the person presses Enter there. Without the link (an older Claude, or it is not
+        # registered) the app is opened as before and the person pastes.
+        argv = claude_chat_command(prompt)
+        if argv is not None:
+            start = starter or (lambda a, cwd: subprocess.Popen(a, cwd=cwd, close_fds=True))  # noqa: S603
+            try:
+                start(argv, None)
+                return (f"{label} is opening a new chat with your request written in it: press Enter there. "
+                        "(If the box is empty, paste: the request is copied too.) The image locks when the "
+                        "assistant starts.")  # fmt: skip
+            except OSError:
+                pass
     opened = open_app(name, folder, starter)
     how = "press Ctrl+V (Mac: Cmd+V) in its chat and Enter, or just type: go" if copy is not None else "type: go"
     return f"{opened.split('.')[0]}. Your request is copied: {how}. The image locks when the assistant starts."
+
+
+LINK_LIMIT = 1800  # characters of a claude:// link recap sends (Windows cuts longer links short)
+SHORT_REQUEST = (
+    "Do the request I made in recap's app: call recap's workspace_overview tool, it shows the request "
+    "(request_from_the_person). Start now."
+)
+
+
+def claude_chat_link(prompt: str) -> str:
+    """The link that opens a new chat in Claude's desktop app with `prompt` written in its box
+    (claude://claude.ai/new?q=...; the person reviews it and presses Enter). A request too long for
+    a link is replaced by a short one that sends the assistant to the request recap keeps for it."""
+    from urllib.parse import quote
+
+    url = "claude://claude.ai/new?q=" + quote(prompt, safe="")
+    return url if len(url) <= LINK_LIMIT else "claude://claude.ai/new?q=" + quote(SHORT_REQUEST, safe="")
+
+
+def claude_chat_command(prompt: str) -> list[str] | None:
+    """How to open Claude's desktop app on a new chat with the prompt written in it, or None when
+    this computer does not know the claude:// link (then: open the app, the person pastes)."""
+    url = claude_chat_link(prompt)
+    if _system() == "mac":
+        return ["open", url] if claude_desktop_command() is not None else None
+    if _system() == "windows":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "claude") as key:
+                winreg.QueryValueEx(key, "URL Protocol")
+        except (ImportError, OSError):
+            return None
+        return ["rundll32.exe", "url.dll,FileProtocolHandler", url]  # (the link's handler; no shell reads the link)
+    opener = shutil.which("xdg-open")
+    mime = shutil.which("xdg-mime")
+    if not opener or not mime:
+        return None
+    code, out = _run([mime, "query", "default", "x-scheme-handler/claude"], timeout=10)
+    return [opener, url] if code == 0 and out.strip() else None
 
 
 def vscode_command() -> str | None:

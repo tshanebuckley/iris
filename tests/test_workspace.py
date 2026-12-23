@@ -96,6 +96,7 @@ def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -
     con.execute("ALTER TABLE masks DROP COLUMN approved_at")
     con.execute("ALTER TABLE masks DROP COLUMN vrc_path")
     con.execute("DROP TABLE reviews")
+    con.execute("DROP TABLE files")  # (7.0.0)
     for was, now_ in (
         ("n_infected", "n_icp8_pos"),
         ("n_infected_low", "n_icp8_pos_low"),

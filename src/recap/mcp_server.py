@@ -69,6 +69,13 @@ science-experimental-design, science-scientific-visualization, science-scientifi
 read one of those when the person asks for statistics, a figure, a design or a text. Then go
 straight to the tools the skill names; do not explore tools one by one.
 
+Files: never list or search folders, and never run a script, to find an image's files or
+results. image_files gives the full path of every file recap knows (an image's own file, its
+per-nucleus table, masks, pictures, the settings it was run with; the workspace's settings,
+database, notebooks, latest run), from recap's database; `recap files` is the same in a terminal.
+Segmentation models are classical and stardist only: there is no Cellpose in recap (do not offer
+it, look for it or try to install it).
+
 Stains: recap never guesses which stain is in which channel, and neither do you. An image is
 counted only once a person chose its stains (recap's app: step 2 Channels; or `recap channels`).
 image_plan says whether they are chosen, what fits them and what is ticked to run; set_plan ticks.
@@ -206,6 +213,7 @@ TOOLS: dict[str, dict] = {
     "run_images": CHANGES,
     # what to run on an image: the counting methods and analyses ticked for it (recap.plan)
     "image_plan": READ,
+    "image_files": READ,  # where files are, from the database (recap.fileindex)
     "set_plan": WRITES_RESULTS,
     # the masks of one image, step by step, a person accepting each step in the app (recap.agentwork)
     "show_image": READ,

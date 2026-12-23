@@ -20,7 +20,14 @@ button.
 
 **Under the image:** **Lock** stops the mouse from panning and zooming (the arrow keys still move
 the image; Ctrl + Up / Down zoom). Each channel and mask has a tick box, and each mask a switch
-between **Filled** and **Outline**.
+between **Filled** and **Outline**. On step 3, **recovered** shows the combined DAPI + ICP8 image
+the model sees; **excluded** shows the nuclei the filters dropped, and is greyed out when there are
+none (its tooltip says so).
+
+| To keep | Menu |
+|---|---|
+| One mask alone, as it is now (a TIFF) | **Save a mask as...** > Nuclei, ICP8+ nuclei, VRCs, the marker mask |
+| A picture of the view as it is shown | **Save a picture of this view...** (offered in the workspace's `snapshots/` folder) |
 
 ## Step 3: the masks, one from the other
 

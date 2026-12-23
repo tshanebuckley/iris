@@ -279,7 +279,19 @@ def flag(ws, sha: str, box=None, nuclei=None, reason: str = "", question: str = 
     return r
 
 
-def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str | None = None) -> list[dict]:
+def recheck(ws, sha: str, step: str) -> int:
+    """recap's own checks on a step's masks as they are now, whenever the assistant made or changed
+    them (not only when it hands the step over): recap's earlier doubts are replaced, the
+    assistant's and the person's stay. Never stops the work: 0 when it cannot be done. Returns how
+    many regions the step has to check."""
+    try:
+        return len(refresh(ws, sha, step, keep_assistant=True))
+    except (RecapError, OSError, ValueError, KeyError):
+        return 0
+
+
+def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str | None = None,
+            keep_assistant: bool = False) -> list[dict]:  # fmt: skip
     """The step's regions after the assistant handed it over: recap's checks on the masks as they
     are now and what the assistant is unsure of (unsure: [{"nuclei": [ids]} or {"region": [x0, y0,
     x1, y1]}, "reason", "question"]) replace its earlier ones; what a person cleared stays cleared;
@@ -315,7 +327,7 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
         elif r["status"] == SENT:  # (the assistant worked on it: the person looks at what it did)
             r.update(status=OPEN, corrected=True, nuclei=_inside(edit, r["box"]), at=_now())
             kept.append(r)
-        elif r["source"] == PERSON or r.get("corrected"):
+        elif r["source"] == PERSON or r.get("corrected") or (keep_assistant and r["source"] == ASSISTANT):
             kept.append(r)
         else:  # (recap's or the assistant's earlier doubt about this step: listed anew below, its picture with it)
             try:

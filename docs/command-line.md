@@ -11,6 +11,7 @@ each. Commands use the workspace of the current folder when none is given.
 | Tick what to run on an image | `recap plan IMAGE... [-m METHOD] [-a MODULE/ANALYSIS]` |
 | Count (each image with its own settings; what is ticked for it) | `recap run [FOLDER] [-i IMAGE] [-m METHOD]` |
 | See where every image stands | `recap status [FOLDER]` |
+| Find a file (an image's table, masks, pictures; the workspace's own) | `recap files [FOLDER] [-i IMAGE] [-k KIND] [--json]`, `recap files --kinds` |
 | Staining batches, metadata | `recap batch assign NAME IMAGE...`, `recap metadata set KEY=VALUE --image IMAGE` |
 | An image's settings | `recap settings show --image IMAGE`, `recap settings set KEY=VALUE --image IMAGE` |
 | Notebooks (results, analyses) | `recap notebook analysis`, `recap notebook --analysis MODULE ANALYSIS` |

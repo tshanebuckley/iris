@@ -1246,7 +1246,7 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_c
 def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three_answers(win, monkeypatch):
     from types import SimpleNamespace
 
-    from recap import regions
+    from recap import agentwork, regions
     from recap.ai import tools
     from recap.gui import common
 
@@ -1306,6 +1306,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     # Correct with AI: the waiting assistant gets it at once, with what the person typed
     d = strip.open(first["id"])
     d.note.setText("two nuclei")
+    assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "waiting"  # (the assistant is waiting: it hears)
     d.ai_btn.click()
     assert tools.wait_for_review(c, "img1.tif", 0)["note"].startswith(f"Correct region {first['id']}")
     assert w.agent.locked and "with the assistant" in w.msg.text() and not d.isVisible()
@@ -1353,7 +1354,119 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     assert strip.correct(late) is True and f"Correct region {late['id']}" in handed[0]
     assert w.agent.locked and not w.tabs.widget(2).isEnabled() and not w.agent.stop_btn.isHidden()
     assert f"Waiting for Claude to start on region {late['id']}" in w.agent.text.text()
+    assert "press Enter in the chat" in w.agent.text.text()
     w.masks_step.accept()
     assert "AI agent is working" in w.msg.text()
+    # The assistant answers only while its turn runs. The image is locked for it and nothing happens
+    # in its chat: the bar's button opens the assistant with what to go on with written in its box
+    assert not w.agent.wake_btn.isHidden() and not agentwork.listening(ws, sha, within=0.0)
+    w.agent.wake_btn.click()
+    assert len(handed) == 2 and handed[1].startswith("Go on with the image img1.tif in recap: I sent you region")
+    assert "wait_for_review" in handed[1]
     w.agent.stop()
-    assert not w.agent.locked and w.tabs.widget(2).isEnabled()
+    assert not w.agent.locked and w.tabs.widget(2).isEnabled() and w.agent.wake_btn.isHidden()
+    # ... and it is opened by itself when the person answers an assistant that stopped waiting: a step
+    # sent back (or accepted, or a region sent) used to lock the image with nobody working
+    tools.start_mask_work(c, "img1.tif", "Claude", resume_after_stop=True)
+    tools.submit_step(c, "img1.tif", "again")
+    w.agent.tick()
+    import os
+
+    old = agentwork._ear(ws, sha)
+    if old.exists():
+        os.utime(old, (1, 1))  # (it waited long ago)
+    w.agent.send_back("the border of nucleus 2")
+    assert len(handed) == 3 and "I sent" in handed[2] and "back to you: the border of nucleus 2" in handed[2]
+    tools.submit_step(c, "img1.tif", "fixed")
+    w.agent.tick()
+    assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "waiting" and agentwork.listening(ws, sha)
+    w.agent.send_back("once more")  # (it is waiting now: it hears, nothing is opened)
+    assert len(handed) == 3
+    w.agent.stop()
+
+
+def test_a_mask_and_a_picture_of_the_view_are_saved_from_the_menu(win, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import tifffile
+
+    from recap.gui import common
+
+    w = win
+    ws = common.STATE.workspace
+    labels = [a.text() for a in w.tools_menu.actions()]
+    assert "Save a picture of this view..." in labels and w.save_mask_menu.title() == "Save a mask as..."
+    w.save_mask_menu.aboutToShow.emit()
+    assert [a.text() for a in w.save_mask_menu.actions()] == ["No masks yet"]  # (no image open)
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    w.save_mask_menu.aboutToShow.emit()
+    offered = [a.text() for a in w.save_mask_menu.actions()]
+    assert offered[:2] == ["Nuclei...", "ICP8+ nuclei..."]
+    chosen = []
+    monkeypatch.setattr(
+        messages, "save_file", lambda parent, caption, start="", filter="": chosen.append(Path(start)) or tmp_path / "n"
+    )
+    # as the masks are now, corrections not yet saved included
+    o = w.outlines
+    lab = int(o.edit.labels.max())
+    ys, xs = np.nonzero(o.edit.labels == lab)
+    o.set_tool("delete")
+    o.finish((float(ys[0]), float(xs[0])), [], moved=False)
+    f = w.save_mask("nuclei")
+    assert f == tmp_path / "n.tif" and chosen[0].name == "img1_nuclei_mask.tif" and chosen[0].parent == ws.root
+    saved = tifffile.imread(f)
+    assert np.array_equal(saved, o.edit.labels) and lab not in saved and "Saved the nuclei mask" in w.msg.text()
+    assert w.save_mask("icp8", tmp_path / "pos.tif") == tmp_path / "pos.tif"
+    assert set(np.unique(tifffile.imread(tmp_path / "pos.tif"))) <= set(np.unique(saved))
+    monkeypatch.setattr(messages, "save_file", lambda *a, **k: None)  # (cancelled)
+    assert w.save_mask("nuclei") is None
+    # a picture of the view as it is shown
+    from qtpy.QtGui import QImage
+
+    shot = QImage(40, 30, QImage.Format.Format_RGB32)
+    shot.fill(0x224466)
+    monkeypatch.setattr(w, "view_picture", lambda: shot)
+    monkeypatch.setattr(
+        messages, "save_file", lambda parent, caption, start="", filter="": chosen.append(Path(start)) or tmp_path / "v"
+    )
+    f = w.save_view()
+    assert f == tmp_path / "v.png" and f.is_file() and QImage(str(f)).size() == shot.size()
+    assert chosen[-1].parent == ws.root / "snapshots" and chosen[-1].name.startswith("img1_view_")
+    assert "Saved a picture of this view" in w.msg.text()
+    monkeypatch.setattr(w, "view_picture", lambda: None)
+    assert w.save_view() is None and "could not be pictured" in w.msg.text()
+
+
+def test_the_recovered_image_is_made_when_ticked_and_excluded_is_greyed_out_when_there_is_none(win):
+    """On the Masks page, the tick boxes `recovered` and `excluded` switched on nothing for an image
+    shown as run: the recovered image was made only while a changed setting was previewed, and no
+    nucleus had been excluded. Now the recovered image is made when it is ticked, and a box with
+    nothing behind it is greyed out, its tooltip saying so."""
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    name, boxes = "recovered (DAPI + ICP8)", w.view.extra_boxes
+    assert name not in w.viewer.layers and boxes[name].isEnabled() and not boxes[name].isChecked()
+    boxes[name].setChecked(True)
+    layer = w.viewer.layers[name]
+    assert layer.visible and layer.data.shape == w.outlines.edit.labels.shape and float(layer.data.max()) > 0
+    boxes[name].setChecked(False)
+    assert not w.viewer.layers[name].visible
+    # img1's run excluded no nucleus: nothing to show
+    for key in ("excluded nuclei", "preview: excluded"):
+        assert not boxes[key].isEnabled() and "o nucle" in boxes[key].toolTip(), key
+    assert "No nuclei were excluded" in boxes["excluded nuclei"].toolTip()
+    # with excluded nuclei there, the box works again and says what it shows
+    lab = np.zeros(w.outlines.edit.labels.shape, np.int32)
+    lab[5:20, 5:20] = 1
+    if "excluded nuclei" in w.viewer.layers:
+        w.viewer.layers["excluded nuclei"].data = lab
+    else:
+        w.viewer.add_labels(lab, name="excluded nuclei", visible=False)
+    w._apply_tab()
+    assert boxes["excluded nuclei"].isEnabled() and boxes["excluded nuclei"].toolTip().startswith(
+        "The nuclei the filters"
+    )
+    boxes["excluded nuclei"].setChecked(True)
+    assert w.viewer.layers["excluded nuclei"].visible

@@ -568,6 +568,61 @@ def status(
 # ---------------------------------------------------------------- counting
 
 
+# ---------------------------------------------------------------- files
+@app.command()
+def files(
+    target: WsArg = Path("."),
+    image: Annotated[
+        str | None,
+        typer.Option("--image", "-i", help="Only this image's files (its name; `workspace`: the workspace's own)."),
+    ] = None,
+    kind: Annotated[
+        str | None, typer.Option("--kind", "-k", help="Only this kind (nuclei_table, labels, ...; --kinds lists them).")
+    ] = None,
+    text: Annotated[str | None, typer.Option("--find", help="Only paths containing this text.")] = None,
+    kinds: Annotated[bool, typer.Option("--kinds", help="List the kinds of file and what each is, then stop.")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="As JSON (for scripts).")] = False,
+    refresh: Annotated[bool, typer.Option("--refresh", help="Read the folders again first.")] = False,
+) -> None:
+    """Where the workspace's files are: each image's file, its tables, masks and pictures, and the
+    workspace's own (settings, database, notebooks, the latest run's summary).
+
+    Answered from the workspace database (kept up to date from the folders: a changed folder is
+    read again), so nothing has to search the file system. One line per file: its kind, the
+    image, the full path.
+
+    \b
+      recap files                         every file recap knows
+      recap files -i day79_04.tif         one image's files
+      recap files -k nuclei_table         every image's per-nucleus table
+      recap files -i workspace            the workspace's own files
+      recap files --kinds                 what each kind is
+    """
+    import json
+
+    from recap import fileindex
+
+    if kinds:
+        for k, what in fileindex.KINDS.items():
+            typer.echo(f"{k:22} {what}")
+        return
+    ws = _ws(target, settings=False)
+    try:
+        if refresh:
+            ws.scan()
+        rows = fileindex.find(ws, image, kind, text, refresh_first=refresh)
+    except RecapError as e:
+        _fail(str(e))
+    if as_json:
+        typer.echo(json.dumps(rows, indent=1))
+        return
+    if not rows:
+        typer.echo("No such file is recorded (recap files --kinds lists the kinds; --refresh reads the folders again).")
+        return
+    for r in rows:
+        typer.echo(f"{r['kind']:20} {r['image'] or '(workspace)':28} {r['path']}")
+
+
 # ---------------------------------------------------------------- compare
 @app.command()
 def compare(

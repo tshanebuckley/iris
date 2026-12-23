@@ -340,3 +340,57 @@ def test_ai_setup_gets_all_science_skills_only_when_asked(app, tmp_path, monkeyp
     assert fetched == [science.URL] and science.is_fetched() and "All 1 science skills are in" in a.state.text()
     a.fetch_science()  # (there already: said, not asked or downloaded again)
     assert len(asked) == 2 and len(fetched) == 1 and "1 more you downloaded" in a.state.text()
+
+
+def test_asking_claude_opens_a_new_chat_with_the_request_written_in_it(monkeypatch):
+    """Ask AI copied the request and brought Claude up: nothing started in its chat until the person
+    pasted. Claude's desktop app takes a prompt in its claude:// link: a new chat opens with the
+    request in its box, to press Enter on. A request too long for a link becomes a short one that
+    sends the assistant to the request recap keeps; without the link, the app opens as before."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from recap.ai import launch
+
+    link = launch.claude_chat_link("Use recap to make the masks of img1.tif, step by step & show me.")
+    assert link.startswith("claude://claude.ai/new?q=") and " " not in link and "&" not in link.split("?q=")[1]
+    assert parse_qs(urlsplit(link).query)["q"] == ["Use recap to make the masks of img1.tif, step by step & show me."]
+    long = launch.claude_chat_link("x " * 3000)
+    assert len(long) <= launch.LINK_LIMIT and parse_qs(urlsplit(long).query)["q"] == [launch.SHORT_REQUEST]
+    assert "workspace_overview" in launch.SHORT_REQUEST
+    started, copied = [], []
+    monkeypatch.setattr(launch, "_system", lambda: "mac")
+    monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["open", "-a", "Claude"])
+    said = launch.ask("claude-desktop", "Do this.", None, lambda argv, cwd: started.append(argv), copied.append)
+    assert started == [["open", "claude://claude.ai/new?q=Do%20this."]] and copied == ["Do this."]
+    assert "new chat with your request written in it: press Enter" in said
+    # no Claude on this computer that takes the link: the app is opened the old way, the person pastes
+    monkeypatch.setattr(launch, "claude_chat_command", lambda prompt: None)
+    started.clear()
+    said = launch.ask("claude-desktop", "Do this.", None, lambda argv, cwd: started.append(argv), copied.append)
+    assert started == [["open", "-a", "Claude"]] and "Your request is copied" in said
+    # Windows: only when the claude link is registered there; then through the link's own handler
+    monkeypatch.undo()
+    monkeypatch.setattr(launch, "_system", lambda: "windows")
+    import sys
+    from types import SimpleNamespace
+
+    class Key:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def reg(found):
+        def open_key(root, name):
+            if not found:
+                raise OSError(2, "not there")
+            return Key()
+
+        return SimpleNamespace(HKEY_CLASSES_ROOT=0, OpenKey=open_key, QueryValueEx=lambda key, name: ("", 1))
+
+    monkeypatch.setitem(sys.modules, "winreg", reg(True))
+    argv = launch.claude_chat_command("Hello there")
+    assert argv == ["rundll32.exe", "url.dll,FileProtocolHandler", "claude://claude.ai/new?q=Hello%20there"]
+    monkeypatch.setitem(sys.modules, "winreg", reg(False))
+    assert launch.claude_chat_command("Hello there") is None

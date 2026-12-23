@@ -189,6 +189,23 @@ class ImageBatchRow(SQLModel, table=True):
     batch_id: int = Field(foreign_key="batches.id")
 
 
+class FileRow(SQLModel, table=True):
+    """Where a file of the workspace is (recap 7.0.0): an image's own file, its outputs, corrected
+    masks and pictures, and the workspace's own files. Kept so that a person, a script or an AI
+    assistant can ask where something is instead of searching the folders (recap.fileindex,
+    `recap files`). The file system stays the truth: rows are made again from it when it changed."""
+
+    __tablename__ = "files"
+    __table_args__ = (Index("ix_files_sha256", "sha256"), Index("ix_files_kind", "kind"))
+    path: str = Field(primary_key=True)  # relative to the workspace's folder, with / (absolute if outside it)
+    sha256: str | None = None  # the image it belongs to; None: the workspace's own
+    kind: str = "other"  # recap.fileindex.KINDS
+    method: str | None = None  # the counting method whose output it is, where that applies
+    size: int | None = None  # bytes
+    modified: str | None = None  # the file's own time
+    indexed_at: str | None = None  # when this row was made
+
+
 # ---- versions and migrations -------------------------------------------------------------------
 def alembic_config(connection=None):
     from alembic.config import Config

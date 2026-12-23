@@ -18,6 +18,11 @@ description: "How a recap workspace is organised (images, batches, settings leve
 - **What to run on an image** goes by its stains: image_plan lists every counting method and
   analysis with whether it fits, and which are ticked; set_plan ticks them; the app's Run what is
   ticked, and `recap run`, do the ticked ones.
+- **Where files are**: image_files (an image's name, or "" for all) gives full paths from recap's
+  database: the image, its per-nucleus table, masks, QC picture, settings as run, pictures; the
+  workspace's settings, database, notebooks and latest run. Do not list or search folders or run
+  scripts to find files; in a terminal, `recap files [-i IMAGE] [-k KIND]`.
+- **Models**: classical and stardist. recap has no Cellpose.
 - **Pictures for the person**: snapshot (whole image, one channel, one mask, a region;
   snapshot_options lists what can be switched on). It is kept as a PNG in the workspace's snapshots
   folder and shown in the chat where the AI app can. Say the file's name. show_image is for you.

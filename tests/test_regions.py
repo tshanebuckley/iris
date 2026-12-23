@@ -191,3 +191,42 @@ def test_a_step_without_masks_is_handed_over_with_nothing_listed(ws, monkeypatch
     assert regions.refresh(ws, sha, "nuclei") == [] and regions.stamp(ws, sha) == 0
     with pytest.raises(RecapError, match="no masks yet"):
         regions.refresh(ws, sha, "nuclei", [{"nuclei": [1], "reason": "?"}])
+
+
+def test_recap_lists_its_doubts_as_soon_as_the_assistant_made_the_masks(ws, monkeypatch):
+    """The regions to check used to be listed only when the assistant handed a step over
+    (submit_step). An assistant that made the masks and stopped there left the person with none.
+    recap's own checks now run when the assistant segments the image, sets the threshold, and when
+    it is stopped; the assistant's and the person's own regions stay as they are."""
+    c = ctx(ws)
+    sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
+    seen = []
+    real = regions.found_in
+
+    def found(table, step, threshold=None, by_hand=()):
+        seen.append(step)
+        first = int(table["label"].iloc[0])
+        return [{"nuclei": [first], "kind": "large", "reason": "made up for the test", "question": "?", "score": 3.0}]
+
+    monkeypatch.setattr(regions, "found_in", found)
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    out = tools.segment_nuclei(c, "img1.tif")
+    assert seen == ["nuclei"] and "recap lists 1 low-confidence region" in out["regions_to_check"]
+    listed = regions.listing(ws, sha)
+    assert [(r["source"], r["kind"], r["step"]) for r in listed] == [("recap", "large", "nuclei")]
+    assert (Path(ws.root) / listed[0]["picture"]).is_file()
+    # the person's own region and the assistant's stay when recap looks again
+    mine = regions.flag(ws, sha, [5, 5, 60, 60], reason="look here", by="ana", step="nuclei")
+    tools.submit_step(c, "img1.tif", "done", unsure=[{"region": [10, 10, 80, 80], "reason": "blurred"}])
+    assert {r["source"] for r in regions.listing(ws, sha)} == {"recap", "person", "assistant"}
+    agentwork.answer(ws, sha, False, "again", "ana")
+    assert regions.recheck(ws, sha, "nuclei") == 3
+    assert {r["source"] for r in regions.listing(ws, sha)} == {"recap", "person", "assistant"}
+    assert mine["id"] in [r["id"] for r in regions.listing(ws, sha)]
+    # stopped: its masks as it left them are checked once more; nothing recap cannot do stops the work
+    seen.clear()
+    agentwork.stop(ws, sha, "ana")
+    assert seen == ["nuclei"]
+    monkeypatch.setattr(regions, "found_in", real)
+    monkeypatch.setattr(regions, "refresh", lambda *a, **k: (_ for _ in ()).throw(RecapError("no masks")))
+    assert regions.recheck(ws, sha, "nuclei") == 0

@@ -45,13 +45,19 @@ class AgentBar(QFrame):
         self.back_btn = QPushButton("Send back...")
         self.back_btn.setToolTip("Tell the agent what to fix in this step; it works on it again (the image is locked)")
         self.back_btn.clicked.connect(self.send_back)
+        self.wake_btn = QPushButton("Open the assistant")
+        self.wake_btn.setToolTip(
+            "Nothing happens in the assistant's chat? It answers only while its turn runs. This opens it with what "
+            "to go on with written in its box (also copied): press Enter there"
+        )
+        self.wake_btn.clicked.connect(lambda: self.wake(asked=True))
         self.log_btn = QPushButton("What it did")
         self.log_btn.setToolTip("Every step the agent took on this image, in order")
         self.log_btn.clicked.connect(self.show_log)
         self.dismiss_btn = QPushButton("Close")
         self.dismiss_btn.setToolTip("Put this note away (the masks stay as they are)")
         self.dismiss_btn.clicked.connect(self.dismiss)
-        for b in (self.stop_btn, self.back_btn, self.log_btn, self.dismiss_btn):
+        for b in (self.stop_btn, self.back_btn, self.wake_btn, self.log_btn, self.dismiss_btn):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
@@ -199,6 +205,7 @@ class AgentBar(QFrame):
         self.stop_btn.setVisible(d["status"] in ("working", "review"))
         self.stop_btn.setText("Stop the agent" if d["status"] == "working" else "Take over")
         self.back_btn.setVisible(d["status"] == "review")
+        self.wake_btn.setVisible(d["status"] == "working")
         self.dismiss_btn.setVisible(d["status"] == "stopped")
         last = (d.get("log") or [{}])[-1].get("text", "")
         self.text.setToolTip(f"Last: {last}" if last else "")
@@ -228,6 +235,7 @@ class AgentBar(QFrame):
         agentwork.answer(ws, sha, False, note.strip(), _who())
         self.tick()
         self.win.say("Sent back: the agent works on it again.")
+        self.wake()
 
     def accepted(self, sub: str) -> None:
         """The person accepted a sub-step (MasksStep.accept): the answer to the agent, if it waits for it."""
@@ -235,6 +243,22 @@ class AgentBar(QFrame):
         if ws is not None and sha is not None and self.reviewing == sub:
             agentwork.answer(ws, sha, True, "", _who())
             self.tick()
+            if self.locked:  # (it has a next step to do)
+                self.wake()
+
+    def wake(self, asked: bool = False, starter=None) -> bool:
+        """The person answered (accepted a step, sent one back, sent a region) and the assistant has
+        work to do. An assistant in a chat hears of it only while it is waiting (wait_for_review);
+        when it stopped waiting, nothing would happen: the image stayed locked and the chat silent.
+        So, unless it waited within the last half minute (or the person asks: asked), its app is
+        opened with what to go on with written in its box. True if the app was opened."""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None or not self.locked:
+            return False
+        if not asked and agentwork.listening(ws, sha):
+            return False
+        self.win.wake_assistant(agentwork.go_on(ws, sha), starter)
+        return True
 
     def show_log(self) -> None:
         from recap.gui.dialogs import text_dialog

@@ -315,7 +315,11 @@ def review(ws, sha: str, wait_s: float = 0, tick: float = 0.5) -> dict:
     {"status": "waiting"} | {"status": "accepted", "next_step": ... or None (all done)} |
     {"status": "sent back", "note": ...} | {"status": "stopped"}."""
     end = time.monotonic() + max(0.0, float(wait_s))
+    heard = 0.0
     while True:
+        if time.monotonic() - heard > 3:  # (the app sees that the assistant is listening: listening())
+            heard = time.monotonic()
+            _hears(ws, sha)
         d = state(ws, sha)
         if d is None:
             raise RecapError(f"{_name(ws, sha)}: no agent work is recorded for this image.")
@@ -333,6 +337,52 @@ def review(ws, sha: str, wait_s: float = 0, tick: float = 0.5) -> dict:
         if time.monotonic() >= end:
             return {"status": "waiting", "step": d["step"], "do": "The person has not answered yet: call again."}
         time.sleep(tick)
+
+
+def go_on(ws, sha: str) -> str:
+    """What to tell an assistant that stopped waiting, so that it goes on with an image: in words
+    for its chat (the app writes them into its box; recap.gui.agentbar.wake)."""
+    d = state(ws, sha) or {}
+    a = d.get("answer") or {}
+    name = _name(ws, sha)
+    if d.get("pending"):
+        what = f"I sent you region {d.get('region')} of {lab(d)} to correct"
+    elif a and not a.get("accepted"):
+        what = f"I sent {lab(d, a.get('step'))} back to you" + (f": {a['note']}" if a.get("note") else "")
+    elif a:
+        what = f"I accepted {lab(d, a.get('step'))}; {lab(d)} is next"
+    else:
+        what = f"you were working on {lab(d)}"
+    return (
+        f"Go on with the image {name} in recap: {what}. Call recap's wait_for_review for {name} (or "
+        "mask_work_status) to see where it stands, then do what it says. The image is locked for you in recap's app."
+    )
+
+
+def _ear(ws, sha: str) -> Path:
+    return _file(ws, sha).with_suffix(".listening")
+
+
+def _hears(ws, sha: str) -> None:
+    """The assistant is waiting for the person's answer right now (wait_for_review): noted in a file
+    of its own, so that writing it can never undo an answer the person gives at the same moment."""
+    try:
+        f = _ear(ws, sha)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(_now(), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def listening(ws, sha: str, within: float = 30.0) -> bool:
+    """Whether the assistant waited for the person's answer within the last `within` seconds. An
+    assistant in a chat answers only while its turn runs: once it stopped waiting (it gave up, the
+    chat ended its turn), nothing the person does in recap reaches it until they write to it again.
+    False then: the app opens the assistant with what to go on with (RecapWindow.wake_assistant)."""
+    try:
+        return time.time() - _ear(ws, sha).stat().st_mtime <= within
+    except OSError:
+        return False
 
 
 # ---- the person's side (the app, or `recap agent`) ---------------------------------------------------
@@ -374,6 +424,8 @@ def stop(ws, sha: str, by: str | None = None) -> dict | None:
         regions.give_back(ws, sha)  # (what was sent to it is the person's to check again)
     except OSError:
         pass
+    if d.get("step"):
+        regions.recheck(ws, sha, d["step"])  # (its masks as it left them: what to look at first)
     return out
 
 
@@ -401,12 +453,13 @@ def headline(d: dict) -> str:
     if d["status"] == "working" and d.get("pending"):
         return (
             f"Waiting for {agent[0].lower() + agent[1:] if agent.startswith('The ') else agent} to start on region "
-            f"{d.get('region')} of {step} (asked {ago(d) or '?'}). The image is locked: paste your request in its "
-            "chat, or Stop the agent to have the image back."
+            f"{d.get('region')} of {step} (asked {ago(d) or '?'}). The image is locked: press Enter in the chat "
+            "that opened (the request is written there; if not, paste it), or Stop the agent to have the image back."
         )
     if d["status"] == "working":
         what = f"correcting region {d['region']} of {step}" if d.get("region") else f"working on {step}"
-        return f"{agent} is {what} (last activity {ago(d) or '?'}). The image is locked."
+        return (f"{agent} is {what} (last activity {ago(d) or '?'}). The image is locked. Nothing happening in "
+                "its chat? Open the assistant.")  # fmt: skip
     if d["status"] == "review":
         said = f' It says: "{d["note"]}"' if d.get("note") else ""
         return f"{agent} finished {step} and waits for you: look, correct if needed, then accept or send back.{said}"
@@ -862,7 +915,23 @@ def segment(ws, sha: str, values: dict[str, Any] | None, by: str) -> dict:
     d = check(ws, sha)
     _log(d, f"Segmented: {edit.n_nuclei} nuclei.")
     _write(ws, sha, d)
-    return {"run": getattr(res, "status", "done"), **summary(ws, sha, edit, img, cfg, rows=False)}
+    out = {"run": getattr(res, "status", "done"), **summary(ws, sha, edit, img, cfg, rows=False)}
+    return _checked(ws, sha, "nuclei", out)
+
+
+def _checked(ws, sha: str, step: str, out: dict) -> dict:
+    """An answer with what recap's own checks found in the masks just made: the low-confidence
+    regions are listed for the person at once (the app shows them), not only at submit_step."""
+    from recap import regions
+
+    n = regions.recheck(ws, sha, step)
+    if n:
+        out["regions_to_check"] = (
+            f"recap lists {n} low-confidence region(s) of these masks for the person (regions_to_check shows "
+            "them to you, with pictures). Look at them: fix what is clearly wrong, and name what you are "
+            "still unsure of in submit_step's `unsure`."
+        )
+    return out
 
 
 def set_threshold(ws, sha: str, value: float, by: str) -> dict:
@@ -875,7 +944,7 @@ def set_threshold(ws, sha: str, value: float, by: str) -> dict:
     save_edit(ws, sha, edit, by)  # (the draft's numbers are made again with it)
     _log(d, f"ICP8+ threshold set to {float(value):g}.")
     _write(ws, sha, d)
-    return summary(ws, sha, edit, img, cfg, rows=False)
+    return _checked(ws, sha, "icp8", summary(ws, sha, edit, img, cfg, rows=False))
 
 
 # ---- pictures -----------------------------------------------------------------------------------------

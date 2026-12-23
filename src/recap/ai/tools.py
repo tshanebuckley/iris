@@ -384,6 +384,32 @@ def image_preview(ctx: RunContext[Deps], image: str, max_size: int = 512):
     return show_image(ctx, image, "image", None, None, max_size, False)
 
 
+# ---- where the files are: from the database, not by searching the folders -----------------------------
+@toolset_builder.tool
+def image_files(ctx: RunContext[Deps], image: str = "", kind: str = "", contains: str = "") -> dict:
+    """Where the workspace's files are, with full paths: an image's own file, its per-nucleus table
+    (nuclei_table), masks (labels, vrc_mask, corrected_mask, step_mask), QC picture, the settings it
+    was run with, pictures taken of it, and the workspace's own files (settings, database,
+    notebooks, the latest run's summary). image: an image's name ("" for every image and the
+    workspace; "workspace" for the workspace's own only). kind: one kind only ("kinds" in the
+    answer lists them). contains: only paths with this text. Use this instead of listing or
+    searching folders or running scripts to find files: it is answered from recap's database, which
+    recap keeps up to date from the folders. To read numbers, prefer the tools that return them
+    (image_statistics, nucleus_statistics, list_nuclei, data_dictionary); a path from here is for code you write (a
+    notebook, a module) or to name a file to the person."""
+    from recap import fileindex
+
+    ws = ctx.deps.ws
+    rows = fileindex.find(ws, image.strip() or None, kind.strip() or None, contains.strip() or None)
+    keep = ("path", "kind", "image", "method", "size", "modified")
+    out = {"workspace": str(ws.root), "files": [{k: r[k] for k in keep if r[k] is not None} for r in rows[:400]]}
+    if len(rows) > 400:
+        out["more"] = f"{len(rows) - 400} more: name an image or a kind"
+    if not kind:
+        out["kinds"] = {k: fileindex.KINDS[k] for k in sorted({r["kind"] for r in rows})}
+    return out
+
+
 # ---- what to run on an image: the methods and analyses ticked for it, among those that fit its stains
 @toolset_builder.tool
 def image_plan(ctx: RunContext[Deps], image: str) -> dict:

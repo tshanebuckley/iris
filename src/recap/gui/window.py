@@ -1413,6 +1413,15 @@ class ViewBar(QWidget):
     def checked(self, name: str) -> bool:
         return next((b.isChecked() for b in self.boxes if b.text() == name), True)
 
+    def set_available(self, name: str, there: bool, why: str = "") -> None:
+        """An extra layer's tick box can be used only when there is something to show: without, it
+        is greyed out and its tooltip says why (it used to tick and untick over nothing)."""
+        box = self.extra_boxes.get(name)
+        if box is None:
+            return
+        box.setEnabled(there)
+        box.setToolTip(EXTRA_TIPS[name] if there else why)
+
     def set_brightness(self, name: str, value: int) -> None:
         """One stain's brightness (100 = as opened): its display range is narrowed or widened."""
         self.bright[name] = int(value)
@@ -1657,6 +1666,14 @@ class RecapWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("Messages", self.show_history).setToolTip("Every message of this session, with its time")
         menu.addMenu(self.ask_menu)
+        self.save_mask_menu = QMenu("Save a mask as...", menu)
+        self.save_mask_menu.setToolTipsVisible(True)
+        self.save_mask_menu.aboutToShow.connect(self._fill_save_masks)
+        menu.addMenu(self.save_mask_menu)
+        menu.addAction("Save a picture of this view...", self.save_view).setToolTip(
+            "The image as it is shown now (this zoom, these channels and masks) as a PNG file; it starts in the "
+            "workspace's snapshots folder"
+        )
         menu.addAction("Snapshots folder", self.open_snapshots).setToolTip(
             "Open the workspace's snapshots folder: the pictures (PNG files) an assistant took of your images"
         )
@@ -2089,6 +2106,23 @@ class RecapWindow(QMainWindow):
             self.say(f"Your request is copied: paste it into your assistant's chat. ({e})")
         return None
 
+    def wake_assistant(self, text: str, starter=None) -> None:
+        """Open the chosen assistant with `text` written in its chat's box (and copied): for an
+        assistant that has work to do on the open image and is not waiting for it (AgentBar.wake).
+        Nothing is recorded as a new request: the image's state says what there is to do."""
+        from qtpy.QtWidgets import QApplication
+
+        from recap.ai import launch
+
+        ws = C.STATE.workspace
+        name = launch.chosen()
+        if ws is None or not launch.is_added(name):
+            return self.say("The assistant has work to do on this image: write to it in its chat (type: go).")
+        try:
+            self.say(launch.ask(name, text, ws.root, starter, QApplication.clipboard().setText))
+        except RecapError as e:
+            self.say(f"What to tell the assistant is copied: paste it into its chat. ({e})")
+
     def view_box(self) -> list[float]:
         """What the main view shows now, as [x0, y0, x1, y1] in image pixels."""
         cam = camera(self.viewer)
@@ -2120,6 +2154,89 @@ class RecapWindow(QMainWindow):
 
         log_dir().mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir())))
+
+    def _fill_save_masks(self) -> None:
+        """Menu > Save a mask as...: one entry per mask the open image has now."""
+        from recap import exports
+
+        menu = self.save_mask_menu
+        menu.clear()
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        try:
+            found = exports.masks(ws, sha, self.outlines.edit) if ws is not None and sha else {}
+        except (RecapError, OSError, ValueError):
+            found = {}
+        for key, title in found.items():
+            menu.addAction(f"{title}...", lambda k=key: self.save_mask(k)).setToolTip(
+                "This mask alone, as it is now (corrections not yet saved included), as a TIFF file"
+            )
+        if not found:
+            a = menu.addAction("No masks yet")
+            a.setEnabled(False)
+            a.setToolTip("Open an image and run it (step 3 Masks): its masks can be saved from here")
+
+    def save_mask(self, key: str, to: Path | None = None) -> Path | None:
+        """Save one mask of the open image, as it is now, where the person chooses (a TIFF: a label
+        image for nuclei, ICP8+ nuclei and VRCs; 0 / 255 for a marker mask). Returns the file."""
+        from recap import exports
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return self.say("Open an image first.")
+        stem = Path(ws.image(sha)["image"]["name"]).stem
+        if to is None:
+            to = messages.save_file(self, f"recap: save the {key} mask", ws.root / f"{stem}_{key}_mask.tif",
+                                    "TIFF image (*.tif *.tiff)")  # fmt: skip
+        if to is None:
+            return None
+        try:
+            f = exports.save_mask(to, exports.mask(ws, sha, key, self.outlines.edit))
+        except (RecapError, OSError, ValueError) as e:
+            self.say(f"Not saved: {e}")
+            return None
+        self.say(f"Saved the {key} mask as it is now: {f}")
+        return f
+
+    def view_picture(self):
+        """The image view as it is shown now, as a picture (QImage); None when there is nothing to take."""
+        qt = getattr(self, "_qt_viewer", None)
+        try:
+            if qt is not None:
+                return qt.canvas.native.grabFramebuffer()  # (what OpenGL drew: the canvas exactly as on screen)
+            return self.canvas.grab().toImage() if getattr(self, "canvas", None) is not None else None
+        except (RuntimeError, AttributeError):
+            return None
+
+    def save_view(self, to: Path | None = None) -> Path | None:
+        """Save a picture of the image view as it is shown now (PNG), where the person chooses;
+        offered in the workspace's snapshots folder. Returns the file."""
+        import datetime as dt
+
+        from recap.agentwork import SNAPSHOTS
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return self.say("Open an image first.")
+        shot = self.view_picture()  # (taken before the file dialog covers the view)
+        if shot is None or shot.isNull():
+            return self.say("The view could not be pictured here.")
+        if to is None:
+            folder = ws.root / SNAPSHOTS
+            folder.mkdir(exist_ok=True)
+            stem = Path(ws.image(sha)["image"]["name"]).stem
+            to = messages.save_file(self, "recap: save a picture of this view",
+                                    folder / f"{stem}_view_{dt.datetime.now():%Y%m%d_%H%M%S}.png",
+                                    "PNG image (*.png)")  # fmt: skip
+        if to is None:
+            return None
+        to = Path(to)
+        if to.suffix.lower() != ".png":
+            to = to.with_name(to.name + ".png")
+        if not shot.save(str(to), "PNG"):
+            self.say(f"Not saved: {to} could not be written.")
+            return None
+        self.say(f"Saved a picture of this view: {to}")
+        return to
 
     def open_snapshots(self) -> None:
         """The workspace's snapshots folder (pictures an assistant took for you), in the file manager."""
@@ -2409,6 +2526,7 @@ class RecapWindow(QMainWindow):
         tab = self.current_tab()
         self.view.show_for(tab)
         self.raw.show(tab == "channels")
+        self._extras_there(tab)
         # the preview of settings that change the nuclei (sub-step A), until they are run
         preview = tab == "masks" and self.masks_step.sub == "nuclei" and self.settings.showing_preview()
         saved = False
@@ -2434,6 +2552,29 @@ class RecapWindow(QMainWindow):
                 layer.visible = False  # (anything else a view brought along)
         self.legend.setText(self.legend_for(tab))
         self.drawing_tool_changed()
+
+    NOTHING_EXCLUDED = {
+        "excluded nuclei": "No nuclei were excluded: this image's run dropped none (its filters let every "
+                           "nucleus through), or it has not been run yet",
+        "preview: excluded": "Nothing to show: these settings' filters would drop no nucleus (or no preview is "
+                             "shown: it appears while a changed setting is tried)",
+    }  # fmt: skip
+
+    def _extras_there(self, tab: str) -> None:
+        """The extra layers of the Masks page: the recovered image is made when it is asked for; the
+        boxes of the excluded nuclei can be ticked only when some were excluded."""
+        if tab != "masks":
+            return
+        name = "recovered (DAPI + ICP8)"
+        if self.view.on(name) and name not in self.viewer.layers:
+            self.guided.show_recovered()
+        can = name in self.viewer.layers or (self.guided.session is not None and self.guided.resolved is not None)
+        self.view.set_available(name, can, "Not available for this image here: the recovered image belongs to "
+                                           "recap's own nuclei counting (hsv1-nuclei)")  # fmt: skip
+        for name, why in self.NOTHING_EXCLUDED.items():
+            layer = self.viewer.layers[name] if name in self.viewer.layers else None
+            there = layer is not None and bool(np.any(layer.data))
+            self.view.set_available(name, there, why)
 
     def legend_for(self, tab: str) -> str:
         """What the colours on the image mean, on this page."""

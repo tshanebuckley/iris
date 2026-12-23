@@ -246,6 +246,7 @@ class RegionStrip(QFrame):
         if out["how"] == "sent back":
             win.agent.tick()
             win.say(f"Region {r['id']} is with the assistant: it works on it now (it may ask you in its chat).")
+            win.agent.wake(starter=starter)  # (an assistant that stopped waiting hears nothing: its app opens)
         else:
             win.hand_to_assistant(out["prompt"], starter)
             win.agent.tick()  # (the image is locked from now, until the assistant hands the step over or Stop)

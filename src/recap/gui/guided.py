@@ -551,6 +551,19 @@ class GuidedPage(QWidget):
         self.busy = False
         self.readout.setText(f"Error: {e}")
 
+    def show_recovered(self) -> bool:
+        """Make sure the recovered image (DAPI + ICP8 combined, what the model sees) is there as a
+        layer, with the settings as they are now. It used to be made only while a changed setting
+        was previewed: for an image shown as run, its tick box switched on nothing. False when it
+        cannot be made (no image loaded here, or settings that do not fit together)."""
+        if self.session is None or self.resolved is None:
+            return False
+        try:
+            self._show_image("recovered (DAPI + ICP8)", self.session.recovered(self.current()))
+        except (ValueError, RecapError):
+            return False
+        return True
+
     def _show_image(self, name: str, data) -> None:
         if name in self.viewer.layers:
             self.viewer.layers[name].data = data

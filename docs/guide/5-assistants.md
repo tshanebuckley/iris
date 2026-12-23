@@ -60,8 +60,16 @@ Terminal: `recap mcp --connect claude-desktop` (or `opencode`, `copilot`, `claud
 
 ## Ask with one click
 
-**Ask the assistant** (the **Ask AI** button on step 3, the button on step 4, the Menu) lists requests ready worded. recap copies the request
-and opens your assistant: paste it there, or type *go*.
+**Ask the assistant** (the **Ask AI** button on step 3, the button on step 4, the Menu) lists
+requests ready worded.
+
+| Assistant | What opens |
+|---|---|
+| Claude (desktop app) | A new chat with the request written in its box: press **Enter** there |
+| Claude Code | A terminal where it starts on the request |
+| OpenCode, Copilot | The app; the request is copied: paste it, or type *go* |
+
+recap cannot press Enter in another app. The request is always copied too.
 
 ![Ask the assistant](../images/ask_menu.png)
 
@@ -93,13 +101,17 @@ The image's stains must be chosen first. Then **Ask the assistant > Make this im
 ![The agent handed the step over](../images/agent_review.png)
 
 **What it did** lists every step it took. Nothing counts until you accept: the agent's masks are a
-draft saved under its name with "(AI)". An agent that went away leaves the image locked: press
-**Stop the agent**.
+draft saved under its name with "(AI)".
+
+An assistant in a chat works only while its turn runs. When you accept a step, send one back or
+send it a region after it stopped waiting, recap opens it again with what to go on with written
+in its box: press Enter there. **Open the assistant** on the bar does the same at any time; an
+agent that went away for good leaves the image locked until you press **Stop the agent**.
 
 ### Regions to check
 
-When the agent hands a step over, recap lists the low-confidence places of that step's masks as
-small pictures above the steps. The same pictures go to the assistant's chat and are kept as PNG
+As soon as the agent has made a step's masks (and again when it hands the step over, or is
+stopped), recap lists the low-confidence places of those masks as small pictures above the steps. The same pictures go to the assistant's chat and are kept as PNG
 files in the workspace's `snapshots/regions/` folder.
 
 ![Regions to check](../images/regions_strip.png)

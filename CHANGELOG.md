@@ -207,6 +207,33 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   were accepted already, or choosing another image while Results was shown, opened its notebook.
   The report now opens by itself only when you accept an image's last mask; otherwise with
   **Open the report**.
+- **Where files are, from the database.** `recap files [FOLDER] [-i IMAGE] [-k KIND] [--json]`
+  lists every file recap knows with its full path and what it is: an image's own file, its
+  per-nucleus table, masks, QC picture, settings as run, corrected masks, pictures; the
+  workspace's settings, database, notebooks and latest run. It is answered from a new table of the
+  workspace database (`files`; the database is backed up and upgraded when first opened), which is
+  made again from a folder when that folder changed. AI apps have it as the tool `image_files`,
+  and are told to use it instead of searching folders or running scripts to find files.
+- **Fixed: an assistant offered Cellpose.** A skill still named Cellpose (removed in 5.14) as a way
+  to segment. What assistants read now names the two models there are and says there is no
+  Cellpose.
+- **Fixed: Ask AI could lock the image with nothing starting in the assistant.** Two causes.
+  (1) recap copied the request and brought Claude up, and nothing happened there until you
+  pasted. Claude's desktop app now opens a new chat with the request written in its box (its
+  `claude://` link): press Enter. (2) An assistant in a chat works only while its turn runs; after
+  it stopped waiting, accepting a step, sending one back or sending it a region locked the image
+  with nobody working. recap now sees whether the assistant is waiting, and if not opens it with
+  what to go on with; **Open the assistant** on the bar does the same at any time.
+- **Regions to check are listed as soon as the assistant made the masks** (when it segments, sets
+  the threshold, or is stopped), not only when it hands the step over; the assistant is told how
+  many there are and to look at them.
+- **Save a mask, save a picture of the view.** Menu > **Save a mask as...** writes one mask of the
+  open image alone, as it is now (nuclei, ICP8+ nuclei, VRCs, the marker mask, a module step's;
+  TIFF). Menu > **Save a picture of this view...** writes the image as it is shown (PNG).
+- **Fixed: the `recovered` and `excluded` tick boxes of step 3 showed nothing.** The recovered
+  image was made only while a changed setting was previewed: it is now made when ticked.
+  `excluded` had nothing behind it when the run dropped no nucleus: it is then greyed out, with a
+  tooltip that says so.
 - **Fixed: Save in Choose stains could do nothing.** Two ways. (1) With DAPI or ICP8 not yet
   chosen (two channels named, but not both of those), Save was greyed out, which looked much like
   a button that works: a click did nothing. Save can now always be pressed; with something

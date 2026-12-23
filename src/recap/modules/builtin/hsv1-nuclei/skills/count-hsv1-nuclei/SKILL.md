@@ -10,8 +10,9 @@ replication compartments, VRCs). Infected nuclei are often fragmented in DAPI, s
 **recovers** them: it scales both channels to 0-1 and takes `max(DAPI, weight x ICP8)` at each
 pixel (`normalization.vrc_weight`, ICP8 scaled by `normalization.vrc_range`). Then:
 
-1. **Segment** the recovered image: StarDist (default), Cellpose or the classical method
-   (Otsu threshold + watershed). Settings: `segmentation.*` (diameter, thresholds).
+1. **Segment** the recovered image: the classical method (the default: Otsu threshold +
+   watershed) or StarDist (`segmentation.method: stardist`, for dense tissue). These are the only
+   two: recap has no Cellpose. Settings: `segmentation.*` (diameter, thresholds).
 2. **Merge fragments** of one nucleus (`segmentation.fragment_merge`).
 3. **Filter** debris and unusable nuclei: `filters.min_focus`, `min_circularity`, `min_area`,
    `max_area`, clipped border nuclei (`border_max_missing`).
