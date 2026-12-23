@@ -2098,7 +2098,7 @@ class RecapWindow(QMainWindow):
         return [cx - w / zoom / 2, cy - h / zoom / 2, cx + w / zoom / 2, cy + h / zoom / 2]
 
     def show_box(self, box) -> None:
-        """Bring a part of the image [x0, y0, x1, y1] to the middle of the main view, filling most of it."""
+        """Bring a part of the image [x0, y0, x1, y1] to the middle of the main view, with its surroundings."""
         x0, y0, x1, y1 = (float(v) for v in box)
         cam = camera(self.viewer)
         canvas = getattr(self, "canvas", None)
@@ -2106,7 +2106,9 @@ class RecapWindow(QMainWindow):
         c = list(cam.center)
         c[-2], c[-1] = (y0 + y1) / 2, (x0 + x1) / 2
         cam.center = tuple(c)
-        cam.zoom = float(np.clip(0.8 * min(w / max(x1 - x0, 1.0), h / max(y1 - y0, 1.0)), 0.01, 200.0))
+        # (with what lies around it: twice the box, and never less than 250 image pixels across)
+        across, down = max(2 * (x1 - x0), 250.0), max(2 * (y1 - y0), 250.0)
+        cam.zoom = float(np.clip(min(w / across, h / down), 0.01, 200.0))
 
     def open_logs(self) -> None:
         """The folder of recap's logs, in the file manager."""

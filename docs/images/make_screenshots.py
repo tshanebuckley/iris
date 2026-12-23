@@ -117,7 +117,12 @@ class Shooter:
         """A picture of a window or of one widget (as it is on the screen). crop: a QRect of it."""
         from qtpy.QtCore import QPoint
 
+        from recap.gui import notify
+
         self.wait()
+        for toast in list(getattr(notify.toaster(widget.window()), "toasts", [])):
+            toast.dismiss()  # (a passing message would cover part of the picture)
+        self.wait(150)
         at = widget.mapToGlobal(QPoint(0, 0))
         pix = widget.screen().grabWindow(0, at.x(), at.y(), widget.width(), widget.height())
         if crop is not None:
@@ -134,7 +139,7 @@ class Shooter:
             return
         for name in self.made:
             f = self.out / name
-            Image.open(f).convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT).save(f, optimize=False)
+            Image.open(f).convert("RGB").quantize(256, method=Image.Quantize.FASTOCTREE).save(f, optimize=False)
 
 
 def capture(root: Path, out: Path) -> None:
@@ -352,6 +357,11 @@ def main() -> None:
     os.environ["HOME"] = os.environ["USERPROFILE"] = str(tmp / "ana")  # (AI apps' settings files: not yours)
     os.environ.pop("XDG_CONFIG_HOME", None)
     (tmp / "ana").mkdir()
+    for folder in (tmp / "ana" / ".config" / "Claude", tmp / "ana" / "Library" / "Application Support" / "Claude",
+                   tmp / "ana" / "AppData" / "Roaming" / "Claude"):  # fmt: skip
+        folder.mkdir(parents=True)  # (a Claude Desktop that was started once: AI setup names its settings file)
+        (folder / "claude_desktop_config.json").write_text("{}", encoding="utf-8")
+    os.environ["APPDATA"] = str(tmp / "ana" / "AppData" / "Roaming")
     root = tmp / "my-experiment"
     try:
         build_workspace(image, root)

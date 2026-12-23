@@ -167,6 +167,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - Fixed: the segmentation helper was not started ahead of the first preview (the app asked it
   something it no longer answers), so the first preview waited for it.
 - Fixed: **Ask the assistant** on the Masks step was cut short.
+- **Go to Section** shows the region with what lies around it (it zoomed in so far that only the
+  region itself was left).
+- The Masks step's assistant button is **Ask AI**: with four sub-steps and their ticks the longer
+  name pushed the page wider than its panel.
+- The tick boxes of *What to run on this image* look like the app's other tick boxes.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

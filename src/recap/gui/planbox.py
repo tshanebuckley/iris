@@ -34,6 +34,15 @@ class PlanBox(QGroupBox):
             "(hover for the reason)."
         )
         self.list.setMaximumHeight(150)
+        # (tick boxes as everywhere else in the app: a box, blue with a tick when ticked)
+        self.list.setStyleSheet(
+            "QListView::indicator { width: 12px; height: 12px; background-color: rgb(38, 41, 48); "
+            "border: 1px solid rgb(150, 156, 166); border-radius: 2px; } "
+            "QListView::indicator:unchecked { image: none; } "
+            'QListView::indicator:checked { image: url("theme_dark:/check.svg"); '
+            "background-color: rgb(69, 96, 196); border: 1px solid rgb(69, 96, 196); } "
+            "QListView::indicator:disabled { border: 1px solid rgb(80, 84, 92); }"
+        )
         self.list.itemChanged.connect(self._ticked)
         lay.addWidget(self.list)
         row = QHBoxLayout()

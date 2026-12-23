@@ -22,7 +22,7 @@ Terminal: `recap init FOLDER`, `recap status`.
 
 | On Home | What it does |
 |---|---|
-| The list | Every image: its stains (`?` until chosen), batch, counts once approved, the step it is at, its date |
+| The list | Every image: its stains (`?` until chosen), batch, counts (from its approved masks once there are any), the step it is at, its date |
 | The three boxes above it | Find images by stain combination; show all or some; group by batch, step or a metadata field |
 | Double-click, or **Open** | Opens the image. Select several and **Open** to have them side by side |
 | **Add images** | Copies files or a folder into the workspace |

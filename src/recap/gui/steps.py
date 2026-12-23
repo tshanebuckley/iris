@@ -181,9 +181,9 @@ class MasksStep(QWidget):
         from qtpy.QtWidgets import QToolButton
 
         self.ask_btn = QToolButton()  # (a click: this image's masks; its arrow: the other ready-worded requests)
-        self.ask_btn.setText("Ask the assistant")
+        self.ask_btn.setText("Ask AI")  # (short: four sub-steps with their ticks leave little room beside them)
         self.ask_btn.setToolTip(
-            "Ask your AI assistant to make this image's masks step by step. It opens with the request copied "
+            "Ask the assistant: it makes this image's masks step by step. It opens with the request copied "
             "(paste it there, or type: go); each step it finishes waits here for you to accept. The arrow: other "
             "requests, ready worded (check these masks, a picture, an analysis that..., a module that...)"
         )

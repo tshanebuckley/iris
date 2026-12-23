@@ -60,7 +60,7 @@ Terminal: `recap mcp --connect claude-desktop` (or `opencode`, `copilot`, `claud
 
 ## Ask with one click
 
-**Ask the assistant** (step 3, step 4, Menu) lists requests ready worded. recap copies the request
+**Ask the assistant** (the **Ask AI** button on step 3, the button on step 4, the Menu) lists requests ready worded. recap copies the request
 and opens your assistant: paste it there, or type *go*.
 
 ![Ask the assistant](../images/ask_menu.png)

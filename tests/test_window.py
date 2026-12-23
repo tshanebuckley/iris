@@ -1014,7 +1014,7 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
     w.images.open_image(sha)
     c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
-    assert w.masks_step.ask_btn.text() == "Ask the assistant" and agentwork.request(ws) is None
+    assert w.masks_step.ask_btn.text() == "Ask AI" and agentwork.request(ws) is None
     assert tools.workspace_overview(c)["request_from_the_person"] is None
     shown = []
     monkeypatch.setattr(
