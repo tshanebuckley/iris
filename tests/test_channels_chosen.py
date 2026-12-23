@@ -115,7 +115,14 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     d = dialogs.ChannelsDialog(ws, [sha["three.tif"], sha["img1.tif"]])
     save = d.buttons.button(QDialogButtonBox.StandardButton.Save)
     # every channel is "?" (the file's own names are a hint in the preview's tooltip, and choose nothing)
-    assert [b.currentText() for b in d.picks] == ["?", "?", "?"] and not save.isEnabled()
+    # Save can always be pressed (greyed out it looked the same and a click did nothing): with
+    # something missing it says what, in a window of its own, and saves nothing
+    told = []
+    monkeypatch.setattr(dialogs.messages, "warning", lambda parent, title, text, *a, **k: told.append(text))
+    assert [b.currentText() for b in d.picks] == ["?", "?", "?"] and save.isEnabled()
+    save.click()
+    assert len(told) == 1 and "dapi and icp8" in told[0] and not d.result() and "Cannot be saved yet" in save.toolTip()
+    assert set(ws.channels_chosen([sha["three.tif"]]).values()) == {False}
     assert [c.text() for c in d.captions] == [f"channel {i}: <b>?</b>" for i in range(3)]
     assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "dapi", "icp8", "map2"]
     tips = [w.toolTip() for w in d.thumbs.findChildren(type(d.captions[0])) if "of the file" in w.toolTip()]
@@ -124,13 +131,16 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     d.picks[0].setCurrentText("dapi")
     assert "icp8" in d.note.text() and "dapi" not in d.note.text().split(":")[0]
     d.picks[1].setCurrentText("dapi")
-    assert "more than one channel" in d.note.text() and not save.isEnabled()
+    assert "more than one channel" in d.note.text()
+    save.click()
+    assert "more than one channel" in told[-1] and not d.result()
     d.picks[1].setCurrentText("icp8")
-    assert not d.note.text() and save.isEnabled() and d.stains() == {"dapi": 0, "icp8": 1}  # (channel 2: not used)
+    assert not d.note.text() and d.stains() == {"dapi": 0, "icp8": 1}  # (channel 2: not used)
+    assert save.toolTip() == d.SAVE_TIP
     d.picks[2].setEditText("Two Words")
-    assert "lower-case" in d.note.text() and not save.isEnabled()
+    assert "lower-case" in d.note.text() and not d._check()
     d.picks[2].setEditText("Vimentin")  # (typed: a new name)
-    assert save.isEnabled() and d.captions[2].text() == "channel 2: <b>vimentin</b>"
+    assert d._check() and d.captions[2].text() == "channel 2: <b>vimentin</b>" and len(told) == 2
     assert [d.marker.itemText(i) for i in range(d.marker.count())] == ["none", "vimentin"]
     d.marker.setCurrentIndex(1)
     d._marker_picked()

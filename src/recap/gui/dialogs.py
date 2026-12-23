@@ -321,6 +321,7 @@ class ChannelsDialog(QDialog):
     Same as: recap channels IMAGE dapi=N icp8=M [STAIN=K ...] [--marker STAIN]"""
 
     UNSET = "?"
+    SAVE_TIP = "Save the stains for the selected image(s), as chosen by you: they can be counted from now on"
 
     def __init__(self, ws: Workspace, shas: list[str], parent=None):
         from qtpy.QtWidgets import QGridLayout
@@ -334,7 +335,8 @@ class ChannelsDialog(QDialog):
         lay = QVBoxLayout(self)
         head = QLabel(f"<b>{names[0]}</b>" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
                       + ": which stain is in each channel? Choose from the list or type a new name. "
-                      "A channel left at <b>?</b> is not used.")  # fmt: skip
+                      "<b>dapi</b> and <b>icp8</b> are both needed; any other channel can stay at <b>?</b> "
+                      "(not used).")  # fmt: skip
         head.setWordWrap(True)
         lay.addWidget(head)
         path = ws.image_path(shas[0])
@@ -412,9 +414,7 @@ class ChannelsDialog(QDialog):
         lay.addWidget(self.note)
         save, cancel = QDialogButtonBox.StandardButton.Save, QDialogButtonBox.StandardButton.Cancel
         self.buttons = QDialogButtonBox(save | cancel)
-        self.buttons.button(QDialogButtonBox.StandardButton.Save).setToolTip(
-            "Save the stains for the selected image(s), as chosen by you: they can be counted from now on"
-        )
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setToolTip(self.SAVE_TIP)
         self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setToolTip("Close without changing anything")
         self.buttons.accepted.connect(self._accept)
         self.buttons.rejected.connect(self.reject)
@@ -468,7 +468,10 @@ class ChannelsDialog(QDialog):
         self.marker.blockSignals(False)
         why = self.problem()
         self.note.setText(why)
-        self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not why)
+        # Save stays a button that can be pressed: greyed out it looked much the same, and a click on
+        # it did nothing. Pressed with something missing, it says what (_accept).
+        save = self.buttons.button(QDialogButtonBox.StandardButton.Save)
+        save.setToolTip(f"Cannot be saved yet: {why}" if why else self.SAVE_TIP)
         return not why
 
     def _show_name(self) -> None:
@@ -486,7 +489,8 @@ class ChannelsDialog(QDialog):
         """Save. Whatever stops it is said in the dialog (and logged): Save never does nothing."""
         import logging
 
-        if not self._check():
+        if not self._check():  # (said in a window of its own: a press of Save always answers)
+            messages.warning(self, "recap: stains not saved", f"Not saved yet.\n\n{self.problem()}")
             return
         try:
             self.said = self.ws.set_stains(
