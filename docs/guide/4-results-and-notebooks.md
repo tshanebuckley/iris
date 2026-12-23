@@ -45,8 +45,7 @@ is described in [output columns](../output_columns.md).
 
 | To | Do |
 |---|---|
-| Start one from a template | **Menu > New notebook...** |
-| Change one | It is a file in the workspace's `notebooks/` folder; `recap notebook NAME --edit` |
+| Start one, or change one | **Menu > Notebooks > Edit or write a notebook...** (a new name starts from a template); `recap notebook NAME --edit` |
 | Have an assistant write one | [Page 5](5-assistants.md#notebooks) |
 
 recap's own notebooks are replaced when a new recap brings a new version (yours is kept in
