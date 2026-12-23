@@ -53,6 +53,8 @@ api: 1                         # the module API it is written for (see Module AP
 recap: ">=5.6"                 # recap versions it works with
 entry: module.py
 requires: {}                   # other modules it needs, e.g. {hsv1-nuclei: ">=1.0"}
+needs: []                      # what its method is made of, e.g. [method:hsv1-nuclei, marker]: offered in an
+                               # image's step 2 once those are ticked (marker: a mask of another stain)
 python: []                     # Python packages it imports that recap does not install, e.g. [scikit-learn]
 skills: skills
 tests: tests

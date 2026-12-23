@@ -1639,8 +1639,8 @@ class RecapWindow(QMainWindow):
         compare = menu.addAction("Compare open images", lambda: self.show_compare())
         compare.setToolTip("The images opened side by side (Home: right-click images > Add to the open images)")
         menu.addSeparator()
-        self.methods_menu.setTitle("Methods")
-        self.analyses_menu.setTitle("Analyses")
+        self.methods_menu.setTitle("About the methods")
+        self.analyses_menu.setTitle("Analyses of every image")  # (one image's: its Results page)
         menu.addMenu(self.methods_menu)
         menu.addMenu(self.analyses_menu)
         menu.addAction("Modules...", self.show_modules).setToolTip(
@@ -1690,7 +1690,10 @@ class RecapWindow(QMainWindow):
         return row
 
     def fill_methods(self) -> None:
-        """The methods to choose from in step 3 (every pipeline of the workspace's modules)."""
+        """Step 3 says which counting method its masks are of. The methods are chosen on step 2
+        (Methods for this image): the box lists the counting methods ticked there, and is a plain
+        label when there is one (with several, it switches between them)."""
+        from recap import plan
         from recap.modules.manager import ModuleManager
 
         ws = C.STATE.workspace
@@ -1700,18 +1703,20 @@ class RecapWindow(QMainWindow):
             try:
                 mm = ModuleManager(ws.root)
                 active = mm.shown()
-                fits = mm.fits(ws, C.STATE.sha) if C.STATE.sha else {"stains": [], "methods": {}}
-                for m in mm.methods():
+                counting = {m.id: m for m in mm.methods()}
+                ticked = [m for m in plan.get(ws, C.STATE.sha)["methods"] if m in counting] if C.STATE.sha else []
+                for name in dict.fromkeys([*ticked, active] if active in counting else ticked) or list(counting):
+                    m = counting[name]
                     self.method_box.addItem(m.id, m.id)
-                    i, why = self.method_box.count() - 1, fits["methods"].get(m.id)
                     tip = f"{m.title} (stains: {', '.join(m.stains) or 'any'})"
-                    tip += f". Not for this image: {why}" if why else ""
-                    self.method_box.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
-                    self.method_box.model().item(i).setEnabled(not why or m.id == active)
+                    self.method_box.setItemData(self.method_box.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
                 self.method_box.setCurrentIndex(max(self.method_box.findData(active), 0))
+                self.method_box.setToolTip("The counting method these masks are of. Methods are chosen on step 2 "
+                                           "(Methods for this image); with several ticked, switch here.")  # fmt: skip
             except RecapError as e:
                 self.method_box.addItem("(modules: see Modules)", None)
                 self.method_box.setToolTip(str(e))
+        self.method_box.setEnabled(self.method_box.count() > 1)
         self.method_box.blockSignals(False)
 
     def _method_chosen(self, index: int) -> None:
@@ -1782,6 +1787,14 @@ class RecapWindow(QMainWindow):
         """Each tab says its step and whether it is done (✓); a step that waits for the one before it
         is locked (greyed, with the reason as its tooltip)."""
         row = self.open_row()
+        if row is not None and workflow.has_run(row) and not workflow.approved(row):
+            # (Results opens as soon as one analysis can be run on the image: recap.graph)
+            from recap import graph
+
+            try:
+                row = {**row, "analyses_ready": graph.of(C.STATE.workspace, row["sha256"]).any_ready()}
+            except (RecapError, ValueError, KeyError, OSError, AttributeError):
+                pass
         found = workflow.steps(row)
         self.steps = {s.key: s for s in found}
         self.next_step = workflow.next_step(found)
@@ -1893,11 +1906,11 @@ class RecapWindow(QMainWindow):
         name = self.image_name()
         menu.addSection(f"For {name}" if C.STATE.sha else "Methods")
         for m in methods:
-            why = f["methods"].get(m.id)
+            if f["methods"].get(m.id):
+                continue  # (the open image's stains do not allow it: not listed)
             a = menu.addAction(m.id + ("   (shown)" if m.id == active else ""), lambda k=m.id: self.show_method(k))
-            tip = f"{m.title} (stains: {', '.join(m.stains) or 'any'}). Opens in a window of its own."
-            a.setToolTip(tip + (f"\nNot for this image: {why}" if why else ""))
-            a.setEnabled(not why)
+            a.setToolTip(f"{m.title} (stains: {', '.join(m.stains) or 'any'}). About it, its tuning and its training, "
+                         "in a window of its own. Which methods an image uses is ticked on its step 2.")  # fmt: skip
             a.setData(m.id)
         menu.addSeparator()
         a = menu.addAction("Add or remove methods (Modules)...", self.show_modules)

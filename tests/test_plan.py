@@ -21,13 +21,26 @@ def _ws(synth_dir):
     return ws, {r["name"]: r["sha256"] for r in ws.status()}
 
 
+def _three(synth_dir):
+    """A workspace whose first image has a third channel, named vimentin by a person."""
+    import numpy as np
+    import tifffile
+
+    from conftest import make_synthetic
+
+    a = make_synthetic(0)
+    tifffile.imwrite(synth_dir / "data" / "three.tif", np.stack([a[0], a[1], a[1][::-1]]))
+    ws, sha = _ws(synth_dir)
+    ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "vimentin": 2}, by="ana")
+    return ws, sha["three.tif"]
+
+
 def test_what_fits_an_image_goes_by_its_chosen_stains(synth_dir):
     ws, sha = _ws(synth_dir)
-    ModuleManager(synth_dir).add("builtin:npc-neurons")
     one = sha["img1.tif"]
     o = plan.options(ws, one)
     assert not o["chosen"] and o["stains"] == [] and not any(m["fits"] or m["ticked"] for m in o["methods"])
-    assert {a["why"] for a in o["analyses"]} == {"choose the image's stains first"}
+    assert {m["why"] for m in o["methods"]} == {"choose the image's stains first"}
     with pytest.raises(RecapError, match="choose its stains first"):
         plan.set(ws, one, ["hsv1-nuclei"])
     ws.set_stains([one], {"dapi": 0, "icp8": 1}, by="ana")
@@ -35,22 +48,71 @@ def test_what_fits_an_image_goes_by_its_chosen_stains(synth_dir):
     assert o["chosen"] and o["stains"] == ["dapi", "icp8"] and not o["own"]
     methods = {m["id"]: m for m in o["methods"]}
     assert methods["hsv1-nuclei"]["fits"] and methods["hsv1-nuclei"]["ticked"]  # (the workspace's own: the default)
+    assert methods["hsv1-nuclei"]["kind"] == "counting" and not any(m["kind"] == "marker" for m in o["methods"])
+    assert not methods["npc-neurons"]["fits"] and "a marker mask chosen first" in methods["npc-neurons"]["why"]
     analyses = {a["key"]: a for a in o["analyses"]}
     assert analyses["hsv1-nuclei/infection_summary"]["fits"] and not analyses["hsv1-nuclei/infection_summary"]["ticked"]
+    assert not any(a["shown"] for a in o["analyses"])  # (nothing has been run: no analysis is shown yet)
+    assert "npc-neurons/npc_neurons" not in analyses  # (its module is not in play for this image)
     assert (
-        not analyses["npc-neurons/npc_neurons"]["fits"]
-        and "needs vimentin" in analyses["npc-neurons/npc_neurons"]["why"]
+        not analyses["quantify/colocalization"]["fits"] and "needs marker" in analyses["quantify/colocalization"]["why"]
     )
     # ticked: saved as the image's own; what does not fit, or is not there, is refused with the reason
     got = plan.set(ws, one, analyses=["hsv1-nuclei/infection_summary", "quantify/icp8_signal"], by="ana")
     assert got["own"] and got["methods"] == ["hsv1-nuclei"] and got["by"] == "ana"
     assert got["analyses"] == ["hsv1-nuclei/infection_summary", "quantify/icp8_signal"]
     assert json.loads((ws.image_folder(one) / plan.FILE).read_text())["analyses"] == got["analyses"]
-    with pytest.raises(RecapError, match="does not fit its stains .needs vimentin"):
-        plan.set(ws, one, analyses=["npc-neurons/npc_neurons"])
-    with pytest.raises(RecapError, match="No counting method named cellpose"):
+    with pytest.raises(RecapError, match="does not fit its stains .needs marker"):
+        plan.set(ws, one, analyses=["quantify/colocalization"])
+    with pytest.raises(RecapError, match="No method named cellpose"):
         plan.set(ws, one, methods=["cellpose"])
+    with pytest.raises(RecapError, match="npc-neurons does not fit .needs a marker mask chosen first"):
+        plan.set(ws, one, methods=["npc-neurons"])
     assert plan.get(ws, one)["analyses"] == got["analyses"]  # (a refused change leaves the plan as it was)
+
+
+def test_methods_and_analyses_are_a_graph_of_what_they_need(synth_dir):
+    """Stains -> methods -> analyses: a method made of others appears once those are ticked; what
+    something needs is pulled with it, and what needed something goes when that is unticked."""
+    from recap import graph
+
+    ws, three = _three(synth_dir)
+    methods = {m["id"]: m for m in plan.options(ws, three)["methods"]}
+    assert list(methods) == ["hsv1-nuclei", "marker:vimentin", "npc-neurons"]
+    assert [methods[m]["kind"] for m in methods] == ["counting", "marker", "made_of"]
+    assert methods["marker:vimentin"]["fits"] and not methods["marker:vimentin"]["ticked"]
+    assert methods["npc-neurons"]["needs"] == ["method:hsv1-nuclei", "marker"] and not methods["npc-neurons"]["fits"]
+    assert [m["id"] for m in graph.of(ws, three).methods()] == ["hsv1-nuclei", "marker:vimentin"]  # (the offered)
+    assert "npc-neurons" not in ModuleManager(synth_dir).load_all()  # (not in the workspace yet)
+    # a marker mask is the image's marker (its settings); with it and hsv1-nuclei, npc-neurons is offered
+    got = plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin"], by="ana")
+    assert got["methods"] == ["hsv1-nuclei", "marker:vimentin"]
+    assert ws.resolve(three).cfg.input.neuron_channel == 2
+    made = {m["id"]: m for m in plan.options(ws, three)["methods"]}["npc-neurons"]
+    assert made["fits"] and not made["ticked"] and made["title"].startswith("hsv1-nuclei + vimentin: ")
+    got = plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin", "npc-neurons"], by="ana")
+    assert got["methods"] == ["hsv1-nuclei", "npc-neurons", "marker:vimentin"]
+    assert "npc-neurons" in ModuleManager(synth_dir).load_all()  # (it comes with recap: added by the tick)
+    keys = {a["key"] for a in plan.options(ws, three)["analyses"]}
+    assert {"npc-neurons/npc_neurons", "npc-neurons/icp8_by_cell_type", "quantify/colocalization"} <= keys
+    # pulled: ticking only the method made of others brings what it needs (one other stain: that marker)
+    plan.set(ws, three, [])
+    assert plan.get(ws, three)["methods"] == [] and ws.resolve(three).cfg.input.neuron_channel is None
+    assert plan.set(ws, three, ["npc-neurons"])["methods"] == ["hsv1-nuclei", "npc-neurons", "marker:vimentin"]
+    g = graph.of(ws, three)
+    assert [g.nodes[k].id for k in g.dependents("method:marker:vimentin")] == ["npc-neurons"]
+    assert [g.nodes[k].id for k in g.dependents("method:hsv1-nuclei")] == ["npc-neurons"]
+    assert g.dependents("method:npc-neurons") == [] and not g.ran() and not g.any_ready()
+    # analyses are shown once a ticked method has been run; they wait for their masks to be accepted
+    plan.set(ws, three, analyses=["npc-neurons/npc_neurons"])
+    res = plan.run(ws, [three], analyses=False)
+    assert res == {"methods": {"hsv1-nuclei": "completed"}, "analyses": []}
+    shown = {a["key"]: a for a in graph.of(ws, three).analyses()}
+    assert shown["npc-neurons/npc_neurons"]["ticked"] and shown["npc-neurons/npc_neurons"]["state"] == "waiting"
+    assert "accept the" in shown["quantify/spots"]["why"] and not graph.of(ws, three).any_ready()
+    # the method made of others unticked: its module's analyses go with it
+    got = plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin"])
+    assert got["analyses"] == [] and "npc-neurons/npc_neurons" not in {a["key"] for a in graph.of(ws, three).analyses()}
 
 
 def test_run_does_what_is_ticked(synth_dir):
@@ -118,13 +180,52 @@ def test_the_plan_box_under_the_channels(synth_dir, monkeypatch):
     ws.set_stains([one], {"dapi": 0, "icp8": 1}, by="ana")
     box.refresh(Win().open_row())
     assert not box.list.isHidden() and "<b>dapi, icp8</b>" in box.head.text() and box.run_btn.isEnabled()
-    assert box.ticked("methods") == ["hsv1-nuclei"] and box.ticked("analyses") == []
-    fit = box.item("hsv1-nuclei/infection_summary")
-    assert fit.flags() & Qt.ItemFlag.ItemIsEnabled and fit.text().strip() == "hsv1-nuclei / infection summary"
-    unfit = box.item("quantify/colocalization")  # (needs a marker stain this image does not have)
-    assert not unfit.flags() & Qt.ItemFlag.ItemIsEnabled and "Does not fit this image: needs marker" in unfit.toolTip()
-    fit.setCheckState(Qt.CheckState.Checked)  # (saved at once)
-    assert plan.get(ws, one)["analyses"] == ["hsv1-nuclei/infection_summary"] and plan.get(ws, one)["own"]
-    assert box.ticked("analyses") == ["hsv1-nuclei/infection_summary"] and said == []
-    box.item("hsv1-nuclei").setCheckState(Qt.CheckState.Unchecked)
-    assert plan.get(ws, one)["methods"] == [] and box.run_btn.isEnabled()  # (an analysis is still ticked)
+    assert box.ticked("methods") == ["hsv1-nuclei"] and box.list.count() == 1  # (methods only, the offered ones)
+    assert box.item("hsv1-nuclei/infection_summary") is None and box.item("npc-neurons") is None
+    box.item("hsv1-nuclei").setCheckState(Qt.CheckState.Unchecked)  # (saved at once)
+    assert plan.get(ws, one)["methods"] == [] and plan.get(ws, one)["own"] and not box.run_btn.isEnabled()
+    assert said == []
+
+
+def test_the_plan_box_offers_methods_as_what_they_need_is_ticked(synth_dir, monkeypatch):
+    pytest.importorskip("qtpy")
+    from qtpy.QtCore import Qt
+    from qtpy.QtWidgets import QApplication
+
+    from recap.gui import common
+    from recap.gui.planbox import PlanBox
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    ws, three = _three(synth_dir)
+    said = []
+
+    class Win:
+        images = None
+
+        def say(self, text):
+            said.append(text)
+
+        def open_row(self):
+            return next(r for r in ws.status() if r["sha256"] == three)
+
+        def use_method(self, m):
+            said.append(f"method {m}")
+
+    monkeypatch.setattr(common.STATE, "workspace", ws)
+    monkeypatch.setattr(common.STATE, "sha", three)
+    box = PlanBox(Win())
+    box.refresh(Win().open_row())
+    assert box.item("hsv1-nuclei") and box.item("marker:vimentin") and box.item("npc-neurons") is None
+    assert box.item("marker:vimentin").text() == "vimentin mask" and box.ticked("methods") == ["hsv1-nuclei"]
+    box.item("marker:vimentin").setCheckState(Qt.CheckState.Checked)
+    assert ws.resolve(three).cfg.input.neuron_channel == 2  # (the image's marker, in its settings)
+    made = box.item("npc-neurons")  # (appears: everything it needs is ticked)
+    assert made is not None and made.text().startswith("hsv1-nuclei + vimentin: ")
+    assert made.checkState() == Qt.CheckState.Unchecked and "adds the module npc-neurons" in made.toolTip()
+    made.setCheckState(Qt.CheckState.Checked)
+    assert set(plan.get(ws, three)["methods"]) == {"hsv1-nuclei", "marker:vimentin", "npc-neurons"}
+    assert "npc-neurons" in ModuleManager(synth_dir).load_all()
+    # unticking what it needs takes it away (and says so); it is no longer offered
+    box.item("marker:vimentin").setCheckState(Qt.CheckState.Unchecked)
+    assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"] and box.item("npc-neurons") is None
+    assert any("Also unticked, since it needs marker:vimentin: npc-neurons" in s for s in said)

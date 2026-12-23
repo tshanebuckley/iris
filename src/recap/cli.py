@@ -1152,7 +1152,7 @@ def channels_cmd(
 def plan_cmd(
     images: Annotated[list[Path], typer.Argument(help="Image file(s).")],
     method: Annotated[
-        list[str] | None, typer.Option("--method", "-m", help="A counting method to tick (repeatable).")
+        list[str] | None, typer.Option("--method", "-m", help="A method to tick: NAME or marker:STAIN (repeatable).")
     ] = None,
     analysis: Annotated[
         list[str] | None, typer.Option("--analysis", "-a", help="An analysis to tick: MODULE/ANALYSIS (repeatable).")
@@ -1162,9 +1162,12 @@ def plan_cmd(
 ) -> None:
     """What to run on images: recap plan IMAGE... [-m METHOD ...] [-a MODULE/ANALYSIS ...]
 
-    Once an image's stains are chosen (recap channels), recap knows which counting methods and
-    analyses fit it. Tick the ones you want; recap run then does those (and the app's Run what is
-    ticked). Something that does not fit the image's stains is refused, with the reason.
+    Once an image's stains are chosen (recap channels), recap knows which methods fit it: counting
+    methods (hsv1-nuclei), a marker mask for another stain (marker:vimentin; one at a time), and
+    methods made of those (npc-neurons, offered once hsv1-nuclei and a marker mask are ticked).
+    Analyses are shown once a ticked method has been run, and can run when their masks are accepted.
+    What something needs is ticked with it; what needed something you untick goes with it.
+    recap run then does what is ticked. What an image's stains do not allow is refused, with the reason.
 
     \b
     Without options: show what fits each image and what is ticked ([x]).
@@ -1185,11 +1188,21 @@ def plan_cmd(
                 plan.set(ws, sha, method or None, [] if none and not analysis else analysis or None)
             o = plan.options(ws, sha)
             typer.echo(f"{f.name}: stains {', '.join(o['stains']) or '? (not chosen)'}")
-            for kind, key in (("methods", "id"), ("analyses", "key")):
-                typer.echo(f"  {kind}:")
-                for x in o[kind]:
-                    mark = "[x]" if x["ticked"] else "[ ]"
-                    typer.echo(f"    {mark} {x[key]}" + ("" if x["fits"] else f"   (does not fit: {x['why']})"))
+            typer.echo("  methods:")
+            for x in o["methods"]:
+                mark = "[x]" if x["ticked"] else "[ ]"
+                what = "" if x["kind"] == "counting" else f"   {x['title']}"
+                typer.echo(f"    {mark} {x['id']}{what}" + ("" if x["fits"] else f"   (not offered: {x['why']})"))
+            typer.echo("  analyses:")
+            for x in o["analyses"]:
+                mark = "[x]" if x["ticked"] else "[ ]"
+                if not x["fits"]:
+                    where = f"does not fit: {x['why']}"
+                elif not x["shown"]:
+                    where = "shown once a ticked method has been run"
+                else:
+                    where = x["state"] + (f": {x['why']}" if x["state"] == "waiting" and x.get("why") else "")
+                typer.echo(f"    {mark} {x['key']}   ({where})")
     except (RecapError, ConfigError, ValueError) as e:
         _fail(f"ERROR: {e}")
 

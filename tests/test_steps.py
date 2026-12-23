@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("qtpy")
 from qtpy import QtWidgets  # noqa: E402
+from qtpy.QtCore import Qt  # noqa: E402
 
 from recap import plan, workflow  # noqa: E402
 from test_window import _open, win  # noqa: E402, F401  (the window on a synthetic workspace; img1 has been run)
@@ -128,7 +129,16 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "icp8"
     assert m.state == {"nuclei": "done", "icp8": "todo", "vrc": "todo"}
     assert m.buttons["nuclei"].text() == "A Nuclei ✓" and not o.unsaved()  # (kept as a draft)
-    assert [e for _, e in _tabs(w)] == [True, True, True, False]  # the results wait for every mask
+    # Results opens as soon as one analysis can be run (those that only need the nuclei); the step
+    # to do stays Masks, and the analyses of the other masks wait
+    assert [e for _, e in _tabs(w)] == [True] * 4 and w.current_tab() == "masks"
+    assert w.steps["results"].state == "todo" and w.steps["masks"].state == "todo"
+    w.show_tab("results")
+    r = w.results
+    assert r.item("quantify/spots").text().endswith("ready")
+    assert "waits: accept the VRCs first" in r.item("hsv1-nuclei/infection_summary").text()
+    assert "can be run now" in r.head.text() and not r.run_btn.isEnabled() and r.ticked() == []
+    w.show_tab("masks")
     # B: which nuclei are ICP8+. One threshold on each nucleus's mean ICP8 (no Find, no run: the colours
     # and counts follow it), and a click flips a single nucleus
     shown = {n for n, box in w.guided.groups.items() if not box.isHidden()}
@@ -183,17 +193,31 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     # the results are a notebook, not a table in the app: the page names the image's report and opens it
     r = w.results
     assert not hasattr(r, "table") and r.reports() == [("hsv1-nuclei", "infection_summary")]
-    assert "<b>hsv1-nuclei / infection summary</b>" in r.head.text() and "approved" in r.head.text()
-    assert r.report_btn.text() == "Open the report (infection summary)" and r.more.count() == 0
+    assert "analyses</b> fit this image" in r.head.text() and "approved" in r.head.text()
+    assert r.report_btn.text() == "Open the report (infection summary)" and not hasattr(r, "more")
+    # the page is the list of the image's analyses, with tick boxes: every one is ready now
+    assert r.list.count() == len(r.analyses()) > 5 and {a["state"] for a in r.analyses()} == {"ready"}
+    assert r.ticked() == [] and not r.run_btn.isEnabled() and not r.open_btn.isEnabled()
     shown = []
     monkeypatch.setattr(w, "show_analysis", lambda *a: shown.append(a))
     r.report_btn.click()
     assert shown == [("hsv1-nuclei", "infection_summary")] and sha in r.opened
-    plan.set(ws, sha, analyses=["quantify/icp8_signal", "hsv1-nuclei/infection_summary"])  # (ticked in step 2)
-    r.refresh()
-    assert r.report_btn.text() == "Open the report (icp8 signal)" and r.more.count() == 1
-    r.more.itemAt(0).widget().click()
-    assert shown[-1] == ("hsv1-nuclei", "infection_summary")
+    r.item("quantify/icp8_signal").setCheckState(Qt.CheckState.Checked)  # (a tick is saved at once)
+    r.item("hsv1-nuclei/infection_summary").setCheckState(Qt.CheckState.Checked)
+    assert plan.get(ws, sha)["analyses"] == ["hsv1-nuclei/infection_summary", "quantify/icp8_signal"]
+    assert r.ticked() == ["hsv1-nuclei/infection_summary", "quantify/icp8_signal"] and r.run_btn.isEnabled()
+    assert r.report_btn.text() == "Open the report (infection summary)"  # (the first ticked one)
+    r.list.setCurrentItem(r.item("quantify/icp8_signal"))
+    assert r.open_btn.isEnabled()
+    r.open_btn.click()
+    assert shown[-1] == ("quantify", "icp8_signal")
+    # Run ticked analyses: done in the background, then each says so in the list
+    ran = []
+    monkeypatch.setattr(common, "run_in_background", lambda fn, done, failed: (ran.append(1), done(fn())))
+    r.run_btn.click()
+    assert ran == [1] and r.item("quantify/icp8_signal").text().endswith("\u2713 done")
+    assert r.item("hsv1-nuclei/infection_summary").text().endswith("\u2713 done") and not r.running
+    assert r.item("quantify/spots").text().endswith("ready")
     # The report opens by itself only when the person accepts the image's last mask; showing the page
     # any other way (an image opened that is accepted already, the tab, a refresh) leaves it to the button.
     monkeypatch.setattr(type(r), "AUTO_OPEN", True)
@@ -204,7 +228,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     w.image_opened(sha)  # (as when the image is opened from Home: the app chooses this page)
     assert w.current_tab() == "results" and len(shown) == 2
     r.accepted()
-    assert shown[-1] == ("quantify", "icp8_signal") and len(shown) == 3
+    assert shown[-1] == ("hsv1-nuclei", "infection_summary") and len(shown) == 3
     r.accepted()
     assert len(shown) == 3  # (once per image)
     plan.set(ws, sha, analyses=[])
@@ -220,7 +244,8 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     o.approve_btn.click()
     assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "icp8"
     assert m.state == {"nuclei": "done", "icp8": "todo", "vrc": "todo"}
-    assert [e for _, e in _tabs(w)] == [True, True, True, False] and ws.review(sha)["state"] != "approved"
+    assert [e for _, e in _tabs(w)] == [True] * 4 and ws.review(sha)["state"] != "approved"
+    assert w.steps["results"].state == "todo"  # (the analyses of the nuclei alone can be run again)
     assert not (o.edit.vrc[o.edit.labels == 0]).any()  # (what still fits was kept: nothing outside a nucleus)
     o.approve_btn.click()
     assert m.sub == "vrc" and w.current_tab() == "masks"

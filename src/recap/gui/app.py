@@ -207,6 +207,67 @@ def finish(code: int = 0) -> None:
         os._exit(code)
 
 
+def take_over(guard, ask=None, wait_ms: int = 12000) -> bool:
+    """recap is running already. Ask the person: close the one that runs and start this one, or
+    cancel (the running one then comes to the front). True when this process is the app now.
+
+    The running app is asked to close as it would on its own (it keeps corrections that are not
+    saved as a draft first). One that does not answer within a few seconds, as a hung app would
+    not, is ended by its process id, together with the process that watches it (which would start
+    it again). ask(text) -> bool: the question (the tests give their own)."""
+    from napari.qt import get_qapp
+
+    from recap import health
+    from recap.gui.single_instance import end_process
+
+    set_identity(get_qapp())
+    running = next(iter(health.running("app")), {})
+    since = f", started at {str(running.get('since', ''))[11:16]}" if running.get("since") else ""
+    on = f" on {Path(running['workspace']).name}" if running.get("workspace") else ""
+    text = (f"recap is already running{since}{on}.\n\nClose it and start a new one here? Corrections that are "
+            "not saved there are kept as a draft first. Cancel brings the running one to the front.")  # fmt: skip
+    if ask is None:
+        from qtpy.QtWidgets import QMessageBox
+
+        def ask(t: str) -> bool:
+            box = QMessageBox(QMessageBox.Icon.Question, "recap is already running", t)
+            close = box.addButton("Close it and start here", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            return box.clickedButton() is close
+
+    if not ask(text):
+        return False
+    pid = guard.running_pid()
+    guard.ask_to_quit()
+    if guard.acquire(notify=False, wait_ms=wait_ms):
+        log.info("the recap that was running closed for this one")
+        return True
+    # it did not close: a hung app. Its watcher first (it would start the app again), then the app.
+    for p in (running.get("watcher"), pid or running.get("pid")):
+        if p:
+            end_process(int(p))
+    log.warning("the recap that was running did not close when asked: it was ended (process %s)", pid)
+    return guard.acquire(notify=False, wait_ms=5000)
+
+
+def close_for_another(win, app) -> None:
+    """Another launch takes over (the person said so there): keep what is not saved as a draft,
+    then close as on the person's own request."""
+    try:
+        o = win.outlines
+        if o.unsaved():
+            o.save(approve=False)
+    except Exception:  # noqa: BLE001  (closing must not fail on a draft that cannot be saved)
+        log.exception("corrections could not be kept as a draft before closing for another recap")
+    log.info("closing: another recap was started and the person chose it")
+    from recap import notebook
+
+    notebook.stop_all()
+    app.quit()
+
+
 _told: dict[str, float] = {}
 
 
@@ -277,9 +338,10 @@ def run(path: Path | None = None) -> bool:
     use_system_gl()
     keep_tensorflow_out()
     guard = SingleInstance()
-    if not guard.acquire():
+    if not guard.acquire(notify=False) and not take_over(guard):
         from recap import supervise
 
+        guard.bring_forward()
         supervise.ended()  # (the copy that runs was brought forward: this one ends as it should)
         return False
     try:
@@ -292,8 +354,11 @@ def run(path: Path | None = None) -> bool:
         from recap.gui import common as C
 
         busy.set_actor("recap's app")
-        # the app's heartbeat, with the workspace it has open (recap.health; `recap health`)
-        health.beat("app", lambda: {"workspace": str(C.STATE.workspace.root) if C.STATE.workspace else None})
+        # the app's heartbeat, with the workspace it has open and the process that watches it
+        # (recap.health; `recap health`; a second launch that takes over ends both)
+        watcher = os.getppid() if os.environ.get("RECAP_APP") == "1" else None
+        health.beat("app", lambda: {"workspace": str(C.STATE.workspace.root) if C.STATE.workspace else None,
+                                    "watcher": watcher})  # fmt: skip
         if not opengl_works():
             say_no_opengl()
             guard.release()
@@ -309,6 +374,7 @@ def run(path: Path | None = None) -> bool:
         app, win = open_window(folder)
         QTimer.singleShot(500, lambda: after_crash(win))
         guard.on_activate = lambda: bring_to_front(win if win.isVisible() or win.home is None else win.home)
+        guard.on_quit = lambda: close_for_another(win, app)
         guard.listen()
         QTimer.singleShot(0, lambda: start(win, folder))
         code = app.exec()

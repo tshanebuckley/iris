@@ -8,7 +8,7 @@ app = marimo.App(width="full", app_title="recap: an analysis")
 @app.cell
 def _():
     # The analysis this notebook is for. recap writes these two names when it makes the notebook
-    # (Menu > Analyses, or `recap notebook --analysis MODULE ANALYSIS`).
+    # (Menu > Analyses of every image, or `recap notebook --analysis MODULE ANALYSIS`).
     MODULE, ANALYSIS = "quantify", "spots"
     return ANALYSIS, MODULE
 

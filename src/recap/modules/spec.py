@@ -11,6 +11,8 @@ recap-module.yaml (in each module):
     entry: module.py                the file that defines MODULE
     requires: {other-module: ">=1.0"}   modules it needs
     stains: [dapi, icp8]            stains an image must have for its counting methods
+    needs: [method:hsv1-nuclei, marker]   a method made of others (recap.graph): offered for an image
+                                    once these are chosen for it; its analyses belong to the image then
     python: [scikit-image]          Python packages it imports (checked, not installed: recap
                                     runs offline, so they must be in recap's environment)
     skills: skills                  folder of SKILL.md folders for the assistant
@@ -97,6 +99,10 @@ class Manifest(BaseModel):
     # the stains an image must have for the module's counting methods (its pipelines), e.g. [dapi, icp8];
     # analyses say theirs with needs=["channel:NAME"] (recap.modules.api)
     stains: list[str] = Field(default_factory=list)
+    # what must be chosen for an image before this module is offered for it as a method made of
+    # others (recap.graph): "method:NAME" (a counting method), "marker" (any marker mask). Empty: the
+    # module is not such a method (its analyses are always in play).
+    needs: list[str] = Field(default_factory=list)
     python: list[str] = Field(default_factory=list)
     skills: str | None = "skills"
     tests: str | None = "tests"
@@ -105,6 +111,14 @@ class Manifest(BaseModel):
 
     _name = field_validator("name")(lambda cls, v: check_name(v))
     _recap = field_validator("recap")(lambda cls, v: check_specifier(v))
+
+    @field_validator("needs")
+    @classmethod
+    def _needs(cls, v: list[str]) -> list[str]:
+        for need in v:
+            if need != "marker" and not re.fullmatch(r"method:[a-z0-9][a-z0-9:-]*", need):
+                raise ValueError(f"needs: {need!r} is not method:NAME or marker")
+        return v
 
     @field_validator("version")
     @classmethod

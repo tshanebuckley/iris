@@ -1,10 +1,13 @@
-"""What to run on the open image: the counting methods and analyses that fit its stains, each with a
-tick box (recap.plan). Shown under the channels (step 2) once the image's stains are chosen."""
+"""The methods of the open image: what to count it with, chosen right after its stains (step 2).
+
+The tick boxes follow the image's dependency graph (recap.graph): a counting method is offered when
+the image has its stains, a marker mask for every other stain, and a method made of others once
+what it needs is ticked (hsv1-nuclei and a vimentin mask: "hsv1-nuclei + vimentin: NPCs and neurons
+by ICP8 status"). What does not fit is not listed. Analyses are chosen on the Results page."""
 
 from __future__ import annotations
 
 from qtpy.QtCore import Qt
-from qtpy.QtGui import QFont
 from qtpy.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 
 from recap import plan
@@ -13,15 +16,23 @@ from recap.errors import RecapError
 from . import common as C
 
 KIND, NAME = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
+TICK_STYLE = (  # (tick boxes as everywhere else in the app: a box, blue with a tick when ticked)
+    "QListView::indicator { width: 12px; height: 12px; background-color: rgb(38, 41, 48); "
+    "border: 1px solid rgb(150, 156, 166); border-radius: 2px; } "
+    "QListView::indicator:unchecked { image: none; } "
+    'QListView::indicator:checked { image: url("theme_dark:/check.svg"); '
+    "background-color: rgb(69, 96, 196); border: 1px solid rgb(69, 96, 196); } "
+    "QListView::indicator:disabled { border: 1px solid rgb(80, 84, 92); }"
+)
 
 
 class PlanBox(QGroupBox):
-    """Tick the counting methods and analyses to run on this image. Only what fits its stains can be
-    ticked (the rest is greyed, with the reason as its tooltip). A tick is saved at once, as the
-    image's own plan. Same as: recap plan IMAGE -m METHOD -a MODULE/ANALYSIS"""
+    """Tick the methods to use on this image. Only what its stains (and the methods ticked so far)
+    allow is listed. A tick is saved at once, as the image's own plan; a method brings the methods
+    it needs, and taking one away takes away what needed it. Same as: recap plan IMAGE -m METHOD"""
 
     def __init__(self, win):
-        super().__init__("What to run on this image")
+        super().__init__("Methods for this image")
         self.win = win
         self.sha: str | None = None
         lay = QVBoxLayout(self)
@@ -30,26 +41,20 @@ class PlanBox(QGroupBox):
         lay.addWidget(self.head)
         self.list = QListWidget()
         self.list.setToolTip(
-            "Tick the counting methods and analyses to run on this image. Greyed: does not fit the image's stains "
-            "(hover for the reason)."
+            "Tick the methods to use on this image. More appear as you tick: a method made of others is listed "
+            "once what it needs is ticked. Analyses are chosen on the Results page, once a method has run."
         )
         self.list.setMaximumHeight(150)
-        # (tick boxes as everywhere else in the app: a box, blue with a tick when ticked)
-        self.list.setStyleSheet(
-            "QListView::indicator { width: 12px; height: 12px; background-color: rgb(38, 41, 48); "
-            "border: 1px solid rgb(150, 156, 166); border-radius: 2px; } "
-            "QListView::indicator:unchecked { image: none; } "
-            'QListView::indicator:checked { image: url("theme_dark:/check.svg"); '
-            "background-color: rgb(69, 96, 196); border: 1px solid rgb(69, 96, 196); } "
-            "QListView::indicator:disabled { border: 1px solid rgb(80, 84, 92); }"
-        )
+        self.list.setWordWrap(True)  # (a method made of others has a long name: on two lines, not cut)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setStyleSheet(TICK_STYLE)
         self.list.itemChanged.connect(self._ticked)
         lay.addWidget(self.list)
         row = QHBoxLayout()
-        self.run_btn = QPushButton("Run what is ticked")
+        self.run_btn = QPushButton("Run the ticked methods")
         self.run_btn.setToolTip(
-            "Count this image with each ticked method, then run the ticked analyses (one that needs approved masks "
-            "waits until they are approved, and says so)"
+            "Count this image with each ticked counting method (the same as Run on step 3 for the one shown "
+            "there). The ticked analyses are run from the Results page."
         )
         self.run_btn.clicked.connect(self.run)
         row.addWidget(self.run_btn)
@@ -75,31 +80,24 @@ class PlanBox(QGroupBox):
             self.list.blockSignals(False)
             return
         self.list.setVisible(True)
-        self.head.setText(f"Stains: <b>{', '.join(o['stains'])}</b>. Tick what to run; greyed does not fit them.")
-        for title, kind, key in (("Counting methods", "methods", "id"), ("Analyses", "analyses", "key")):
-            head = QListWidgetItem(title)
-            f = QFont(head.font())
-            f.setBold(True)
-            head.setFont(f)
-            head.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            self.list.addItem(head)
-            for x in sorted(o[kind], key=lambda x: not x["fits"]):
-                label = x[key] if kind == "methods" else x[key].replace("/", " / ").replace("_", " ")
-                it = QListWidgetItem("    " + label)
-                it.setData(KIND, kind)
-                it.setData(NAME, x[key])
-                tip = x.get("title") or x.get("description") or ""
-                flags = Qt.ItemFlag.ItemIsUserCheckable
-                if x["fits"] or x["ticked"]:
-                    flags |= Qt.ItemFlag.ItemIsEnabled
-                else:
-                    tip = f"Does not fit this image: {x['why']}" + (f"\n{tip}" if tip else "")
-                it.setFlags(flags)
-                it.setCheckState(Qt.CheckState.Checked if x["ticked"] else Qt.CheckState.Unchecked)
-                it.setToolTip(tip)
-                self.list.addItem(it)
+        offered = [m for m in o["methods"] if m["fits"]]
+        self.head.setText(f"Stains: <b>{', '.join(o['stains'])}</b>. Tick the methods to use; more appear as what "
+                          "they need is ticked.")  # fmt: skip
+        kinds = {"counting": "counts the nuclei", "marker": "the mask of that stain (step D of Masks)",
+                 "made_of": "builds on the methods ticked above"}  # fmt: skip
+        for x in offered:
+            it = QListWidgetItem(x["title"] if x["kind"] != "counting" else x["id"])
+            it.setData(KIND, "methods")
+            it.setData(NAME, x["id"])
+            it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            it.setCheckState(Qt.CheckState.Checked if x["ticked"] else Qt.CheckState.Unchecked)
+            tip = x["title"] + (f"\n{x['description']}" if x.get("description") else "")
+            if x.get("adds") and not x["ticked"]:
+                tip += f"\nTicking it adds the module {x['adds']} (it comes with recap) to this workspace."
+            it.setToolTip(f"{tip}\n({kinds[x['kind']]})")
+            self.list.addItem(it)
         self.list.blockSignals(False)
-        self.run_btn.setEnabled(bool(self.ticked("methods") or self.ticked("analyses")))
+        self.run_btn.setEnabled(any(m["ticked"] and m["kind"] == "counting" for m in offered))
 
     def ticked(self, kind: str) -> list[str]:
         out = []
@@ -115,18 +113,38 @@ class PlanBox(QGroupBox):
                 return self.list.item(i)
         return None
 
-    def _ticked(self, *_) -> None:
+    def _ticked(self, item=None) -> None:
+        from recap import graph
+
         ws = C.STATE.workspace
         if ws is None or not self.sha:
             return
+        wanted = self.ticked("methods")
+        said = ""
+        if item is not None and item.checkState() != Qt.CheckState.Checked:
+            # taken away: what needed it goes with it (never the other way round)
+            g = graph.of(ws, self.sha)
+            gone = [g.nodes[k].id for k in g.dependents(f"method:{item.data(NAME)}", {f"method:{w}" for w in wanted})]
+            if gone:
+                wanted = [w for w in wanted if w not in gone]
+                said = f"Also unticked, since it needs {item.data(NAME)}: {', '.join(gone)}."
+        elif item is not None and str(item.data(NAME)).startswith("marker:"):
+            wanted = [w for w in wanted if not w.startswith("marker:") or w == item.data(NAME)]  # (one marker mask)
+        marker = [m for m in plan.get(ws, self.sha)["methods"] if m.startswith("marker:")]
         try:
-            plan.set(ws, self.sha, self.ticked("methods"), self.ticked("analyses"))
+            now = plan.set(ws, self.sha, wanted)
         except (RecapError, ValueError, OSError) as e:
-            self.win.say(str(e))
+            said, now = str(e), plan.get(ws, self.sha)
+        if [m for m in now["methods"] if m.startswith("marker:")] != marker:
+            C.STATE.changed()  # (a marker mask is the image's marker: its steps and what is out of date follow)
         self.refresh(self.win.open_row())
-        methods = self.ticked("methods")
-        if methods and ws.active_method() not in methods:  # (the Masks step shows a method that is ticked)
-            self.win.use_method(methods[0])
+        if said:
+            self.win.say(said)
+        counting = [m for m in self.ticked("methods") if ":" not in m or not m.startswith("marker:")]
+        ids = {m.id for m in graph.of(ws, self.sha).counting}
+        counting = [m for m in counting if m in ids]
+        if counting and ws.active_method() not in counting:  # (the Masks step shows a method that is ticked)
+            self.win.use_method(counting[0])
 
     # ---- run -----------------------------------------------------------------------------------------
     def run(self) -> None:
@@ -142,9 +160,10 @@ class PlanBox(QGroupBox):
         sha = self.sha
         images._cancel = False
         images._running(True)
-        self.win.say("Running what is ticked for this image...")
+        self.win.say("Running the ticked methods on this image...")
         progress = lambda i, k, p, info: images.bridge.progress.emit(i, k)  # noqa: E731
-        C.run_in_background(lambda: plan.run(ws, [sha], progress, lambda: images._cancel), self._ran, self._failed)
+        job = lambda: plan.run(ws, [sha], progress, lambda: images._cancel, analyses=False)  # noqa: E731
+        C.run_in_background(job, self._ran, self._failed)
 
     def _ran(self, res: dict) -> None:
         images = self.win.images

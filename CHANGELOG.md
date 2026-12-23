@@ -18,21 +18,44 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     tools refuse it by name (a run of every image counts the chosen ones and names the rest).
     Images counted before 7.0 keep the channels they were counted with.
   - An assistant cannot choose stains; it is told to ask the person.
-- **What to run on an image** (new: `recap.plan`). Once its stains are chosen, the box under the
-  channels (step 2) lists every counting method and analysis with a tick box; what does not fit
-  the stains is greyed, with the reason. **Run what is ticked** counts with the ticked methods and
-  runs the ticked analyses. Terminal: `recap plan IMAGE... [-m METHOD] [-a MODULE/ANALYSIS]`, and
-  `recap run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the workspace's
-  own counting method and no analysis, as before.
+- **What to run on an image is a graph of what needs what** (new: `recap.plan`, `recap.graph`):
+  stains → methods → analyses. Dependencies are pulled, never pushed: ticking something ticks
+  what it needs; unticking something unticks what needed it; nothing is ticked because something
+  else was.
+  - **Methods are ticked in step 2 only** (*Methods for this image*, under the channels). Offered:
+    the counting methods the image's stains allow (hsv1-nuclei), a **mask of each other stain**
+    (*vimentin mask*; one at a time: it is the image's marker), and **methods made of others**,
+    which appear once what they need is ticked: with hsv1-nuclei and the vimentin mask ticked,
+    *hsv1-nuclei + vimentin: NPCs and neurons by ICP8 status* appears (ticking it adds the module
+    npc-neurons, which comes with recap, to the workspace). A module says what its method is made
+    of in `recap-module.yaml`: `needs: [method:hsv1-nuclei, marker]` (npc-neurons 1.4.0). **Run
+    the ticked methods** counts. Step 3's Method box is now a label of the method shown (a switch
+    only when several counting methods are ticked); Menu > Methods is *About the methods*, Menu >
+    Analyses is *Analyses of every image*.
+  - **Analyses are ticked in step 4** (Results), which is now their list: each analysis of the
+    modules in play with a tick box and where it stands (*ready*, *waits: accept the VRCs first*,
+    *✓ done*). They are shown once a ticked method has been run. **Run ticked analyses** performs
+    them, in the order they build on each other; **Open** shows the selected one's notebook. An
+    analysis that builds on another (`needs=["analysis:..."]`) ticks it too.
+  - **Results opens as soon as one analysis can be run** (after the nuclei are accepted, those
+    that need only the nuclei), not only when every mask is approved.
+  - Terminal: `recap plan IMAGE... [-m METHOD | marker:STAIN] [-a MODULE/ANALYSIS]`, and
+    `recap run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the
+    workspace's own counting method and no analysis, as before.
+- **Starting recap while it is running asks what to do.** *recap is already running (started at
+  14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
+  running app to close (corrections that are not saved are kept as a draft first); one that does
+  not answer within a few seconds, as a hung app would not, is ended together with the process
+  that watches it. **Cancel** brings the running one to the front, as before.
 - **One report for nuclei / ICP8.** `infection_summary` now holds what `nucleus_sizes` and
   `icp8_fractions` gave (area percentiles, the median ICP8+ fraction, a table of every nucleus
   with its area and ICP8+ fraction; option `min_area`); those two are gone. quantify's analyses
-  are unchanged, in Menu > Analyses.
-- **The Results step opens the notebook.** No table in the app: the image's report (the first
-  analysis ticked for it, else its counting method's own) opens as a marimo notebook the first
-  time the step is shown for an image; **Open the report** opens it again. Other ticked analyses
-  each have a button; **All images...** opens the workspace's results notebook. *Export CSV* is
-  gone (the notebook has the tables).
+  are unchanged, in step 4's list.
+- **The results are notebooks.** No table in the app: the image's report (the first analysis
+  ticked for it, else its counting method's own) opens as a marimo notebook when you accept the
+  image's last mask; **Open the report** opens it again, **Open** the analysis selected in the
+  list; **All images...** opens the workspace's results notebook. *Export CSV* is gone (the
+  notebook has the tables).
 - **Snapshots** (tools `snapshot`, `snapshot_options`): the assistant takes a picture for you with
   the same switches as the app's boxes: each channel by its stain, each mask (nuclei, VRC, marker,
   a module step's), a region, the nuclei's ids; one at a time or together. It is kept as a PNG in

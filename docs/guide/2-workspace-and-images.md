@@ -58,15 +58,30 @@ channels...**):
 
 Terminal: `recap channels IMAGE... dapi=2 icp8=1 vimentin=0 --marker vimentin`.
 
-## What to run on an image
+## Methods for this image
 
-Under the channels, **What to run on this image** lists every counting method and analysis. Tick
-what you want; what does not fit the image's stains is greyed, with the reason as its tooltip.
-**Run what is ticked** does it. Nothing ticked: the workspace's own counting method.
+Under the channels, **Methods for this image** lists the methods the image's stains allow, each
+with a tick box. This is the only place methods are chosen.
 
-![What to run on this image](../images/plan_box.png)
+| In the list | What it is |
+|---|---|
+| **hsv1-nuclei** | A counting method: it finds the nuclei (needs DAPI and ICP8). Ticked to begin with |
+| **vimentin mask** | The mask of another stain you named (one line per stain; one at a time). It is the image's marker: step 3 gets a **D** sub-step for it |
+| **hsv1-nuclei + vimentin: NPCs and neurons...** | A method made of others. It appears once what it needs is ticked, here hsv1-nuclei and a marker mask. Ticking it adds its module (npc-neurons, which comes with recap) to the workspace |
 
-Terminal: `recap plan IMAGE... [-m METHOD] [-a MODULE/ANALYSIS]`; `recap run` does what is ticked.
+Ticking something ticks what it needs. Unticking something unticks what needed it, and says so.
+**Run the ticked methods** counts. The analyses are chosen later, in [step 4](4-results-and-notebooks.md).
+
+![Methods for this image](../images/plan_box.png)
+
+Terminal: `recap plan IMAGE... [-m METHOD] [-m marker:STAIN] [-a MODULE/ANALYSIS]`; `recap run` does
+what is ticked.
+
+## recap is already running
+
+Starting recap a second time asks: **Close it and start here** closes the running one (corrections
+that are not saved are kept as a draft first; one that does not answer is ended) and starts the new
+one. **Cancel** brings the running one to the front.
 
 ## Metadata, and the mobile device link
 

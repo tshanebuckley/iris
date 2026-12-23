@@ -414,10 +414,13 @@ def image_files(ctx: RunContext[Deps], image: str = "", kind: str = "", contains
 @toolset_builder.tool
 def image_plan(ctx: RunContext[Deps], image: str) -> dict:
     """What can be run on an image and what is ticked for it: its stains (chosen by a person; recap
-    never guesses them), every counting method and analysis with whether it fits those stains (and
-    why not), and which are ticked. "chosen": false means nobody chose the image's stains yet: it
-    cannot be counted, and only the person can choose them (recap's app: open the image, step 2
-    Channels; or `recap channels`). Run does the ticked ones."""
+    never guesses them) and a dependency graph of methods and analyses. "methods": each with
+    "kind" (counting: counts nuclei; marker: the mask of another stain, id "marker:STAIN", one at a
+    time; made_of: built on other methods, offered once those are ticked), "needs", "fits" (offered
+    now; else "why") and "ticked". "analyses": each with "needs" (analyses it builds on), "fits",
+    "shown" (a ticked method has been run), "state" (ready, waiting with "why", done) and "ticked".
+    "chosen": false means nobody chose the image's stains yet: it cannot be counted, and only the
+    person can choose them (recap's app: open the image, step 2 Channels; or `recap channels`)."""
     from recap import plan
 
     ws = ctx.deps.ws
@@ -428,10 +431,11 @@ def image_plan(ctx: RunContext[Deps], image: str) -> dict:
 def set_plan(
     ctx: RunContext[Deps], image: str, methods: list[str] | None = None, analyses: list[str] | None = None
 ) -> dict:
-    """Tick what to run on an image: methods (counting methods' names) and analyses
-    ("module/analysis"); each list replaces what was ticked, None leaves it. Only what fits the
-    image's stains is accepted (image_plan lists it); the reason is returned otherwise. Nothing is
-    run by this: run_images counts, run_analysis measures."""
+    """Tick what to run on an image: methods (ids from image_plan: a counting method, "marker:STAIN",
+    a method made of others) and analyses ("module/analysis"); each list replaces what was ticked,
+    None leaves it. What something needs is ticked with it (dependencies are pulled); what needed
+    something no longer ticked is unticked. Only what the image's stains allow is accepted; the
+    reason is returned otherwise. Nothing is run by this: run_images counts, run_analysis measures."""
     from recap import plan
 
     ws = ctx.deps.ws

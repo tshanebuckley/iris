@@ -10,7 +10,7 @@ Each step ends with one button that submits it (`primary`): the step after it op
 from __future__ import annotations
 
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
+from qtpy.QtWidgets import QHBoxLayout, QLabel, QListWidgetItem, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from recap import workflow
 from recap.errors import RecapError
@@ -743,51 +743,96 @@ class SettingsStep(QWidget):
         self.scope.setText(stardist_worker.stage() or "Running...")
 
 
+_KEY = Qt.ItemDataRole.UserRole  # (an analysis's "module/analysis" on its line of the Results list)
+
+
 class ResultsPage(QWidget):
-    """Step 4: the results are a notebook (marimo), not a table in the app. The page opens the
-    image's report: the analysis ticked for it (else its counting method's own: for recap's nuclei /
-    ICP8 counting, infection summary), with its parameters, the numbers, the table of every nucleus
-    and the result drawn on the image. The report opens by itself once, when the person accepts the
-    image's last mask (accepted()); any other way to this page (opening an image whose masks are
-    accepted already, the tab, another image chosen while it is shown) only shows the button."""
+    """Step 4: the analyses of this image. The results are notebooks (marimo), not tables in the app.
+
+    The page lists the analyses the image can have now, by its dependency graph (recap.graph): those
+    of the modules in play once a counting method has run, for the stains it has. Tick the ones to
+    perform; ticking one ticks the analyses it builds on, and unticking one unticks what builds on
+    it. Run ticked analyses performs them (the ones whose masks are not accepted yet wait, and say
+    so). Each line says where it stands: done, ready, or what it waits for. Open shows the selected
+    analysis as its notebook: its parameters, the numbers, the table of every nucleus and the
+    result drawn on the image.
+
+    The image's report (the first ticked analysis, else its counting method's own: for recap's nuclei
+    / ICP8 counting, infection summary) opens by itself once, when the person accepts the image's
+    last mask (accepted()); any other way to this page only shows the list."""
 
     AUTO_OPEN = True  # (the report opens when the image's last mask is accepted)
+    MARK = {"done": "\u2713 done", "ready": "ready", "waiting": "waits"}
 
     def __init__(self, win):
+        from qtpy.QtWidgets import QListWidget
+
+        from recap.gui.planbox import TICK_STYLE
+
         super().__init__()
         self.win = win
         self.stats = None
         self.opened: set[str] = set()  # images whose report was opened from here in this session
+        self.running = False
         lay = QVBoxLayout(self)
         self.head = QLabel()
         self.head.setWordWrap(True)
         lay.addWidget(self.head)
+        self.list = QListWidget()
+        self.list.setStyleSheet(TICK_STYLE)
+        self.list.setToolTip(
+            "The analyses this image can have now. Tick the ones to perform (one that builds on another ticks "
+            "it too), then Run ticked analyses. Double-click one to open it as a notebook."
+        )
+        self.list.itemChanged.connect(self._ticked)
+        self.list.itemDoubleClicked.connect(lambda it: self.open_report(tuple(it.data(_KEY).split("/", 1))))
+        self.list.currentItemChanged.connect(lambda *_: self._buttons())
+        lay.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        self.run_btn = QPushButton("Run ticked analyses")
+        self.run_btn.setToolTip(
+            "Perform every ticked analysis on this image, in the order they build on each other, and save the "
+            "results (an analysis whose masks are not accepted yet waits, and says so)"
+        )
+        self.run_btn.clicked.connect(self.run)
+        row.addWidget(primary(self.run_btn))
+        self.open_btn = QPushButton("Open")
+        self.open_btn.setToolTip("The selected analysis as a notebook (marimo), in a window of its own")
+        self.open_btn.clicked.connect(self.open_selected)
+        row.addWidget(self.open_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
         self.report_btn = QPushButton("Open the report")
         self.report_btn.setToolTip(
-            "This image's results as a notebook (marimo), in a window of its own: the numbers, the table of every "
+            "This image's report as a notebook (marimo), in a window of its own: the numbers, the table of every "
             "nucleus, and the result drawn on the image"
         )
         self.report_btn.clicked.connect(lambda: self.open_report())
-        lay.addWidget(primary(self.report_btn))
-        self.more = QVBoxLayout()  # one button per further analysis ticked for the image
-        lay.addLayout(self.more)
-        lay.addStretch(1)
+        lay.addWidget(self.report_btn)
         self.all_btn = QPushButton("All images...")
         self.all_btn.setToolTip("The workspace's results notebook: every image's counts, recap beside the corrected "
                                 "masks, every saved analysis")  # fmt: skip
         self.all_btn.clicked.connect(lambda: win.images.open_notebook("analysis"))
-        self.analyses_btn = QPushButton("Analyses")
-        self.analyses_btn.setToolTip(
-            "Every analysis of the workspace's modules, each a notebook in a window of its own"
-        )
-        self.analyses_btn.setMenu(win.analyses_menu)
         self.ask_btn = QPushButton("Ask the assistant")
         self.ask_btn.setToolTip(
             "Requests to your AI assistant, ready worded: explain these results, a picture, an analysis that..., a "
             "plot or table that..."
         )
         self.ask_btn.setMenu(win.ask_menu)
-        lay.addLayout(footer(self.all_btn, self.analyses_btn, self.ask_btn))
+        lay.addLayout(footer(self.all_btn, self.ask_btn))
+
+    # ---- what the image can have ---------------------------------------------------------------------
+    def analyses(self) -> list[dict]:
+        """The analyses shown for the open image (recap.graph.Graph.analyses), [] when none can be."""
+        from recap import graph
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return []
+        try:
+            return graph.of(ws, sha).analyses()
+        except (RecapError, ValueError, KeyError, OSError, AttributeError):
+            return []
 
     def reports(self) -> list[tuple[str, str]]:
         """The open image's reports, the main one first: the analyses ticked for it (recap.plan), else
@@ -810,6 +855,13 @@ class ResultsPage(QWidget):
         except (RecapError, ValueError, KeyError, OSError, AttributeError):
             return []
 
+    def ticked(self) -> list[str]:
+        return [self.list.item(i).data(_KEY) for i in range(self.list.count())
+                if self.list.item(i).checkState() == Qt.CheckState.Checked]  # fmt: skip
+
+    def item(self, key: str):
+        return next((self.list.item(i) for i in range(self.list.count()) if self.list.item(i).data(_KEY) == key), None)
+
     def open_report(self, which: tuple[str, str] | None = None) -> None:
         found = self.reports()
         which = which or (found[0] if found else None)
@@ -819,24 +871,92 @@ class ResultsPage(QWidget):
             self.opened.add(C.STATE.sha)
         self.win.show_analysis(*which)
 
+    def open_selected(self) -> None:
+        it = self.list.currentItem()
+        if it is None:
+            return self.win.say("Select an analysis in the list first.")
+        self.open_report(tuple(it.data(_KEY).split("/", 1)))
+
+    def _buttons(self) -> None:
+        self.run_btn.setEnabled(bool(self.ticked()) and not self.running)
+        self.open_btn.setEnabled(self.list.currentItem() is not None)
+
+    def _ticked(self, item=None) -> None:
+        """A tick is saved at once (the image's plan): what the analysis builds on is ticked with it;
+        unticked, what builds on it goes too."""
+        from recap import graph, plan
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return
+        wanted, said = self.ticked(), ""
+        if item is not None and item.checkState() != Qt.CheckState.Checked:
+            gone = graph.of(ws, sha).analyses_needing(item.data(_KEY), wanted)
+            if gone:
+                wanted = [w for w in wanted if w not in gone]
+                said = f"Also unticked, since it builds on {item.data(_KEY)}: {', '.join(gone)}."
+        try:
+            now = plan.set(ws, sha, analyses=wanted)["analyses"]
+        except (RecapError, ValueError, OSError) as e:
+            said, now = str(e), plan.get(ws, sha)["analyses"]
+        pulled = [a for a in now if a not in wanted]
+        if pulled:
+            said = f"Also ticked, since it is built on: {', '.join(pulled)}."
+        self.refresh()
+        if said:
+            self.win.say(said)
+
+    # ---- run -----------------------------------------------------------------------------------------
+    def run(self) -> None:
+        """Perform the ticked analyses on the open image (recap.plan.run_analyses), in the background."""
+        from recap import plan
+
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return self.win.say("Open an image first.")
+        if self.running:
+            return self.win.say("The analyses are running: wait for them.")
+        if not self.ticked():
+            return self.win.say("Tick the analyses to perform first.")
+        self.running = True
+        self._buttons()
+        self.win.say("Running the ticked analyses on this image...")
+
+        def done(res: list[dict]) -> None:
+            self.running = False
+            ok = [a["analysis"] for a in res if not a.get("skipped")]
+            skipped = [f"{a['analysis']} ({a['skipped']})" for a in res if a.get("skipped")]
+            said = f"Analyses done: {', '.join(ok)}." if ok else "No analysis was performed."
+            said += f" Waiting: {'; '.join(skipped)}" if skipped else ""
+            if C.STATE.sha == sha:
+                self.refresh()
+            self.win.say(said)
+
+        def failed(e: Exception) -> None:
+            self.running = False
+            self._buttons()
+            self.win.say(f"The analyses did not run: {e}")
+
+        C.run_in_background(lambda: plan.run_analyses(ws, [sha]), done, failed)
+
     def refresh(self) -> None:
         from recap import stats
 
         ws, sha = C.STATE.workspace, C.STATE.sha
         self.stats = None
-        while self.more.count():
-            w = self.more.takeAt(0).widget()
-            if w is not None:
-                w.deleteLater()
+        self.list.blockSignals(True)
+        self.list.clear()
+        self.list.blockSignals(False)
         if ws is None or sha is None:
             self.head.setText("Open an image from Home.")
-            return self.report_btn.setEnabled(False)
+            self.report_btn.setEnabled(False)
+            return self._buttons()
         self.report_btn.setEnabled(True)
         try:
             st = self.stats = stats.image_statistics(ws, sha)
         except (RecapError, OSError, ValueError) as e:
             self.head.setText(str(e))
-            return
+            return self._buttons()
         used = next((x for x in st["sources"] if x["used"] and x["key"] == "corrected"), None)
         if used is not None:  # (kept, so Home lists the approved numbers without measuring the mask again)
             row = self.win.open_row() or {}
@@ -846,16 +966,32 @@ class ResultsPage(QWidget):
             }:
                 ws.remember_counts(sha, want)
                 self.win.images.refresh()
+        shown = self.analyses()
+        self.list.blockSignals(True)
+        for a in shown:
+            label = f"{a['module']} / {a['title']}"
+            where = self.MARK[a["state"]] + (f": {a['why']}" if a["state"] == "waiting" and a["why"] else "")
+            if a["state"] != "waiting" and a["out_of_date"]:
+                where = "ready (its saved result is out of date)"
+            it = QListWidgetItem(f"{label}   \u2014 {where}")
+            it.setData(_KEY, a["key"])
+            it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            it.setCheckState(Qt.CheckState.Checked if a["ticked"] else Qt.CheckState.Unchecked)
+            builds = f"\nBuilds on: {', '.join(a['needs'])} (ticked with it)." if a["needs"] else ""
+            it.setToolTip((a["description"] or label) + builds)
+            self.list.addItem(it)
+        self.list.blockSignals(False)
         found = self.reports()
-        name = " / ".join(found[0]).replace("_", " ") if found else "the workspace's results"
-        self.head.setText(f"Masks {st['review']['text']}<br>The results are a notebook: <b>{name}</b>. It opens in a "
-                          "window of its own.")  # fmt: skip
+        n = sum(1 for a in shown if a["state"] != "waiting")
+        if shown:
+            say = (f"<b>{len(shown)} analyses</b> fit this image; {n} can be run now. Tick the ones to perform, "
+                   "then <b>Run ticked analyses</b>. The results are notebooks: <b>Open</b> shows the selected "
+                   "one.")  # fmt: skip
+        else:
+            say = "No analysis can be shown yet: run a counting method on this image first (step 3)."
+        self.head.setText(f"Masks {st['review']['text']}<br>{say}")
         self.report_btn.setText(f"Open the report ({found[0][1].replace('_', ' ')})" if found else "Open the report")
-        for key in found[1:]:
-            b = QPushButton("Open: " + " / ".join(key).replace("_", " "))
-            b.setToolTip("Another analysis ticked for this image (step 2), as a notebook in a window of its own")
-            b.clicked.connect(lambda *_, k=key: self.open_report(k))
-            self.more.addWidget(b)
+        self._buttons()
 
     def accepted(self) -> None:
         """The person accepted the open image's last mask and was brought here: its report opens

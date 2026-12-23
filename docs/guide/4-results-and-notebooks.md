@@ -2,20 +2,29 @@
 
 [← 3. One image, four steps](3-one-image.md) · [Guide](README.md) · [5. Assistants →](5-assistants.md)
 
-## Step 4: the report
+## Step 4: the analyses
 
-Step 4 opens once the image's masks are approved. The results are a notebook
-([marimo](https://marimo.io)), in a window of its own: it opens by itself when you accept the image's last mask, and
-with **Open the report** at any other time.
+Step 4 opens as soon as one analysis can be run on the image: after you accept the nuclei, for
+the analyses that need only those. It lists the analyses of the image's methods, each with a tick
+box and where it stands:
+
+| In the list | Means |
+|---|---|
+| **ready** | What it needs is there: it can be run |
+| **waits: accept the VRCs first (step 3)** | The reason it cannot be run yet |
+| **✓ done** | A current result is saved for this image |
+
+Tick the ones to perform; an analysis that builds on another ticks that one too. The results are
+notebooks ([marimo](https://marimo.io)), each in a window of its own.
 
 ![Step 4](../images/step4_results.png)
 
-| Button | Opens |
+| Button | Does |
 |---|---|
-| **Open the report** | The image's report. For recap's nuclei / ICP8 counting: *infection summary* (counts, % ICP8+, sizes, ICP8+ fractions, a table of every nucleus, the image with its outlines) |
-| **Open: module / analysis** | The notebook of an analysis you ticked in step 2 |
+| **Run ticked analyses** | Performs them on this image, in the order they build on each other |
+| **Open** | The notebook of the analysis selected in the list |
+| **Open the report** | The image's report: the first ticked analysis, else its counting method's own. For recap's nuclei / ICP8 counting: *infection summary* (counts, % ICP8+, sizes, ICP8+ fractions, a table of every nucleus, the image with its outlines). It opens by itself when you accept the image's last mask |
 | **All images...** | The workspace's results: every image, by batch, with plots and CSV downloads |
-| **Analyses** | Every analysis of the workspace's modules |
 
 ![The report](../images/notebook_report.png)
 

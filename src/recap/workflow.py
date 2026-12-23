@@ -91,8 +91,10 @@ def steps(row: dict | None) -> list[Step]:
         out.append(step("masks", "todo", "A Nuclei: check the preview, adjust the settings if needed, then run."))
     if ran and approved(row):
         out.append(step("results", "done", "Counts and measurements from the approved masks."))
+    elif ran and row.get("analyses_ready"):  # (said by the app for the open image: recap.graph.Graph.any_ready)
+        out.append(step("results", "todo", "Some analyses can be run already; the others wait for their masks."))
     else:
-        out.append(step("results", "locked", "Accept the masks first."))
+        out.append(step("results", "locked", "Accept the nuclei first: an analysis can be run from then on."))
     return out
 
 

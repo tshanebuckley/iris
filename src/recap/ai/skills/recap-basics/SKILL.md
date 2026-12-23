@@ -15,9 +15,13 @@ description: "How a recap workspace is organised (images, batches, settings leve
   counted: ask the person to choose them (the app: open the image, step 2 Channels, Choose
   stains...; or `recap channels IMAGE dapi=N icp8=M [STAIN=K]`). image_plan says whether they are
   chosen.
-- **What to run on an image** goes by its stains: image_plan lists every counting method and
-  analysis with whether it fits, and which are ticked; set_plan ticks them; the app's Run what is
-  ticked, and `recap run`, do the ticked ones.
+- **What to run on an image** is a dependency graph that starts at its stains. image_plan lists
+  the methods (a counting method such as hsv1-nuclei; a marker mask for another stain,
+  `marker:vimentin`, one at a time; a method made of others such as npc-neurons, offered once
+  what it needs is ticked) and the analyses (shown once a ticked method has been run; `ready`,
+  `waiting` with the reason, or `done`). set_plan ticks them: what something needs is ticked with
+  it, and nothing is ticked because something else was. In the app the methods are ticked on step
+  2 and the analyses on step 4 (Results), each with its own Run button; `recap run` does both.
 - **Where files are**: image_files (an image's name, or "" for all) gives full paths from recap's
   database: the image, its per-nucleus table, masks, QC picture, settings as run, pictures; the
   workspace's settings, database, notebooks and latest run. Do not list or search folders or run
