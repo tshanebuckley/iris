@@ -233,7 +233,14 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
             _steps.pin(ws, sha, s.module)
     _log(new, f"{agent} started on {lab(new)}.")
     _taken(ws, sha)
-    return _write(ws, sha, new)
+    out = _write(ws, sha, new)
+    from recap import busy
+
+    # The app looks once a second. Wait until the one that has this image open has locked it and
+    # kept what the person had not saved (a draft), so that nothing the agent does next can meet a
+    # stroke the person is still drawing.
+    busy.wait_until_seen(ws, sha, stamp(ws, sha))
+    return out
 
 
 def reserve(ws, sha: str, step: str, region: int, by: str | None = None, agent: str | None = None) -> dict:
@@ -867,7 +874,6 @@ def use_current_module(ws, sha: str, module: str) -> dict:
 
 def set_values(ws, sha: str, values: dict[str, Any], by: str):
     """Make some settings the image's own (as the app's settings page does); returns the settings."""
-    from recap.config import PipelineConfig
 
     values = dict(values or {})
     method_module = ws.active_method().split(":", 1)[0]
@@ -878,6 +884,15 @@ def set_values(ws, sha: str, values: dict[str, Any], by: str):
     cfg = ws.resolve(sha).cfg
     if not values:
         return cfg
+    from recap import busy
+
+    with busy.hold(ws, [sha], "changing its settings"):  # (the app shows the image again afterwards)
+        return _set_values(ws, sha, values, by, cfg)
+
+
+def _set_values(ws, sha: str, values: dict[str, Any], by: str, cfg):
+    from recap.config import PipelineConfig
+
     d = cfg.model_dump(mode="json")
     for key, value in (values or {}).items():
         node = d

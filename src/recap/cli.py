@@ -61,8 +61,12 @@ def _main(
                 pass
     from recap import logs
 
+    # (`recap gui` on Windows only starts the app as a process of its own and returns: that process
+    # has the start's log file, this one writes a line to the shared one)
+    hands_over = (ctx.invoked_subcommand == "gui" and sys.platform == "win32" and "--foreground" not in sys.argv
+                  and os.environ.get("RECAP_GUI_CHILD") != "1")  # fmt: skip
     try:
-        logs.configure(log_level, command=ctx.invoked_subcommand)
+        logs.configure(log_level, command=ctx.invoked_subcommand, file="shared" if hands_over else True)
     except ValueError as e:
         _fail(f"ERROR: {e}")
     logs.log_startup(ctx.invoked_subcommand)
@@ -568,6 +572,84 @@ def status(
 # ---------------------------------------------------------------- counting
 
 
+# ---------------------------------------------------------------- health and logs
+@app.command()
+def health(
+    target: WsArg = Path("."),
+    as_json: Annotated[bool, typer.Option("--json", help="As JSON (for scripts).")] = False,
+) -> None:
+    """Whether recap's parts are up and agree: the app, the assistant and its connection (on this
+    workspace? this version of recap?), images locked by an agent or a run, the notebook server,
+    the database, the logs and the last crash.
+
+    One line per check: ok (fine), !! (needs attention, with what to do), no mark (for
+    information). Exit code 1 when something needs attention. The app has the same under Menu >
+    Health check... Without a workspace in FOLDER, only what does not need one is checked.
+    """
+    import json
+
+    from recap import health as h
+
+    try:
+        ws = _ws(target, settings=False)
+    except (RecapError, typer.Exit, SystemExit):
+        ws = None
+    checks = h.report(ws)
+    typer.echo(json.dumps(checks, indent=1) if as_json else h.as_text(checks))
+    if any(c["ok"] is False for c in checks):
+        raise typer.Exit(1)
+
+
+@app.command()
+def logs(
+    max_age_days: Annotated[
+        float | None, typer.Option("--max-age-days", help="Keep log files this many days (saved in settings.yaml).")
+    ] = None,
+    max_total_mb: Annotated[
+        float | None,
+        typer.Option("--max-total-mb", help="All log files together may take this many megabytes (saved)."),
+    ] = None,
+    prune: Annotated[bool, typer.Option("--prune", help="Delete what is over the limits now.")] = False,
+) -> None:
+    """recap's log files: where they are, what each start of the app, a run, a training and an AI
+    app's connection wrote, and how long they are kept.
+
+    Every start has a file of its own, named by when it started
+    (recap-gui-20261223-141502-4312.log); the short commands share recap.log. A crash is in the
+    file of the start it happened in: where each thread was, and what the app printed last.
+    Files older than logs.max_age_days (default 7) are deleted at each start, then the oldest until
+    all together are under logs.max_total_mb (default 10); both are in recap's settings.yaml and
+    can be set here.
+
+    \b
+      recap logs                               the folder, the limits, the files (newest first)
+      recap logs --max-age-days 30 --max-total-mb 100
+      recap logs --prune
+    """
+    import datetime as dt
+
+    from recap import logs as L
+
+    if max_age_days is not None or max_total_mb is not None:
+        try:
+            L.set_limits(max_age_days, max_total_mb)
+        except ValueError as e:
+            _fail(str(e))
+    age, total = L.limits()
+    if prune:
+        gone = L.prune()
+        typer.echo(f"Deleted {len(gone)} file(s).")
+    files = L.log_files()
+    size = sum(p.stat().st_size for p in files) / 1024 / 1024
+    typer.echo(f"{L.log_dir()}")
+    typer.echo(f"kept {age:g} days, at most {total:g} MB together (now {len(files)} file(s), {size:.1f} MB)")
+    for p in files[:40]:
+        st = p.stat()
+        typer.echo(f"  {dt.datetime.fromtimestamp(st.st_mtime):%Y-%m-%d %H:%M}  {st.st_size / 1024:8.0f} KB  {p.name}")
+    if len(files) > 40:
+        typer.echo(f"  ... and {len(files) - 40} older")
+
+
 # ---------------------------------------------------------------- files
 @app.command()
 def files(
@@ -676,8 +758,13 @@ def gui(
         from recap.gui.launch import start_detached
 
         start_detached(path)
-        typer.echo("recap opens in its own window. Its messages: logs\\recap.log in recap's settings folder.")
+        typer.echo("recap opens in its own window. Its messages: the logs folder in recap's settings folder "
+                   "(recap logs).")  # fmt: skip
         return
+    from recap import supervise
+
+    if supervise.wanted():  # this process watches the app, which is a process of its own (recap.supervise)
+        raise typer.Exit(supervise.watch(path))
     try:
         from recap.gui.app import run as run_app
     except ImportError as e:

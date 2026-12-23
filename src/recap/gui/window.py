@@ -1677,6 +1677,10 @@ class RecapWindow(QMainWindow):
         menu.addAction("Snapshots folder", self.open_snapshots).setToolTip(
             "Open the workspace's snapshots folder: the pictures (PNG files) an assistant took of your images"
         )
+        menu.addAction("Health check...", self.show_health).setToolTip(
+            "Whether recap's parts are up and agree: this app, the assistant and its connection (on this "
+            "workspace? this version?), images locked by an agent or a run, the logs, the last crash"
+        )
         menu.addAction("Logs folder", self.open_logs).setToolTip(
             "Open the folder of recap's log files (recap.log, the StarDist helper's log)"
         )
@@ -2144,6 +2148,19 @@ class RecapWindow(QMainWindow):
         # (with what lies around it: twice the box, and never less than 250 image pixels across)
         across, down = max(2 * (x1 - x0), 250.0), max(2 * (y1 - y0), 250.0)
         cam.zoom = float(np.clip(min(w / across, h / down), 0.01, 200.0))
+
+    def show_health(self) -> None:
+        """Menu > Health check...: recap.health.report as a window (the same as `recap health`)."""
+        from recap import health
+        from recap.gui.dialogs import text_dialog
+
+        try:
+            text = health.as_text(health.report(C.STATE.workspace))
+        except (RecapError, OSError, ValueError) as e:
+            text = f"The health check itself failed: {e}"
+        text_dialog(
+            self, "recap: health check", text + "\n\n(ok: fine;  !!: needs attention;  no mark: for information)"
+        )
 
     def open_logs(self) -> None:
         """The folder of recap's logs, in the file manager."""

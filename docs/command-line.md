@@ -18,6 +18,7 @@ each. Commands use the workspace of the current folder when none is given.
 | Modules and analyses | `recap modules list`, `recap modules run MODULE ANALYSIS` |
 | Train and choose models | `recap train [FOLDER]`, `recap models list`, `recap models use VERSION` |
 | AI apps | `recap mcp --connect claude-desktop` (also `opencode`, `copilot`, `claude-code`), `recap agent status` |
+| Is everything up and connected; the log files | `recap health [FOLDER]`, `recap logs [--prune] [--max-age-days N] [--max-total-mb M]` |
 | The app, its icon, uninstalling | `recap gui [FOLDER]`, `recap desktop-icon`, `recap uninstall` |
 
 ## Settings overview

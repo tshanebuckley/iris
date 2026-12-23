@@ -207,6 +207,31 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   were accepted already, or choosing another image while Results was shown, opened its notebook.
   The report now opens by itself only when you accept an image's last mask; otherwise with
   **Open the report**.
+- **Locks where a change is made, not where an assistant asks for one.** An image was locked only
+  when an agent called start_mask_work; the assistant's run_images and change_settings, a command
+  it ran, or `recap run` in a terminal changed an open image without a word. Now a run and a
+  settings change hold the image themselves (`recap.busy`): the app locks an open one for that
+  long, says who is at it, and shows it again afterwards. The lock is two-way: an image open in
+  the app with corrections that are not saved is not changed from outside. An agent that takes an
+  image waits until the app has locked it. Home's Set channels and Delete are refused for a locked
+  image, and an assistant can no longer run `recap channels` or `recap delete`. A lock whose
+  process is gone frees itself within 15 seconds.
+- **Health checks.** The app and each AI app's connection keep a heartbeat. `recap health` and
+  Menu > **Health check...** say whether the app is up, whether the assistant's connection is
+  open, on this workspace and of this version, which images are locked and by whom, and when the
+  app last crashed, with what to do where something needs attention.
+- **Crashes are caught and recorded.** (1) An error in a button's handler ended the app (Qt's
+  way): it is now shown in a window and logged, and the app goes on. (2) `recap gui` starts the app
+  as a process of its own and watches it: when the app ends without closing as it should, how it
+  ended and what it printed last are written to the log, and the app is started again, once, with
+  a notice. (3) A crash below Python (Qt, OpenGL, TensorFlow) leaves where every thread was in the
+  log. The AI app's connection logs every tool call, and an internal error in one is logged with
+  its traceback instead of ending the connection.
+- **A log file per start, pruned by your settings.** Each start of the app, a run, a training and
+  an AI app's connection has a file named by its date and time; short commands share `recap.log`.
+  Files older than `logs.max_age_days` (7) are deleted at each start, then the oldest until all
+  are under `logs.max_total_mb` (10); both are in recap's `settings.yaml`. `recap logs` lists the
+  files, sets the limits and prunes.
 - **Where files are, from the database.** `recap files [FOLDER] [-i IMAGE] [-k KIND] [--json]`
   lists every file recap knows with its full path and what it is: an image's own file, its
   per-nucleus table, masks, QC picture, settings as run, corrected masks, pictures; the

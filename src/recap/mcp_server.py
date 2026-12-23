@@ -329,15 +329,31 @@ def _quiet(fn):
     """Run a tool with recap's own printing sent to stderr (stdout carries the protocol), and recap's
     own errors (an unknown image, a bad value...) given back as the tool's error message, which the
     AI reads and can act on (anything else would be reported as a crash of the server)."""
+    import logging
+    import time
+
     from mcp.server.mcpserver.exceptions import ToolError
+
+    log = logging.getLogger("recap.mcp.tools")
 
     @functools.wraps(fn)
     def run(*a, **k):
+        name, began = getattr(fn, "__name__", "tool"), time.monotonic()
         with contextlib.redirect_stdout(sys.stderr):
             try:
-                return fn(*a, **k)
+                out = fn(*a, **k)
             except (RecapError, ValueError, KeyError, FileNotFoundError) as e:
+                log.info("%s refused after %.1f s: %s", name, time.monotonic() - began, e)
                 raise ToolError(str(e)) from e
+            except Exception as e:
+                if type(e).__name__ == "ApprovalRequired":
+                    raise  # (the AI app asks the person: no error)
+                # (anything else is recap's own fault: in the log with its traceback, and said plainly)
+                log.exception("%s failed after %.1f s", name, time.monotonic() - began)
+                raise ToolError(f"recap had an internal error in {name}: {type(e).__name__}: {e}. It is in recap's "
+                                "log; tell the person, and do not try the same call again.") from e  # fmt: skip
+            log.info("%s done in %.1f s", name, time.monotonic() - began)
+            return out
 
     return run
 
@@ -458,6 +474,7 @@ def build_server(root: Path | None = None, read_only: bool = False):
     _skill_resources(server, session)
     _skill_tool(server, session)
     _prompts(server, session)
+    server._recap_session = session  # (serve: its heartbeat says which workspace it is on)
     return server
 
 
@@ -575,7 +592,18 @@ def serve(root: Path | None = None, read_only: bool = False) -> None:
     for h in logging.getLogger().handlers:  # (log lines to stderr, never stdout)
         if getattr(h, "stream", None) is sys.stdout:
             h.setStream(sys.stderr)
-    build_server(root, read_only=read_only).run("stdio")
+    from recap import busy, health
+
+    busy.set_actor("The assistant")  # (who the app says is changing an image: recap.busy)
+    server = build_server(root, read_only=read_only)
+    session = getattr(server, "_recap_session", None)
+    # the connection's heartbeat: the app and `recap health` see that it is open, on which workspace
+    # and with which recap (recap.health)
+    health.beat("mcp", lambda: {"workspace": str(session.root) if session is not None and session.root else None,
+                                "read_only": read_only})  # fmt: skip
+    logging.getLogger(__name__).info("the connection for AI apps is open (workspace: %s)",
+                                     session.root if session is not None else root)  # fmt: skip
+    server.run("stdio")
 
 
 def client_config(root: Path | None, read_only: bool = False) -> dict:

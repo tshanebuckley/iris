@@ -194,13 +194,80 @@ def finish(code: int = 0) -> None:
     try:
         use_worker(False)
     finally:
-        from recap import logs
+        from recap import logs, supervise
+
+        if code == 0:
+            logging.getLogger(__name__).info("recap's app closed")
+        supervise.ended()  # (a goodbye: the process that watches the app knows this end is no crash)
 
         logs.shutdown()  # (the OpenTelemetry export, if any: os._exit skips Python's own exit handlers)
         logging.shutdown()
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(code)
+
+
+_told: dict[str, float] = {}
+
+
+def report_errors() -> None:
+    """From now on an error nobody caught is shown to the person and the app goes on (Qt would end
+    the program on one in a button's handler), and what Qt itself complains of goes to the log."""
+    import time
+    import traceback
+
+    from qtpy.QtCore import QtMsgType, qInstallMessageHandler
+    from qtpy.QtWidgets import QApplication
+
+    from recap import logs
+    from recap.gui import messages
+
+    def tell(kind, value, trace) -> None:
+        text = f"{kind.__name__}: {value}"
+        now = time.monotonic()
+        if now - _told.get(text, -1e9) < 10:  # (the same error again at once, e.g. from a timer: said once)
+            return
+        _told[text] = now
+        where = traceback.extract_tb(trace)[-1] if trace is not None else None
+        place = f"\n\n(in {Path(where.filename).name}, line {where.lineno})" if where else ""
+        file = logs.current_file()
+        log = f"\n\nThe details are in the log: {file}" if file else ""
+        win = QApplication.activeWindow()
+        messages.warning(
+            win, "recap: something went wrong",
+            f"What you just did could not be finished:\n\n{text}{place}\n\nrecap goes on. If something looks "
+            f"wrong afterwards, close the image and open it again.{log}",
+        )  # fmt: skip
+
+    logs.on_error(tell)
+    qt_log = logging.getLogger("recap.qt")
+    levels = {QtMsgType.QtDebugMsg: logging.DEBUG, QtMsgType.QtInfoMsg: logging.DEBUG,
+              QtMsgType.QtWarningMsg: logging.WARNING, QtMsgType.QtCriticalMsg: logging.ERROR,
+              QtMsgType.QtFatalMsg: logging.CRITICAL}  # fmt: skip
+
+    def from_qt(kind, context, message) -> None:
+        qt_log.log(levels.get(kind, logging.WARNING), "Qt: %s", message)
+
+    qInstallMessageHandler(from_qt)
+
+
+def after_crash(win) -> None:
+    """In an app started again after a crash (recap.supervise): say so, once, with where the log is."""
+    from recap import supervise
+    from recap.gui import messages
+
+    rec = supervise.crash_record()
+    if rec is None:
+        return
+    logging.getLogger(__name__).warning("started again after a crash: %s", rec.get("how"))
+    log = f"\n\nWhat happened is in the log:\n{rec['log']}" if rec.get("log") else ""
+    messages.warning(
+        win if win.isVisible() or win.home is None else win.home, "recap: started again",
+        f"recap closed unexpectedly at {str(rec.get('at', ''))[11:16]} ({rec.get('how', 'unknown')}) and was started "
+        "again.\n\nWhat was saved is intact: accepted masks, drafts, settings. Corrections that were not yet saved "
+        f"as a draft are lost.{log}\n\nMenu > Logs folder opens the folder; please send that file with a note on "
+        "what you were doing.",
+    )  # fmt: skip
 
 
 def run(path: Path | None = None) -> bool:
@@ -211,12 +278,22 @@ def run(path: Path | None = None) -> bool:
     keep_tensorflow_out()
     guard = SingleInstance()
     if not guard.acquire():
+        from recap import supervise
+
+        supervise.ended()  # (the copy that runs was brought forward: this one ends as it should)
         return False
     try:
         from napari.qt import get_qapp
         from qtpy.QtCore import QTimer
 
         set_identity(get_qapp())
+        report_errors()
+        from recap import busy, health
+        from recap.gui import common as C
+
+        busy.set_actor("recap's app")
+        # the app's heartbeat, with the workspace it has open (recap.health; `recap health`)
+        health.beat("app", lambda: {"workspace": str(C.STATE.workspace.root) if C.STATE.workspace else None})
         if not opengl_works():
             say_no_opengl()
             guard.release()
@@ -230,6 +307,7 @@ def run(path: Path | None = None) -> bool:
         from recap.gui.window import open_window, start
 
         app, win = open_window(folder)
+        QTimer.singleShot(500, lambda: after_crash(win))
         guard.on_activate = lambda: bring_to_front(win if win.isVisible() or win.home is None else win.home)
         guard.listen()
         QTimer.singleShot(0, lambda: start(win, folder))

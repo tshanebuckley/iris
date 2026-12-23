@@ -36,6 +36,16 @@ Install the new version the same way. The installer removes older versions next 
 (set `RECAP_KEEP_OLDER=1` to keep them). Your workspaces, settings and trained models are never
 touched, and AI apps that recap was added to keep working.
 
+## When something goes wrong
+
+| What | Where |
+|---|---|
+| An action could not be finished | A window says what failed; recap goes on. The details are in the log |
+| recap closed by itself | It starts again and says so, with the log of that start. What was saved (accepted masks, drafts, settings) is intact |
+| The log files | **Menu > Logs folder**, or `recap logs`. One file per start, named by its date and time (`recap-gui-20261223-141502-4312.log`) |
+| How long they are kept | 7 days, and at most 10 MB together: `logs.max_age_days` and `logs.max_total_mb` in recap's `settings.yaml` (`recap logs --max-age-days 30 --max-total-mb 100`) |
+| Is everything connected? | **Menu > Health check...**, or `recap health`: the app, the assistant and its connection, locked images, the last crash |
+
 ## Uninstall
 
 | Where | How |

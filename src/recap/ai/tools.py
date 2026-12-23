@@ -890,7 +890,10 @@ def write_notebook(ctx: RunContext[Deps], name: str, content: str) -> dict:
 LOOK_ONLY = {("status",), ("validate",), ("modules", "list"), ("settings", "show"), ("batch", "list"),
              ("models", "list"), ("ai", "drafts", "list"), ("metadata", "show"), ("agent", "status")}  # fmt: skip
 # Commands the assistant cannot run: they open windows or servers, sign in, or remove recap itself.
-NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "template"}
+NOT_FOR_THE_AI = {"gui", "desktop-icon", "uninstall", "mcp", "notebook", "template",
+                  # a person's own decisions: which stain is in which channel (recap never guesses, and neither
+                  # does an assistant), and taking an image out of the workspace
+                  "channels", "delete"}  # fmt: skip
 NOT_FOR_THE_AI_AI = {"assistant"}  # (recap ai ...: the person's own settings)
 COMMAND_TIMEOUT_S = 1800
 
@@ -914,8 +917,9 @@ def recap_command(ctx: RunContext[Deps], args: list[str]) -> dict:
     ["modules", "lock", "--update", "quantify"], ["run", "--out-of-date"],
     ["modules", "run", "quantify", "icp8_signal", "--param", "channel=icp8"]. ["COMMAND", "--help"]
     shows a command's options. Commands that only look run at once; others ask the person first
-    (say what it will do). Not available: gui, notebook, mcp, template, uninstall, desktop-icon, and
-    the person's own choice of assistant (ai assistant). Use the dedicated tools when there is one
+    (say what it will do). Not available: gui, notebook, mcp, template, uninstall, desktop-icon,
+    channels and delete (the person chooses stains and removes images themselves), and the person's
+    own choice of assistant (ai assistant). Use the dedicated tools when there is one
     (masks: start_mask_work and the tools it names; there is no command that accepts masks)."""
     args = [str(a) for a in args]
     if args[:1] == ["recap"]:

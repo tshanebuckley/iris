@@ -1,6 +1,7 @@
 """recap's own window: the editing logic (no Qt), then the window with Qt off-screen and no canvas."""
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -944,7 +945,7 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     w.masks_step.accept()
     assert "AI agent is working" in w.msg.text() and ws.substeps(sha) == {}
     w.images.run_images("current")
-    assert "stop it there first" in w.msg.text() and not w.images.running
+    assert "is with an AI agent or being changed" in w.msg.text() and not w.images.running
     assert list(w._mouse(w.viewer, None) or []) == [] and "Stop the agent" in w.msg.text()
     # the agent's edits appear (the step and the view stay)
     res = tools.edit_masks(c, "img1.tif", [{"op": "delete", "at": [260, 100]}, {"op": "draw", "circle": [30, 150, 10]}])
@@ -1470,3 +1471,134 @@ def test_the_recovered_image_is_made_when_ticked_and_excluded_is_greyed_out_when
     )
     boxes["excluded nuclei"].setChecked(True)
     assert w.viewer.layers["excluded nuclei"].visible
+
+
+def test_the_app_locks_an_image_another_recap_is_changing_and_shows_it_again_afterwards(win, monkeypatch):
+    """A run or a settings change started outside the window (the assistant's run_images, a command,
+    a terminal) used to change the open image without a word. recap.busy: the app sees who is at
+    it, locks the image for that long, and shows it as it is when that is over."""
+    import json
+    import os
+
+    from recap import busy
+    from recap.gui import common
+
+    w = win
+    ws = common.STATE.workspace
+    sha = _open(w, "img1.tif")
+    w.show_tab("masks")
+    bar = w.agent
+    bar.tick()
+    f = busy._file(ws, sha, "open")
+    mine = json.loads(f.read_text())
+    assert mine["pid"] == os.getpid() and mine["unsaved"] is False and busy.open_by(ws, sha)["who"]
+    assert bar.isHidden() and not bar.locked and w.tabs.widget(2).isEnabled()
+    # another process starts counting it
+    hold = busy._file(ws, sha, "busy")
+    hold.parent.mkdir(parents=True, exist_ok=True)
+    hold.write_text(json.dumps(busy._me({"what": "counting it again"}) | {"pid": os.getppid(), "who": "The assistant"}))
+    bar.tick()
+    assert bar.locked and not bar.isHidden() and not w.tabs.widget(2).isEnabled()
+    assert "The assistant is counting it again" in bar.text.text() and "locked until that is done" in bar.text.text()
+    assert bar.stop_btn.isHidden() and bar.wake_btn.isHidden()
+    w.masks_step.accept()
+    assert ws.substeps(sha) == {}  # (nothing is accepted meanwhile)
+    w.images.table.selectRow(next(i for i in range(w.images.table.rowCount())
+                                  if w.images.table.item(i, 0).text() == "img1.tif"))  # fmt: skip
+    asked = []
+    monkeypatch.setattr(messages, "run", lambda d: asked.append(d) or False)
+    assert w.images.set_channels() is False and asked == [] and "Not now: img1.tif" in w.msg.text()
+    w.images.delete_selected()
+    assert asked == []  # (Home: neither its stains nor the image itself are touched meanwhile)
+    # it ends: the image is free and shown as it is now
+    reloaded = []
+    monkeypatch.setattr(bar, "reload", lambda: reloaded.append(1))
+    hold.unlink()
+    changed = busy._file(ws, sha, "changed")
+    changed.write_text(
+        json.dumps(busy._me({"what": "counting it again"}) | {"pid": os.getppid(), "who": "The assistant"})
+    )
+    bar.tick()
+    assert not bar.locked and bar.isHidden() and w.tabs.widget(2).isEnabled() and reloaded == [1]
+    assert w.msg.text() == "The assistant finished counting it again: the image is shown as it is now."
+    bar.tick()
+    assert reloaded == [1]  # (once)
+    # the app's own run or settings change does not make it show the image again
+    with busy.hold(ws, [sha], "counting it again"):
+        bar.tick()
+        assert not bar.locked
+    bar.tick()
+    assert reloaded == [1]
+    # with corrections that are not saved the image is not replaced under the person: they are told
+    o = w.outlines
+    ys, xs = np.nonzero(o.edit.labels == int(o.edit.labels.max()))
+    o.set_tool("delete")
+    o.finish((float(ys[0]), float(xs[0])), [], moved=False)
+    bar.tick()
+    assert json.loads(f.read_text())["unsaved"] is True
+    changed.write_text(
+        json.dumps(busy._me({"what": "changing its settings"}) | {"pid": os.getppid(), "who": "A terminal"})
+    )
+    os.utime(changed, (1e9, 2e9))
+    bar.tick()
+    assert reloaded == [1] and "while you have corrections that are not saved" in w.msg.text() and o.unsaved()
+    # another image opened: this one is no longer open here
+    _open(w, "img2.tif")
+    assert busy.open_by(ws, sha) is None and busy.open_by(ws, common.STATE.sha) is not None
+
+
+def test_an_error_in_the_app_is_shown_and_the_app_goes_on_and_a_restart_after_a_crash_says_so(win, monkeypatch):
+    import sys
+    import threading
+
+    from recap import logs, supervise
+    from recap.gui import app as gui_app
+
+    w = win
+    before, before_t = sys.excepthook, threading.excepthook
+    shown = []
+    monkeypatch.setattr(messages, "warning", lambda parent, title, text, *a, **k: shown.append((title, text)))
+    try:
+        logs.catch_crashes(Path(os.environ["RECAP_CONFIG_DIR"]) / "start.log")
+        gui_app._told.clear()
+        gui_app.report_errors()
+        # a button whose handler fails: Qt would have ended the program
+        b = QtWidgets.QPushButton("x", w)
+        b.clicked.connect(lambda: {}["missing"])
+        b.click()
+        assert len(shown) == 1 and shown[0][0] == "recap: something went wrong"
+        assert (
+            "KeyError: 'missing'" in shown[0][1] and "recap goes on" in shown[0][1] and "test_window.py" in shown[0][1]
+        )
+        b.click()
+        assert len(shown) == 1  # (the same error again at once: said once)
+    finally:
+        sys.excepthook, threading.excepthook = before, before_t
+        logs.on_error(None)
+        from qtpy.QtCore import qInstallMessageHandler
+
+        qInstallMessageHandler(None)
+        if logs._state["fault"] is not None:
+            import faulthandler
+
+            faulthandler.disable()
+            logs._state["fault"].close()
+            logs._state["fault"] = None
+    # started again by the watcher after a crash: said once, with the log
+    record = Path(os.environ["RECAP_CONFIG_DIR"]) / "last_crash.json"
+    record.write_text('{"at": "2026-12-23T15:04:05", "how": "ended by SIGSEGV", "log": "/logs/recap-gui-1.log"}')
+    monkeypatch.setenv(supervise.CRASH_ENV, str(record))
+    gui_app.after_crash(w)
+    assert shown[-1][0] == "recap: started again" and "closed unexpectedly at 15:04 (ended by SIGSEGV)" in shown[-1][1]
+    assert "/logs/recap-gui-1.log" in shown[-1][1] and "What was saved is intact" in shown[-1][1]
+    n = len(shown)
+    gui_app.after_crash(w)
+    assert len(shown) == n
+    # Menu > Health check...: the report as a window
+    from recap.gui import dialogs
+
+    texts = []
+    monkeypatch.setattr(dialogs, "text_dialog", lambda parent, title, text: texts.append((title, text)))
+    assert "Health check..." in [a.text() for a in w.tools_menu.actions()]
+    w.show_health()
+    assert texts[0][0] == "recap: health check" and "recap's app:" in texts[0][1] and "logs:" in texts[0][1]

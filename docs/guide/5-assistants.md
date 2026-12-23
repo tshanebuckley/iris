@@ -100,6 +100,12 @@ The image's stains must be chosen first. Then **Ask the assistant > Make this im
 
 ![The agent handed the step over](../images/agent_review.png)
 
+The image is also locked, with a line saying who is at it, while the assistant (or a terminal)
+counts it again or changes its settings without taking it as an agent; when that is over the image
+is shown as it is now. An image you have open with corrections that are not saved is not changed
+from outside: the assistant is told to ask you to save a draft first. The assistant cannot choose
+stains or delete images.
+
 **What it did** lists every step it took. Nothing counts until you accept: the agent's masks are a
 draft saved under its name with "(AI)".
 

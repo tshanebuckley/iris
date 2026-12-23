@@ -116,7 +116,18 @@ def run_workspace(
 
     method: the counting method (default: the workspace's active one); its results are kept apart
     from other methods' (its outputs in each image's methods/<method>/, recap's own in the image's
-    folder). jobs > 1: count that many images at once, in worker processes."""
+    folder). jobs > 1: count that many images at once, in worker processes.
+
+    While it runs, the images it counts are busy (recap.busy): the app locks one that is open and
+    shows it again afterwards; RecapError before anything is done when another process is changing
+    one of them, or a person has one open in the app with corrections that are not saved."""
+    import contextlib
+
+    with contextlib.ExitStack() as held:
+        return _run_workspace(ws, images, progress, cancel, settings_file, method, jobs, held)
+
+
+def _run_workspace(ws, images, progress, cancel, settings_file, method, jobs, held) -> RunResult:
     from recap.modelpath import use_model_root
 
     use_model_root(ws.root)  # trained models named in its settings: this workspace's (recap-data/models/...)
@@ -149,6 +160,10 @@ def run_workspace(
             raise ConfigError(f"Nobody has said which channel holds which stain for: {names}. {how}")
         log.warning("Not counted, their channels are not chosen yet: %s. %s", names, how)
         paths = [p for p in paths if p not in waiting]
+    if not settings_file:  # (a comparison run changes no image's results)
+        from recap import busy
+
+        held.enter_context(busy.hold(ws, [ws.sha_of(p) for p in paths], "counting it again"))
     from recap.layout import COMPARISONS, RUNS
 
     image_dir = None

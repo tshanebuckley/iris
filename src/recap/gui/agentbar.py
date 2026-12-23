@@ -28,6 +28,8 @@ class AgentBar(QFrame):
         self.win = win
         self.setObjectName("agent")
         self.d: dict | None = None  # the agent's state for the open image
+        self.busy: dict | None = None  # another process is changing the open image now (recap.busy.holder)
+        self._changed: float | None = None  # the open image's busy.changed_stamp as last acted on
         self._stamp = 0.0
         self._masks = None  # what the image's masks were when last shown (they are shown again when it changes)
         self._told: set[tuple[str, str]] = set()  # (sha, step) of other images said to wait for review
@@ -70,8 +72,10 @@ class AgentBar(QFrame):
     # ---- what the image's state is ----------------------------------------------------------------
     @property
     def locked(self) -> bool:
-        """The agent is working on the open image: the person does not edit, run or accept it."""
-        return bool(self.d) and self.d["status"] == "working"
+        """The agent is working on the open image, or another process is changing it (a run or a
+        settings change started by the assistant or in a terminal): the person does not edit, run
+        or accept it."""
+        return (bool(self.d) and self.d["status"] == "working") or self.busy is not None
 
     @property
     def reviewing(self) -> str | None:
@@ -104,14 +108,27 @@ class AgentBar(QFrame):
                 changed(ws.image_settings_file(sha)), made)  # fmt: skip
 
     def image_opened(self, sha: str | None = None) -> None:
+        from recap import busy
+
         ws, sha = C.STATE.workspace, C.STATE.sha
-        self._stamp, self.d = -1.0, None
+        if ws is not None and getattr(self, "_shown", None) not in (None, sha):
+            busy.close(ws, self._shown)  # (the image shown before is no longer open here)
+        self._shown = sha
+        self._stamp, self.d, self.busy = -1.0, None, None
+        self._changed = busy.changed_stamp(ws, sha) if ws is not None and sha else None
         self._masks = self._mask_key(ws, sha) if ws is not None and sha else None
         self.tick()
         self.win.regions.refresh(force=True)
 
     def tick(self) -> None:
-        """Once a second: has the agent's record of the open image changed, or its masks?"""
+        """Once a second: has the agent's record of the open image changed, or its masks? Then the
+        app says that it has the image open, and what it has acted on (recap.busy)."""
+        self._tick()
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is not None and sha is not None:
+            self._say_open(ws, sha)
+
+    def _tick(self) -> None:
         ws, sha = C.STATE.workspace, C.STATE.sha
         self.win.regions.refresh()  # (the regions to check: listed when the agent hands a step over)
         if ws is None or sha is None:
@@ -120,6 +137,7 @@ class AgentBar(QFrame):
                 self.show_state()
             return
         self._others(ws, sha)
+        self._outside(ws, sha)
         stamp = agentwork.stamp(ws, sha)
         if stamp == self._stamp:
             if self.locked:
@@ -142,6 +160,52 @@ class AgentBar(QFrame):
             self.win.say(f"{self.d.get('agent') or 'The agent'} finished {agentwork.lab(self.d)}: your review.")
         elif was is not None and self.d is None:
             self.win.say("The agent's work on this image is done.")
+
+    def _say_open(self, ws, sha: str) -> None:
+        """The other half of the lock: recap's other processes learn that this image is open here,
+        whether the person has corrections that are not saved (it is then not changed from
+        outside), and which state of the agent's record the app has acted on."""
+        from recap import busy
+
+        try:
+            unsaved = bool(self.win.outlines.unsaved()) and not self.locked
+        except (AttributeError, RuntimeError):
+            unsaved = False
+        busy.show_open(ws, sha, _who() or "A person", unsaved, max(self._stamp, 0.0))
+
+    def _outside(self, ws, sha: str) -> None:
+        """Another process is changing the open image (recap.busy): it is locked for as long as
+        that takes, and shown as it is afterwards."""
+        from recap import busy
+
+        h = busy.holder(ws, sha)
+        h = None if busy.mine(h) else h
+        if (h is None) != (self.busy is None):
+            began = self.busy is None
+            self.busy = h
+            if began:
+                self._lock_begins()
+            self.show_state()
+        elif h is not None:
+            self.busy = h
+        if self.busy is not None:
+            return
+        now = busy.changed_stamp(ws, sha)
+        if now == self._changed:
+            return
+        self._changed = now
+        last = busy.last_change(ws, sha)
+        if last is None or busy.mine(last):
+            return  # (the app's own run or settings: shown already)
+        who, what = last.get("who") or "Another recap", last.get("what") or "changing it"
+        if self.win.outlines.unsaved():
+            return self.win.say(
+                f"{who} finished {what} while you have corrections that are not saved. Save draft keeps yours; "
+                "close and open the image to see its masks as they are now."
+            )
+        self.reload()
+        self.win.settings.load(sha, force=True)
+        self.win.say(f"{who} finished {what}: the image is shown as it is now.")
 
     def _others(self, ws, sha: str) -> None:
         """Say once when another image's step waits for the person."""
@@ -183,12 +247,17 @@ class AgentBar(QFrame):
                 win.masks_step.show_sub(want)
 
     def _headline(self) -> str:
+        if self.busy is not None and not (self.d and self.d["status"] == "working"):
+            b = self.busy
+            who, what = b.get("who") or "Another recap", b.get("what") or "changing this image"
+            return (f"{SYMBOL['working']} {who} is {what} (since {str(b.get('since', ''))[11:16]}). The image is "
+                    "locked until that is done.")  # fmt: skip
         return f"{SYMBOL.get(self.d['status'], '')} {agentwork.headline(self.d)}"
 
     def show_state(self) -> None:
         """The bar, and what of the window is locked while the agent works."""
         d = self.d
-        self.setVisible(d is not None)
+        self.setVisible(d is not None or self.busy is not None)
         win = self.win
         locked = self.locked
         for key in ("channels", "masks"):
@@ -198,6 +267,16 @@ class AgentBar(QFrame):
             if page is not None and page.isEnabled() == locked:
                 page.setEnabled(not locked)
         win.drawing_tool_changed()
+        if self.busy is not None and not (d and d["status"] == "working"):
+            self.setStyleSheet(STYLE["working"])
+            self.text.setText(self._headline())
+            self.text.setToolTip("A run or a settings change started outside this window (by the assistant, or "
+                                 "in a terminal). It ends by itself; if its process ended, the lock goes within "
+                                 "15 seconds.")  # fmt: skip
+            for b in (self.stop_btn, self.back_btn, self.wake_btn, self.log_btn, self.dismiss_btn):
+                b.setVisible(False)
+            return
+        self.log_btn.setVisible(True)
         if d is None:
             return
         self.setStyleSheet(STYLE.get(d["status"], STYLE["stopped"]))

@@ -487,6 +487,8 @@ class RecapPanel(QWidget):
         if not shas:
             self.say("Select images in the table first.")
             return False
+        if self.locked_names(shas):
+            return False
         try:
             d = ChannelsDialog(C.STATE.workspace, shas, self)
         except (RecapError, ValueError, OSError) as e:
@@ -586,6 +588,8 @@ class RecapPanel(QWidget):
         ws, shas = C.STATE.workspace, self.selected_shas()
         if not shas:
             return self.say("Select images in the table first.")
+        if self.locked_names(shas):
+            return
         if not messages.run(DeleteDialog(ws, shas, self)):
             return
         if C.STATE.sha in shas:
@@ -601,6 +605,26 @@ class RecapPanel(QWidget):
         self.refresh()
         C.STATE.changed()
         self.say(f"{len(shas)} image(s) deleted: moved to {ws.rel(dest)} (with deleted.json).")
+
+    def locked_names(self, shas: list[str]) -> list[str]:
+        """The images among these that an AI agent is working on, or that another process is changing
+        now (a run or a settings change started by the assistant or in a terminal): they are not
+        changed from here until that is over. Says so when there are any."""
+        from recap import agentwork, busy
+
+        ws = C.STATE.workspace
+        if ws is None:
+            return []
+        names = []
+        for s in shas:
+            h = busy.holder(ws, s)
+            if agentwork.locked(ws, s) or (h is not None and not busy.mine(h)):
+                names.append(ws.image(s)["image"]["name"])
+        if names:
+            more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+            self.say(f"Not now: {', '.join(names[:3])}{more} is with an AI agent or being changed by another recap. "
+                     "Open the image to see what is going on (and to stop an agent).")  # fmt: skip
+        return names
 
     def selected_shas(self) -> list[str]:
         if self.only is not None:
@@ -688,12 +712,9 @@ class RecapPanel(QWidget):
         shas = self.selected_shas() if which == "selected" else [C.STATE.sha] if C.STATE.sha else []
         if not shas:
             return self.say("Open an image first.")
-        from recap import agentwork
 
-        busy = [s for s in shas if agentwork.locked(ws, s)]
-        if busy:
-            names = ", ".join(ws.image(s)["image"]["name"] for s in busy[:3])
-            return self.say(f"An AI agent is working on {names}: stop it there first (open the image).")
+        if self.locked_names(shas):
+            return None
         paths = [ws.image_path(s) for s in shas]
         self._cancel = False
         self._running(True)

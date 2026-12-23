@@ -201,9 +201,39 @@ numbers, table = nd.load_analysis(ws, "quantify", "spots")  # saved results of e
 ```
 
 
+## Processes, locks and health
+
+recap has no daemon. Several processes can work on one workspace at once, and each says what it
+is doing in small files that the others read.
+
+```mermaid
+flowchart LR
+    W["recap gui<br/>(the watcher)"] -->|starts, waits| A["the app"]
+    C["an AI app<br/>(Claude, OpenCode)"] -->|starts| M["recap mcp"]
+    T["a terminal"] --> R["recap run ..."]
+    A & M & R -->|locks, heartbeats| F[("recap-data/locks<br/>settings folder: run/, logs/")]
+```
+
+| Part | Module | What it does |
+|---|---|---|
+| The watcher | `supervise.py` | `recap gui` starts the app as a process of its own and stays. An app that ends without its goodbye is a crash: the watcher writes how it ended and what it printed last into that start's log, and starts it again once, with a notice |
+| Locks | `busy.py` | Taken where a change is made (`runner.run_workspace`, `agentwork.set_values`), by whoever makes it: the app locks an open image for that long and shows it again afterwards. Two-way: the app marks the image a person has open, and one with unsaved corrections is not changed from outside. An agent that takes an image waits until the app has locked it |
+| Agent records | `agentwork.py` | One file per image an agent works on: status, step, the person's answer; a second file says that the agent is waiting (`listening`), so the app knows when to open the assistant again |
+| Heartbeats | `health.py` | The app and `recap mcp` each keep `run/<kind>-<pid>.json` in the settings folder: alive, on which workspace, which version. `report()` (`recap health`, Menu > Health check...) puts them together with the locks, the agent records, the database and the logs |
+| Logs | `logs.py` | One file per start of the app, a run, a training and an AI app's connection, named by its start time; crashes below Python (faulthandler), errors nobody caught and Qt's own complaints go into it. Pruned at each start by `logs.max_age_days` and `logs.max_total_mb` of the user settings |
+
+Every such file names the process that wrote it and is touched every few seconds. One whose
+process is gone, or that was not touched for 15 to 20 seconds, counts for nothing and is removed:
+a crash never leaves an image locked. What recap cannot see is a program that writes into the
+workspace without recap (an assistant's own script): the instructions tell assistants not to.
+
+
 ## Conventions
 
 - Library code never prints and never exits: it logs, returns results and raises `RecapError`s.
+- A function that changes an image's results or settings holds the image while it does
+  (`busy.hold`); a button's handler that can fail says so (an error nobody caught is shown and
+  logged, not fatal: `gui/app.report_errors`).
 - Images are loaded as `(channel, y, x)` float32; label images are integers, 0 = background.
 - Every user-visible output column is documented in `docs/output_columns.md` (checked by a test).
 - Changes that an AI app can make are tools marked `requires_approval` in `ai/tools.py`;
