@@ -47,16 +47,19 @@ change):
 |---|---|---|
 | Starting Python, imports, loading modules, the database | about 4 s | No (lazy imports would help) |
 | Watershed seeds: `h_maxima` (grayscale reconstruction) | 2.8 s | **Done**: 0.12 s, identical seeds |
-| Rest of the classical segmentation (distance transform, watershed, smoothing) | 1.8 s | Already compiled code |
+| Distance transform of the classical segmentation | 0.6 s | **Done**: 0.16 s, bit for bit the same |
+| Rest of the classical segmentation (watershed, smoothing, closing) | 1.2 s | Already compiled code |
 | QC picture (PNG encoding 0.85 s) | 1.8 s | No (a lower compression level) |
-| Measuring the nuclei: `object_features` (a loop over nuclei: erosions, perimeter), puncta, VRCs | 0.8 s | Next candidate; it is also what runs again after every edit in the app |
+| Measuring the nuclei: `object_features`, puncta, VRCs | 0.8 s (1.2 s after an edit in the app) | No: profiled, and the time is Gaussian filters in compiled library code, not the loop over nuclei. Most of them depend on the image alone, so keeping them between edits (Python) would save about half |
+| Editing tools (draw, erase, split, merge, move) | 15 to 150 ms each | No: fast enough, and the time is in compiled library code |
 
 | Step | State |
 |---|---|
 | 1. The package, the fallback, the tests that compare the two, a workflow that builds the wheel on Windows, Linux and Mac | Done (0.1.0) |
 | 2. `h_maxima` | Done: the whole run above 11.6 s to 9.1 s; table and label image byte for byte the same |
-| 3. Profile on a lab image with StarDist; then the per-nucleus measurements if they matter there | Next |
-| 4. Put the wheel into the offline bundles and recap Setup, so lab computers get it | After 3 (until then only a source checkout can use it) |
+| 3. The distance transform | Done (0.2.0): 0.6 s to 0.16 s per call, used by the segmentation, the measurements, the notebooks' outlines and the editing tools |
+| 4. Profile on a lab image with StarDist | Next. On the example image nothing else is a Python loop worth compiling |
+| 5. Put the wheel into the offline bundles and recap Setup, so lab computers get it | After 4 (until then only a source checkout can use it) |
 
 Rules: profile before writing; a compiled step must give the same values as its plain twin (a test
 compares them), and the plain one stays; no step is compiled whose arithmetic cannot be matched

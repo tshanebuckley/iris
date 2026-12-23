@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from recap import fast
 from recap.compat import modern_keys, read_table
 from recap.errors import RecapError
 
@@ -390,7 +391,6 @@ def outlines(labels: np.ndarray, width: int | None = None) -> np.ndarray:
     """Pixels on the border of each labelled object (bool), `width` image pixels thick, inside the
     object (so a thick outline does not make it look larger). width None: outline_width() of the
     image, easy to see in a notebook's figure; 1: the border pixels alone."""
-    from scipy import ndimage as ndi
     from skimage.segmentation import find_boundaries
 
     labels = np.asarray(labels)
@@ -399,7 +399,7 @@ def outlines(labels: np.ndarray, width: int | None = None) -> np.ndarray:
     if width <= 1 or not edge.any():
         return edge
     # every pixel of an object within `width` pixels of its own border
-    return (labels > 0) & (ndi.distance_transform_edt(~edge) < width)
+    return (labels > 0) & (fast.distance_transform_edt(~edge) < width)
 
 
 def overlay(ctx, analysis: str, params: dict[str, Any] | None = None) -> dict:

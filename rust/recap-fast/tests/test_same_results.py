@@ -50,3 +50,23 @@ def test_what_it_refuses():
         recap_fast.reconstruction(a, np.full((3, 3), np.nan))
     assert recap_fast.reconstruction(np.zeros((0, 4)), np.zeros((0, 4))).shape == (0, 4)
     assert isinstance(recap_fast.__version__, str)
+
+
+@pytest.mark.parametrize("shape", [(1, 1), (1, 9), (9, 1), (2, 3), (17, 31), (64, 64), (120, 200)])
+def test_the_distance_transform_is_scipys_bit_for_bit(shape):
+    from scipy import ndimage as ndi
+
+    rng = np.random.default_rng(3)
+    for share in (0.02, 0.3, 0.7, 0.97, 0.999) * 4:
+        mask = rng.random(shape) < share
+        got = recap_fast.distance_transform_edt(mask)
+        if mask.all():
+            assert got is None  # (nothing to measure to: the caller asks scipy)
+        else:
+            assert got.dtype == np.float64 and np.array_equal(got, ndi.distance_transform_edt(mask))
+    strided = (rng.random((shape[0] * 2, shape[1] * 2)) < 0.8)[::2, ::2]
+    if not strided.all():
+        assert np.array_equal(recap_fast.distance_transform_edt(strided), ndi.distance_transform_edt(strided))
+    fortran = np.asfortranarray(strided)
+    if not fortran.all():
+        assert np.array_equal(recap_fast.distance_transform_edt(fortran), ndi.distance_transform_edt(fortran))

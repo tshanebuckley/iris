@@ -52,6 +52,7 @@ from scipy import stats
 from scipy.spatial import cKDTree
 from skimage import filters
 
+from recap import fast
 from recap.errors import RecapError
 
 Region = Literal["nucleus", "cell", "cytoplasm"]
@@ -110,7 +111,7 @@ def background(
         return float(np.percentile(img, percentile))
     if how != "outside":
         raise RecapError(f"background must be none, outside or percentile, not {how!r}")
-    far = ndi.distance_transform_edt(np.asarray(objects) == 0) > margin_px
+    far = fast.distance_transform_edt(np.asarray(objects) == 0) > margin_px
     return float(np.median(img[far])) if far.any() else float(np.percentile(img, percentile))
 
 
@@ -444,8 +445,8 @@ def radial_profile(
         nm = nuclei[sl] == i
         if not nm.any():
             continue
-        inside = ndi.distance_transform_edt(nm)
-        outside = ndi.distance_transform_edt(~nm)
+        inside = fast.distance_transform_edt(nm)
+        outside = fast.distance_transform_edt(~nm)
         d = np.where(nm, -inside + 0.5, outside - 0.5)[m]
         bins = np.floor(d / bin_px).astype(int)
         s = sig[sl][m]
@@ -465,7 +466,7 @@ def spot_positions(spots: pd.DataFrame, nuclei: np.ndarray, pixel_size: float | 
     nuclei = np.asarray(nuclei)
     if len(spots) == 0 or not nuclei.any():
         return spots.assign(edge_distance_px=pd.Series(dtype=float), nucleus=pd.Series(dtype=int))
-    inside = ndi.distance_transform_edt(nuclei > 0)
+    inside = fast.distance_transform_edt(nuclei > 0)
     outside, idx = ndi.distance_transform_edt(nuclei == 0, return_indices=True)
     y, x = spots.y.to_numpy(), spots.x.to_numpy()
     in_n = nuclei[y, x] > 0
@@ -589,7 +590,7 @@ def signal_around(signal: np.ndarray, labels: np.ndarray, vrc: dict[int, bool], 
     if not pos_ids:
         return pd.DataFrame(columns=["distance_px", "mean", "n_px"])
     inside = np.isin(lab, pos_ids)
-    dist = ndi.distance_transform_edt(~inside)
+    dist = fast.distance_transform_edt(~inside)
     keep = dist <= max_px
     bins = np.ceil(dist[keep] / bin_px).astype(int)  # (0: inside; k: (k-1, k] bins away)
     vals = sig[keep]

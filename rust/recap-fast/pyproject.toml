@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "recap-fast"
-version = "0.1.0"
+version = "0.2.0"
 description = "Compiled versions of recap's slowest steps (optional: recap gives the same results without it)"
 requires-python = ">=3.11"
 license = { text = "MIT" }

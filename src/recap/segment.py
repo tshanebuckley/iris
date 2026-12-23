@@ -65,7 +65,7 @@ def make_mask(comb, seg: SegmentationConfig):
 def watershed_split(mask, seg: SegmentationConfig) -> np.ndarray:
     from recap import fast
 
-    dist = filters.gaussian(ndi.distance_transform_edt(mask), 2)
+    dist = filters.gaussian(fast.distance_transform_edt(mask), 2)
     seeds = measure.label(fast.h_maxima(dist, seg.h))  # (compiled when recap-fast is installed: the same seeds)
     return segmentation.watershed(-dist, seeds, mask=mask)
 

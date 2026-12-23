@@ -1,6 +1,6 @@
 [package]
 name = "recap-fast"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Compiled versions of recap's slowest steps (optional: recap gives the same results without it)"
 license = "MIT"

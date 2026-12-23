@@ -118,9 +118,105 @@ fn reconstruction<'py>(
     Ok(out.into_pyarray(py))
 }
 
+/// The exact Euclidean distance of every true pixel of `mask` to the nearest false pixel (0 on the
+/// false pixels); `None` when the mask has no false pixel (there is nothing to measure to).
+///
+/// Meijster's two passes (2000), in whole numbers: the squared distance is exact, and its square
+/// root is the correctly rounded one, so the result is identical, bit for bit, to
+/// scipy.ndimage.distance_transform_edt(mask), whose values are square roots of the same whole
+/// numbers.
+fn edt(mask: ArrayView2<bool>) -> Option<Array2<f64>> {
+    let (h, w) = mask.dim();
+    if h == 0 || w == 0 {
+        return Some(Array2::zeros((h, w)));
+    }
+    let m: Vec<bool> = mask.iter().copied().collect();
+    if m.iter().all(|&v| v) {
+        return None;
+    }
+    const FAR: i64 = 1 << 28; // (farther than any pixel of an image can be: its square still fits)
+    // pass 1, down and up each column: the distance to the nearest false pixel of the same column
+    let mut g = vec![FAR; h * w];
+    for x in 0..w {
+        if !m[x] {
+            g[x] = 0;
+        }
+        for y in 1..h {
+            let p = y * w + x;
+            g[p] = if !m[p] { 0 } else if g[p - w] < FAR { g[p - w] + 1 } else { FAR };
+        }
+        for y in (0..h - 1).rev() {
+            let p = y * w + x;
+            if g[p + w] < g[p] {
+                g[p] = g[p + w] + 1;
+            }
+        }
+    }
+    // pass 2, along each row: the lowest of the parabolas (x - i)^2 + g(i)^2
+    let mut out = vec![0f64; h * w];
+    let mut s = vec![0usize; w]; // the columns whose parabolas make the lower envelope
+    let mut t = vec![0i64; w]; // from where on each of them is the lowest
+    for y in 0..h {
+        let row = &g[y * w..(y + 1) * w];
+        let f = |x: i64, i: usize| (x - i as i64) * (x - i as i64) + row[i] * row[i];
+        // (the first column from which parabola u is not above parabola i; i < u)
+        let sep = |i: usize, u: usize| {
+            let (a, b) = (i as i64, u as i64);
+            (b * b - a * a + row[u] * row[u] - row[i] * row[i]).div_euclid(2 * (b - a))
+        };
+        let mut q = 0usize;
+        s[0] = 0;
+        t[0] = 0;
+        for u in 1..w {
+            while f(t[q], s[q]) > f(t[q], u) {
+                if q == 0 {
+                    q = usize::MAX; // (empty)
+                    break;
+                }
+                q -= 1;
+            }
+            if q == usize::MAX {
+                q = 0;
+                s[0] = u;
+                t[0] = 0;
+            } else {
+                let from = 1 + sep(s[q], u);
+                if from < w as i64 {
+                    q += 1;
+                    s[q] = u;
+                    t[q] = from;
+                }
+            }
+        }
+        for x in (0..w).rev() {
+            out[y * w + x] = (f(x as i64, s[q]) as f64).sqrt();
+            if x as i64 == t[q] && q > 0 {
+                q -= 1;
+            }
+        }
+    }
+    Some(Array2::from_shape_vec((h, w), out).expect("h * w values"))
+}
+
+/// distance_transform_edt(mask): see `edt`. A 2D bool array. Returns None when every pixel is
+/// true (the caller then uses the plain library, which has its own answer for that).
+#[pyfunction]
+fn distance_transform_edt<'py>(
+    py: Python<'py>,
+    mask: PyReadonlyArray2<'py, bool>,
+) -> PyResult<Option<Bound<'py, PyArray2<f64>>>> {
+    let m = mask.as_array().to_owned();
+    if m.dim().0.max(m.dim().1) > (1 << 20) {
+        return Err(PyValueError::new_err("the image is too large (more than 1048576 pixels along a side)"));
+    }
+    let out = py.allow_threads(|| edt(m.view()));
+    Ok(out.map(|a| a.into_pyarray(py)))
+}
+
 #[pymodule]
 fn recap_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(reconstruction, m)?)?;
+    m.add_function(wrap_pyfunction!(distance_transform_edt, m)?)?;
     Ok(())
 }

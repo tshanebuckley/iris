@@ -180,6 +180,9 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   plain twin when it is not (`RECAP_FAST=0` switches it off). First step: the seeds of the classical
   segmentation's watershed (`h_maxima`), 2.6 s to 0.12 s on a 2048 px image, identical seeds; a
   whole run of that image 11.6 s to 9.1 s with the table and label image byte for byte the same.
+  Second step (recap-fast 0.2.0): the distance transform (the watershed's distance image, the
+  outlines of the notebooks, the margins and bands of the measurements, the brush and the merge
+  of the editing tools), 0.6 s to 0.16 s at 2048 px, bit for bit what scipy gives.
   Not in the installers yet: only a source checkout can build it. `docs/roadmap.md` has the
   profile and the plan.
 

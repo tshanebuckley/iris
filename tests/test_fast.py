@@ -57,3 +57,17 @@ def test_the_compiled_step_gives_the_same_seeds_and_the_same_nuclei(monkeypatch)
     with_it = segment.watershed_split(mask, seg)
     monkeypatch.setenv("RECAP_FAST", "0")
     assert np.array_equal(with_it, segment.watershed_split(mask, seg)) and with_it.max() > 10
+
+
+def test_the_distance_transform_is_the_same_with_and_without_the_compiled_package(monkeypatch):
+    from scipy import ndimage as ndi
+
+    mask, _ = distance_image(200)
+    labels = ndi.label(mask)[0]
+    cases = (mask, ~mask, labels, labels.astype(float), np.ones((5, 7), bool), np.zeros((5, 7), bool),
+             np.zeros((0, 4), bool), np.ones((3, 4, 5), bool), mask[::2, ::3])  # fmt: skip
+    for case in cases:
+        got = fast.distance_transform_edt(case)
+        assert got.dtype == np.float64 and np.array_equal(got, ndi.distance_transform_edt(case))
+    monkeypatch.setenv("RECAP_FAST", "0")
+    assert np.array_equal(fast.distance_transform_edt(mask), ndi.distance_transform_edt(mask))

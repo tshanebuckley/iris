@@ -15,6 +15,8 @@ import numpy as np
 from scipy import ndimage as ndi
 from skimage import draw, measure, morphology
 
+from recap import fast
+
 UNDO_STEPS = 30
 
 
@@ -50,7 +52,7 @@ def stroke(path, radius: float, shape: tuple[int, int]) -> np.ndarray:
         rr, cc = draw.line(int(ya), int(xa), int(yb), int(xb))
         ok = (rr >= 0) & (rr < line.shape[0]) & (cc >= 0) & (cc < line.shape[1])
         line[rr[ok], cc[ok]] = True
-    out[y0:y1, x0:x1] = ndi.distance_transform_edt(~line) <= r
+    out[y0:y1, x0:x1] = fast.distance_transform_edt(~line) <= r
     return out
 
 
@@ -656,7 +658,7 @@ class OutlineEdit:
             for n, piece in enumerate(pieces):
                 others = np.logical_or.reduce([q for m, q in enumerate(pieces) if m != n])
                 sl = ndi.find_objects((piece | others).astype(np.int32))[0]
-                gap = max(gap, float(ndi.distance_transform_edt(~others[sl])[piece[sl]].min()))
+                gap = max(gap, float(fast.distance_transform_edt(~others[sl])[piece[sl]].min()))
         small = float(np.sqrt(min(sizes.values()) / np.pi))  # the smaller piece's radius, were it round
         radius = float(np.clip(max(small + gap / 2, reach), 2, 80))
         sl = ndi.find_objects(union.astype(np.int32))[0]
@@ -666,8 +668,8 @@ class OutlineEdit:
         free = (self.labels[pad] == 0) | mine  # (never another nucleus's pixels)
         # closing by a disk, through distances (fast for any radius): grow by the radius, shrink by it.
         # The crop is padded with background first: at the image's edge a nucleus must not grow along it.
-        grown = ndi.distance_transform_edt(~np.pad(mine, r)) <= radius
-        closed = (ndi.distance_transform_edt(grown) > radius)[r:-r, r:-r]
+        grown = fast.distance_transform_edt(~np.pad(mine, r)) <= radius
+        closed = (fast.distance_transform_edt(grown) > radius)[r:-r, r:-r]
         hull = morphology.convex_hull_image(mine)
         if mine.sum() < 0.6 * hull.sum():
             closed = hull  # (fragments, e.g. the crescents of an infected nucleus: the whole body)
