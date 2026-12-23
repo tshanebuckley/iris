@@ -177,9 +177,23 @@ def test_the_app_reuses_one_notebook_server(ws, monkeypatch):
         monkeypatch.setattr("webbrowser.open", lambda u: shown.append(u))
         notebook.show(url)
         assert shown == [url]
+        # A notebook made after the server started (an analysis opened for the first time, one an
+        # assistant wrote): that server answers "File not found" for it, which showed as an empty
+        # window. recap starts a server that has it; the one before stays for its open windows.
+        first = notebook._OPEN[(str(ws.root.resolve()), "*", False)][0]
+        name = notebook.prepare_analysis(ws.root, "hsv1-nuclei", "infection_summary").stem
+        later = notebook.serve(ws.root, name)
+        assert later.split("&file=")[0] != url.split("&file=")[0] and later.endswith(f"&file={name}.py")
+        assert urllib.request.urlopen(later, timeout=20).status == 200
+        assert first.poll() is None and urllib.request.urlopen(url, timeout=20).status == 200
+        assert notebook._EARLIER == [first] and len(notebook._OPEN) == 1
+        assert notebook.serve(ws.root, name) == later and notebook.serve(ws.root, "measure").startswith(
+            later.split("&file=")[0]
+        )  # (and that one is reused from then on)
     finally:
         notebook.stop_all()
-    assert notebook._OPEN == {}
+    assert notebook._OPEN == {} and notebook._EARLIER == [] and notebook._SERVES == {}
+    assert first.wait(timeout=20) is not None
 
 
 def test_image_widget_links_a_click_to_the_nucleus(ws):

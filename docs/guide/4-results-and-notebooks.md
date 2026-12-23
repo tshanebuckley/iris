@@ -5,8 +5,8 @@
 ## Step 4: the report
 
 Step 4 opens once the image's masks are approved. The results are a notebook
-([marimo](https://marimo.io)), in a window of its own: it opens by itself the first time, then
-with **Open the report**.
+([marimo](https://marimo.io)), in a window of its own: it opens by itself when you accept the image's last mask, and
+with **Open the report** at any other time.
 
 ![Step 4](../images/step4_results.png)
 

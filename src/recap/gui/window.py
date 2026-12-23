@@ -1185,6 +1185,7 @@ class OutlinesTab(QWidget):
         done = self.save(approve=True) if self.unsaved() else approve_masks(self.win, self)
         if done:
             self.win.show_tab("results")
+            self.win.results.accepted()
 
     def withdraw(self) -> None:
         try:

@@ -212,6 +212,8 @@ def launch(root: Path, name: str, edit: bool = False, mcp: bool = False, wait: b
 
 # ---- from the app: one server per notebook, shown in a window of its own -----------------------------
 _OPEN: dict[tuple[str, str, bool], tuple[subprocess.Popen, str]] = {}
+_SERVES: dict[tuple[str, str, bool], set[str]] = {}  # the notebook files each server found when it started
+_EARLIER: list[subprocess.Popen] = []  # servers replaced by a newer one; the windows open on them still use them
 
 
 def _free_port() -> int:
@@ -253,8 +255,17 @@ def serve(root: Path, name: str | None = None, edit: bool = False, quiet: bool =
     folder = root / "notebooks"
     key = (str(root), "*", edit)
     proc, url = _OPEN.get(key, (None, ""))
-    if proc is None or proc.poll() is not None:
+    alive = proc is not None and proc.poll() is None
+    if alive and not edit and name is not None and f"{name}.py" not in _SERVES.get(key, set()):
+        # `marimo run FOLDER` serves the notebooks that were in the folder when it started: one made
+        # since (an analysis opened for the first time, a notebook an assistant wrote) answers "File
+        # not found", an empty window. A new server finds it; the one before keeps running for the
+        # windows that are open on it.
+        _EARLIER.append(proc)
+        alive = False
+    if not alive:
         port, token = _free_port(), secrets.token_urlsafe(24)
+        have = {p.name for p in folder.glob("*.py")}  # (before it starts: what it is sure to find)
         live = edit and has_mcp()  # marimo's own MCP server, for AI apps (live_server; reached through recap mcp)
         argv = command(folder, root, edit=edit, mcp=live, port=port, browser=False)
         if "--no-token" in argv:
@@ -268,6 +279,7 @@ def serve(root: Path, name: str | None = None, edit: bool = False, quiet: bool =
         _wait_until_up(port, proc)
         url = f"http://127.0.0.1:{port}/?access_token={token}"
         _OPEN[key] = (proc, url)
+        _SERVES[key] = have
         if live:
             _record_live(root, port, token, proc.pid)
     return url + (f"&file={name}.py" if name else "")
@@ -447,9 +459,11 @@ def stop_all() -> None:
     for win in _WINDOWS:
         kill_tree(win)
     _WINDOWS.clear()
-    for proc, _ in list(_OPEN.values()):
+    for proc in [p for p, _ in _OPEN.values()] + _EARLIER:
         kill_tree(proc)
     _OPEN.clear()
+    _SERVES.clear()
+    _EARLIER.clear()
     for f in _LIVE_FILES:
         with contextlib.suppress(OSError):
             f.unlink()

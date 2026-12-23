@@ -203,6 +203,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - **The app no longer uninstalls recap.** Home > More > Uninstall recap... is gone (it could fail
   while the app it was removing was still open). Uninstall from Windows' Settings > Apps > recap,
   or with `recap uninstall` in a terminal; both work as before.
+- **Fixed: the report opened whenever recap chose the Results step.** Opening an image whose masks
+  were accepted already, or choosing another image while Results was shown, opened its notebook.
+  The report now opens by itself only when you accept an image's last mask; otherwise with
+  **Open the report**.
+- **Fixed: analyses opened as empty windows.** The notebook server serves the notebooks that were
+  in the workspace when it started, so an analysis opened for the first time after another
+  notebook (or a notebook an assistant had just written) answered "File not found". recap now
+  starts a server that has it; windows already open keep working.
 - A pandas warning in the measurement of overlapping nuclei is gone (the same values; the old
   line would have stopped working in a later pandas).
 

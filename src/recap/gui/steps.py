@@ -625,6 +625,7 @@ class MasksStep(QWidget):
             C.STATE.changed()
             if done:
                 win.show_tab("results")
+                win.results.accepted()
             return
         C.STATE.changed()
         self.refresh()
@@ -746,10 +747,11 @@ class ResultsPage(QWidget):
     """Step 4: the results are a notebook (marimo), not a table in the app. The page opens the
     image's report: the analysis ticked for it (else its counting method's own: for recap's nuclei /
     ICP8 counting, infection summary), with its parameters, the numbers, the table of every nucleus
-    and the result drawn on the image. The first time the page is shown for an image the report
-    opens by itself; the button opens it again."""
+    and the result drawn on the image. The report opens by itself once, when the person accepts the
+    image's last mask (accepted()); any other way to this page (opening an image whose masks are
+    accepted already, the tab, another image chosen while it is shown) only shows the button."""
 
-    AUTO_OPEN = True  # (the report opens when the page is first shown for an image)
+    AUTO_OPEN = True  # (the report opens when the image's last mask is accepted)
 
     def __init__(self, win):
         super().__init__()
@@ -854,5 +856,10 @@ class ResultsPage(QWidget):
             b.setToolTip("Another analysis ticked for this image (step 2), as a notebook in a window of its own")
             b.clicked.connect(lambda *_, k=key: self.open_report(k))
             self.more.addWidget(b)
-        if self.AUTO_OPEN and sha not in self.opened:  # (refresh runs only while this page is the one shown)
+
+    def accepted(self) -> None:
+        """The person accepted the open image's last mask and was brought here: its report opens
+        (once per image in a session)."""
+        sha = C.STATE.sha
+        if self.AUTO_OPEN and sha and sha not in self.opened and self.win.current_tab() == "results":
             self.open_report()

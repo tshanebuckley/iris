@@ -194,12 +194,19 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert r.report_btn.text() == "Open the report (icp8 signal)" and r.more.count() == 1
     r.more.itemAt(0).widget().click()
     assert shown[-1] == ("hsv1-nuclei", "infection_summary")
-    monkeypatch.setattr(type(r), "AUTO_OPEN", True)  # (the first time the page is shown for an image: by itself)
+    # The report opens by itself only when the person accepts the image's last mask; showing the page
+    # any other way (an image opened that is accepted already, the tab, a refresh) leaves it to the button.
+    monkeypatch.setattr(type(r), "AUTO_OPEN", True)
     r.opened.clear()
     r.refresh()
+    w.show_tab("image")
+    w.show_tab("results")
+    w.image_opened(sha)  # (as when the image is opened from Home: the app chooses this page)
+    assert w.current_tab() == "results" and len(shown) == 2
+    r.accepted()
     assert shown[-1] == ("quantify", "icp8_signal") and len(shown) == 3
-    r.refresh()
-    assert len(shown) == 3  # (once per image, not at every refresh)
+    r.accepted()
+    assert len(shown) == 3  # (once per image)
     plan.set(ws, sha, analyses=[])
     assert _row(w, "img2.tif")["approved_counts"]["nuclei"] == 3  # Home lists what was approved
     # going back: nuclei changed after the others were accepted. B and C are to check again, the results lock
