@@ -125,11 +125,11 @@ SNAPSHOT_VIEW = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>recap snapshot</title>
 <style>
   body { font: 13px system-ui, sans-serif; margin: 0; padding: 8px; }
-  img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 6px; background: #000; }
+  img { display: block; max-width: 100%; height: auto; margin: 0 auto 8px; border-radius: 6px; background: #000; }
   #note { margin: 8px 2px 2px; white-space: pre-wrap; overflow-wrap: anywhere; opacity: .85; }
 </style></head>
 <body>
-<img id="picture" alt="recap snapshot" hidden>
+<div id="pictures"></div>
 <div id="note">Waiting for the snapshot...</div>
 <script>
   // The View's side of MCP Apps, by hand: JSON-RPC 2.0 over postMessage with the host.
@@ -142,15 +142,25 @@ SNAPSHOT_VIEW = """<!DOCTYPE html>
     params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } });
   function show(result) {
     const parts = (result && result.content) || [];
-    const picture = parts.find((p) => p.type === "image" && p.data);
-    const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
-    const img = document.getElementById("picture");
-    if (picture) {
+    const pictures = parts.filter((p) => p.type === "image" && p.data);
+    let text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\\n");
+    const box = document.getElementById("pictures");
+    box.textContent = "";
+    for (const picture of pictures) {  // (a snapshot: one; the regions to check: one each, in their order)
+      const img = document.createElement("img");
+      img.alt = "recap picture";
       img.onload = size;
       img.src = "data:" + (picture.mimeType || "image/png") + ";base64," + picture.data;
-      img.hidden = false;
+      box.appendChild(img);
     }
-    document.getElementById("note").textContent = text || (picture ? "" : "No picture in this result.");
+    try {  // (the regions' answer is JSON: say why each is listed, in the pictures' order)
+      const d = JSON.parse(text);
+      if (d && Array.isArray(d.regions_to_check))
+        text = d.regions_to_check.length
+          ? d.regions_to_check.map((r) => "Region " + r.region + " (" + r.step + "): " + r.why).join("\\n")
+          : "No regions to check.";
+    } catch (e) { /* (a snapshot's note is plain text) */ }
+    document.getElementById("note").textContent = text || (pictures.length ? "" : "No picture in this result.");
     size();
   }
   window.addEventListener("message", (ev) => {
@@ -171,6 +181,8 @@ SNAPSHOT_VIEW = """<!DOCTYPE html>
 </script>
 </body></html>
 """
+
+VIEWED = ("snapshot", "submit_step", "regions_to_check")  # tools whose pictures the view draws in the chat
 
 READ = {"read_only_hint": True, "open_world_hint": False}
 WRITES_RESULTS = {"read_only_hint": False, "destructive_hint": False, "idempotent_hint": True, "open_world_hint": False}
@@ -369,7 +381,7 @@ def build_server(root: Path | None = None, read_only: bool = False):
         if read_only and name in CHANGING:
             continue
         # (a snapshot is also drawn in the chat by AI apps that show MCP Apps: its view, SNAPSHOT_VIEW)
-        meta = {"ui": {"resourceUri": SNAPSHOT_URI}} if name == "snapshot" else None
+        meta = {"ui": {"resourceUri": SNAPSHOT_URI}} if name in VIEWED else None
         server.tool(name=name, annotations=ToolAnnotations(**hint), meta=meta)(_wrap(name, session))
 
     @server.resource(
@@ -589,6 +601,43 @@ OPENCODE_SCHEMA = "https://opencode.ai/config.json"
 OPENCODE_SKILLS = Path(__file__).resolve().parent / "ai" / "skills"  # recap's skills, for OpenCode 2's `skills`
 
 
+def opencode_pictures() -> bool:
+    """Whether recap also switches on OpenCode's drawing of a tool's view in the chat when it adds
+    itself (the person's choice, off unless they ask: AI setup, or recap mcp --connect opencode
+    --pictures-in-chat). OpenCode's desktop app does not show a picture a tool returns; with its
+    experimental setting `experimental.mcp_apps` (OpenCode 2.5 or newer) it draws recap's view, as
+    Claude does: a snapshot, and the regions to check."""
+    from recap.ai import config
+
+    return config.load().extra.get("opencode_pictures") == "yes"
+
+
+def _mark_mcp_apps(put_in: bool | None = None) -> bool:
+    """Whether it was recap that switched OpenCode's experimental.mcp_apps on (kept in recap's own
+    settings, not in OpenCode's file); put_in: record that it did, or no longer does."""
+    from recap.ai import config
+
+    s = config.load()
+    if put_in is not None:
+        if put_in:
+            s.extra["opencode_set_mcp_apps"] = "yes"
+        else:
+            s.extra.pop("opencode_set_mcp_apps", None)
+        config.save(s)
+    return s.extra.get("opencode_set_mcp_apps") == "yes"
+
+
+def set_opencode_pictures(on: bool) -> None:
+    from recap.ai import config
+
+    s = config.load()
+    if on:
+        s.extra["opencode_pictures"] = "yes"
+    else:
+        s.extra.pop("opencode_pictures", None)
+    config.save(s)
+
+
 def _is_recap_skills(entry) -> bool:
     """Whether an entry of OpenCode's `skills` list is a recap's skills folder (this one or an older one)."""
     return isinstance(entry, str) and entry.replace("\\", "/").rstrip("/").endswith("recap/ai/skills")
@@ -651,6 +700,14 @@ def _read_json(path: Path) -> dict:
     try:
         data = json.loads(text)
     except ValueError as e:
+        plain, comments = _plain_json(text)
+        if not comments:  # (only commas before a closing bracket, as OpenCode's own examples have: nothing is lost)
+            try:
+                data = json.loads(plain)
+            except ValueError:
+                data = None
+            if isinstance(data, dict):
+                return data
         raise RecapError(
             f"{path} is not plain JSON (comments or a mistake: {e}). recap leaves it alone: paste the entry "
             "yourself (`recap mcp --config` prints it)."
@@ -658,6 +715,41 @@ def _read_json(path: Path) -> dict:
     if not isinstance(data, dict):
         raise RecapError(f"{path} does not hold a settings object; recap leaves it alone")
     return data
+
+
+def _plain_json(text: str) -> tuple[str, bool]:
+    """A settings file's text without what JSON does not allow but .jsonc files have: (the text
+    without comments and without commas before a closing bracket, whether it had comments)."""
+    out, i, n, comments = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if c == '"':  # (a string: copied as it is)
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i : j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            comments = True
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            comments = True
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        elif c == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j < n and text[j] in "]}":
+                i += 1  # (a comma before a closing bracket: left out)
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out), comments
 
 
 BACKUPS_KEPT = 5  # dated copies recap keeps of a settings file it changed (besides the first, .before-recap)
@@ -741,11 +833,14 @@ def client_entry(client: str, root: Path | None, read_only: bool = False, fmt: s
     # and not behind OpenCode's Code Mode, so a picture a tool returns (snapshot, show_image) reaches
     # the model as a picture, and a small free model calls the tools directly. skills: recap's
     # skills folder, which OpenCode lists by itself (the same texts read_skill returns).
-    return {
+    entry = {
         "$schema": OPENCODE_SCHEMA,
         "mcp": {"servers": {"recap": {"type": "local", "command": line, "codemode": False}}},
         "skills": [str(OPENCODE_SKILLS)],
     }
+    if opencode_pictures():  # (the person's choice: OpenCode draws recap's view in the chat; experimental there)
+        entry["experimental"] = {"mcp_apps": True}
+    return entry
 
 
 def client_text(client: str, root: Path | None, read_only: bool = False, fmt: str | None = None) -> str:
@@ -1085,6 +1180,13 @@ def _take_out(client: str, data: dict) -> list[str]:
         for key in [k for k, v in place.items() if k != "servers" or client != "opencode" if _is_recap(k, v)]:
             del place[key]
             gone.append(key)
+    exp = data.get("experimental") if client == "opencode" else None
+    if isinstance(exp, dict) and exp.get("mcp_apps") and _mark_mcp_apps():  # (the setting recap switched on)
+        exp.pop("mcp_apps", None)
+        if not exp:
+            del data["experimental"]
+        _mark_mcp_apps(False)
+        gone.append("recap's pictures in the chat")
     if client == "opencode" and isinstance(data.get("skills"), list):  # (recap's skills folder, OpenCode 2)
         kept = [s for s in data["skills"] if not _is_recap_skills(s)]
         if len(kept) != len(data["skills"]):
@@ -1237,7 +1339,8 @@ def setup(
         before = copy.deepcopy(data)
         use = fmt or (opencode_format(data) if client == "opencode" else None)
         entry = client_entry(client, root, read_only, use)
-        out.removed[path] = [k for k in _take_out(client, data) if k not in ("recap", "recap's skills folder")]
+        own = ("recap", "recap's skills folder", "recap's pictures in the chat")
+        out.removed[path] = [k for k in _take_out(client, data) if k not in own]
         if client == "opencode":
             data.setdefault("$schema", OPENCODE_SCHEMA)
             mcp = data.setdefault("mcp", {})
@@ -1247,6 +1350,11 @@ def setup(
                 mcp.setdefault("servers", {})["recap"] = entry["mcp"]["servers"]["recap"]
                 if isinstance(data.get("skills", []), list):  # (v2's list; an older {paths, urls} is left alone)
                     data["skills"] = [s for s in data.get("skills", []) if not _is_recap_skills(s)] + entry["skills"]
+                exp = data.get("experimental")
+                if opencode_pictures() and isinstance(exp if exp is not None else {}, dict):
+                    if not (exp or {}).get("mcp_apps"):  # (recap remembers it put it in, to take out only that)
+                        data.setdefault("experimental", {})["mcp_apps"] = True
+                        _mark_mcp_apps(True)
         else:
             data.setdefault("mcpServers", {})["recap"] = entry["mcpServers"]["recap"]
         out.changed[path] = data != before or not path.is_file()
@@ -1303,6 +1411,14 @@ def setup(
             "recap as connected), and its skills are listed too.",
             "Ready-worded requests are slash commands there: /recap:masks, /recap:check, /recap:snapshot, "
             "/recap:analysis, /recap:module, /recap:notebook.",
+            (
+                "recap's pictures are drawn in the chat (OpenCode's experimental setting mcp_apps is on; OpenCode 2.5 "
+                "or newer). "
+                if opencode_pictures()
+                else "OpenCode's chat does not show a picture a tool returns: "
+                "snapshots and regions are in the workspace's snapshots folder. AI setup can switch on drawing them "
+                "in the chat (experimental, OpenCode 2.5 or newer). "
+            ),
             "Free models: choose one in OpenCode's model list. Choose one that takes pictures if you want it to "
             "look at masks; one that does not can still run counts, analyses and notebooks.",
         ]

@@ -82,6 +82,15 @@ class AssistantTab(QWidget):
         self.read_only = QCheckBox("Only look (no settings changes, no runs)")
         self.read_only.setToolTip("Leave out recap's tools that change the workspace when it is added")
         lay.addWidget(self.read_only)
+        self.pictures = QCheckBox("Draw recap's pictures in OpenCode's chat (experimental, OpenCode 2.5 or newer)")
+        self.pictures.setToolTip(
+            "OpenCode's desktop app does not show a picture a tool returns. Ticked, adding recap also switches on "
+            "OpenCode's experimental setting mcp_apps, with which it draws recap's snapshots and regions to check in "
+            "the chat, as Claude does. Unticked and added again, recap takes the setting out (if recap put it in)."
+        )
+        self.pictures.setChecked(mcp_server.opencode_pictures())
+        self.pictures.toggled.connect(mcp_server.set_opencode_pictures)
+        lay.addWidget(self.pictures)
         row = QHBoxLayout()
         self.connect_btn = _button("", "", self.connect)
         self.connect_btn.setObjectName("primary")
@@ -232,6 +241,7 @@ class AssistantTab(QWidget):
             self.text.setPlainText(mcp_server.client_text(BY_HAND[name], None, self.read_only.isChecked()))
         except RecapError as e:
             self.text.setPlainText(str(e))
+        self.pictures.setVisible(name == "opencode")
         self.extension_btn.setVisible(claude)
         self.plugin_btn.setVisible(claude)
         self.skills_btn.setVisible(claude)

@@ -1525,6 +1525,14 @@ def mcp_cmd(
             "--opencode-format", help="v1 or v2 settings (default: what the file or OpenCode's version says)."
         ),
     ] = None,
+    pictures_in_chat: Annotated[
+        bool | None,
+        typer.Option(
+            "--pictures-in-chat/--no-pictures-in-chat",
+            help="With --connect opencode: also switch on OpenCode's experimental drawing of recap's pictures "
+            "(snapshots, regions to check) in its chat (OpenCode 2.5 or newer). Kept until changed.",
+        ),
+    ] = None,
 ) -> None:
     """Let AI apps work with a workspace: recap as an MCP server (Claude Desktop, OpenCode, Claude Code...).
 
@@ -1609,6 +1617,8 @@ def mcp_cmd(
                 raise typer.Exit(1)
             return
         if connect:
+            if pictures_in_chat is not None:
+                mcp_server.set_opencode_pictures(pictures_in_chat)
             done = mcp_server.setup(connect, root, read_only=read_only, fmt=opencode_format)
             launch.mark_added(connect)
             typer.echo(done.text())

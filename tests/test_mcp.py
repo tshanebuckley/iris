@@ -76,6 +76,20 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
     (page,) = view.contents
     assert page.mime_type == "text/html;profile=mcp-app" and "ui/notifications/tool-result" in page.text
     assert "ui/initialize" in page.text and "http" not in page.text.split("<body>")[1]  # (no network: self-contained)
+    # the regions to check are drawn by the same view (every picture of an answer, in order)
+    assert tools["submit_step"].meta == tools["regions_to_check"].meta == tools["snapshot"].meta
+    # the view's script is valid JavaScript (a line break inside a "..." of it once stopped the whole view)
+    script = page.text.split("<script>")[1].split("</script>")[0]
+    for line in script.splitlines():
+        assert line.count('"') % 2 == 0, line
+    import shutil
+    import subprocess
+
+    if shutil.which("node"):
+        js = root / "view.js"
+        js.write_text(script, encoding="utf-8")
+        assert subprocess.run(["node", "--check", str(js)], capture_output=True).returncode == 0
+        js.unlink()
     assert nope.is_error and "No channel named gfp in this image. It has: dapi, icp8." in _text(nope)
     assert init.server_info.name == "recap" and "colocalization" in init.instructions
     assert {"workspace_overview", "run_analysis", "describe_analyses", "run_images", "change_settings"} <= set(tools)
@@ -210,6 +224,28 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert run_cli("mcp", "--disconnect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))
     assert data["skills"] == ["~/mine"] and "recap" not in data["mcp"]["servers"]
+    # a file with commas before closing brackets (as OpenCode's own examples) is read; nothing is lost
+    oc.write_text('{\n  "model": "m,}",\n  "mcp": {"servers": {"jira": {"type": "remote", "url": "u",},},},\n}\n')
+    assert run_cli("mcp", "--connect", "opencode").exit_code == 0
+    data = json.loads(oc.read_text(encoding="utf-8"))
+    assert data["model"] == "m,}" and data["mcp"]["servers"]["jira"]["url"] == "u" and "recap" in data["mcp"]["servers"]
+    # pictures in OpenCode's chat: only when the person asks; recap takes out only what it put in
+    assert "experimental" not in data and "does not show a picture" in run_cli("mcp", "--connect", "opencode").output
+    res = run_cli("mcp", "--connect", "opencode", "--pictures-in-chat")
+    data = json.loads(oc.read_text(encoding="utf-8"))
+    assert data["experimental"] == {"mcp_apps": True} and "pictures are drawn in the chat" in res.output
+    assert '"mcp_apps": true' in run_cli("mcp", root, "--config").output
+    assert run_cli("mcp", "--connect", "opencode").exit_code == 0  # (the choice is kept)
+    assert json.loads(oc.read_text(encoding="utf-8"))["experimental"] == {"mcp_apps": True}
+    assert run_cli("mcp", "--connect", "opencode", "--no-pictures-in-chat").exit_code == 0
+    assert "experimental" not in json.loads(oc.read_text(encoding="utf-8"))
+    data = json.loads(oc.read_text(encoding="utf-8")) | {"experimental": {"mcp_apps": True, "other": 1}}
+    oc.write_text(json.dumps(data), encoding="utf-8")  # (their own setting: recap leaves it, on or off)
+    assert run_cli("mcp", "--connect", "opencode", "--pictures-in-chat").exit_code == 0
+    assert run_cli("mcp", "--disconnect", "opencode").exit_code == 0
+    assert json.loads(oc.read_text(encoding="utf-8"))["experimental"] == {"mcp_apps": True, "other": 1}
+    assert run_cli("mcp", "--connect", "opencode", "--no-pictures-in-chat").exit_code == 0
+    assert run_cli("mcp", "--disconnect", "opencode").exit_code == 0
     oc.write_text(json.dumps({"mcp": {"jira": {"type": "remote", "url": "https://x"}}, "model": "m"}), encoding="utf-8")
     assert run_cli("mcp", root, "--connect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))

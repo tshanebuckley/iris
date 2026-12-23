@@ -145,6 +145,15 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   it) and **Accept** (the region leaves the list). The pictures are sent to the assistant with
   `submit_step`'s answer and `regions_to_check`, and kept as PNGs in `snapshots/regions/`.
   Accepting a step with regions still listed asks once. (`recap.regions`.)
+- **OpenCode compared with Claude, checked again.** OpenCode's desktop app does not show a picture
+  a tool returns, and draws a tool's view only with an experimental setting: AI setup has **Draw
+  recap's pictures in OpenCode's chat** (`recap mcp --connect opencode --pictures-in-chat`), which
+  switches `experimental.mcp_apps` on when recap adds itself and takes out only what recap put in.
+  A settings file with commas before closing brackets is now read. recap's view now draws every
+  picture of an answer, so the regions to check are drawn in the chat too (`submit_step`,
+  `regions_to_check`), in Claude as well.
+- Fixed: the snapshot view's script had a line break inside a string, so the view stopped before
+  drawing anything (in every AI app). A test now checks the script.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

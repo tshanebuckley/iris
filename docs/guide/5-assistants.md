@@ -119,7 +119,8 @@ or directly under `mcp` (OpenCode 1). recap keeps the shape the file already has
 asks the installed `opencode --version`, and writes the newer shape when OpenCode is not found
 (`--opencode-format v1` or `v2` says which). `recap mcp --disconnect opencode` takes it out. A
 settings file with comments (`opencode.jsonc`) is left alone: recap says so and shows the entry to
-paste.
+paste. A file whose only departure from plain JSON is a comma before a closing bracket, as in
+OpenCode's own examples, is read and written back without those commas.
 
 With OpenCode 2 (the desktop app reads the same file) recap's entry also says:
 
@@ -137,7 +138,7 @@ What is the same and what differs from Claude:
 | Skills | uploaded, or read through recap | listed from recap's folder, or read through recap |
 | Ready-worded requests | + > recap | slash commands: `/recap:masks`, `/recap:analysis`, `/recap:notebook`... |
 | The Assistant button | opens Claude | opens the desktop app on the workspace (a link, `opencode://open-project`) |
-| Snapshots | the PNG file, and drawn in the chat | the PNG file; the picture goes to the model. OpenCode does not draw recap's in-chat view: open the file (Menu > Snapshots folder) |
+| Pictures in the chat (snapshots, regions to check) | drawn in the chat by recap's view | the picture goes to the model, and the PNG file is kept (Menu > Snapshots folder). OpenCode's desktop app does not show a picture a tool returns; it draws recap's view only with its experimental setting `experimental.mcp_apps` (OpenCode 2.5 or newer). Tick **Draw recap's pictures in OpenCode's chat** in AI setup (or `recap mcp --connect opencode --pictures-in-chat`) and recap switches it on when it adds itself; unticked and added again, recap takes out what it put in |
 | Notebooks | opened by recap (`open_notebook`) | the same |
 | Looking at masks | yes | only with a model that takes pictures; others can still count, run analyses and write notebooks |
 
