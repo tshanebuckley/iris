@@ -108,6 +108,20 @@ and after in the pull request; validated settings depend on these numbers.
 - Keep tests fast; anything needing StarDist weights or real data belongs in a separately
   marked test, not the default run.
 
+## The compiled steps (optional)
+
+`rust/recap-fast` holds Rust versions of recap's slowest steps ([roadmap](docs/roadmap.md#rust-pyo3-now)).
+recap works the same without it. To build it into your environment (needs Rust: rustup.rs):
+
+```bash
+pip install maturin
+maturin develop --release --manifest-path rust/recap-fast/Cargo.toml
+python -m pytest tests/test_fast.py rust/recap-fast/tests     # the two give the same results
+```
+
+`RECAP_FAST=0` switches it off. A new compiled step gets its plain twin in `src/recap/fast.py` and
+a test that compares the two.
+
 ## Changing the database
 
 The workspace database tables are SQLModel classes in `src/recap/db.py`; Alembic migrations in

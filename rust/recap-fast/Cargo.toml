@@ -1,0 +1,21 @@
+[package]
+name = "recap-fast"
+version = "0.1.0"
+edition = "2021"
+description = "Compiled versions of recap's slowest steps (optional: recap gives the same results without it)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "recap_fast"
+crate-type = ["cdylib"]
+
+[dependencies]
+# abi3: one wheel per system serves every Python from 3.11 on
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py311"] }
+numpy = "0.23"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

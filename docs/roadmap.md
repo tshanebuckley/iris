@@ -34,14 +34,33 @@ These rules do not depend on nuclei, ICP8 or two dimensions. New work keeps them
 and assistants write in Python), and most heavy work already runs in compiled code (NumPy, SciPy,
 scikit-image, TensorFlow). Rust cannot speed up StarDist.
 
-1. **Profile a full run first** on a lab-sized image; nothing below is decided before that.
-2. Candidates, to confirm by the profile: measuring the nuclei's table again (about 1.2 s on a
-   2048 px image with 250 nuclei, measured 2026-12-22), the handling of overlapping nuclei, the
-   mask editing operations (merge, split).
-3. Each piece is a small function with tests, behind the same Python function as now: the Rust
-   version must give the same numbers, and the Python one stays as the fallback.
-4. Cost to plan for: compiled wheels for Windows, Linux and Mac in the installers, and a Rust
-   toolchain in the build and in CI.
+**How it is built in** (`rust/recap-fast`, `src/recap/fast.py`): an optional package, `recap-fast`.
+Each compiled step has a plain twin and gives exactly what it gives, value for value; recap uses
+the compiled one when the package is installed and the plain one when it is not (or with
+`RECAP_FAST=0`). recap itself stays a pure Python package, installed as before.
+
+**The profile** (2026-12-23; `recap run` on one 2048 px image with 250 nuclei, classical
+segmentation, 15 s in all; not yet on a lab image, and not with StarDist, whose own time Rust cannot
+change):
+
+| Where | Time | Rust? |
+|---|---|---|
+| Starting Python, imports, loading modules, the database | about 4 s | No (lazy imports would help) |
+| Watershed seeds: `h_maxima` (grayscale reconstruction) | 2.8 s | **Done**: 0.12 s, identical seeds |
+| Rest of the classical segmentation (distance transform, watershed, smoothing) | 1.8 s | Already compiled code |
+| QC picture (PNG encoding 0.85 s) | 1.8 s | No (a lower compression level) |
+| Measuring the nuclei: `object_features` (a loop over nuclei: erosions, perimeter), puncta, VRCs | 0.8 s | Next candidate; it is also what runs again after every edit in the app |
+
+| Step | State |
+|---|---|
+| 1. The package, the fallback, the tests that compare the two, a workflow that builds the wheel on Windows, Linux and Mac | Done (0.1.0) |
+| 2. `h_maxima` | Done: the whole run above 11.6 s to 9.1 s; table and label image byte for byte the same |
+| 3. Profile on a lab image with StarDist; then the per-nucleus measurements if they matter there | Next |
+| 4. Put the wheel into the offline bundles and recap Setup, so lab computers get it | After 3 (until then only a source checkout can use it) |
+
+Rules: profile before writing; a compiled step must give the same values as its plain twin (a test
+compares them), and the plain one stays; no step is compiled whose arithmetic cannot be matched
+exactly (smoothing filters, for one).
 
 ## 3D: later
 

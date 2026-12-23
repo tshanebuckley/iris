@@ -5,7 +5,7 @@ name: Retry CI
 # tell those from a real failure, so a test that really fails is run three times before it stays red.
 on:
   workflow_run:
-    workflows: [CI, "Offline bundles"]
+    workflows: [CI, "Offline bundles", recap-fast]
     types: [completed]
 
 permissions:

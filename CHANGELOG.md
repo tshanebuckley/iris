@@ -175,6 +175,13 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - CI: a failed Mac job no longer turns the run red (GitHub often has no Mac runner to give), and a
   new workflow, Retry CI, runs the failed jobs of a CI run or of a release's bundle run again, up to
   three attempts.
+- **Compiled steps, optional (recap-fast).** A Rust package (`rust/recap-fast`, PyO3) that does
+  recap's slowest steps faster with the same results; recap uses it when it is installed and its
+  plain twin when it is not (`RECAP_FAST=0` switches it off). First step: the seeds of the classical
+  segmentation's watershed (`h_maxima`), 2.6 s to 0.12 s on a 2048 px image, identical seeds; a
+  whole run of that image 11.6 s to 9.1 s with the table and label image byte for byte the same.
+  Not in the installers yet: only a source checkout can build it. `docs/roadmap.md` has the
+  profile and the plan.
 
 ## 6.1.0 — 2026-12-18
 - **An image keeps the module version its work started with.** When work on an image starts (an

@@ -38,3 +38,6 @@ examples/recap-modules.lock
 
 # marimo session caches (outputs of a run: may hold lab data)
 __marimo__/
+
+# Rust build output (rust/recap-fast)
+rust/**/target/
