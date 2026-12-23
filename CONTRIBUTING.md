@@ -120,7 +120,13 @@ python -m pytest tests/test_fast.py rust/recap-fast/tests     # the two give the
 ```
 
 `RECAP_FAST=0` switches it off. A new compiled step gets its plain twin in `src/recap/fast.py` and
-a test that compares the two.
+a test that compares the two. The offline bundles build the wheel and install it with recap
+(`fast_wheel` in `packaging/build_bundle.py`; `RECAP_REQUIRE_FAST=1` makes a failed build an error
+instead of a warning). The first line of recap's log says which steps are in use.
+
+Work that depends on the image alone (not on the mask) can be kept between measurements with
+`recap.memo.keep(key, make)`: the key holds `memo.digest()` of every array the result is made from
+and every setting used; kept arrays are read-only.
 
 ## Changing the database
 

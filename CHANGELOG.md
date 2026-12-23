@@ -183,8 +183,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   Second step (recap-fast 0.2.0): the distance transform (the watershed's distance image, the
   outlines of the notebooks, the margins and bands of the measurements, the brush and the merge
   of the editing tools), 0.6 s to 0.16 s at 2048 px, bit for bit what scipy gives.
-  `docs/roadmap.md` has the
-  profile and the plan.
+  `docs/roadmap.md` has the profile and the plan.
 - **Faster without changing a result.** (1) What recap works out from the image alone (the
   normalised channels, the smoothed ICP8 that puncta and VRCs are found in) is kept in memory
   between measurements (`recap.memo`, at most `RECAP_KEEP_MB` megabytes, default 256; 0 keeps

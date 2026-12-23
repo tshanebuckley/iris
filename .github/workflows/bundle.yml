@@ -56,8 +56,11 @@ jobs:
           "$RUNNER_TEMP/recap/recap" mcp --plugin --to "$RUNNER_TEMP/recap.plugin"  # recap's plugin for Claude
           unzip -l "$RUNNER_TEMP/recap.plugin" | grep -q ".mcp.json"
           mkdir ws && "$RUNNER_TEMP/recap/recap" init ws && "$RUNNER_TEMP/recap/recap" status ws
-          "$RUNNER_TEMP/recap/recap" --log-level INFO status ws 2>&1 | grep -q "compiled steps" \
-            || echo "::warning::recap-fast (the compiled steps) is not in the ${{ matrix.platform }} bundle: recap works, slower"
+          start=$("$RUNNER_TEMP/recap/recap" --log-level INFO status ws 2>&1 || true)  # (its first line says which steps)
+          case "$start" in
+            *"compiled steps"*) echo "recap-fast is installed" ;;
+            *) echo "::warning::recap-fast (the compiled steps) is not in the ${{ matrix.platform }} bundle: recap works, slower" ;;
+          esac
           "$RUNNER_TEMP/recap/recap" uninstall --yes
           for i in $(seq 150); do [ -e "$RUNNER_TEMP/recap" ] || break; sleep 2; done  # (up to 5 minutes)
           if [ -e "$RUNNER_TEMP/recap" ]; then echo "uninstall left $RUNNER_TEMP/recap"; exit 1; fi

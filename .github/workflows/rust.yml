@@ -2,7 +2,7 @@ name: recap-fast
 
 # Builds the optional compiled package (rust/recap-fast) on the lab's three systems and checks that it
 # gives what the plain library gives, value for value. recap itself needs none of this: CI (ci.yml)
-# tests recap without the package, which is how it is installed today.
+# tests recap without the package; the offline bundles build and install it (packaging/build_bundle.py).
 on:
   push:
     branches: [main]

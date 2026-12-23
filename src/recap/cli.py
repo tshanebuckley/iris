@@ -692,8 +692,8 @@ def uninstall(
 
     \b
     Your workspaces (images, counts, corrected masks, settings, trained models) are never touched.
-    The program's folder is deleted a moment after recap closes. In the app: Home > More >
-    Uninstall recap... From a source folder (pixi) only the icons are removed.
+    The program's folder is deleted a moment after recap closes. On Windows the same from
+    Settings > Apps > recap > Uninstall. From a source folder (pixi) only the icons are removed.
     Example:
       recap uninstall --all-versions
     """
