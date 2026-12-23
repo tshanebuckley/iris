@@ -606,8 +606,10 @@ def opencode_pictures() -> bool:
     itself: yes, unless the person switched it off (AI setup, or recap mcp --connect opencode
     --no-pictures-in-chat). OpenCode's desktop app does not show a picture a tool returns; with its
     experimental setting `experimental.mcp_apps` (OpenCode 2.5 or newer) it draws recap's view, as
-    Claude does: a snapshot, and the regions to check. Not written for an OpenCode known to be
-    older than 2.5 (opencode_version), which does not have the setting."""
+    Claude does: a snapshot, and the regions to check. The setting is in OpenCode's published
+    settings schema (experimental.mcp_apps, a boolean), and OpenCode 2 ignores a setting it does not
+    know, so an older desktop app (whose version recap cannot ask) is not harmed by it; it is still
+    not written for an `opencode` command known to be older than 2.5 (opencode_version)."""
     from recap.ai import config
 
     if config.load().extra.get("opencode_pictures") == "no":
@@ -1425,7 +1427,7 @@ def setup(
             "/recap:analysis, /recap:module, /recap:notebook.",
             (
                 "recap's pictures are drawn in the chat (OpenCode's experimental setting mcp_apps is on; OpenCode 2.5 "
-                "or newer; untick it in AI setup and add recap again if OpenCode complains about its settings). "
+                "or newer; an older OpenCode 2 ignores the setting, and the pictures are then only files). "
                 if opencode_pictures()
                 else "OpenCode's chat does not show a picture a tool returns: "
                 "snapshots and regions are in the workspace's snapshots folder. AI setup switches on drawing them "
