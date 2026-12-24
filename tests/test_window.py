@@ -1012,6 +1012,9 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     launch.mark_added("claude-desktop")
     started = []
     monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["claude-app"])
+    # (a computer that does not know the claude:// link, whatever system the test runs on: the app is
+    # opened and the person pastes; on a Mac the link is known as soon as Claude is installed)
+    monkeypatch.setattr(launch, "claude_chat_command", lambda prompt: None)
     w.ask_assistant(starter=lambda argv, cwd: started.append(argv))
     req = tools.workspace_overview(c)["request_from_the_person"]
     assert req["image"] == "img1.tif" and "start_mask_work" in req["prompt"] and "Nuclei, ICP8+, VRC" in req["prompt"]
