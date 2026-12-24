@@ -123,8 +123,13 @@ def run_workspace(
     one of them, or a person has one open in the app with corrections that are not saved."""
     import contextlib
 
-    with contextlib.ExitStack() as held:
-        return _run_workspace(ws, images, progress, cancel, settings_file, method, jobs, held)
+    try:
+        with contextlib.ExitStack() as held:
+            return _run_workspace(ws, images, progress, cancel, settings_file, method, jobs, held)
+    finally:
+        from recap import busy
+
+        busy.note_change(ws, "counted images")  # (the app's list of images follows: recap.busy)
 
 
 def _run_workspace(ws, images, progress, cancel, settings_file, method, jobs, held) -> RunResult:

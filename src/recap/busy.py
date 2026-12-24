@@ -271,6 +271,35 @@ def last_change(ws, sha: str) -> dict | None:
     return d if isinstance(d, dict) else None
 
 
+# ---- something changed in the workspace ------------------------------------------------------------------
+WORKSPACE = "workspace"  # the name of the workspace's own "changed" file, beside the images'
+
+
+def note_change(ws, what: str, sha: str | None = None) -> None:
+    """This process changed something in the workspace that is not an image's masks or settings
+    behind a hold (which have their own stamp): what is ticked for an image, an analysis that was
+    run, a module, images counted or added. The app looks once a second and shows things as they
+    are now (AgentBar: what an assistant does is seen without the person doing anything)."""
+    with contextlib.suppress(OSError):
+        _write(_file(ws, WORKSPACE, "changed"), _me({"what": str(what), "sha": sha}))
+
+
+def workspace_stamp(ws) -> float:
+    """Moves on with every note_change; 0 when there never was one."""
+    try:
+        return float(_file(ws, WORKSPACE, "changed").stat().st_mtime_ns)
+    except OSError:
+        return 0.0
+
+
+def last_workspace_change(ws) -> dict | None:
+    try:
+        d = json.loads(_file(ws, WORKSPACE, "changed").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
 # ---- the image a person has open in the app ---------------------------------------------------------------
 def show_open(ws, sha: str, who: str, unsaved: bool, sees: float = 0.0) -> None:
     """The app says, once a second: this image is open here, by `who`, with or without unsaved

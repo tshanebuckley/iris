@@ -135,9 +135,12 @@ class AgentBar(QFrame):
             if self.d is not None:
                 self.d = None
                 self.show_state()
+            if ws is not None:
+                self._elsewhere(ws)  # (on Home too: images counted or added by an assistant are listed)
             return
         self._others(ws, sha)
         self._outside(ws, sha)
+        self._elsewhere(ws)
         stamp = agentwork.stamp(ws, sha)
         if stamp == self._stamp:
             if self.locked:
@@ -206,6 +209,25 @@ class AgentBar(QFrame):
         self.reload()
         self.win.settings.load(sha, force=True)
         self.win.say(f"{who} finished {what}: the image is shown as it is now.")
+
+    def _elsewhere(self, ws) -> None:
+        """Another process (an assistant, a terminal) changed something in the workspace that is not
+        the open image's masks or settings: what is ticked, an analysis that was run, a module,
+        images counted or added (recap.busy.note_change). The app shows things as they are now."""
+        from recap import busy
+
+        now = busy.workspace_stamp(ws)
+        key = (str(ws.root), now)
+        if getattr(self, "_ws_seen", None) is None or self._ws_seen[0] != key[0]:
+            self._ws_seen = key  # (a workspace just opened: what was done before is shown already)
+            return
+        if key == self._ws_seen:
+            return
+        self._ws_seen = key
+        last = busy.last_workspace_change(ws)
+        if last is None or busy.mine(last):
+            return
+        self.win.follow_outside(last)
 
     def _others(self, ws, sha: str) -> None:
         """Say once when another image's step waits for the person."""

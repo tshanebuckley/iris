@@ -1236,7 +1236,10 @@ def render(
     for k in dict.fromkeys(known[c]["channel"] for c in wanted):
         colour = next(c["colour"] for c in opts["channels"] if c["channel"] == k)
         if k not in sc["levels"]:  # (of the whole image: a region looks as it does in the app)
-            sc["levels"][k] = tuple(float(v) for v in np.percentile(img[k], (0.5, 99.8)))
+            # (of a large image: every few pixels in each direction, a million in all, which gives the
+            # same two levels to the eye and is found many times faster)
+            every = max(1, int(np.ceil(np.sqrt(img[k].size / 1e6))))
+            sc["levels"][k] = tuple(float(v) for v in np.percentile(img[k][::every, ::every], (0.5, 99.8)))
         lo, hi = sc["levels"][k]
         part = np.clip((img[k][y0:y1, x0:x1].astype(np.float32) - lo) / max(hi - lo, 1e-6), 0, 1)
         rgb += part[..., None] * (np.asarray([int(colour[i : i + 2], 16) for i in (1, 3, 5)], np.float32) / 255)
@@ -1277,9 +1280,14 @@ def render(
             if ids:
                 from scipy import ndimage as ndi
 
-                found = [int(v) for v in np.unique(lab) if v]
-                for i, (cy, cx) in zip(found, ndi.center_of_mass(lab > 0, lab, found), strict=True):
-                    centres.append((i, cx * scale, cy * scale))
+                whole = (x0, y0, x1, y1) == (0, 0, w, h) and {"label", "x", "y"} <= set(t.columns)
+                if whole:  # (the whole image: each nucleus's centre is in the table already)
+                    for i, cx, cy in zip(t["label"], t["x"], t["y"], strict=True):
+                        centres.append((int(i), float(cx) * scale, float(cy) * scale))
+                else:
+                    found = [int(v) for v in np.unique(lab) if v]
+                    for i, (cy, cx) in zip(found, ndi.center_of_mass(lab > 0, lab, found), strict=True):
+                        centres.append((i, cx * scale, cy * scale))
     for name in on:  # (masks of steps that modules added: white outlines)
         if name not in MASKS:
             m = _steps.load_mask(ws, sha, name)

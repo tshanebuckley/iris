@@ -122,7 +122,11 @@ def set(ws, sha: str, methods: list[str] | None = None, analyses: list[str] | No
     file = ws.image_folder(sha) / FILE
     before = file.read_bytes() if file.is_file() else None
     try:
-        return _set(ws, sha, name, cur, methods, analyses, by)
+        out = _set(ws, sha, name, cur, methods, analyses, by)
+        from recap import busy
+
+        busy.note_change(ws, f"changed what is ticked for {name}", sha)  # (the app shows it: recap.busy)
+        return out
     except RecapError:
         # A refused change leaves everything as it was: the plan's file (the methods are written
         # before the analyses are checked, since which analyses there are goes by them) and the
@@ -262,6 +266,10 @@ def run_analyses(ws, shas: list[str], only: list[str] | None = None) -> list[dic
         first(key)
     from recap import graph
 
+    if wanted:
+        from recap import busy
+
+        busy.note_change(ws, "is running analyses")
     out = []
     for key in order:
         mine = []
@@ -285,6 +293,8 @@ def run_analyses(ws, shas: list[str], only: list[str] | None = None) -> list[dic
                 out.append({"analysis": key, **{k: r.get(k) for k in ("image", "numbers", "skipped", "fix") if k in r}})
         except (RecapError, ValueError, KeyError) as e:
             out += [{"analysis": key, "image": ws.image(s)["image"]["name"], "skipped": str(e)} for s in mine]
+    if wanted:
+        busy.note_change(ws, "ran analyses")  # (the app's Results list and graph follow: recap.busy)
     return out
 
 

@@ -216,7 +216,15 @@ class RecapPanel(QWidget):
         else:
             self.say("")
 
+    stale = False  # something changed in the workspace while the list was not on screen (follow_outside)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.stale:
+            self.refresh()
+
     def refresh(self, *_) -> None:
+        self.stale = False
         ws = C.STATE.workspace
         if ws is None:
             return

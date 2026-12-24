@@ -9,6 +9,7 @@ chose automatic enabling for that draft.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -74,6 +75,60 @@ class WithPicture(dict):
 NEEDS_APPROVAL: set[str] = set()  # tools that change something
 
 
+# The tools that change nothing in the workspace. Every other tool says, when it is done, that
+# something changed (recap.busy.note_change): the app looks once a second and shows things as they
+# are now, so what an assistant does is seen without the person doing anything. A new tool is
+# taken to change something unless it is named here.
+ONLY_READS = frozenset({
+    "workspace_overview", "list_images", "image_summary", "get_settings", "nucleus_statistics", "image_statistics",
+    "snapshot_options", "image_preview", "image_files", "image_plan", "mask_work_status", "list_nuclei", "show_image",
+    "regions_to_check", "wait_for_review", "list_modules", "describe_analyses", "read_module_file", "read_draft_file",
+    "list_drafts", "list_notebooks", "read_notebook", "data_dictionary", "open_notebook", "test_draft", "snapshot",
+})  # fmt: skip
+DID = {  # what a tool did, in words for the app's status line
+    "set_plan": "changed what is ticked for {image}",
+    "run_analysis": "ran the analysis {module} / {analysis}",
+    "change_settings": "changed settings",
+    "run_images": "counted images",
+    "start_mask_work": "started on {image}",
+    "segment_nuclei": "found the nuclei of {image} again",
+    "edit_masks": "changed the masks of {image}",
+    "set_icp8_threshold": "set the ICP8+ threshold of {image}",
+    "submit_step": "handed a step of {image} over",
+    "write_notebook": "wrote a notebook",
+    "create_module_draft": "started a module",
+    "edit_module": "started changing a module",
+    "write_draft_file": "wrote a file of a module it is making",
+    "recap_command": "ran a recap command",
+}
+
+
+def _says_it_changed(f):
+    """The tool, saying when it is done (also when it stopped half-way with an error) that something
+    in the workspace changed."""
+    import functools
+
+    @functools.wraps(f)
+    def run(ctx, *args, **kwargs):
+        try:
+            return f(ctx, *args, **kwargs)
+        finally:
+            try:
+                from recap import busy
+
+                names = dict(zip(list(inspect.signature(f).parameters)[1:], args, strict=False)) | kwargs
+                what = DID.get(f.__name__, f.__name__.replace("_", " "))
+                try:
+                    what = what.format_map({k: v for k, v in names.items() if isinstance(v, (str, int, float))})
+                except (KeyError, IndexError, ValueError):
+                    what = what.split(" {")[0].split(" of {")[0]
+                busy.note_change(ctx.deps.ws, what)
+            except Exception:  # noqa: BLE001  (a note that could not be written never fails a tool)
+                pass
+
+    return run
+
+
 class _Tools:
     """Marks recap's tools (and those that need the person's approval)."""
 
@@ -81,7 +136,7 @@ class _Tools:
         def wrap(f):
             if requires_approval:
                 NEEDS_APPROVAL.add(f.__name__)
-            return f
+            return f if f.__name__ in ONLY_READS else _says_it_changed(f)
 
         return wrap(fn) if fn is not None else wrap
 
@@ -135,10 +190,10 @@ def describe_request(tool: str, args: dict) -> str:
 
 
 def _sha(ws, image: str) -> str:
-    rows = [r for r in ws.status() if r["name"] == image or r["path"] == image]
-    if not rows:
+    sha = ws.sha_named(image)  # (not the whole list of images: this is asked in every call)
+    if sha is None:
         raise RecapError(f"no image {image!r} in this workspace (list_images shows them)")
-    return rows[0]["sha256"]
+    return sha
 
 
 def _round(v):
@@ -218,7 +273,7 @@ def image_summary(ctx: RunContext[Deps], image: str) -> dict:
     sha = _sha(ws, image)
     info = ws.image(sha)
     res = ws.resolve(sha)
-    row = next(r for r in ws.status() if r["sha256"] == sha)
+    row = next(iter(ws.status(only=[sha])))
     return {
         "image": image,
         "batch": row.get("batch"),

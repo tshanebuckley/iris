@@ -131,6 +131,21 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   seconds: it started the app again after **Close it and start here**. It is now found by what
   the app last wrote of itself. `recap health` says *there but it has said nothing for N s: it
   hangs or is suspended* instead of *not running*.
+- **What an assistant does is shown in the app without your doing anything.** The open
+  image's masks, settings, lock and regions already followed. Now everything else does too:
+  what it ticks for an image (step 2's methods, the Results list, the graph), an analysis it
+  runs (*ready* becomes *✓ done*), images it counts (Home's list), a module or notebook it
+  writes. Every tool that changes something says so when it is done (`recap.busy.note_change`),
+  the app looks once a second and shows things as they are, with a line in the status bar (*The
+  assistant ran the analysis quantify / spots: shown as it is now*). `recap plan` and `recap run`
+  typed in a terminal are followed the same way. A list that is not on screen is read again
+  when it is shown.
+- **Faster with many images.** Listing the images worked every image's settings out three times
+  and asked for the batches some ten times per image: 0.8 s for 120 images, at every step of the
+  app (to find the open image's row) and in every tool call of an assistant (to find the image
+  it named). A listing now works each out once (0.18 s); the open image's row is read alone (6
+  ms); an image is found by its name straight from the database (1 ms). A picture of the whole
+  image is made in 0.65 s instead of 1.05 s (the same picture, pixel for pixel).
 - **Starting recap while it is running asks what to do.** *recap is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
   running app to close (corrections that are not saved are kept as a draft first); one that does

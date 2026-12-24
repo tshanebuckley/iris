@@ -379,7 +379,7 @@ def diagram(ws, sha: str) -> dict[str, Any]:
     counted: dict[str, str] = {}
     for m in g.counting:
         try:
-            row = next((r for r in ws.status(m.id) if r["sha256"] == sha), None)
+            row = next(iter(ws.status(m.id, only=[sha])), None)
         except (RecapError, ValueError, KeyError):
             row = None
         counted[m.id] = (row or {}).get("state", "not run")

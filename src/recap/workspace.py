@@ -22,8 +22,10 @@ folder can be moved or copied to another computer.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,6 +53,8 @@ from recap.errors import RecapError
 from recap.ignore import IgnoreList
 from recap.io import ND2, file_sha256
 from recap.usersettings import default_counter_name
+
+_LOOK = threading.local()  # (Workspace.one_look: what one look at a workspace has worked out, per thread)
 
 log = logging.getLogger(__name__)
 
@@ -256,8 +260,35 @@ class Workspace:
     def has_settings(self) -> bool:
         return self.settings_path.is_file()
 
+    # ---- one look at the workspace -----------------------------------------------------------------
+    @contextlib.contextmanager
+    def one_look(self):
+        """For as long as the block runs, in this thread: recap.yaml, the batches and each image's
+        settings are worked out once and kept. Listing the images (status) asked for every image's
+        settings three times and for the batches some ten times per image (0.8 s for 120 images, at
+        every step of the app and every tool call of an assistant). Only for reading: nothing is
+        changed inside the block."""
+        if getattr(_LOOK, "ws", None) is self:
+            yield
+            return
+        _LOOK.ws, _LOOK.kept = self, {}
+        try:
+            yield
+        finally:
+            _LOOK.ws, _LOOK.kept = None, None
+
+    def _once(self, key, make):
+        if getattr(_LOOK, "ws", None) is not self:
+            return make()
+        if key not in _LOOK.kept:
+            _LOOK.kept[key] = make()
+        return _LOOK.kept[key]
+
     def settings(self):
         """recap.yaml as validated settings. Raises RecapError if the workspace has none yet."""
+        return self._once("settings", self._settings)
+
+    def _settings(self):
         from recap.config import load_config
 
         if not self.has_settings:
@@ -713,12 +744,29 @@ class Workspace:
         return 1
 
     # ---- what the app shows ----------------------------------------------------------------------
-    def status(self, method: str | None = None) -> list[dict[str, Any]]:
+    def status(self, method: str | None = None, only: list[str] | None = None) -> list[dict[str, Any]]:
         """One row per image for one counting method (default: the active one): metadata, that
-        method's latest result and state, and corrected masks."""
+        method's latest result and state, and corrected masks. only: just these images (their
+        sha256): the open image's row is asked for at every step of the app."""
+        with self.one_look():
+            return self._status(method, only)
+
+    def sha_named(self, image: str) -> str | None:
+        """The sha256 of the image with this file name or path in the workspace (None: there is none).
+        Asked straight from the database: an assistant names an image in every call it makes."""
+        with self.session() as s:
+            for col in (ImageRow.name, ImageRow.path):
+                row = s.exec(select(ImageRow.sha256).where(col == image).order_by(ImageRow.path)).first()
+                if row:
+                    return row
+        return None
+
+    def _status(self, method: str | None, only: list[str] | None) -> list[dict[str, Any]]:
         method = method or self.active_method()
         with self.session() as s:
             images = s.exec(select(ImageRow).order_by(ImageRow.path)).all()
+            if only is not None:
+                images = [im for im in images if im.sha256 in set(only)]
             latest: dict[str, tuple] = {}
             q = select(ResultRow, RunRow).join(RunRow, ResultRow.run_id == RunRow.run_id).order_by(RunRow.stamp)
             for res, run in s.exec(q):
@@ -1262,6 +1310,9 @@ class Workspace:
 
     def image_batches(self) -> dict[str, str]:
         """sha256 -> batch name."""
+        return self._once("batches", self._image_batches)
+
+    def _image_batches(self) -> dict[str, str]:
         with self.session() as s:
             q = select(ImageBatchRow.sha256, BatchRow.name).join(BatchRow, ImageBatchRow.batch_id == BatchRow.id)
             return dict(s.exec(q).all())
@@ -1755,6 +1806,12 @@ class Workspace:
         return p.with_name(p.stem + "_settings.yaml")
 
     def resolve(self, sha: str, base=None, method: str | None = None, own: bool = True):
+        """An image's settings (see _resolve). Inside one_look(), worked out once per image."""
+        if getattr(_LOOK, "ws", None) is self and (base is None or base is _LOOK.kept.get("settings")):
+            return self._once(("resolve", sha, method, own), lambda: self._resolve(sha, base, method, own))
+        return self._resolve(sha, base, method, own)
+
+    def _resolve(self, sha: str, base=None, method: str | None = None, own: bool = True):
         """An image's settings. What the image is (channels, regions to blank, metadata): recap.yaml
         (or base) → its staining batch → itself. How it is processed: its own settings once it has
         been run or saved with the method (default: the active one), else the starting settings

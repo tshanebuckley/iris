@@ -499,3 +499,28 @@ def test_settings_saved_by_two_programs_at_once_are_all_kept(tmp_path):
     assert len(images) == 40 and images["sha3x9"]["filters"]["min_area"] == 49
     left = [p.name for p in tmp_path.iterdir() if p.name.endswith((".writing", ".tmp"))]
     assert left == []
+
+
+def test_one_image_s_row_and_an_image_by_name_without_listing_them_all(synth_dir, monkeypatch):
+    """The open image's row is asked for at every step of the app, and an assistant names an image
+    in every call: neither lists every image any more, and a listing works each image's settings
+    out once (they were worked out three times each)."""
+    from helpers import make_ws
+
+    make_ws(synth_dir)
+    ws = Workspace(synth_dir)
+    ws.scan()
+    rows = ws.status()
+    one = rows[1]
+    assert ws.status(only=[one["sha256"]]) == [one] and ws.status(only=[]) == []
+    assert ws.sha_named(one["name"]) == one["sha256"] == ws.sha_named(one["path"]) and ws.sha_named("no.tif") is None
+    made = []
+    real = Workspace._resolve
+    monkeypatch.setattr(Workspace, "_resolve", lambda self, *a, **k: made.append(a[0]) or real(self, *a, **k))
+    assert ws.status() == rows
+    assert sorted(made) == sorted(r["sha256"] for r in rows)  # (once per image)
+    # outside a listing nothing is kept: a change is seen at once
+    made.clear()
+    ws.resolve(one["sha256"])
+    ws.resolve(one["sha256"])
+    assert len(made) == 2

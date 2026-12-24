@@ -1785,7 +1785,7 @@ class RecapWindow(QMainWindow):
         ws, sha = C.STATE.workspace, C.STATE.sha
         if ws is None or sha is None:
             return None
-        return next((r for r in ws.status() if r["sha256"] == sha), None)
+        return next(iter(ws.status(only=[sha])), None)  # (this image's row alone: asked for at every step)
 
     def update_steps(self) -> None:
         """Each tab says its step and whether it is done (✓); a step that waits for the one before it
@@ -2169,6 +2169,24 @@ class RecapWindow(QMainWindow):
         # (with what lies around it: twice the box, and never less than 250 image pixels across)
         across, down = max(2 * (x1 - x0), 250.0), max(2 * (y1 - y0), 250.0)
         cam.zoom = float(np.clip(min(w / across, h / down), 0.01, 200.0))
+
+    def follow_outside(self, last: dict) -> None:
+        """Another process changed something in the workspace (AgentBar._elsewhere): Home's list,
+        the open image's steps, its methods (step 2), its analyses (Results), the methods to switch
+        between and the graph are shown as they are now. The open image's masks and settings have
+        their own way (AgentBar._outside, the agent's record): nothing a person is drawing is touched."""
+        try:
+            if self.images.isVisible() or not self.isVisible():
+                self.images.refresh()
+            else:  # (the list of images is not on screen: read again when it is shown, not at every change)
+                self.images.stale = True
+            self.update_steps()  # (with the methods of step 2 and the graph)
+            if C.STATE.sha is not None:
+                self.fill_methods()
+                self.results.refresh()
+        except (RecapError, OSError, ValueError, KeyError) as e:
+            return self.say(f"Something changed in the workspace, but it could not be shown again: {e}")
+        self.say(f"{last.get('who') or 'Another recap'} {last.get('what') or 'changed something'}: shown as it is now.")
 
     def refresh_graph(self) -> None:
         """The graph window, if it is open, drawn again: it follows what is done in the app (a tick on
