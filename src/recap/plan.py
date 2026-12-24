@@ -206,9 +206,10 @@ def by_method(ws, shas: list[str]) -> dict[str, list[str]]:
 
 
 def run_analyses(ws, shas: list[str], only: list[str] | None = None) -> list[dict[str, Any]]:
-    """Run every analysis ticked for these images (only: these of them). One entry per image and
-    analysis: {"image", "analysis": "module/analysis", "numbers" | "skipped": why (e.g. not counted
-    yet), "fix"}."""
+    """Run every analysis ticked for these images (only: these of them). One that waits (the masks
+    it needs are not accepted by a person, an analysis it builds on is not there) is not run, and
+    says why: the same in the app, `recap run` and for an assistant. One entry per image and
+    analysis: {"image", "analysis": "module/analysis", "numbers" | "skipped": why, "fix"}."""
     mm = _mm(ws)
     wanted: dict[str, list[str]] = {}
     for sha in shas:  # (in the order they build on each other: set() keeps what is needed first)
@@ -233,9 +234,25 @@ def run_analyses(ws, shas: list[str], only: list[str] | None = None) -> list[dic
 
     for key in wanted:
         first(key)
+    from recap import graph
+
     out = []
     for key in order:
-        mine = wanted[key]
+        mine = []
+        for sha in wanted[key]:
+            # An analysis whose masks no person accepted waits, here as in the app: said, not run.
+            # (Looked at now, not before: one that builds on an analysis just run is ready by now.)
+            try:
+                a = next((x for x in graph.of(ws, sha).analyses() if x["key"] == key), None)
+            except (RecapError, ValueError, KeyError):
+                a = None
+            if a is not None and a["state"] == "waiting":
+                out.append({"analysis": key, "image": ws.image(sha)["image"]["name"], "skipped": a["why"],
+                            "fix": "accept"})  # fmt: skip
+            else:
+                mine.append(sha)
+        if not mine:
+            continue
         module, analysis = key.split("/", 1)
         try:
             for r in mm.run_analysis(ws, module, analysis, mine):

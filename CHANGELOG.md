@@ -39,6 +39,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     analysis that builds on another (`needs=["analysis:..."]`) ticks it too.
   - **Results opens as soon as one analysis can be run** (after the nuclei are accepted, those
     that need only the nuclei), not only when every mask is approved.
+  - **An analysis runs once a person accepted the masks it needs**, the same everywhere: the
+    app's **Run ticked analyses** and `recap run` skip one that waits and say why (`skipped:
+    accept the VRCs first (step 3)`), as `recap plan` lists it. Before, `recap run` performed
+    ticked analyses on masks nobody had accepted. An analysis asked for by name
+    (`recap modules run`, the assistant's `run_analysis`, a notebook) is unchanged.
   - Terminal: `recap plan IMAGE... [-m METHOD | marker:STAIN] [-a MODULE/ANALYSIS]`, and
     `recap run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the
     workspace's own counting method and no analysis, as before.

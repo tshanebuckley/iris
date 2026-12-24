@@ -1166,7 +1166,8 @@ def plan_cmd(
     Once an image's stains are chosen (recap channels), recap knows which methods fit it: counting
     methods (hsv1-nuclei), a marker mask for another stain (marker:vimentin; one at a time), and
     methods made of those (npc-neurons, offered once hsv1-nuclei and a marker mask are ticked).
-    Analyses are shown once a ticked method has been run, and can run when their masks are accepted.
+    Analyses are shown once a ticked method has been run, and run once the masks they need are
+    accepted by a person (in the app: step 3); until then recap run skips them and says why.
     What something needs is ticked with it; what needed something you untick goes with it.
     recap run then does what is ticked. What an image's stains do not allow is refused, with the reason.
 

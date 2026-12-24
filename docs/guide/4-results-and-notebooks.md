@@ -14,7 +14,8 @@ box and where it stands:
 | **waits: accept the VRCs first (step 3)** | The reason it cannot be run yet |
 | **✓ done** | A current result is saved for this image |
 
-Tick the ones to perform; an analysis that builds on another ticks that one too. The results are
+Tick the ones to perform; an analysis that builds on another ticks that one too. One that waits
+is not run, in the app or by `recap run` in a terminal: both say what to accept first. The results are
 notebooks ([marimo](https://marimo.io)), each in a window of its own.
 
 ![Step 4](../images/step4_results.png)

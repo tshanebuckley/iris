@@ -125,7 +125,22 @@ def test_run_does_what_is_ticked(synth_dir):
     assert res["methods"] == {"hsv1-nuclei": "completed"}
     (a,) = res["analyses"]
     assert a["analysis"] == "hsv1-nuclei/infection_summary" and a["image"] == "img1.tif"
-    assert a.get("skipped") or a["numbers"]["nuclei"] == 4  # (an analysis of unapproved masks may wait)
+    # nobody accepted the masks it needs: it waits, here as in the app (said, not run, nothing saved)
+    assert a["skipped"] == "accept the VRCs first (step 3)" and a["fix"] == "accept"
+    assert "numbers" not in a and not ModuleManager(synth_dir).saved_results(ws, "hsv1-nuclei")
+    # accepted by a person: it runs; an analysis that needs only the nuclei runs once those are accepted
+    plan.set(ws, one, analyses=["quantify/spots", "hsv1-nuclei/infection_summary"])
+    ws.accept_substep(one, "nuclei", "ana")
+    got = {a["analysis"]: a for a in plan.run_analyses(ws, [one])}
+    assert (
+        "numbers" in got["quantify/spots"]
+        and "accept the VRCs first" in got["hsv1-nuclei/infection_summary"]["skipped"]
+    )
+    for step in ("icp8", "vrc"):
+        ws.accept_substep(one, step, "ana")
+    (b,) = plan.run_analyses(ws, [one], only=["hsv1-nuclei/infection_summary"])
+    assert b["numbers"]["nuclei"] == 4 and not b.get("skipped")
+    plan.set(ws, one, analyses=["hsv1-nuclei/infection_summary"])
     rows = {r["name"]: r for r in ws.status()}
     assert rows["img1.tif"]["state"] == "up to date" and rows["img2.tif"]["state"] == "not run"
     # nothing ticked: nothing is counted
@@ -143,8 +158,9 @@ def test_recap_plan_on_the_command_line(synth_dir):
     r = run_cli("plan", one, "-a", "quantify/icp8_signal")
     assert r.exit_code == 0 and "[x] hsv1-nuclei" in r.output and "[x] quantify/icp8_signal" in r.output
     assert "[ ] hsv1-nuclei/infection_summary" in r.output
-    r = run_cli("run", synth_dir, "-i", one)
-    assert r.exit_code == 0 and "img1.tif: quantify/icp8_signal:" in r.output
+    r = run_cli("run", synth_dir, "-i", one)  # (counted; the analysis waits for a person to accept its masks)
+    assert r.exit_code == 0 and "img1.tif: quantify/icp8_signal: skipped: accept the" in r.output
+    assert "(waiting: accept the" in run_cli("plan", one).output  # (recap plan says the same)
     assert "[ ] quantify/icp8_signal" in run_cli("plan", one, "--no-analyses").output
 
 
