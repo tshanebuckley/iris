@@ -138,8 +138,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   writes. Every tool that changes something says so when it is done (`recap.busy.note_change`),
   the app looks once a second and shows things as they are, with a line in the status bar (*The
   assistant ran the analysis quantify / spots: shown as it is now*). `recap plan` and `recap run`
-  typed in a terminal are followed the same way. A list that is not on screen is read again
-  when it is shown.
+  typed in a terminal are followed the same way, and so is every other command that changes a
+  workspace (*A terminal ran `recap ignore`: shown as it is now*), with the open image's
+  settings. A list that is not on screen is read again when it is shown.
+- **Fixed: settings you had not saved could be taken by a change from outside.** When a run or a
+  settings change from the assistant or a terminal ended, the open image was shown again, and
+  sliders you had moved but not saved went back without a word (unsaved corrections of masks
+  were already kept). They are now kept as you set them, with a line saying so; when an
+  assistant takes the image, it says that unsaved settings are not used.
 - **Faster with many images.** Listing the images worked every image's settings out three times
   and asked for the batches some ten times per image: 0.8 s for 120 images, at every step of the
   app (to find the open image's row) and in every tool call of an assistant (to find the image
