@@ -20,6 +20,8 @@ import fnmatch
 import os
 from pathlib import Path, PurePosixPath
 
+from recap import safewrite
+
 IGNORE_NAME = ".recapignore"
 HEADER = (
     "# Images recap leaves out of this workspace (one path or pattern per line, relative to this folder).\n"
@@ -83,7 +85,7 @@ class IgnoreList:
         text = "\n".join(lines).rstrip("\n") + "\n"
         if not text.startswith("#"):
             text = HEADER + text
-        self.path.write_text(text, encoding="utf-8")
+        safewrite.write_text(self.path, text)
 
     def ignore(self, rels: list[str]) -> list[str]:
         """Leave these paths out (files or folders ending in /). Returns those newly ignored."""

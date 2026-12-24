@@ -34,6 +34,7 @@ import yaml
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from recap import safewrite
 from recap.db import (
     BatchRow,
     CountRow,
@@ -1027,7 +1028,7 @@ class Workspace:
         except (OSError, ValueError):
             old = []
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(sorted(set(old) | set(new)), indent=1), encoding="utf-8")
+        safewrite.write_text(f, json.dumps(sorted(set(old) | set(new)), indent=1))
 
     def set_stains(
         self, shas: list[str], stains: dict[str, int], marker: str | None = None, reason: str | None = None,
@@ -1456,7 +1457,7 @@ class Workspace:
                 doc = yaml.safe_load(f.read_text(encoding="utf-8")) if f.is_file() else None
                 if isinstance(doc, dict) and isinstance(doc.get("settings"), dict):
                     doc["settings"].update(mine)
-                    f.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+                    safewrite.write_text(f, yaml.safe_dump(doc, sort_keys=False))
         return stored
 
     def check_module_values(self, values: dict[str, Any]) -> None:
@@ -1627,14 +1628,14 @@ class Workspace:
             "recap": __import__("recap").__version__,
             "settings": self._own_keys(cfg, method),
         }
-        f.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        safewrite.write_text(f, yaml.safe_dump(doc, sort_keys=False))
         index = self._last_settings()
         mine = index.setdefault(method, {})
         mine["*"] = self.rel(f)
         batch = self.image_batches().get(sha)
         if batch:
             mine[f"batch:{batch}"] = self.rel(f)
-        (self.data / self.LAST_SETTINGS).write_text(json.dumps(index, indent=1), encoding="utf-8")
+        safewrite.write_text((self.data / self.LAST_SETTINGS), json.dumps(index, indent=1))
         return f
 
     def clear_image_settings(self, sha: str, method: str | None = None) -> bool:
@@ -1698,7 +1699,7 @@ class Workspace:
         d[name] = {"by": by or default_counter_name(), "at": now()}
         f = self.method_folder(sha, method) / self.SUBSTEPS_FILE
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        safewrite.write_text(f, json.dumps(d, indent=1))
         self._keep_results_by_source(sha, method)
         return d
 
@@ -1709,7 +1710,7 @@ class Workspace:
         d = {} if names is None else {k: v for k, v in self.substeps(sha, method).items() if k not in names}
         f = self.method_folder(sha, method) / self.SUBSTEPS_FILE
         if f.parent.is_dir():
-            f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+            safewrite.write_text(f, json.dumps(d, indent=1))
 
     APPROVED_SETTINGS = "approved_settings.yaml"  # in a method's folder: the settings of its approved automatic masks
 

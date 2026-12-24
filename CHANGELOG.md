@@ -106,6 +106,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     1.4.0 in this version (`recap-modules.yaml changed since recap-modules.lock was written`);
   - looking for new images and moving them into raw/ (an image added twice; a file the other had
     just moved).
+- **Fixed: settings saved by two programs at once could be lost.** `recap.yaml` is changed by
+  reading it, changing one thing and writing it all back; the app saving one image's settings
+  while the assistant saved another's lost one of the two without a word (of 60 changes made by
+  four programs at once, 15 were kept; now 60). One writer at a time. `recap.yaml`, your user
+  settings, saved keys, an image's accepted steps, last-used settings, analysis records and the
+  notebook server's record are also written in one step now: a program that read one of them
+  while it was being written could take half a file for the whole (for the user settings: for
+  empty, and what it then saved lost your name, recent workspaces and the assistant's setup).
 - **Fixed: a hung app's watcher was not found** when the app had been silent for more than 20
   seconds: it started the app again after **Close it and start here**. It is now found by what
   the app last wrote of itself. `recap health` says *there but it has said nothing for N s: it

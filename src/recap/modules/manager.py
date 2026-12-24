@@ -28,6 +28,7 @@ from typing import Any
 
 from packaging.version import Version
 
+from recap import safewrite
 from recap.errors import RecapError
 from recap.modules import github, store, vcs
 from recap.modules.api import API_VERSION, Function, legacy_table
@@ -691,7 +692,7 @@ class ModuleManager:
             record["dictionary"] = fn.dictionary(
                 list(res.table.columns) if res.table is not None else [], list(numbers)
             )  # what every number and column means (also <analysis>.dictionary.csv, to go with the CSV)
-            (folder / f"{analysis}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+            safewrite.write_text((folder / f"{analysis}.json"), json.dumps(record, indent=2))
             with open(folder / f"{analysis}.dictionary.csv", "w", newline="", encoding="utf-8") as f:
                 w = csv.DictWriter(f, ["table", "column", "label", "unit", "meaning"])
                 w.writeheader()

@@ -459,3 +459,43 @@ def test_processes_that_look_for_new_images_together_do_it_one_after_the_other(s
     n = len(Workspace(synth_dir).status())
     assert n >= 2 and said == [f"ok {n}"] * 4, said
     assert not list((synth_dir / "recap-data").glob("*.running"))
+
+
+SETTER = """
+import sys, time
+from pathlib import Path
+from recap import settingsfile
+while time.time() < float(sys.argv[3]):
+    pass
+try:
+    for i in range(10):
+        settingsfile.set_entry(Path(sys.argv[1]), "images", f"sha{sys.argv[2]}x{i}", {"name": f"img{i}.tif"},
+                               {"filters": {"min_area": 40 + i}})
+    print("ok")
+except Exception as e:  # noqa: BLE001
+    print("FAILED", type(e).__name__, str(e).splitlines()[0][:140])
+"""
+
+
+def test_settings_saved_by_two_programs_at_once_are_all_kept(tmp_path):
+    """recap.yaml is changed by reading it, changing one thing and writing it all back. The app
+    saving one image's settings while the assistant saved another's lost one of the two without a
+    word (of 60 changes by four programs, 15 were kept). One writer at a time, in one step."""
+    import subprocess
+    import sys
+    import time
+
+    import yaml
+
+    ws = Workspace(tmp_path)
+    ws.settings_path.write_text("input: {}\n", encoding="utf-8")
+    go = str(time.time() + 5)
+    quiet = {"stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL, "text": True}
+    argv = [sys.executable, "-c", SETTER, str(ws.settings_path)]
+    procs = [subprocess.Popen([*argv, str(k), go], **quiet) for k in range(4)]
+    said = [p.communicate(timeout=120)[0].strip().splitlines()[-1] for p in procs]
+    assert said == ["ok"] * 4, said
+    images = yaml.safe_load(ws.settings_path.read_text(encoding="utf-8"))["images"]
+    assert len(images) == 40 and images["sha3x9"]["filters"]["min_area"] == 49
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith((".writing", ".tmp"))]
+    assert left == []

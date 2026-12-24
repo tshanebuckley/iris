@@ -11,6 +11,8 @@ import logging
 import os
 from pathlib import Path
 
+from recap import safewrite
+
 log = logging.getLogger(__name__)
 SERVICE = "recap"
 # providers of recap's own chat (removed in 5.17): their saved keys are still forgotten on uninstall
@@ -68,7 +70,7 @@ def set_secret(name: str, value: str) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = _read_file()
     data[name] = value
-    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    safewrite.write_text(path, json.dumps(data, indent=1))
     try:
         path.chmod(0o600)
     except OSError:
@@ -86,7 +88,7 @@ def delete_secret(name: str) -> None:
     data = _read_file()
     if name in data:
         del data[name]
-        _file().write_text(json.dumps(data, indent=1), encoding="utf-8")
+        safewrite.write_text(_file(), json.dumps(data, indent=1))
 
 
 def known_names() -> list[str]:

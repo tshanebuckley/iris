@@ -42,10 +42,14 @@ def load_settings() -> dict[str, Any]:
 def save_settings(d: dict[str, Any]) -> Path:
     p = settings_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(
+    from recap import safewrite
+
+    # (in one step: the app, the assistant's connection and a terminal all read and write it; a
+    # reader that met half a file took it for empty, and what it then saved lost everything else)
+    safewrite.write_text(
+        p,
         "# recap user settings (written by recap: your name, recent workspaces, the assistant)\n"
         + yaml.safe_dump(d, sort_keys=False),
-        encoding="utf-8",
     )
     return p
 

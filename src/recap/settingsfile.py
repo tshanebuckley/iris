@@ -15,6 +15,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from recap import safewrite
 from recap.config import LEVEL_SECTIONS, PipelineConfig, base_settings
 from recap.errors import ConfigError
 
@@ -50,7 +51,23 @@ def _write(path: Path, y: YAML, data: CommentedMap) -> None:
         PipelineConfig.model_validate(base_settings(yaml.safe_load(buf.getvalue()) or {}))
     except ValueError as e:
         raise ConfigError(f"These values would make {path.name} invalid:\n{e}") from e
-    path.write_text(buf.getvalue(), encoding="utf-8")
+    safewrite.write_text(path, buf.getvalue())
+
+
+def _one_writer(fn):
+    """A change of the file is: read it, change one thing, write it all back. Two programs doing that
+    at once (the app saving one image's settings while the assistant saves another's) each wrote
+    back the file without the other's change, which was lost without a word. One at a time now: the
+    second reads what the first wrote."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapped(path: Path, *args, **kwargs):
+        path = Path(path)
+        with safewrite.one_at_a_time(path.with_name(path.name + ".writing"), wait_s=30.0, stale_s=30.0):
+            return fn(path, *args, **kwargs)
+
+    return wrapped
 
 
 def _place_last(data: CommentedMap) -> None:
@@ -60,6 +77,7 @@ def _place_last(data: CommentedMap) -> None:
             data.move_to_end(section)
 
 
+@_one_writer
 def set_values(path: Path, values: dict[str, Any]) -> None:
     """Set dotted keys ({"filters.min_area": 300}) in a settings file, keeping everything else.
     The result is validated before it is written."""
@@ -79,6 +97,7 @@ def set_values(path: Path, values: dict[str, Any]) -> None:
     _write(path, y, data)
 
 
+@_one_writer
 def set_entry(path: Path, section: str, name: str, info: dict[str, Any], values: dict[str, dict[str, Any]]) -> None:
     """Write one batch's or image's entry: its info (note / reason, by, date) and its settings
     (nested: {"filters": {"min_area": 300}}). An entry with neither is removed, and so is an
@@ -108,6 +127,7 @@ def set_entry(path: Path, section: str, name: str, info: dict[str, Any], values:
     _write(path, y, data)
 
 
+@_one_writer
 def rename_entry(path: Path, section: str, old: str, new: str) -> None:
     """Rename a batch's or image's entry, keeping its place in the file."""
     y, data = _load(path)
@@ -123,6 +143,7 @@ def rename_entry(path: Path, section: str, old: str, new: str) -> None:
     _write(path, y, data)
 
 
+@_one_writer
 def remove_keys(path: Path, keys: list[str], sections: tuple[str, ...] = ()) -> list[str]:
     """Remove dotted keys ("input.images") and whole top-level sections; returns what was there."""
     y, data = _load(path)

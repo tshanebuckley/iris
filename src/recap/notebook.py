@@ -23,6 +23,7 @@ import sys
 from importlib import resources
 from pathlib import Path
 
+from recap import safewrite
 from recap.errors import RecapError
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
@@ -308,7 +309,7 @@ def _record_live(root: Path, port: int, token: str, pid: int) -> None:
     f = Path(root) / "recap-data" / LIVE_FILE
     try:
         f.parent.mkdir(exist_ok=True)
-        f.write_text(json.dumps({"port": port, "token": token, "pid": pid}), encoding="utf-8")
+        safewrite.write_text(f, json.dumps({"port": port, "token": token, "pid": pid}))
         _LIVE_FILES.append(f)
     except OSError:
         pass

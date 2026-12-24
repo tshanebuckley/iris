@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from recap import safewrite
 from recap.errors import RecapError
 
 log = logging.getLogger(__name__)
@@ -132,7 +133,7 @@ def _save_defaults(ws, d: dict) -> None:
 
     f = _root(ws) / DATA_DIR / DEFAULTS
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    safewrite.write_text(f, json.dumps(d, indent=1))
 
 
 def default(ws, module: str) -> dict | None:
@@ -183,7 +184,7 @@ def _save_pins(ws, sha: str, d: dict) -> None:
 
     f = ws.image_folder(sha) / PINS
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    safewrite.write_text(f, json.dumps(d, indent=1))
 
 
 def pin(ws, sha: str, module: str) -> dict | None:
@@ -402,7 +403,7 @@ def save_mask(ws, sha: str, name: str, mask, made: bool = False) -> Path:
     elif record:
         record["edited_by_hand"] = True
     if record:
-        f.with_suffix(".json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        safewrite.write_text(f.with_suffix(".json"), json.dumps(record, indent=1))
     a = np.asarray(mask)
     tifffile.imwrite(f, (a > 0).astype(np.uint16) if a.dtype == bool else a.astype(np.uint16))
     return f
