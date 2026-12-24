@@ -820,7 +820,13 @@ class ResultsPage(QWidget):
             "plot or table that..."
         )
         self.ask_btn.setMenu(win.ask_menu)
-        lay.addLayout(footer(self.all_btn, self.ask_btn))
+        self.graph_btn = QPushButton("Graph...")
+        self.graph_btn.setToolTip(
+            "A picture of what these analyses are made of: the image's stains, the methods (offered, chosen, run) "
+            "and the analyses (waiting, ready, done), with a line for what needs what"
+        )
+        self.graph_btn.clicked.connect(lambda: win.show_graph())
+        lay.addLayout(footer(self.all_btn, self.graph_btn, self.ask_btn))
 
     # ---- what the image can have ---------------------------------------------------------------------
     def analyses(self) -> list[dict]:
@@ -904,6 +910,7 @@ class ResultsPage(QWidget):
         if pulled:
             said = f"Also ticked, since it is built on: {', '.join(pulled)}."
         self.refresh()
+        self.win.refresh_graph()
         if said:
             self.win.say(said)
 
@@ -939,6 +946,7 @@ class ResultsPage(QWidget):
             said += f" Not yet: {held}." if held else ""
             if C.STATE.sha == sha:
                 self.refresh()
+                self.win.refresh_graph()
             self.win.say(said)
 
         def failed(e: Exception) -> None:

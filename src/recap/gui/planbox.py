@@ -58,6 +58,13 @@ class PlanBox(QGroupBox):
         )
         self.run_btn.clicked.connect(self.run)
         row.addWidget(self.run_btn)
+        self.graph_btn = QPushButton("Show as a graph...")
+        self.graph_btn.setToolTip(
+            "A picture of what leads to what for this image: its stains, the methods (offered, chosen, run) and the "
+            "analyses, with a line for what needs what"
+        )
+        self.graph_btn.clicked.connect(lambda: self.win.show_graph())
+        row.addWidget(self.graph_btn)
         row.addStretch()
         lay.addLayout(row)
 
@@ -138,6 +145,8 @@ class PlanBox(QGroupBox):
         if [m for m in now["methods"] if m.startswith("marker:")] != marker:
             C.STATE.changed()  # (a marker mask is the image's marker: its steps and what is out of date follow)
         self.refresh(self.win.open_row())
+        if hasattr(self.win, "refresh_graph"):
+            self.win.refresh_graph()  # (the graph window, if open, follows the ticks)
         if said:
             self.win.say(said)
         counting = [m for m in self.ticked("methods") if ":" not in m or not m.startswith("marker:")]

@@ -22,6 +22,9 @@ description: "How a recap workspace is organised (images, batches, settings leve
   `waiting` with the reason, or `done`). set_plan ticks them: what something needs is ticked with
   it, and nothing is ticked because something else was. In the app the methods are ticked on step
   2 and the analyses on step 4 (Results), each with its own Run button; `recap run` does both.
+  An analysis runs once a person accepted the masks it needs (in the app): until then it is
+  skipped with the reason, which is not an error.
+  Menu > Graph of this image... shows the person all of this as a picture.
 - **Where files are**: image_files (an image's name, or "" for all) gives full paths from recap's
   database: the image, its per-nucleus table, masks, QC picture, settings as run, pictures; the
   workspace's settings, database, notebooks and latest run. Do not list or search folders or run

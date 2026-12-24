@@ -294,6 +294,12 @@ def capture(root: Path, out: Path) -> None:
         s.wait(1200)
     open_image(first, "results")
     s.shoot("step4_results.png", win)
+    g = win.show_graph()  # (what the image's results are made of, as a picture)
+    g.resize(1040, 620)
+    s.wait(400)
+    g.fit()
+    s.shoot("graph_window.png", g)
+    g.close()
 
     # other windows: modules, the counting method, comparing images
     for name, call in (("modules_window.png", win.show_modules), ("method_window.png", win.show_method),

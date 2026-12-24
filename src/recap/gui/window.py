@@ -1677,6 +1677,10 @@ class RecapWindow(QMainWindow):
         menu.addAction("Snapshots folder", self.open_snapshots).setToolTip(
             "Open the workspace's snapshots folder: the pictures (PNG files) an assistant took of your images"
         )
+        menu.addAction("Graph of this image...", self.show_graph).setToolTip(
+            "A picture of what the open image's results are made of: its stains, the methods they lead to (offered, "
+            "chosen, run) and the analyses (waiting, ready, done), with a line for what needs what"
+        )
         menu.addAction("Health check...", self.show_health).setToolTip(
             "Whether recap's parts are up and agree: this app, the assistant and its connection (on this "
             "workspace? this version?), images locked by an agent or a run, the logs, the last crash"
@@ -1796,6 +1800,7 @@ class RecapWindow(QMainWindow):
             except (RecapError, ValueError, KeyError, OSError, AttributeError):
                 pass
         found = workflow.steps(row)
+        self.refresh_graph()
         self.steps = {s.key: s for s in found}
         self.next_step = workflow.next_step(found)
         for s in found:
@@ -2164,6 +2169,19 @@ class RecapWindow(QMainWindow):
         # (with what lies around it: twice the box, and never less than 250 image pixels across)
         across, down = max(2 * (x1 - x0), 250.0), max(2 * (y1 - y0), 250.0)
         cam.zoom = float(np.clip(min(w / across, h / down), 0.01, 200.0))
+
+    def refresh_graph(self) -> None:
+        """The graph window, if it is open, drawn again: it follows what is done in the app (a tick on
+        step 2 or on Results, a run, an accepted mask)."""
+        shown = getattr(self, "graph_window", None)
+        if shown is not None and shown.isVisible():
+            shown.refresh()
+
+    def show_graph(self):
+        """Menu > Graph of this image... (and the buttons on step 2 and Results): recap.gui.graphview."""
+        from recap.gui import graphview
+
+        return graphview.show(self)
 
     def show_health(self) -> None:
         """Menu > Health check...: recap.health.report as a window (the same as `recap health`)."""

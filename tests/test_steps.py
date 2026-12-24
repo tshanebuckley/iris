@@ -235,6 +235,18 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert r.item("hsv1-nuclei/infection_summary").text().endswith("\u2713 done") and not r.running
     # (run when only the nuclei were accepted; the masks changed since: it can be run again, and says so)
     assert "ready (its saved result is out of date)" in r.item("quantify/spots").text()
+    # the graph of the image (Menu > Graph of this image..., the page's Graph... button) says the same,
+    # and follows what is done in the app
+    r.graph_btn.click()
+    g = w.graph_window
+    assert g.isVisible() and g.boxes["quantify/icp8_signal"]["state"] == "done"
+    assert g.boxes["method:hsv1-nuclei"]["state"] == "run" and g.boxes["stain:dapi"]["column"] == "Stains"
+    assert g.boxes["quantify/radial_profile"]["state"] == "ready" and not g.boxes["quantify/radial_profile"]["ticked"]
+    r.item("quantify/radial_profile").setCheckState(Qt.CheckState.Checked)
+    assert g.boxes["quantify/radial_profile"]["ticked"]
+    r.item("quantify/radial_profile").setCheckState(Qt.CheckState.Unchecked)
+    g.close()
+    assert "Graph of this image..." in [a.text() for a in w.tools_menu.actions()]
     # The report opens by itself only when the person accepts the image's last mask; showing the page
     # any other way (an image opened that is accepted already, the tab, a refresh) leaves it to the button.
     monkeypatch.setattr(type(r), "AUTO_OPEN", True)

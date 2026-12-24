@@ -39,6 +39,13 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     analysis that builds on another (`needs=["analysis:..."]`) ticks it too.
   - **Results opens as soon as one analysis can be run** (after the nuclei are accepted, those
     that need only the nuclei), not only when every mask is approved.
+  - **The graph as a picture**: Menu > **Graph of this image...** (also **Show as a graph...** on
+    step 2 and **Graph...** on Results) opens a window with three columns, the image's stains, the
+    methods and the analyses, and a line for what needs what. Each box says where it stands, in
+    words and by its border: a stain chosen (or `?`), a method offered, chosen, run or out of
+    date, an analysis waiting (with the reason), ready or done; what is not in play is dashed. It
+    follows what you do in the app. It shows; ticking stays on steps 2 and 4.
+    (`recap.graph.diagram` has the data, `recap.gui.graphview` draws it.)
   - **An analysis runs once a person accepted the masks it needs**, the same everywhere: the
     app's **Run ticked analyses** and `recap run` skip one that waits and say why (`skipped:
     accept the VRCs first (step 3)`), as `recap plan` lists it. Before, `recap run` performed

@@ -77,6 +77,24 @@ Ticking something ticks what it needs. Unticking something unticks what needed i
 Terminal: `recap plan IMAGE... [-m METHOD] [-m marker:STAIN] [-a MODULE/ANALYSIS]`; `recap run` does
 what is ticked.
 
+### The graph of an image
+
+**Show as a graph...** (also Menu > **Graph of this image...**, and **Graph...** on step 4) draws
+what leads to what for the open image: its stains on the left, the methods in the middle, the
+analyses on the right, with a line for what needs what.
+
+![The graph of an image](../images/graph_window.png)
+
+| A box | Says |
+|---|---|
+| A stain | *chosen*, or `?` *no stain chosen* for a channel nobody named |
+| A method | *can be chosen*, *chosen, not run yet*, *run*, *run, out of date*; *not offered* with what it lacks |
+| An analysis | *after a method has run*, *waits* with what to accept first, *can be run*, *done* |
+
+A tick (✓) and a thicker border mark what you chose; a dashed box is not in play now. Rest the
+pointer on a box to read what it is. The window follows what you do in the app; it only shows:
+methods are ticked on step 2, analyses on step 4.
+
 ## recap is already running
 
 Starting recap a second time asks: **Close it and start here** closes the running one (corrections

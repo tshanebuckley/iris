@@ -245,3 +245,71 @@ def test_the_plan_box_offers_methods_as_what_they_need_is_ticked(synth_dir, monk
     box.item("marker:vimentin").setCheckState(Qt.CheckState.Unchecked)
     assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"] and box.item("npc-neurons") is None
     assert any("Also unticked, since it needs marker:vimentin: npc-neurons" in s for s in said)
+
+
+def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
+    """Stains -> methods -> analyses with what is chosen, run and done (recap.graph.diagram), and the
+    window that draws it (Menu > Graph of this image...)."""
+    from recap import graph
+
+    ws, three = _three(synth_dir)
+    d = graph.diagram(ws, three)
+    stains, methods, analyses = (c["boxes"] for c in d["columns"])
+    assert [c["title"] for c in d["columns"]] == ["Stains", "Methods", "Analyses"] and d["chosen"]
+    assert [(b["key"], b["state"]) for b in stains] == [
+        ("stain:dapi", "chosen"), ("stain:icp8", "chosen"), ("stain:vimentin", "chosen")]  # fmt: skip
+    assert stains[2]["label"] == "vimentin  (channel 2)"
+    by = {b["key"]: b for b in [*methods, *analyses]}
+    assert (by["method:hsv1-nuclei"]["state"], by["method:hsv1-nuclei"]["ticked"]) == ("ticked", True)
+    assert by["method:marker:vimentin"]["state"] == "offered" and by["method:npc-neurons"]["state"] == "not offered"
+    assert "a marker mask chosen first" in by["method:npc-neurons"]["note"]
+    assert by["hsv1-nuclei/infection_summary"]["state"] == "hidden"  # (no method has run yet)
+    assert ("stain:dapi", "method:hsv1-nuclei") in d["edges"] and ("stain:vimentin", "method:marker:vimentin") in d[
+        "edges"
+    ]
+    assert ("method:hsv1-nuclei", "method:npc-neurons") in d["edges"]
+    assert ("method:marker:vimentin", "method:npc-neurons") in d["edges"]
+    assert ("method:hsv1-nuclei", "hsv1-nuclei/infection_summary") in d["edges"]
+    # chosen, run, accepted, an analysis done: each box says so
+    plan.set(ws, three, ["npc-neurons"], ["quantify/spots"])
+    plan.run(ws, [three], analyses=False)
+    ws.accept_substep(three, "nuclei", "ana")
+    plan.run_analyses(ws, [three])
+    d = graph.diagram(ws, three)
+    by = {b["key"]: b for c in d["columns"] for b in c["boxes"]}
+    assert by["method:hsv1-nuclei"]["state"] == "run" and by["method:npc-neurons"]["ticked"]
+    assert by["quantify/spots"]["state"] == "done" and by["quantify/spots"]["ticked"]
+    assert by["quantify/spot_positions"]["state"] == "ready" and not by["quantify/spot_positions"]["ticked"]
+    assert by["hsv1-nuclei/infection_summary"]["state"] == "waiting"
+    assert "accept the VRCs first" in by["hsv1-nuclei/infection_summary"]["note"]
+    assert ("method:npc-neurons", "npc-neurons/npc_neurons") in d["edges"]
+    assert ("method:marker:vimentin", "quantify/colocalization") in d["edges"]
+    assert set(b["state"] for b in by.values()) <= set(graph.STATES)
+    # an image whose stains nobody chose: every channel is "?", nothing is offered
+    other = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
+    d = graph.diagram(ws, other)
+    assert not d["chosen"] and {b["state"] for b in d["columns"][0]["boxes"]} == {"unnamed"}
+    assert {b["state"] for b in d["columns"][1]["boxes"]} == {"not offered"}
+
+    pytest.importorskip("qtpy")
+    from qtpy.QtWidgets import QApplication, QWidget
+
+    from recap.gui import common, graphview
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(common.STATE, "workspace", ws)
+    monkeypatch.setattr(common.STATE, "sha", three)
+    host = QWidget()
+    w = graphview.GraphWindow(host)
+    w.refresh()
+    assert set(w.boxes) == set(by) and len(w.edges) == len(graph.diagram(ws, three)["edges"]) > 10
+    assert w.boxes["quantify/spots"]["words"] == "done" and "three.tif" in w.head.text()
+    assert w.boxes["hsv1-nuclei/infection_summary"]["words"] == "waits: accept the VRCs first (step 3)"
+    cols = {k: b["rect"].x() for k, b in w.boxes.items()}
+    assert cols["stain:dapi"] < cols["method:hsv1-nuclei"] < cols["quantify/spots"]  # (left to right)
+    monkeypatch.setattr(common.STATE, "sha", other)
+    w.refresh()
+    assert "Its stains are not chosen yet" in w.head.text() and w.boxes["channel:0"]["words"] == "no stain chosen"
+    monkeypatch.setattr(common.STATE, "sha", None)
+    w.refresh()
+    assert w.boxes == {} and "Open an image" in w.head.text()
