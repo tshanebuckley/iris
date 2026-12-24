@@ -13,7 +13,7 @@ installing (7 GB once installed).
 | **Mac** (Apple silicon, macOS 13.3 or later) | The same with *IRIS Setup.app* | Unzip `iris-<version>-osx-arm64.zip`, double-click **Install IRIS.command** |
 | **Developers** | | [From source](../install.md): `pixi install`, `pixi run iris gui` |
 
-A message box says at the end that IRIS is installed (and where), or that it is not and why. A
+A message box says at the end that IRIS is installed (and where), or that it is not and why. An
 **IRIS** icon is on the desktop.
 
 | Watch out for | |

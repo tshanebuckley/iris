@@ -68,3 +68,14 @@ def test_the_pages_link_to_files_that_exist():
             if not (page.parent / target).exists():
                 broken.append(f"{page.relative_to(ROOT)}: {target}")
     assert broken == []
+
+
+def test_every_environment_variable_is_in_the_command_line_page():
+    page = (DOCS / "command-line.md").read_text(encoding="utf-8")
+    used = set()
+    for folder in ("src/iris", "packaging"):
+        for f in (ROOT / folder).rglob("*"):
+            if f.suffix in (".py", ".sh", ".ps1") and "science_skills" not in f.parts:
+                used |= set(re.findall(r"\bIRIS_[A-Z][A-Z_]+\b", f.read_text(encoding="utf-8")))
+    used -= {"IRIS_AI_MODELS"}  # (of a version before 5.17: only looked at when uninstalling)
+    assert sorted(v for v in used if v not in page) == [], "add to Environment variables in docs/command-line.md"

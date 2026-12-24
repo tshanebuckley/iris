@@ -286,7 +286,7 @@ def test_settings_choose_the_segmentation_model(win):
     assert not w.guided.unsaved()
 
 
-def test_the_app_shows_iriss_logo(win):
+def test_the_app_shows_the_logo(win):
     from iris.gui.app import set_identity
 
     app = QtWidgets.QApplication.instance()

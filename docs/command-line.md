@@ -131,6 +131,31 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 iris gui   # messages and timi
 IRIS uses Pydantic's Logfire SDK and structlog for this (`src/iris/logs.py`), with Logfire's own
 service switched off: any OpenTelemetry collector, Jaeger, Grafana or similar receives it.
 
+## Environment variables
+
+None is needed. Each changes one thing for the commands started with it.
+
+| Variable | What it does |
+|---|---|
+| `IRIS_LOG_LEVEL` | `DEBUG`, `INFO` or `WARNING`: how much is printed and logged (as `--log-level`) |
+| `IRIS_LOG_FILE=0` | No log file in the settings folder |
+| `IRIS_CONFIG_DIR` | The folder for this user's settings, logs and saved sign-ins, in place of `%APPDATA%\iris` / `~/.config/iris` |
+| `IRIS_SECRETS_FILE` | Keep sign-ins in this file, not in the computer's password store (computers without one) |
+| `IRIS_MODULE_CACHE` | The folder downloaded modules are kept in |
+| `IRIS_OFFLINE=1` | Never fetch a module: use what is in the cache, or a `.irismod` file |
+| `IRIS_WORKSPACE` | The workspace a notebook uses when it is opened without `--workspace` |
+| `IRIS_FAST=0` | Do not use the compiled steps (`iris-fast`); the results are the same |
+| `IRIS_KEEP_MB` | How much memory IRIS may use to keep what it worked out from an image (default 256) |
+| `IRIS_SYSTEM_GL=0` | Linux: do not look for the system's OpenGL driver (NixOS) |
+| `IRIS_QT_FILE_DIALOGS=1` | Use Qt's own file dialogs, not the system's |
+| `IRIS_NO_SUPERVISOR=1` | `iris gui` is the app itself, without the process that restarts it after a crash (debugging) |
+| `IRIS_MCP_READ_ONLY=true` | `iris mcp` offers only the tools that look (as `--read-only`) |
+| `IRIS_NO_ICON=1`, `IRIS_QUIET_INSTALL=1`, `IRIS_KEEP_OLDER=1` | The installer: no desktop icon; no message at the end; keep older versions |
+| `IRIS_SLOW_TESTS=1`, `IRIS_REQUIRE_FAST=1`, `IRIS_SETUP_REPO`, `IRIS_SHOTS_TO` | For developers: run the slow tests; fail a bundle without `iris-fast`; the repository IRIS Setup installs from; where the screenshots go |
+
+IRIS sets a few itself for the processes it starts (`IRIS_LAUNCHER`, `IRIS_APP`, `IRIS_GUI_CHILD`,
+`IRIS_SESSION_LOG`, `IRIS_END_MARKER`, `IRIS_AFTER_CRASH`, `IRIS_MODULE_UNDER_TEST`): leave those alone.
+
 ## Using IRIS from Python
 
 ```python

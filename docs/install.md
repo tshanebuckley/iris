@@ -83,7 +83,7 @@ For computers without pixi or internet: each GitHub Release has one zip per syst
 everything IRIS needs, including the StarDist model. Copy the zip to the drive, unzip it on the
 target computer and double-click **Install IRIS.exe** (Windows; publisher Shane Buckley, not yet
 signed, so Windows asks: More info > Run anyway) or **Install IRIS.command** (Mac), or run
-`./install.sh` (Linux). It installs into the user's folder without administrator rights, puts a
+`./install.sh` (Linux). It installs into the user's folder without administrator rights, puts an
 IRIS icon on the desktop, removes older versions next to it, takes a few minutes, and ends with a
 message that IRIS is installed (or that it is not, and why). It needs about 12 GB free while
 installing (7 GB once installed). Build a bundle yourself with `pixi run bundle win-64` (or `osx-arm64`,

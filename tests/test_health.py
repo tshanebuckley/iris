@@ -117,7 +117,7 @@ def test_an_image_open_in_the_app_with_unsaved_corrections_is_not_changed_from_o
     assert busy.wait_until_seen(ws, sha, 6.0, timeout=0.3) is False and time.monotonic() - began < 2
 
 
-def test_the_assistant_cannot_choose_stains_or_delete_images_through_iriss_commands(ws):
+def test_the_assistant_cannot_choose_stains_or_delete_images_through_iris_commands(ws):
     c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
     for args in (["channels", "img1.tif", "dapi=0", "icp8=1"], ["delete", "img1.tif"], ["iris", "channels", "x"]):
         with pytest.raises(IrisError, match="is not available to the assistant: ask the person"):

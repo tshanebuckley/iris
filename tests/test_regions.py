@@ -25,7 +25,7 @@ def ctx(ws):
     return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
 
 
-def test_iriss_own_checks_find_odd_sizes_dented_outlines_and_means_close_to_the_threshold():
+def test_the_checks_of_iris_find_odd_sizes_dented_outlines_and_means_close_to_the_threshold():
     t = pd.DataFrame({
         "label": range(1, 9),
         "area": [400, 410, 390, 405, 395, 1100, 90, 400],

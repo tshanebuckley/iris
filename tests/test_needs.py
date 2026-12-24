@@ -128,7 +128,7 @@ def test_modules_that_need_others(synth_dir):
     assert mm.readiness(ws, "needer2", "doubled", one)[0].ready
 
 
-def test_a_workspace_with_only_iriss_modules_locks_itself(synth_dir):
+def test_a_workspace_with_only_the_modules_of_iris_locks_itself(synth_dir):
     """(The example workspace in a fresh clone: iris-modules.yaml lists npc-neurons, and the lock
     is not in git.)"""
     from iris.modules.spec import LOCK

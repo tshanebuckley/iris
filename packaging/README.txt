@@ -1,6 +1,6 @@
 IRIS @VERSION@ (Image Reasoning and Interpretation System): offline installer
 
-IRIS is under development: check its masks and counts yourself (step 4, Masks) before relying on them and
+IRIS is under development: check its masks and counts yourself (step 3, Masks) before relying on them and
 keep copies of your images. It is provided "as is", without warranty (MIT license, LICENSE).
 
 Everything IRIS needs is in this folder (Python, StarDist/TensorFlow, napari, the StarDist
@@ -15,7 +15,7 @@ Windows may warn that it cannot verify the publisher, because the installer is n
 a code-signing certificate yet: click "More info", then "Run anyway" (or "Run" in the "Open File -
 Security Warning" box). Its Properties > Details show the publisher, @PUBLISHER@.
 
-The installer unpacks IRIS into your user folder (no administrator rights needed) and puts a
+The installer unpacks IRIS into your user folder (no administrator rights needed) and puts an
 IRIS icon on the desktop. Installing takes a few minutes; IRIS uses about 7 GB once installed
 and needs about 12 GB free while installing. At the end a message says that IRIS is installed, or
 that it is not and why. Older versions of IRIS next to it are removed (your workspaces never are).
