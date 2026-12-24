@@ -76,6 +76,19 @@ errors: used everywhere
 | `usersettings` | This person's settings on this computer (their name, recent workspaces, the assistant's choices): one YAML file in the user settings folder. | Yes. |
 | `workflow` | The four steps of one image (image, channels, masks, results) and the sub-steps of Masks (A nuclei, B ICP8+, C VRC, D marker): which are done, which is next, which are locked. | Yes. |
 | `errors` | `IrisError`, `ConfigError`, `Cancelled`. | Catch these. |
+| `stains` | Which stains an image holds (chosen by a person, never guessed) and when it was taken; what Home groups images by. | Yes. |
+| `stats` | An image's descriptive statistics for every source it has (automatic masks, approved and draft corrected masks). | Yes. |
+| `overlap` | Nuclei that overlap: the label image plus the labels hidden beneath it (`under`), and the operations on both. | Via `corrected`. |
+| `exports` | An image's masks as files a person asks for (each mask alone, as it is now) and what they are called. | Yes. |
+| `fileindex` | Where a workspace's files are, from the database (`files` table) instead of a search of the folders: `iris files`. | Yes. |
+| `metadata_io` | Metadata in and out of a workspace as one YAML document (fill it in elsewhere, bring it back). | Yes. |
+| `phone_link` | The mobile device link: an image's metadata sent from a phone over Bluetooth after scanning a QR code (lablink). | Via `gui/phone`. |
+| `dictionary` | The data dictionary of IRIS's own tables: what every column of a counting run means. | Yes. |
+| `memo` | What IRIS works out from an image alone (normalised channels, smoothed ICP8, the marker mask), kept in memory for the next measurement. | No. |
+| `fast` | Faster versions of the slowest steps with the same results: the compiled `iris-fast` (Rust) when installed, else the plain step. | No. |
+| `compat` | Files written before 5.10 (the ICP8 call was named "infected" / "VRC+") read under the names used now. | No. |
+| `renamed` | IRIS was called recap up to 6.x: a recap workspace's files are renamed on opening, recap's settings folder is copied once. The `recap` package beside `iris` passes old imports on. See [install.md](install.md#coming-from-recap). | No. |
+| `ai.science` | General science skills for the assistant (statistics, plots, experimental design), from Scientific Agent Skills; fetched on request. | No. |
 
 ## Public interface
 

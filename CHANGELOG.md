@@ -1,25 +1,38 @@
 # Changelog
 
+IRIS was called recap up to 6.x; entries before 7.0.0 keep that name.
+
 ## 7.0.0 — 2026-12-22
 
-**Breaking.** An image is counted only once a person has chosen its stains; recap's nuclei / ICP8
+**recap is now IRIS** (Image Reasoning and Interpretation System): the program has grown past
+counting nuclei. The app, the `iris` command, the Python package (`import iris`), the workspace's
+files (`iris.yaml`, `iris-data/iris.db`, `iris-modules.yaml`, `.irisignore`), a module's
+`iris-module.yaml`, the environment variables (`IRIS_...`), the compiled package (`iris-fast`), the
+settings folder and the icon all carry the new name. What recap left is taken over: a workspace's
+files are renamed the first time IRIS opens it (a message lists them; the database is backed up
+first), recap's settings and sign-ins are copied, its installs, icons and AI-app entries are
+replaced, and modules, notebooks, packed modules (`.recapmod`), exported models and metadata
+documents written for recap are still read (`docs/install.md`, Coming from recap). The entries of
+earlier versions keep the name recap.
+
+**Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
 - A window that had been closed but was still listed to hear of changes could end the app with an error the next time something changed (seen when ticking a marker mask); it is now dropped from the list and the other parts of the app still hear of the change.
 - **No stain is guessed.** Not from a file's name, not from what the file calls its channels
-  (OME-TIFF, ImageJ, ND2), and recap.yaml gives no starting channels. A new image has every channel
+  (OME-TIFF, ImageJ, ND2), and iris.yaml gives no starting channels. A new image has every channel
   as **?** and is in Home's *Unknown* group until a person chooses its stains: the image window's
   step 2 (**Choose stains...**; right-click > Set channels... for several images), or
-  `recap channels IMAGE... dapi=N icp8=M [STAIN=K ...] [--marker STAIN]`.
+  `iris channels IMAGE... dapi=N icp8=M [STAIN=K ...] [--marker STAIN]`.
   - The dialog shows a preview of every channel, captioned `channel N: ?`, with a box under each:
     choose from **every stain the workspace has used**, or type a new name, which joins the list
     when you save. A channel left at ? is not used. DAPI and ICP8 are needed. What the file calls
     a channel is in the preview's tooltip, as a hint only.
-  - **An image whose stains nobody chose is not counted**: `recap run`, the app and the assistant's
+  - **An image whose stains nobody chose is not counted**: `iris run`, the app and the assistant's
     tools refuse it by name (a run of every image counts the chosen ones and names the rest).
     Images counted before 7.0 keep the channels they were counted with.
   - An assistant cannot choose stains; it is told to ask the person.
-- **What to run on an image is a graph of what needs what** (new: `recap.plan`, `recap.graph`):
+- **What to run on an image is a graph of what needs what** (new: `iris.plan`, `iris.graph`):
   stains → methods → analyses. Dependencies are pulled, never pushed: ticking something ticks
   what it needs; unticking something unticks what needed it; nothing is ticked because something
   else was.
@@ -28,8 +41,8 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     (*vimentin mask*; one at a time: it is the image's marker), and **methods made of others**,
     which appear once what they need is ticked: with hsv1-nuclei and the vimentin mask ticked,
     *hsv1-nuclei + vimentin: NPCs and neurons by ICP8 status* appears (ticking it adds the module
-    npc-neurons, which comes with recap, to the workspace). A module says what its method is made
-    of in `recap-module.yaml`: `needs: [method:hsv1-nuclei, marker]` (npc-neurons 1.4.0). **Run
+    npc-neurons, which comes with IRIS, to the workspace). A module says what its method is made
+    of in `iris-module.yaml`: `needs: [method:hsv1-nuclei, marker]` (npc-neurons 1.4.0). **Run
     the ticked methods** counts. Step 3's Method box is now a label of the method shown (a switch
     only when several counting methods are ticked); Menu > Methods is *About the methods*, Menu >
     Analyses is *Analyses of every image*.
@@ -46,20 +59,20 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     words and by its border: a stain chosen (or `?`), a method offered, chosen, run or out of
     date, an analysis waiting (with the reason), ready or done; what is not in play is dashed. It
     follows what you do in the app. It shows; ticking stays on steps 2 and 4.
-    (`recap.graph.diagram` has the data, `recap.gui.graphview` draws it.)
+    (`iris.graph.diagram` has the data, `iris.gui.graphview` draws it.)
   - What is counted by a marker mask (npc-neurons' analyses) also waits for that mask to be
-    accepted (step 3 D). A change that is refused (a name recap does not know, a busy image)
+    accepted (step 3 D). A change that is refused (a name IRIS does not know, a busy image)
     leaves the methods, the image's marker and the analyses as they were. Methods cannot be
-    ticked while an AI agent works on the image or another recap is changing it.
+    ticked while an AI agent works on the image or another IRIS is changing it.
   - **An analysis runs once a person accepted the masks it needs**, the same everywhere: the
-    app's **Run ticked analyses** and `recap run` skip one that waits and say why (`skipped:
-    accept the VRCs first (step 3)`), as `recap plan` lists it. Before, `recap run` performed
+    app's **Run ticked analyses** and `iris run` skip one that waits and say why (`skipped:
+    accept the VRCs first (step 3)`), as `iris plan` lists it. Before, `iris run` performed
     ticked analyses on masks nobody had accepted. An analysis asked for by name
-    (`recap modules run`, the assistant's `run_analysis`, a notebook) is unchanged.
-  - Terminal: `recap plan IMAGE... [-m METHOD | marker:STAIN] [-a MODULE/ANALYSIS]`, and
-    `recap run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the
+    (`iris modules run`, the assistant's `run_analysis`, a notebook) is unchanged.
+  - Terminal: `iris plan IMAGE... [-m METHOD | marker:STAIN] [-a MODULE/ANALYSIS]`, and
+    `iris run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the
     workspace's own counting method and no analysis, as before.
-- **An assistant makes masks in fewer turns.** recap's own work was never the slow part (under a
+- **An assistant makes masks in fewer turns.** IRIS's own work was never the slow part (under a
   second for most tool calls on a 2048 x 2048 image; finding the nuclei 6 s): every tool call is
   one turn of the assistant, and those take the time.
   - **What changes the masks answers with a picture of them**, so no `show_image` call follows
@@ -70,14 +83,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     counts, the doubtful nuclei, pictures.
   - **Crops where a decision is made, a small overview otherwise.** A picture of the whole image
     is 768 pixels a side (was 1024): to find one's way. After you accept a step or send one back,
-    the assistant gets crops of that step's doubtful regions (the ones recap lists for you, at
+    the assistant gets crops of that step's doubtful regions (the ones IRIS lists for you, at
     most 6), not the whole image again; the whole image only when none is listed.
   - **Pictures an assistant looks at are JPEGs** (thin outlines keep their colour: full colour
     resolution): a whole image is 243 KB, where the PNG at 1024 pixels was 2.3 MB; a crop about
     200 KB. Zipping would gain nothing (a PNG is compressed that way already) and an assistant
     cannot look into a zip. A snapshot, which is for you, and the files in `snapshots/` stay PNG.
   - **No asking again and again.** After `submit_step` the assistant waits for your answer once
-    (up to 50 s), then ends its turn. When you answer after that, recap brings its chat to the
+    (up to 50 s), then ends its turn. When you answer after that, IRIS brings its chat to the
     front: type `go` there (what to go on with is copied). The bar's **Open the assistant** still
     opens a new chat with the request, for a chat that stays silent.
   - **An edit measures the masks once.** Saving the draft, counting it and drawing it each
@@ -92,7 +105,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   just been shown and you opened another image, its nuclei and VRCs were not drawn on the Masks
   page until the next update; and a preview that finished late could be drawn over the image
   opened meanwhile. (The cause of a test that failed now and then.)
-- **Fixed: two recaps could both think they had an image.** Finding an image free and taking
+- **Fixed: two iriss could both think they had an image.** Finding an image free and taking
   it were two steps; a run in a terminal and the assistant starting in the same moment could
   both go ahead (five processes at once all did, in a test). Taking it is now one step: one gets
   it, the others are told it is busy. On a network drive whose clock differs from the
@@ -100,7 +113,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   own clock). The small files the app and the assistant both read and write (an image's agent
   state, regions, plan, locks) are put in place in one step and, on Windows, tried again for up
   to a second when the other program has the file open that instant: before, an answer or a
-  hand-over could be dropped without a word (`recap.safewrite`). A busy image says who has it
+  hand-over could be dropped without a word (`iris.safewrite`). A busy image says who has it
   (*A terminal is counting it again*). A module method's settings preview that finishes after another image was opened
   is no longer drawn over it.
 - **Fixed: errors when the app and the assistant's connection start together.** After an
@@ -108,14 +121,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   of them with an error, and each is now done by one process while the others wait and then find
   it done:
   - upgrading the workspace's database (`table files already exists`);
-  - bringing the modules' lock up to date for modules that come with recap, such as npc-neurons
-    1.4.0 in this version (`recap-modules.yaml changed since recap-modules.lock was written`);
+  - bringing the modules' lock up to date for modules that come with IRIS, such as npc-neurons
+    1.4.0 in this version (`iris-modules.yaml changed since iris-modules.lock was written`);
   - looking for new images and moving them into raw/ (an image added twice; a file the other had
     just moved).
-- **Fixed: settings saved by two programs at once could be lost.** `recap.yaml` is changed by
+- **Fixed: settings saved by two programs at once could be lost.** `iris.yaml` is changed by
   reading it, changing one thing and writing it all back; the app saving one image's settings
   while the assistant saved another's lost one of the two without a word (of 60 changes made by
-  four programs at once, 15 were kept; now 60). One writer at a time. `recap.yaml`, your user
+  four programs at once, 15 were kept; now 60). One writer at a time. `iris.yaml`, your user
   settings, saved keys, an image's accepted steps, last-used settings, analysis records and the
   notebook server's record are also written in one step now: a program that read one of them
   while it was being written could take half a file for the whole (for the user settings: for
@@ -130,17 +143,17 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   saved meanwhile.
 - **Fixed: a hung app's watcher was not found** when the app had been silent for more than 20
   seconds: it started the app again after **Close it and start here**. It is now found by what
-  the app last wrote of itself. `recap health` says *there but it has said nothing for N s: it
+  the app last wrote of itself. `iris health` says *there but it has said nothing for N s: it
   hangs or is suspended* instead of *not running*.
 - **What an assistant does is shown in the app without your doing anything.** The open
   image's masks, settings, lock and regions already followed. Now everything else does too:
   what it ticks for an image (step 2's methods, the Results list, the graph), an analysis it
   runs (*ready* becomes *✓ done*), images it counts (Home's list), a module or notebook it
-  writes. Every tool that changes something says so when it is done (`recap.busy.note_change`),
+  writes. Every tool that changes something says so when it is done (`iris.busy.note_change`),
   the app looks once a second and shows things as they are, with a line in the status bar (*The
-  assistant ran the analysis quantify / spots: shown as it is now*). `recap plan` and `recap run`
+  assistant ran the analysis quantify / spots: shown as it is now*). `iris plan` and `iris run`
   typed in a terminal are followed the same way, and so is every other command that changes a
-  workspace (*A terminal ran `recap ignore`: shown as it is now*), with the open image's
+  workspace (*A terminal ran `iris ignore`: shown as it is now*), with the open image's
   settings. A list that is not on screen is read again when it is shown.
 - **Fixed: settings you had not saved could be taken by a change from outside.** When a run or a
   settings change from the assistant or a terminal ended, the open image was shown again, and
@@ -153,7 +166,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   it named). A listing now works each out once (0.18 s); the open image's row is read alone (6
   ms); an image is found by its name straight from the database (1 ms). A picture of the whole
   image is made in 0.65 s instead of 1.05 s (the same picture, pixel for pixel).
-- **Starting recap while it is running asks what to do.** *recap is already running (started at
+- **Starting IRIS while it is running asks what to do.** *IRIS is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
   running app to close (corrections that are not saved are kept as a draft first); one that does
   not answer within a few seconds, as a hung app would not, is ended together with the process
@@ -172,20 +185,20 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   a module step's), a region, the nuclei's ids; one at a time or together. It is kept as a PNG in
   the workspace's `snapshots` folder (Menu > Snapshots folder), at up to 4096 pixels, and drawn in
   the chat by AI apps that show MCP Apps (Claude Desktop), through a small self-contained view.
-  recap cannot put a file into an assistant's cloud workspace; the file on your computer is the
+  IRIS cannot put a file into an assistant's cloud workspace; the file on your computer is the
   copy to keep.
-- **Skills the assistant can read.** recap's skills were resources, which an AI app's model cannot
+- **Skills the assistant can read.** IRIS's skills were resources, which an AI app's model cannot
   open by itself, so it explored tool by tool. They are now also a tool, `read_skill`, and the
-  server's instructions tell the assistant to read the one for its task first. `recap mcp
+  server's instructions tell the assistant to read the one for its task first. `iris mcp
   --skills` (AI setup > Save its skills files) writes them as files to upload in Claude (Settings >
   Capabilities > Skills), which is optional.
-- **General science skills** (`recap.ai.science`): 17 skills from Scientific Agent Skills by K-Dense
-  (MIT; copied unchanged at a named commit, with its license and a NOTICE) come with recap:
+- **General science skills** (`iris.ai.science`): 17 skills from Scientific Agent Skills by K-Dense
+  (MIT; copied unchanged at a named commit, with its license and a NOTICE) come with IRIS:
   statistics, statistical power, experimental design, plots, exploratory data analysis, microscopy
   image analysis, scientific writing and review. The assistant reads them through `read_skill` as
   `science-NAME` (and a skill's reference files with `file=`). The whole collection (177 skills,
   about 27 MB) is fetched only on request: AI setup > Get all science skills, or
-  `recap ai science-skills --fetch` (`--remove` takes it away). recap does not run their scripts.
+  `iris ai science-skills --fetch` (`--remove` takes it away). IRIS does not run their scripts.
 - **Merging makes one nucleus shaped of its pieces.** Before, two pieces were joined by a bridge of
   a few pixels. Now they are joined by a closing sized to the smaller piece (and to the gap):
   touching pieces get a smooth waist, a small piece becomes a bump, fragments that cover less than
@@ -198,34 +211,34 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   a person approved; the assistant's accepted unchanged counts as both). Each has its own mask
   file and its row of numbers, saved as `results_by_source.csv` beside the image's results after a
   run, when an assistant hands a step over and when a person accepts or approves
-  (`recap.stats.by_source`, `record`). The workspace's results notebook shows them (*Results by
+  (`iris.stats.by_source`, `record`). The workspace's results notebook shows them (*Results by
   source*); `notebook_data.results_by_source(ws)` gives the table.
-- **Ask the assistant: requests ready worded** (`recap.ai.prompts`). The button on the Masks tab
+- **Ask the assistant: requests ready worded** (`iris.ai.prompts`). The button on the Masks tab
   has an arrow, Results has the button, and Menu has the list: make this image's masks, check
   them, explain the results, a picture of..., an analysis that..., a module that..., a mask step
   that..., a plot or table that... (those with ... ask for the rest of the sentence). Each names
-  the tools and the skill to use. The same are prompts of recap's server (in Claude: + > recap),
+  the tools and the skill to use. The same are prompts of IRIS's server (in Claude: + > IRIS),
   with the skill's text attached.
 - **lablink 0.1.4** (`pixi.toml`, `pixi.lock`): a label's date arrives. The mobile device wrote
-  `date_collected: 2026-12-18` unquoted; recap's side of lablink read that as a date, not text,
-  and refused the whole message (*sent something recap cannot read: field date_collected*). An
+  `date_collected: 2026-12-18` unquoted; IRIS's side of lablink read that as a date, not text,
+  and refused the whole message (*sent something IRIS cannot read: field date_collected*). An
   unquoted value is now empty, true / false, a plain number or else text, the same on both sides,
   so a date, a time like `12:30` or the word `yes` stays text. This fixes it with any version of
   the mobile app; LabelForge after 1.0.18 also writes such text quoted.
-- **AI setup lists the Claude Desktops it found**, the one last used first, and adds recap to the
+- **AI setup lists the Claude Desktops it found**, the one last used first, and adds IRIS to the
   one chosen (before: to every one found). The choice is kept; if that install is gone, the one
   last used is offered again. *Every one found* writes them all, as before. If Claude does not
-  show recap after you quit and start it again, choose the other one here.
+  show IRIS after you quit and start it again, choose the other one here.
 - **One AI setup window.** The menu, Home and the Assistant button each opened another one. The
   same now holds for a Raw image or Masks page in its own window (one per kind), a comparison of
   the same images, and a draft's review: asked for again, the open window comes forward.
 - **AI setup finds a packaged Claude Desktop that has no settings folder yet** (Windows: from the
   Microsoft Store, WinGet or `claude-setup.exe`). That app reads
   `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\claude_desktop_config.json`, and the
-  folder and the file may not exist until something writes them. recap took the package into
+  folder and the file may not exist until something writes them. IRIS took the package into
   account only when that folder was already there; otherwise it said it found no Claude Desktop,
   or wrote only the file in `%APPDATA%\Claude`, which that app does not read. The package's own
-  folder is now enough: recap makes the folder and the file.
+  folder is now enough: IRIS makes the folder and the file.
 - **An agent's edits made within the same second are shown.** The app decided whether to show the
   masks again from the time of the last edit, which is kept to the second: an agent's second edit
   in that second stayed invisible until the next change (this failed the Mac test run). The mask
@@ -241,7 +254,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   taken for it). The desktop's side is unchanged; the mobile app needs lablink 0.1.2 too.
 - **Mobile device link:** Windows is asked for the phone's Bluetooth services afresh on every
   connection (each code has its own service; an answer from Windows' cache of an earlier code
-  can lack it). recap's log now says the MTU, whether the code's service was found, the
+  can lack it). IRIS's log now says the MTU, whether the code's service was found, the
   subscription, and why a link was lost after connecting.
 - **Outlines in the notebooks are easy to see.** The images in the analysis notebooks (each
   analysis's notebook, Measure, and the clickable image views of the Analysis notebook) drew
@@ -251,23 +264,23 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   mostly outline. Each analysis's notebook and Measure have an **Outline width** slider;
   `notebook_data.outlines(labels, width)` and `widgets.image_view(..., outline_px=)` take a width
   (default: `notebook_data.outline_width`). Spot rings are a little heavier too.
-- **Assistants open notebooks the way recap does.** A new tool, `open_notebook` (a notebook's name,
+- **Assistants open notebooks the way IRIS does.** A new tool, `open_notebook` (a notebook's name,
   or a module and an analysis for an image's report): the workspace's notebook server and a window
-  of its own, as recap's app opens a report, in **report mode with the code hidden**; for editing
+  of its own, as IRIS's app opens a report, in **report mode with the code hidden**; for editing
   only when the person asks for the code. The instructions and the skills (write-a-notebook,
-  recap-basics) tell the assistant to use it after writing a notebook, never to start marimo itself
+  iris-basics) tell the assistant to use it after writing a notebook, never to start marimo itself
   and never to hand over a browser address; notebooks it writes fold their code away
   (`@app.cell(hide_code=True)`) and read as a report.
 - **OpenCode 2 and its desktop app.** Everything built for Claude works there, so free models can be
-  used. `recap mcp --connect opencode` (AI setup > Add recap to OpenCode) now also writes
-  `"codemode": false` (recap's tools on the model's own tool list, so pictures reach the model) and
-  recap's skills folder into `skills`; `--disconnect` takes both out. The Assistant button opens
+  used. `iris mcp --connect opencode` (AI setup > Add IRIS to OpenCode) now also writes
+  `"codemode": false` (IRIS's tools on the model's own tool list, so pictures reach the model) and
+  IRIS's skills folder into `skills`; `--disconnect` takes both out. The Assistant button opens
   the desktop app on the workspace's folder when this computer has it (the terminal one otherwise).
-  recap's requests are slash commands there (`/recap:masks`...). The guide has a table of what is
+  IRIS's requests are slash commands there (`/iris:masks`...). The guide has a table of what is
   the same and what differs (OpenCode does not draw the in-chat snapshot view; masks need a model
   that takes pictures).
 - Fixed: `write_notebook` was not marked as needing approval and `data_dictionary` was (swapped).
-- **Regions to check.** When an assistant hands a mask step over, recap lists the low-confidence
+- **Regions to check.** When an assistant hands a mask step over, IRIS lists the low-confidence
   places of that step: its own checks (a nucleus much larger or smaller than the others, an outline
   with deep dents, an ICP8 mean within 15% of the threshold), what the assistant says it guessed
   (`submit_step`'s new `unsure`, with a reason and a question), and places a person flags (**Ask the
@@ -278,13 +291,13 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   until the assistant hands the step over, or Stop), **Go to Section** (the main view shows
   it) and **Accept** (the region leaves the list). The pictures are sent to the assistant with
   `submit_step`'s answer and `regions_to_check`, and kept as PNGs in `snapshots/regions/`.
-  Accepting a step with regions still listed asks once. (`recap.regions`.)
+  Accepting a step with regions still listed asks once. (`iris.regions`.)
 - **OpenCode compared with Claude, checked again.** OpenCode's desktop app does not show a picture
   a tool returns, and draws a tool's view only with an experimental setting, `experimental.mcp_apps`:
-  recap switches it on when it adds itself (AI setup: **Draw recap's pictures in OpenCode's chat**,
+  IRIS switches it on when it adds itself (AI setup: **Draw IRIS's pictures in OpenCode's chat**,
   ticked as it comes; `--no-pictures-in-chat` switches it off; not written for an `opencode`
-  command older than 2.5) and takes out only what recap put in.
-  A settings file with commas before closing brackets is now read. recap's view now draws every
+  command older than 2.5) and takes out only what IRIS put in.
+  A settings file with commas before closing brackets is now read. IRIS's view now draws every
   picture of an answer, so the regions to check are drawn in the chat too (`submit_step`,
   `regions_to_check`), in Claude as well.
 - Fixed: the snapshot view's script had a line break inside a string, so the view stopped before
@@ -308,66 +321,66 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - The tick boxes of *What to run on this image* look like the app's other tick boxes.
 - CI: the Mac tests run in a workflow of their own, CI (Mac), so a Mac runner that GitHub cannot
   give no longer turns CI red when Linux and Windows pass. A new workflow, Retry CI, runs the
-  failed jobs of a CI, CI (Mac), recap-fast or release bundle run again, up to three attempts.
-- **Compiled steps, optional (recap-fast).** A Rust package (`rust/recap-fast`, PyO3) that does
-  recap's slowest steps faster with the same results; recap uses it when it is installed and its
-  plain twin when it is not (`RECAP_FAST=0` switches it off). First step: the seeds of the classical
+  failed jobs of a CI, CI (Mac), iris-fast or release bundle run again, up to three attempts.
+- **Compiled steps, optional (iris-fast).** A Rust package (`rust/iris-fast`, PyO3) that does
+  IRIS's slowest steps faster with the same results; IRIS uses it when it is installed and its
+  plain twin when it is not (`IRIS_FAST=0` switches it off). First step: the seeds of the classical
   segmentation's watershed (`h_maxima`), 2.6 s to 0.12 s on a 2048 px image, identical seeds; a
   whole run of that image 11.6 s to 9.1 s with the table and label image byte for byte the same.
-  Second step (recap-fast 0.2.0): the distance transform (the watershed's distance image, the
+  Second step (iris-fast 0.2.0): the distance transform (the watershed's distance image, the
   outlines of the notebooks, the margins and bands of the measurements, the brush and the merge
   of the editing tools), 0.6 s to 0.16 s at 2048 px, bit for bit what scipy gives.
   `docs/roadmap.md` has the profile and the plan.
-- **Faster without changing a result.** (1) What recap works out from the image alone (the
+- **Faster without changing a result.** (1) What IRIS works out from the image alone (the
   normalised channels, the smoothed ICP8 that puncta and VRCs are found in) is kept in memory
-  between measurements (`recap.memo`, at most `RECAP_KEEP_MB` megabytes, default 256; 0 keeps
+  between measurements (`iris.memo`, at most `IRIS_KEEP_MB` megabytes, default 256; 0 keeps
   nothing), so the table after a correction of a mask comes in about 0.45 s instead of 0.8 s on a
   2048 px image with 220 nuclei. (2) Every command starts about 0.3 s sooner (a pydantic plugin
-  recap does not use is no longer loaded), a run another 0.4 s (scipy's statistics load only when
+  IRIS does not use is no longer loaded), a run another 0.4 s (scipy's statistics load only when
   a colocalisation needs them). (3) The QC and comparison pictures are written at PNG compression
   level 3: the same pixels, 0.4 s instead of 1.1 s, files about 4 % larger. (4) A run no longer
   slows down with the number of earlier runs in the workspace: their logs are read with libyaml
   (60 ms each before, 6 ms now). A whole run of the example image: about 8.5 s to about 6.5 s,
   with the table and the label images byte for byte the same.
-- **recap-fast in the installers.** The bundle of each system now builds the recap-fast wheel
-  (`packaging/build_bundle.py`, with the runner's Rust) and installs it with recap, so lab
+- **iris-fast in the installers.** The bundle of each system now builds the iris-fast wheel
+  (`packaging/build_bundle.py`, with the runner's Rust) and installs it with IRIS, so lab
   computers get the compiled steps. If it cannot be built the bundle is made without it and the
-  release run shows a warning; recap then works as before with its plain steps. The first line
-  of recap's log says which is in use (`steps='recap-fast 0.2.0 (compiled steps)'`).
-- **The app no longer uninstalls recap.** Home > More > Uninstall recap... is gone (it could fail
-  while the app it was removing was still open). Uninstall from Windows' Settings > Apps > recap,
-  or with `recap uninstall` in a terminal; both work as before.
-- **Fixed: the report opened whenever recap chose the Results step.** Opening an image whose masks
+  release run shows a warning; IRIS then works as before with its plain steps. The first line
+  of IRIS's log says which is in use (`steps='iris-fast 0.2.0 (compiled steps)'`).
+- **The app no longer uninstalls IRIS.** Home > More > Uninstall IRIS... is gone (it could fail
+  while the app it was removing was still open). Uninstall from Windows' Settings > Apps > IRIS,
+  or with `iris uninstall` in a terminal; both work as before.
+- **Fixed: the report opened whenever IRIS chose the Results step.** Opening an image whose masks
   were accepted already, or choosing another image while Results was shown, opened its notebook.
   The report now opens by itself only when you accept an image's last mask; otherwise with
   **Open the report**.
 - **Locks where a change is made, not where an assistant asks for one.** An image was locked only
   when an agent called start_mask_work; the assistant's run_images and change_settings, a command
-  it ran, or `recap run` in a terminal changed an open image without a word. Now a run and a
-  settings change hold the image themselves (`recap.busy`): the app locks an open one for that
+  it ran, or `iris run` in a terminal changed an open image without a word. Now a run and a
+  settings change hold the image themselves (`iris.busy`): the app locks an open one for that
   long, says who is at it, and shows it again afterwards. The lock is two-way: an image open in
   the app with corrections that are not saved is not changed from outside. An agent that takes an
   image waits until the app has locked it. Home's Set channels and Delete are refused for a locked
-  image, and an assistant can no longer run `recap channels` or `recap delete`. A lock whose
+  image, and an assistant can no longer run `iris channels` or `iris delete`. A lock whose
   process is gone frees itself within 15 seconds.
-- **Health checks.** The app and each AI app's connection keep a heartbeat. `recap health` and
+- **Health checks.** The app and each AI app's connection keep a heartbeat. `iris health` and
   Menu > **Health check...** say whether the app is up, whether the assistant's connection is
   open, on this workspace and of this version, which images are locked and by whom, and when the
   app last crashed, with what to do where something needs attention.
 - **Crashes are caught and recorded.** (1) An error in a button's handler ended the app (Qt's
-  way): it is now shown in a window and logged, and the app goes on. (2) `recap gui` starts the app
+  way): it is now shown in a window and logged, and the app goes on. (2) `iris gui` starts the app
   as a process of its own and watches it: when the app ends without closing as it should, how it
   ended and what it printed last are written to the log, and the app is started again, once, with
   a notice. (3) A crash below Python (Qt, OpenGL, TensorFlow) leaves where every thread was in the
   log. The AI app's connection logs every tool call, and an internal error in one is logged with
   its traceback instead of ending the connection.
 - **A log file per start, pruned by your settings.** Each start of the app, a run, a training and
-  an AI app's connection has a file named by its date and time; short commands share `recap.log`.
+  an AI app's connection has a file named by its date and time; short commands share `iris.log`.
   Files older than `logs.max_age_days` (7) are deleted at each start, then the oldest until all
-  are under `logs.max_total_mb` (10); both are in recap's `settings.yaml`. `recap logs` lists the
+  are under `logs.max_total_mb` (10); both are in IRIS's `settings.yaml`. `iris logs` lists the
   files, sets the limits and prunes.
-- **Where files are, from the database.** `recap files [FOLDER] [-i IMAGE] [-k KIND] [--json]`
-  lists every file recap knows with its full path and what it is: an image's own file, its
+- **Where files are, from the database.** `iris files [FOLDER] [-i IMAGE] [-k KIND] [--json]`
+  lists every file IRIS knows with its full path and what it is: an image's own file, its
   per-nucleus table, masks, QC picture, settings as run, corrected masks, pictures; the
   workspace's settings, database, notebooks and latest run. It is answered from a new table of the
   workspace database (`files`; the database is backed up and upgraded when first opened), which is
@@ -377,11 +390,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   to segment. What assistants read now names the two models there are and says there is no
   Cellpose.
 - **Fixed: Ask AI could lock the image with nothing starting in the assistant.** Two causes.
-  (1) recap copied the request and brought Claude up, and nothing happened there until you
+  (1) IRIS copied the request and brought Claude up, and nothing happened there until you
   pasted. Claude's desktop app now opens a new chat with the request written in its box (its
   `claude://` link): press Enter. (2) An assistant in a chat works only while its turn runs; after
   it stopped waiting, accepting a step, sending one back or sending it a region locked the image
-  with nobody working. recap now sees whether the assistant is waiting, and if not opens it with
+  with nobody working. IRIS now sees whether the assistant is waiting, and if not opens it with
   what to go on with; **Open the assistant** on the bar does the same at any time.
 - **Regions to check are listed as soon as the assistant made the masks** (when it segments, sets
   the threshold, or is stopped), not only when it hands the step over; the assistant is told how
@@ -397,14 +410,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   chosen (two channels named, but not both of those), Save was greyed out, which looked much like
   a button that works: a click did nothing. Save can now always be pressed; with something
   missing it says what in a window of its own, and the dialog's first line says that dapi and
-  icp8 are both needed. (2) Save asked for your name in a window of its own when recap did not
+  icp8 are both needed. (2) Save asked for your name in a window of its own when IRIS did not
   know it yet; closed or not seen, Save neither saved nor said why. The name is now shown in the
   dialog (*Recorded as chosen by ...*, changed with **Your name...**) and Save asks nothing.
   Whatever else stops a save (a locked or read-only settings file, for one) is said in the dialog
   and written to the log.
 - **Fixed: analyses opened as empty windows.** The notebook server serves the notebooks that were
   in the workspace when it started, so an analysis opened for the first time after another
-  notebook (or a notebook an assistant had just written) answered "File not found". recap now
+  notebook (or a notebook an assistant had just written) answered "File not found". IRIS now
   starts a server that has it; windows already open keep working.
 - A pandas warning in the measurement of overlapping nuclei is gone (the same values; the old
   line would have stopped working in a later pandas).

@@ -184,6 +184,11 @@ write. Ask, for example: *"add a plot of % active replication by batch to the an
 The assistant **opens a notebook the way IRIS does**: in a window of its own, as a report with the
 code hidden. It opens one for editing only when you ask for the code.
 
+## Every tool
+
+What the assistant can call, one line each, and which tools ask you first:
+[the assistant's tools](../assistant-tools.md).
+
 ## Not tried yet
 
 The assistants' tools are tested by calling them directly and through IRIS's MCP server, not with

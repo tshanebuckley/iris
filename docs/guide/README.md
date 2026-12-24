@@ -38,4 +38,4 @@ The pictures show a made-up example image, not lab data
 ([how they are made](../images/make_screenshots.py)).
 
 Reference: [how IRIS counts](../pipeline.md), [output columns](../output_columns.md),
-[command line](../command-line.md), [modules](../modules.md), [architecture](../architecture.md).
+[command line](../command-line.md), [the assistant's tools](../assistant-tools.md), [modules](../modules.md), [architecture](../architecture.md).

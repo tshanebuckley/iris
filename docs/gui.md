@@ -41,6 +41,7 @@ while it works) and the regions to check (`gui/regionsbar.py`).
 | `gui/connect.py` | AI setup: which assistant the Assistant button opens, adding IRIS to it |
 | `gui/results.py` | Opening the workspace's notebooks from the app |
 | `gui/lightview.py` | The tray of open images and the compare window |
+| `gui/graphview.py` | The graph of an image: stains → methods → analyses, with what is ticked, run and waiting |
 | `gui/method_window.py`, `gui/jobs.py` | A counting method in a window of its own; training |
 | `gui/modules_window.py` | The Modules window |
 | `gui/dialogs.py`, `gui/phone.py` | Choose stains, batches, add images, metadata, delete; the mobile device link |
