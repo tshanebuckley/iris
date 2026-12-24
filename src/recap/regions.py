@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from pathlib import Path
 from typing import Any
 
@@ -58,14 +57,9 @@ def _read(ws, sha: str) -> dict:
 def _write(ws, sha: str, d: dict) -> None:
     f = _file(ws, sha)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    for _ in range(5):  # (Windows: the other program may be reading it this instant)
-        try:
-            tmp.replace(f)
-            break
-        except PermissionError:
-            time.sleep(0.05)
+    from recap import safewrite
+
+    safewrite.write_json(f, d, indent=1)  # (the app and the assistant both read and write it)
 
 
 def stamp(ws, sha: str) -> float:

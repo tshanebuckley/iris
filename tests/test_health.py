@@ -364,3 +364,35 @@ def test_two_processes_cannot_both_take_an_image(synth_dir):
     with busy.hold(ws, [sha], "outer"), busy.hold(ws, [sha], "inner"):
         assert busy.holder(ws, sha)["what"] == "outer"
     assert busy.holder(ws, sha) is None and busy.changed_stamp(ws, sha) > 0
+
+
+def test_a_file_two_programs_use_is_put_in_place_in_one_step(tmp_path, monkeypatch):
+    """recap.safewrite: a reader never sees half a file; on Windows, where putting a file in place
+    fails while a reader has it open, that is tried again, and an error is raised if it never works
+    (the content used to be dropped without a word)."""
+    import os
+
+    from recap import safewrite
+
+    f = tmp_path / "state" / "x.json"
+    safewrite.write_json(f, {"a": 1})
+    assert safewrite.read_json(f) == {"a": 1} and [p.name for p in f.parent.iterdir()] == ["x.json"]
+    assert safewrite.read_json(tmp_path / "none.json") is None
+    (tmp_path / "bad.json").write_text("{half", encoding="utf-8")
+    assert safewrite.read_json(tmp_path / "bad.json") is None
+    real, calls = os.replace, []
+
+    def busy_twice(a, b):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError(13, "in use")
+        return real(a, b)
+
+    monkeypatch.setattr(safewrite, "PAUSE_S", 0.0)
+    monkeypatch.setattr(os, "replace", busy_twice)
+    safewrite.write_json(f, {"a": 2})
+    assert len(calls) == 3 and safewrite.read_json(f) == {"a": 2}
+    monkeypatch.setattr(os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError(13, "in use")))
+    with pytest.raises(PermissionError):
+        safewrite.write_json(f, {"a": 3})
+    assert safewrite.read_json(f) == {"a": 2} and [p.name for p in f.parent.iterdir()] == ["x.json"]

@@ -14,9 +14,9 @@ The plan is the image's own: plan.json in its folder, {"methods": [...], "analys
 from __future__ import annotations
 
 import builtins
-import json
 from typing import Any
 
+from recap import safewrite
 from recap.errors import RecapError
 
 FILE = "plan.json"
@@ -65,10 +65,7 @@ def options(ws, sha: str) -> dict[str, Any]:
 
 
 def _stored(ws, sha: str) -> dict | None:
-    try:
-        d = json.loads((ws.image_folder(sha) / FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    d = safewrite.read_json(ws.image_folder(sha) / FILE)
     return d if isinstance(d, dict) else None
 
 
@@ -188,9 +185,8 @@ def _set(ws, sha: str, name: str, cur: dict, methods, analyses, by):
         picked = list(dict.fromkeys(str(w).strip() for w in analyses))
         folder = ws.image_folder(sha)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / FILE).write_text(  # (the methods first: which modules are in play goes by them)
-            json.dumps({**out, "by": by or default_counter_name(), "at": now()}, indent=1), encoding="utf-8"
-        )
+        # (the methods first: which modules are in play goes by them)
+        safewrite.write_json(folder / FILE, {**out, "by": by or default_counter_name(), "at": now()}, indent=1)
         known = {o["key"]: o for o in options(ws, sha)["analyses"]}
         if unknown := [w for w in picked if w not in known]:
             raise RecapError(f"No analysis (module/analysis) named {', '.join(unknown)}. There are: "
@@ -213,16 +209,14 @@ def _set(ws, sha: str, name: str, cur: dict, methods, analyses, by):
         in_play = {o["key"] for o in options(ws, sha)["analyses"]} if methods is not None else None
         if in_play is not None:
             (ws.image_folder(sha)).mkdir(parents=True, exist_ok=True)
-            (ws.image_folder(sha) / FILE).write_text(
-                json.dumps({**out, "by": by or default_counter_name(), "at": now()}, indent=1), encoding="utf-8"
+            safewrite.write_json(
+                ws.image_folder(sha) / FILE, {**out, "by": by or default_counter_name(), "at": now()}, indent=1
             )
             in_play = {o["key"] for o in options(ws, sha)["analyses"]}
             out["analyses"] = [a for a in out["analyses"] if a in in_play]
     folder = ws.image_folder(sha)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / FILE).write_text(
-        json.dumps({**out, "by": by or default_counter_name(), "at": now()}, indent=1), encoding="utf-8"
-    )
+    safewrite.write_json(folder / FILE, {**out, "by": by or default_counter_name(), "at": now()}, indent=1)
     return get(ws, sha)
 
 

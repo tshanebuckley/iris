@@ -58,10 +58,9 @@ def beat(kind: str, info=None) -> Path | None:
             if now == last.get("d"):
                 os.utime(f)
             else:
-                f.parent.mkdir(parents=True, exist_ok=True)
-                tmp = f.with_name(f.name + ".tmp")
-                tmp.write_text(json.dumps(now, default=str), encoding="utf-8")
-                os.replace(tmp, f)
+                from recap import safewrite
+
+                safewrite.write_json(f, now, default=str)
                 last["d"] = now
         except OSError:
             pass

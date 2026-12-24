@@ -91,7 +91,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   both go ahead (five processes at once all did, in a test). Taking it is now one step: one gets
   it, the others are told it is busy. On a network drive whose clock differs from the
   computer's, a live lock is no longer taken for a dead one (ages are measured by the drive's
-  own clock). A module method's settings preview that finishes after another image was opened
+  own clock). The small files the app and the assistant both read and write (an image's agent
+  state, regions, plan, locks) are put in place in one step and, on Windows, tried again for up
+  to a second when the other program has the file open that instant: before, an answer or a
+  hand-over could be dropped without a word (`recap.safewrite`). A busy image says who has it
+  (`recap run (a terminal)`). A module method's settings preview that finishes after another image was opened
   is no longer drawn over it.
 - **Starting recap while it is running asks what to do.** *recap is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the

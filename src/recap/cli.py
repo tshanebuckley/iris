@@ -59,7 +59,10 @@ def _main(
                 stream.reconfigure(errors="replace")
             except (AttributeError, ValueError):
                 pass
-    from recap import logs
+    from recap import busy, logs
+
+    if ctx.invoked_subcommand not in (None, "gui", "mcp"):  # (who an image is busy with, told to the others)
+        busy.set_actor(f"recap {ctx.invoked_subcommand} (a terminal)")
 
     # (`recap gui` on Windows only starts the app as a process of its own and returns: that process
     # has the start's log file, this one writes a line to the shared one)

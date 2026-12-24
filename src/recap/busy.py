@@ -149,10 +149,9 @@ def _take(f: Path, d: dict) -> bool:
 
 
 def _write(f: Path, d: dict) -> None:
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d), encoding="utf-8")
-    os.replace(tmp, f)
+    from recap import safewrite
+
+    safewrite.write_json(f, d)
 
 
 def _me(extra: dict[str, Any]) -> dict:

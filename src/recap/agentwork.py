@@ -56,10 +56,9 @@ def _now() -> str:
 
 def state(ws, sha: str) -> dict | None:
     """The agent's work on an image as recorded, or None if there is none."""
-    try:
-        d = json.loads(_file(ws, sha).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    from recap import safewrite
+
+    d = safewrite.read_json(_file(ws, sha))
     return d if isinstance(d, dict) and d.get("status") else None
 
 
@@ -67,14 +66,9 @@ def _write(ws, sha: str, d: dict) -> dict:
     f = _file(ws, sha)
     f.parent.mkdir(parents=True, exist_ok=True)
     d["log"] = list(d.get("log") or [])[-LOG_KEPT:]
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    for _ in range(5):  # (Windows: the other program may be reading it this instant)
-        try:
-            tmp.replace(f)
-            break
-        except PermissionError:
-            time.sleep(0.05)
+    from recap import safewrite
+
+    safewrite.write_json(f, d, indent=1)  # (the app reads it once a second: recap.safewrite)
     return d
 
 
