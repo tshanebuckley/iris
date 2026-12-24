@@ -5,6 +5,7 @@
 **Breaking.** An image is counted only once a person has chosen its stains; recap's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
+- A window that had been closed but was still listed to hear of changes could end the app with an error the next time something changed (seen when ticking a marker mask); it is now dropped from the list and the other parts of the app still hear of the change.
 - **No stain is guessed.** Not from a file's name, not from what the file calls its channels
   (OME-TIFF, ImageJ, ND2), and recap.yaml gives no starting channels. A new image has every channel
   as **?** and is in Home's *Unknown* group until a person chooses its stains: the image window's

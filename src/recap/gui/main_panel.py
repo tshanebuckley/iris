@@ -209,8 +209,7 @@ class RecapPanel(QWidget):
         self.refresh()
         if ws.upgrade is not None:
             messages.information(self, "recap", ws.upgrade.message())
-        for fn in list(C.STATE.on_workspace):
-            fn(ws)
+        C.STATE.tell(C.STATE.on_workspace, ws)
         if not ws.has_settings:
             self.say(f"{ws.root.name} has no settings file yet: press New... and choose this folder.")
         else:
@@ -603,8 +602,7 @@ class RecapPanel(QWidget):
         if C.STATE.sha in shas:
             self.viewer.layers.clear()
             C.STATE.sha = None
-            for fn in list(C.STATE.on_open):
-                fn(None)
+            C.STATE.tell(C.STATE.on_open, None)
         try:
             dest = ws.delete_images(shas)
         except (RecapError, OSError) as e:
@@ -689,8 +687,7 @@ class RecapPanel(QWidget):
             cam.center, cam.zoom = camera
         C.STATE.sha = sha
         self.guided.resolved = None  # (its settings are loaded when the Settings step shows them)
-        for fn in list(C.STATE.on_open):
-            fn(sha)
+        C.STATE.tell(C.STATE.on_open, sha)
         self.refresh()
         self.say("; ".join(view.messages).capitalize() + "." if view.messages else "")
 

@@ -6,6 +6,7 @@ Every panel reads the state as `common.STATE` (never a copy), so tests can swap 
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,8 +52,20 @@ class SharedState:
             del self.history[:-200]
 
     def changed(self) -> None:
-        for fn in list(self.on_changed):  # (a copy: a window that closes on a change takes its listeners out)
-            fn()
+        self.tell(self.on_changed)
+
+    def tell(self, listeners: list, *args) -> None:
+        """Call each listener. One whose window is gone (Qt has deleted it; it was never taken out
+        of the list) is dropped, not called again: before, the first such call stopped the others
+        from hearing of the change, and as an error in a Qt slot it could end the app."""
+        for fn in list(listeners):  # (a copy: a window that closes on a change takes its listeners out)
+            try:
+                fn(*args)
+            except RuntimeError as e:
+                if "has been deleted" not in str(e):
+                    raise
+                with contextlib.suppress(ValueError):
+                    listeners.remove(fn)
 
     def listen(self, owner, on_open=None, on_changed=None, on_workspace=None) -> None:
         """Register callbacks that belong to a window or widget, so forget(owner) can take them out

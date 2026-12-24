@@ -346,3 +346,29 @@ def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
     monkeypatch.setattr(common.STATE, "sha", None)
     w.refresh()
     assert w.boxes == {} and "Open an image" in w.head.text()
+
+
+def test_a_listener_whose_window_is_gone_does_not_stop_the_others():
+    """A window that Qt has deleted may still be listed to hear of changes. Calling it raised an
+    error in a Qt slot (which ends the app) and the listeners after it never heard of the change."""
+    pytest.importorskip("qtpy")
+    from recap.gui.common import SharedState
+
+    heard = []
+
+    def gone(*_):
+        raise RuntimeError("wrapped C/C++ object of type QComboBox has been deleted")
+
+    def broken():
+        raise RuntimeError("something else")
+
+    st = SharedState()
+    st.on_changed += [gone, lambda: heard.append("a")]
+    st.changed()
+    assert heard == ["a"] and gone not in st.on_changed  # (dropped: not called again)
+    st.on_open += [gone, lambda sha: heard.append(sha)]
+    st.tell(st.on_open, "abc")
+    assert heard == ["a", "abc"]
+    st.on_changed.insert(0, broken)  # (any other error is a real one: raised as before)
+    with pytest.raises(RuntimeError, match="something else"):
+        st.changed()
