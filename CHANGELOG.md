@@ -45,14 +45,20 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - **An assistant makes masks in fewer turns.** recap's own work was never the slow part (under a
   second for most tool calls on a 2048 x 2048 image; finding the nuclei 6 s): every tool call is
   one turn of the assistant, and those take the time.
-  - **What changes the masks answers with a picture of them**: `segment_nuclei`,
-    `set_icp8_threshold` (the whole image) and `edit_masks` (where the masks changed:
-    `changed_box`), so no `show_image` call follows (`look=false`: without it).
-    `start_mask_work`, and `wait_for_review` when you accepted or sent a step back, answer with
-    what the next step needs: its operations, the counts, the doubtful nuclei, a picture.
-  - **Pictures an assistant looks at are JPEGs**: 516 KB instead of 2.3 MB for a whole image at
-    1024 pixels (thin outlines keep their colour: full colour resolution). A snapshot, which is
-    for you, and the files in `snapshots/` stay PNG.
+  - **What changes the masks answers with a picture of them**, so no `show_image` call follows
+    (`look=false`: without it): `segment_nuclei` (the whole image), `edit_masks` (where the masks
+    changed: `changed_box`), `set_icp8_threshold` (crops of the nuclei whose mean is close to the
+    threshold: the ones the choice turns on). `start_mask_work`, and `wait_for_review` when you
+    accepted or sent a step back, answer with what the next step needs: its operations, the
+    counts, the doubtful nuclei, pictures.
+  - **Crops where a decision is made, a small overview otherwise.** A picture of the whole image
+    is 768 pixels a side (was 1024): to find one's way. After you accept a step or send one back,
+    the assistant gets crops of that step's doubtful regions (the ones recap lists for you, at
+    most 6), not the whole image again; the whole image only when none is listed.
+  - **Pictures an assistant looks at are JPEGs** (thin outlines keep their colour: full colour
+    resolution): a whole image is 243 KB, where the PNG at 1024 pixels was 2.3 MB; a crop about
+    200 KB. Zipping would gain nothing (a PNG is compressed that way already) and an assistant
+    cannot look into a zip. A snapshot, which is for you, and the files in `snapshots/` stay PNG.
   - **No asking again and again.** After `submit_step` the assistant waits for your answer once
     (up to 50 s), then ends its turn. When you answer after that, recap brings its chat to the
     front: type `go` there (what to go on with is copied). The bar's **Open the assistant** still

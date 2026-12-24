@@ -56,10 +56,19 @@ class Image:
 
 
 class WithPicture(dict):
-    """A tool's answer (a dict, as before) that comes with a picture of the masks as they are now
-    (`image`): recap.mcp_server sends both, so the assistant needs no call of its own to look."""
+    """A tool's answer (a dict, as before) that comes with pictures of the masks as they are now
+    (`images`; `image`: the first): recap.mcp_server sends the answer and the pictures, so the
+    assistant needs no call of its own to look."""
 
-    image: Image | None = None
+    images: list[Image]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.images = []
+
+    @property
+    def image(self) -> Image | None:
+        return self.images[0] if self.images else None
 
 
 NEEDS_APPROVAL: set[str] = set()  # tools that change something
@@ -327,21 +336,27 @@ def show_image(
     show: str = "both",
     region: list[float] | None = None,
     channels: list[str] | None = None,
-    max_size: int = 1024,
+    max_size: int | None = None,
     ids: bool = True,
 ):
     """A picture of an image and its masks, for you to look at (and to show the person in the chat,
     to compare with what recap's app shows). show: "image" (the stains: DAPI blue, ICP8 green, marker
     red), "masks" (the outlines over black) or "both". region: [x0, y0, x1, y1] in image pixels to
-    look closely at a part (x across, y down; default: the whole image, downsized to max_size).
+    look closely at a part (x across, y down): prefer a region, it shows more detail in a smaller
+    picture. Without one: the whole image, downsized to max_size (768 for an overview; a region:
+    up to 1024).
     channels: which stains, e.g. ["dapi"]. Outlines: magenta = ICP8+ nucleus, cyan = ICP8-, orange =
     VRC, yellow = marker mask; ids: each nucleus's id is written on it (the ids of list_nuclei and
     edit_masks). The masks are the ones being worked on (a draft too)."""
     ws = ctx.deps.ws
-    return Image(agentwork.picture(ws, _sha(ws, image), show, region, channels, max_size, ids), JPEG)
+    size = int(max_size) if max_size else (CROP if region else OVERVIEW)
+    return Image(agentwork.picture(ws, _sha(ws, image), show, region, channels, size, ids), JPEG)
 
 
 JPEG = "image/jpeg"
+OVERVIEW = 768  # pixels (the longer side) of a picture of the whole image: to find one's way, not to judge
+CROP = 1024  # ... of a picture of a region, at most
+MAX_CROPS = 6  # pictures of doubtful regions sent with one answer
 
 
 def _look(ws, sha: str, out: dict, region: list | None = None, look: bool = True):
@@ -351,14 +366,49 @@ def _look(ws, sha: str, out: dict, region: list | None = None, look: bool = True
     if not look:
         return out
     try:
-        data = agentwork.picture(ws, sha, "both", region, None, 1024, True)
+        data = agentwork.picture(ws, sha, "both", region, None, CROP if region else OVERVIEW, True)
     except (RecapError, ValueError, OSError):
         return out
-    where = f"region {[int(v) for v in region]} (where it changed)" if region else "the whole image"
+    where = (f"region {[int(v) for v in region]} (where it changed)" if region
+             else "the whole image, small (an overview: show_image with a region shows detail)")  # fmt: skip
     out["picture"] = (f"Follows: {where}, as the masks are now. Outlines: magenta ICP8+, cyan ICP8-, orange VRC, "
                       "yellow marker. No show_image call is needed unless you want another part.")  # fmt: skip
     out = WithPicture(out)
-    out.image = Image(data, JPEG)
+    out.images.append(Image(data, JPEG))
+    return out
+
+
+def _look_doubtful(ws, sha: str, out: dict, step: str, whole_if_none: bool = True, look: bool = True):
+    """A tool's answer with pictures of the step's doubtful places only (the regions recap lists
+    for the person: the same boxes), not the whole image again: where a decision is to be made.
+    None listed: the whole image, small (whole_if_none), or no picture."""
+    from recap import regions
+
+    if not look:
+        return out
+    try:
+        if step == "icp8" and not regions.listing(ws, sha, step):
+            regions.recheck(ws, sha, step)  # (the nuclei close to the threshold, as it is now)
+        listed = regions.listing(ws, sha, step)
+    except (RecapError, OSError, ValueError, KeyError):
+        listed = []
+    if not listed:
+        if whole_if_none:
+            return _look(ws, sha, out)
+        out["picture"] = "No picture: recap finds no doubtful place in this step's masks. show_image shows any part."
+        return out
+    sent = listed[:MAX_CROPS]
+    out["regions_to_check"] = [regions.brief(r) for r in listed]
+    out["picture"] = (
+        f"Follow: {len(sent)} picture(s) of this step's doubtful places, in the order of regions_to_check"
+        + (f" (the first {len(sent)} of {len(listed)})" if len(listed) > len(sent) else "")
+        + ", not the whole image: look there first. Outlines: magenta ICP8+, cyan ICP8-, orange VRC, yellow marker."
+    )
+    out = WithPicture(out)
+    for r in sent:
+        data = regions.picture(ws, sha, r, fresh=True)
+        if data:
+            out.images.append(Image(agentwork.as_jpeg(data), JPEG, note=f"region {r['id']}"))
     return out
 
 
@@ -603,11 +653,13 @@ def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any
 def set_icp8_threshold(ctx: RunContext[Deps], image: str, threshold: float, look: bool = True):
     """Step B: a nucleus is ICP8+ when its mean normalised ICP8 (icp8_mean in list_nuclei, 0 to 1)
     is at least this. Set the threshold that fits most nuclei, then set_call (edit_masks) for the
-    few it gets wrong. A nucleus with a VRC is ICP8+ whatever else. The answer comes with a picture
-    of the whole image with the calls as they now are (look=False: without it)."""
+    few it gets wrong. A nucleus with a VRC is ICP8+ whatever else. The answer comes with pictures
+    of the nuclei whose mean is close to the threshold (the ones the choice turns on), not the whole
+    image; none close: no picture (look=False: never)."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
-    return _look(ws, sha, agentwork.set_threshold(ws, sha, threshold, _agent(ctx, ws, sha)), look=look)
+    out = agentwork.set_threshold(ws, sha, threshold, _agent(ctx, ws, sha))
+    return _look_doubtful(ws, sha, out, "icp8", whole_if_none=False, look=look)
 
 
 @toolset_builder.tool(requires_approval=True)
@@ -682,9 +734,11 @@ def wait_for_review(ctx: RunContext[Deps], image: str, wait_seconds: float = 40)
     it. Call it once after submit_step, and again only when the person writes to you:
     "waiting": they have not answered. Do not call again: tell them in the chat that the step waits
     for them in recap, and end your turn (recap's app brings them back to this chat when they answer).
-    "accepted": go on with next_step; its operations, the counts, the doubtful nuclei and a picture
-    of the image come with the answer (none: every mask is accepted, the image is done).
-    "sent back": note says what to fix; the picture comes with it; fix it and submit again.
+    "accepted": go on with next_step; its operations, the counts, the doubtful nuclei and pictures
+    of that step's doubtful places come with the answer (none listed: the whole image, small).
+    No next_step: every mask is accepted, the image is done.
+    "sent back": note says what to fix; pictures of the step's open regions come with it; fix it and
+    submit again.
     "stopped": leave the image alone."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
@@ -697,7 +751,7 @@ def wait_for_review(ctx: RunContext[Deps], image: str, wait_seconds: float = 40)
         out.update({k: v for k, v in agentwork.nuclei(ws, sha).items() if k != "image"})
     except RecapError:
         return out
-    return _look(ws, sha, out)
+    return _look_doubtful(ws, sha, out, step)
 
 
 @toolset_builder.tool

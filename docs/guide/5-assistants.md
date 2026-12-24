@@ -119,8 +119,10 @@ away for good leaves the image locked until you press **Stop the agent**.
 **Why it is quicker than it was.** Every tool call is one turn of the assistant, and turns are
 what takes time. So the tools that change masks now answer with the new counts and a picture of
 what changed; starting, and your accepting a step, answer with what the next step needs; the
-pictures the assistant looks at are JPEGs (a quarter of the size); and the list of nuclei is the
-doubtful ones only unless it asks for all. A faster model in the AI app, with extended thinking
+assistant gets crops of the places where a decision is made (what an edit changed, the nuclei
+close to the ICP8 threshold, a step's doubtful regions) and the whole image only as a small
+overview; the pictures it looks at are JPEGs; and the list of nuclei is the doubtful ones only
+unless it asks for all. A faster model in the AI app, with extended thinking
 off, speeds up every turn that is left.
 
 ### Regions to check

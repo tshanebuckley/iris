@@ -65,6 +65,7 @@ def test_pictures_of_an_image_and_its_masks(ws):
     assert isinstance(both, tools.Image) and both.data.startswith(b"\xff\xd8\xff")
     whole = PILImage.open(io.BytesIO(both.data))
     assert max(whole.size) >= 512  # (a small image is enlarged)
+    assert max(whole.size) <= tools.OVERVIEW  # (the whole image is an overview: at most 768 pixels a side)
     part = PILImage.open(io.BytesIO(tools.show_image(ctx(ws), "img1.tif", "masks", [20, 20, 90, 90]).data))
     assert part.size[0] == part.size[1] and np.asarray(part.convert("RGB")).max() == 255  # (outlines)
     plain = tools.show_image(ctx(ws), "img1.tif", "image", None, ["dapi"], 256, False)

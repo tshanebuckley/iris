@@ -36,9 +36,12 @@ picture, so do not follow them with `show_image` or `list_nuclei` unless you nee
 1. `start_mask_work(image, agent="<your name>")`. The image is now locked in the app: the person
    sees what you do as you do it and can stop you. The answer says which step you are on and comes
    with **what you need to begin**: the counts, how areas and ICP8 means are spread, the doubtful
-   nuclei (each with why) and a picture of the whole image (the stains, the outlines, each id).
+   nuclei (each with why) and a small picture of the whole image (the stains, the outlines, each
+   id): an overview. Judge details on crops, not on it.
 2. **Look closer only where needed.** `show_image(image, region=[x0, y0, x1, y1])` zooms where
-   things are crowded; `channels=["dapi"]` shows one stain. `list_nuclei(image)` lists the doubtful
+   things are crowded (a region shows more in a smaller picture than the whole image does);
+   `channels=["dapi"]` shows one stain. `set_icp8_threshold` and an accepted or sent-back step
+   answer with crops of the doubtful places only: look there first. `list_nuclei(image)` lists the doubtful
    nuclei again; `which="all"`, `ids=[...]` or `region=[...]` give other rows.
 3. **Settings before hand edits.** What a setting fixes is fixed for every nucleus and carries to
    the next image of the batch. `get_settings(image)` lists them. For nuclei: `segment_nuclei(image,

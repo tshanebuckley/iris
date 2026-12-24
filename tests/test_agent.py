@@ -127,7 +127,19 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
         tools.segment_nuclei(c, "img1.tif", None)
     assert tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 2}])["results"][0]["ok"] is False
     # step B: the threshold, then single calls
-    assert "1 ICP8+" in tools.set_icp8_threshold(c, "img1.tif", 0.9)["counts"]  # (the one with a VRC, whatever else)
+    far = tools.set_icp8_threshold(c, "img1.tif", 0.9)
+    assert "1 ICP8+" in far["counts"]  # (the one with a VRC, whatever else)
+    # its answer shows only the nuclei the choice turns on (a mean close to the threshold), cropped:
+    # none is close to 0.9, so no picture; one made close gets its crop, not the whole image
+    assert not isinstance(far, tools.WithPicture) and "No picture" in far["picture"]
+    some = next(n for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if n["icp8_mean"] > 0.01)
+    near = tools.set_icp8_threshold(c, "img1.tif", round(some["icp8_mean"] * 1.05, 4))
+    assert isinstance(near, tools.WithPicture) and 1 <= len(near.images) <= tools.MAX_CROPS
+    assert some["id"] in [i for r in near["regions_to_check"] for i in r["nuclei"]]
+    assert "not the whole image" in near["picture"] and near.image.note.startswith("region ")
+    assert all(i.media_type == "image/jpeg" for i in near.images)
+    assert not isinstance(tools.set_icp8_threshold(c, "img1.tif", 0.9, look=False), tools.WithPicture)
+    tools.set_icp8_threshold(c, "img1.tif", 0.9)
     assert [n["has_vrc"] for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if n["icp8_positive"]] == [True]
     dim = next(n["id"] for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if not n["icp8_positive"])
     res = tools.edit_masks(c, "img1.tif", [{"op": "set_call", "nucleus": dim, "icp8_positive": True}])

@@ -383,8 +383,8 @@ def _image(out):
     """A tool's picture (show_image) as MCP image content; anything else as it is."""
     from recap.ai import tools
 
-    if isinstance(out, tools.WithPicture) and out.image is not None:  # (an answer and the picture to look at)
-        out = [dict(out), out.image]
+    if isinstance(out, tools.WithPicture) and out.images:  # (an answer and the pictures to look at)
+        out = [dict(out), *out.images]
     if isinstance(out, list) and any(isinstance(o, tools.Image) for o in out):
         # an answer with pictures (the regions to check): the answer as text, then each picture
         import json
