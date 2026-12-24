@@ -56,7 +56,7 @@ open it themselves when you can open it.
 notebook_live_tools and notebook_live_call reach marimo itself, to see what a notebook the person
 has open shows now (cells, outputs, errors, variables).
 
-When a chat starts, or the person says only "go" or pastes a request from iris: call
+When a chat starts, or the person says only "go" or pastes a request from IRIS: call
 workspace_overview. If it shows request_from_the_person (they pressed "Ask the assistant" on an image
 in IRIS's app), do what its prompt says.
 
@@ -72,7 +72,7 @@ straight to the tools the skill names; do not explore tools one by one.
 Files: never list or search folders, and never run a script, to find an image's files or
 results. image_files gives the full path of every file IRIS knows (an image's own file, its
 per-nucleus table, masks, pictures, the settings it was run with; the workspace's settings,
-database, notebooks, latest run), from iris's database; `iris files` is the same in a terminal.
+database, notebooks, latest run), from IRIS's database; `iris files` is the same in a terminal.
 Segmentation models are classical and stardist only: there is no Cellpose in IRIS (do not offer
 it, look for it or try to install it).
 
@@ -428,7 +428,7 @@ def build_server(root: Path | None = None, read_only: bool = False):
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
     @_quiet
     def open_workspace(folder: str) -> dict:
-        """Work on another IRIS workspace (a folder with a iris.yaml). Returns its path.
+        """Work on another IRIS workspace (a folder with an iris.yaml). Returns its path.
         (Without it, IRIS works on the workspace it was started on, else on the one open in IRIS's app.)"""
         session.follow = False  # (the person asked for this one: stay on it)
         return session.open(Path(folder))

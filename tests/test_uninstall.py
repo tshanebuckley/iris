@@ -39,7 +39,7 @@ def test_plan_finds_the_install_its_older_versions_and_icons(installed, tmp_path
     assert p.install == new.resolve() and p.other_versions == [] and p.icons == [icon]
     assert u.plan(all_versions=True).other_versions == [old]
     text = "\n".join(u.plan(all_versions=True, settings=True).lines())
-    assert str(new.resolve()) in text and "older version" in text and "your iris settings" in text
+    assert str(new.resolve()) in text and "older version" in text and "your IRIS settings" in text
     workspace = tmp_path / "my-experiment"  # never part of a plan
     workspace.mkdir()
     assert str(workspace) not in text

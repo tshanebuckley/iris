@@ -89,8 +89,10 @@ def load(text: str) -> dict[str, Any]:
         doc = yaml.safe_load(text)
     except yaml.YAMLError as e:
         raise IrisError(f"not valid YAML: {e}") from e
+    if isinstance(doc, dict) and "recap_metadata" in doc and "iris_metadata" not in doc:
+        doc["iris_metadata"] = doc.pop("recap_metadata")  # (a document written before IRIS 7, when it was recap)
     if not isinstance(doc, dict) or "iris_metadata" not in doc:
-        raise IrisError("not a iris metadata document: it needs a first line `iris_metadata: 1`")
+        raise IrisError("not an IRIS metadata document: it needs a first line `iris_metadata: 1`")
     if doc["iris_metadata"] != VERSION:
         raise IrisError(f"iris_metadata: {doc['iris_metadata']} is not a version this IRIS reads ({VERSION})")
     extra = set(doc) - {"iris_metadata", "workspace", "batches", "images"}

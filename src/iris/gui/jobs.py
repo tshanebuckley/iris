@@ -161,7 +161,7 @@ class TrainingPanel(_JobPanel):
             ("Export selected version...", self.export_selected,
              "Write its weights to a .zip, to use in another workspace or share"),
             ("Import a model...", self.import_model,
-             "A .zip exported from iris, or any StarDist model (folder or .zip with config.json and weights)"),
+             "A .zip exported from IRIS, or any StarDist model (folder or .zip with config.json and weights)"),
         ):  # fmt: skip
             b = QPushButton(label)
             b.setToolTip(tip)

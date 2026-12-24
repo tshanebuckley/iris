@@ -130,7 +130,7 @@ them to the assistant. Analyses must not change IRIS's results.
 Options come from the window's JSON box, `--param KEY=VALUE` or the assistant, and are checked
 against the `params` model before the function runs. (`--param channel=2` arrives as the number
 2: a text field such as a channel takes it as `"2"` only with `model_config =
-ConfigDict(coerce_numbers_to_str=True)`, as iris's own modules have.)
+ConfigDict(coerce_numbers_to_str=True)`, as IRIS's own modules have.)
 
 #### What the columns mean (`columns=`, `numbers=`)
 
@@ -264,7 +264,7 @@ def count(ctx):
     return make_result(labels, table, ctx.channels)
 ```
 
-A pipeline returns a `iris.pipeline.Result` (`make_result` builds one; the table needs
+A pipeline returns an `iris.pipeline.Result` (`make_result` builds one; the table needs
 `label`, `area` and `icp8_pos`), and IRIS saves, counts, checks and shows it like its own
 results. **Every pipeline is a counting method**, named after its module (`otsu-count`), or
 `module:pipeline` when a module has several (each is its own method). An image can be counted

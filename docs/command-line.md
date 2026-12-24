@@ -1,6 +1,6 @@
 # The command line
 
-Everything the app does is a `iris` command on the same workspace; `iris COMMAND --help` explains
+Everything the app does is an `iris` command on the same workspace; `iris COMMAND --help` explains
 each. Commands use the workspace of the current folder when none is given.
 
 | To | Command |

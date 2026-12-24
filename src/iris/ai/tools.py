@@ -534,7 +534,7 @@ def image_files(ctx: RunContext[Deps], image: str = "", kind: str = "", contains
     notebooks, the latest run's summary). image: an image's name ("" for every image and the
     workspace; "workspace" for the workspace's own only). kind: one kind only ("kinds" in the
     answer lists them). contains: only paths with this text. Use this instead of listing or
-    searching folders or running scripts to find files: it is answered from iris's database, which
+    searching folders or running scripts to find files: it is answered from IRIS's database, which
     IRIS keeps up to date from the folders. To read numbers, prefer the tools that return them
     (image_statistics, nucleus_statistics, list_nuclei, data_dictionary); a path from here is for code you write (a
     notebook, a module) or to name a file to the person."""
@@ -938,7 +938,7 @@ def _decided(ctx: RunContext[Deps], name: str, title: str, what: str, revises: s
 
 @toolset_builder.tool
 def create_module_draft(ctx: RunContext[Deps], name: str, title: str, description: str) -> dict:
-    """Start a new module draft (lower-case-with-dashes name) from iris's template: iris-module.yaml,
+    """Start a new module draft (lower-case-with-dashes name) from IRIS's template: iris-module.yaml,
     module.py, skills/<name>/SKILL.md and tests/test_module.py. Edit them with write_draft_file.
     The module is enabled as soon as its tests pass, unless the person chose to review modules first
     (the result says which): then it stays a draft until they enable it."""

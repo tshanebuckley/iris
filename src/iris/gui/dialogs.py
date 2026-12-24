@@ -157,7 +157,7 @@ def make_workspace(parent, folder: Path) -> Workspace | None:
     m.setWindowTitle("IRIS: new workspace")
     m.setText(f"{folder.name} has no iris settings (iris.yaml) yet. Make it a workspace:")
     m.setInformativeText(
-        "Copy a settings file you already use (recommended), or start from iris's defaults and check "
+        "Copy a settings file you already use (recommended), or start from IRIS's defaults and check "
         "the channel numbers in Guided mode or iris.yaml."
     )
     copy = m.addButton("Copy a settings file...", QMessageBox.ButtonRole.AcceptRole)

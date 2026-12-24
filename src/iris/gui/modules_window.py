@@ -98,7 +98,7 @@ class ModulesWindow(QDialog):
         lay.addLayout(row)
         own = QHBoxLayout()
         for label, fn, tip in (
-            ("New module...", self.new_module, "Start a module of your own from iris's template"),
+            ("New module...", self.new_module, "Start a module of your own from IRIS's template"),
             ("Test", self.test, "Run the module's tests"),
             ("Release...", self.release, "Commit, tag and lock a version of your own module"),
             ("Publish to GitHub...", self.publish, "Push your module's versions to a GitHub repository"),

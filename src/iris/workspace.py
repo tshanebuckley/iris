@@ -163,7 +163,7 @@ def unique_path(p: Path) -> Path:
 
 def workspace_root(path: Path) -> Path | None:
     """The workspace a file or folder belongs to: the nearest folder at or above it with a
-    iris.yaml or a iris-data/iris.db. None if there is none."""
+    iris.yaml or an iris-data/iris.db. None if there is none."""
     p = Path(path).resolve()
     if p.is_file() and p.name == SETTINGS_NAME:
         return p.parent

@@ -57,7 +57,7 @@ class Plan:
         if self.apps_entry:
             out.append("its entry in Settings > Apps")
         if self.settings:
-            out.append(f"your iris settings (name, recent workspaces, logs): {self.settings}")
+            out.append(f"your IRIS settings (name, recent workspaces, logs): {self.settings}")
         if self.module_cache:
             out.append(f"downloaded modules (a cache; workspaces keep theirs): {self.module_cache}")
         if self.secrets:

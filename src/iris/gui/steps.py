@@ -690,7 +690,7 @@ class SettingsStep(QWidget):
             said = {
                 "image": "this image's own settings",
                 "previous": f"starting from {r.own_from}",
-                "defaults": "starting from iris's defaults",
+                "defaults": "starting from IRIS's defaults",
             }[r.own]
         except (IrisError, ValueError, KeyError):
             said = ""

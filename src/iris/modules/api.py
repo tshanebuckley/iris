@@ -436,7 +436,7 @@ def legacy_table(table, api: int):
 
 
 def make_result(labels: np.ndarray, table: pd.DataFrame, channels: np.ndarray):
-    """A iris.pipeline.Result from a pipeline module's mask and table, so IRIS saves, counts and
+    """An iris.pipeline.Result from a pipeline module's mask and table, so IRIS saves, counts and
     shows it like its own (the table needs columns label, area, icp8_pos; a module written for API 1
     may still call that column `infected`)."""
     from iris.compat import modern

@@ -130,7 +130,7 @@ def available(root: Path) -> dict[str, str]:
 
 
 def prepare(root: Path, name: str, reset: bool = False) -> Path:
-    """The workspace's copy of notebook `name` (made from iris's version, or from the starter for
+    """The workspace's copy of notebook `name` (made from IRIS's version, or from the starter for
     a new name)."""
     if not name or not _NAME.match(name):
         raise IrisError(f"{name!r} is not a notebook name (letters, digits, - and _)")

@@ -1,7 +1,7 @@
 """The mobile device link: an image's metadata sent from a phone or a tablet over Bluetooth.
 
 IRIS shows a QR code; an app on a mobile device (LabelForge) scans it, connects, and sends what it
-read off a slide's label as a `iris.metadata` message: fields with what each one means. IRIS shows
+read off a slide's label as an `iris.metadata` message: fields with what each one means. IRIS shows
 the fields; once accepted they become the image's own metadata (Workspace.set_metadata).
 
 The link itself is the lablink package (https://github.com/tshanebuckley/lablink): short-lived,

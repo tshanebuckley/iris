@@ -122,4 +122,4 @@ def test_metadata_yaml_export_and_import_commands(synth_dir, tmp_path):
     assert meta["img6.tif"] == {"viral_strain": "KOS", "organoid_age_days": 79}
     out.write_text("just: text", encoding="utf-8")
     r = run_cli("metadata", "import", out, "-w", synth_dir)
-    assert r.exit_code == 1 and "not a iris metadata document" in r.output
+    assert r.exit_code == 1 and "not an IRIS metadata document" in r.output

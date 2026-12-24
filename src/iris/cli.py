@@ -850,7 +850,7 @@ def uninstall(
         bool,
         typer.Option(
             "--remove-settings",
-            help="Also your iris settings (name, logs, saved sign-ins, downloaded modules).",
+            help="Also your IRIS settings (name, logs, saved sign-ins, downloaded modules).",
         ),
     ] = False,
     remove_model: Annotated[

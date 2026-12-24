@@ -14,7 +14,7 @@ peer-review, polars, scientific-critical-thinking, scientific-visualization, sci
 scikit-learn, seaborn, statistical-analysis, statistical-power, statsmodels, uncertainty-and-units
 
 The whole collection (177 skills, about 27 MB) is fetched on request: `iris ai science-skills
---fetch`, or AI setup > Get all science skills. It goes into iris's settings folder, not into a
+--fetch`, or AI setup > Get all science skills. It goes into IRIS's settings folder, not into a
 workspace.
 
 An assistant reads them through IRIS's tool `read_skill` (names `science-<skill>`). They are
