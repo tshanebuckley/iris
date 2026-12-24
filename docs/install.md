@@ -110,34 +110,3 @@ pytest -q
 ```bash
 conda env create -f environment.yml && conda activate iris && pip install -e ".[gui]"
 ```
-
-## Coming from recap
-
-IRIS was called recap up to 6.x. IRIS 7 takes over what recap left on a computer; all of it is in
-`src/iris/renamed.py` and the places it names.
-
-| What | recap | IRIS | When |
-|---|---|---|---|
-| The command, the Python package | `recap`, `import recap` | `iris`, `import iris` | Code that says `import recap` still runs: a small `recap` package installed with IRIS passes it on |
-| A workspace's settings | `recap.yaml` | `iris.yaml` | Renamed the first time IRIS opens the workspace |
-| Its data folder and database | `recap-data/recap.db` | `iris-data/iris.db` | Renamed then; the database is backed up and upgraded (one column and one key were named after recap) |
-| Its modules | `recap-modules.yaml`, `recap-modules.lock` | `iris-modules.yaml`, `iris-modules.lock` | Renamed then |
-| Images left out | `.recapignore` | `.irisignore` | Renamed then |
-| A module's manifest | `recap-module.yaml`, `recap: ">=5.9"` | `iris-module.yaml`, `iris: ">=5.9"` | Read as it is (renaming it would change the module's pinned contents) |
-| A packed module | `.recapmod` | `.irismod` | Both are read |
-| An exported model or settings + model | `recap_model.yaml`, `recap_settings.yaml` inside | `iris_model.yaml`, `iris_settings.yaml` | Both are read |
-| A metadata document | `recap_metadata: 1` | `iris_metadata: 1` | Both are read |
-| The settings folder | `%APPDATA%\recap`, `~/.config/recap` | `%APPDATA%\iris`, `~/.config/iris` | Copied once, without recap's logs; recap's folder is left |
-| Saved sign-ins (password store) | service `recap` | service `iris` | Read from recap's where IRIS has none |
-| Installed program | `%LOCALAPPDATA%\recap\<version>` | `%LOCALAPPDATA%\iris\<version>` | The installer removes recap's installs, icons and Settings > Apps entry |
-| Environment variables | `RECAP_...` | `IRIS_...` | The old names are not read |
-| AI apps | a server called `recap` | `iris` | Adding IRIS replaces recap's entry (AI setup, or `iris mcp --connect APP`) |
-| The repository | `tshanebuckley/recap` | `tshanebuckley/iris` | GitHub forwards the old address |
-
-A workspace that IRIS has opened cannot be opened by recap again (its files have new names and
-its database is newer). If recap is open on the workspace, close it first: IRIS says so when a
-file cannot be renamed, and changes nothing.
-
-From a source checkout: `git pull`, then `pixi install` (the package is now `iris`; pixi removes
-the old one). With pip: `pip uninstall recap`, then `pip install -e .`.
-

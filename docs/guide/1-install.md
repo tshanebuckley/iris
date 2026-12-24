@@ -22,21 +22,6 @@ A message box says at the end that IRIS is installed (and where), or that it is 
 | Mac: the installer is blocked | Right-click > **Open** > **Open** |
 | Long paths (Windows) | Unzip to a short path such as `C:\Users\you\iris` |
 
-## Coming from recap
-
-IRIS is recap under a new name (from version 7). Install IRIS as above; nothing has to be done first.
-
-| What you had | What happens |
-|---|---|
-| The recap program and its desktop icon | The installer removes them, as it does an older version |
-| A workspace | The first time IRIS opens it, its files are renamed (`recap.yaml` → `iris.yaml`, `recap-data` → `iris-data`, and so on) and a message lists them. Images, masks, counts and settings are unchanged. recap can no longer open it |
-| Your settings and saved sign-ins | Copied to IRIS's settings folder the first time IRIS starts |
-| recap in Claude or another AI app | **Menu > AI setup... > Add IRIS** once: it replaces recap's entry |
-| Modules and notebooks written for recap | They keep working as they are |
-
-In a terminal the command is now `iris` (`iris gui`, `iris run`), not `recap`.
-[The details](../install.md#coming-from-recap).
-
 ## Open the app
 
 Double-click the icon (or `iris gui`). IRIS opens on **Home** with the last workspace you used;

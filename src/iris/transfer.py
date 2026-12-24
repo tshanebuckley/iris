@@ -36,8 +36,6 @@ if TYPE_CHECKING:
 
 MANIFEST = "iris_model.yaml"
 BUNDLE_SETTINGS = "iris_settings.yaml"  # in a settings + model .zip (export_settings with_model)
-# what these two were called in files exported before IRIS 7 (when it was recap): still read
-OLD_MANIFEST, OLD_BUNDLE_SETTINGS = "recap_model.yaml", "recap_settings.yaml"
 FAMILIES = ("stardist",)
 
 
@@ -134,10 +132,7 @@ def _export_bundle(ws: Workspace, dest: Path, images: bool, force: bool) -> Tran
 
 
 def _is_bundle(src: Path) -> bool:
-    if not (src.is_file() and zipfile.is_zipfile(src)):
-        return False
-    names = zipfile.ZipFile(src).namelist()
-    return BUNDLE_SETTINGS in names or OLD_BUNDLE_SETTINGS in names
+    return src.is_file() and zipfile.is_zipfile(src) and BUNDLE_SETTINGS in zipfile.ZipFile(src).namelist()
 
 
 def _model_key(seg: dict[str, Any]) -> str:
@@ -162,8 +157,6 @@ def import_settings(ws: Workspace, src: Path, batches: bool = False, images: boo
             tmp = Path(tmp)
             with zipfile.ZipFile(src) as z:
                 _safe_extract(z, tmp)
-            if (tmp / OLD_BUNDLE_SETTINGS).is_file() and not (tmp / BUNDLE_SETTINGS).is_file():
-                (tmp / OLD_BUNDLE_SETTINGS).rename(tmp / BUNDLE_SETTINGS)
             model = import_model(ws, tmp / "model", note=f"with the settings {src.name}")
             res = import_settings(ws, tmp / BUNDLE_SETTINGS, batches, images, model_path=ws.rel(model.path))
         res.notes.insert(0, f"The model in {src.name} was added as StarDist v{model.version} and is in use.")
@@ -314,7 +307,7 @@ def import_model(ws: Workspace, src: Path, family: str = "stardist", note: str |
         else:
             raise IrisError(f"{src}: expected a .zip from iris models export, or a StarDist model folder")
         manifest: dict[str, Any] = {}
-        for mf in [top / MANIFEST, *top.rglob(MANIFEST), *top.rglob(OLD_MANIFEST)]:
+        for mf in [top / MANIFEST, *top.rglob(MANIFEST)]:
             if mf.is_file():
                 manifest = yaml.safe_load(mf.read_text(encoding="utf-8")) or {}
                 break
@@ -325,7 +318,7 @@ def import_model(ws: Workspace, src: Path, family: str = "stardist", note: str |
         target = ws.model_dir(family, version)
         target.mkdir(parents=True, exist_ok=False)
         for f in folder.rglob("*"):
-            if f.is_file() and f.name not in (MANIFEST, OLD_MANIFEST) and "logs" not in f.relative_to(folder).parts:
+            if f.is_file() and f.name != MANIFEST and "logs" not in f.relative_to(folder).parts:
                 out = target / f.relative_to(folder)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, out)

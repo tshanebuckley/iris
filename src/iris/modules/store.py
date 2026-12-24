@@ -31,9 +31,6 @@ SKIP_SUFFIXES = (".pyc", ".pyo")
 SKIP_NAMES = {".DS_Store", "Thumbs.db"}
 ARCHIVE_SUFFIX = ".irismod"
 ARCHIVE_INFO = "irismod.json"
-# archives exported before IRIS 7 (when it was recap): still read
-OLD_ARCHIVE_SUFFIX, OLD_ARCHIVE_INFO = ".recapmod", "recapmod.json"
-ARCHIVE_SUFFIXES = (ARCHIVE_SUFFIX, OLD_ARCHIVE_SUFFIX)
 
 
 def cache_root() -> Path:
@@ -123,7 +120,7 @@ def export_archive(folder: Path, out: Path | None = None) -> Path:
 def archive_info(path: Path) -> dict:
     try:
         with zipfile.ZipFile(path) as z:
-            return json.loads(z.read(ARCHIVE_INFO if ARCHIVE_INFO in z.namelist() else OLD_ARCHIVE_INFO))
+            return json.loads(z.read(ARCHIVE_INFO))
     except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, OSError) as e:
         raise IrisError(f"{path} is not an IRIS module archive (.irismod): {e}") from e
 

@@ -112,7 +112,7 @@ def upgrade() -> None:
         sa.Column("config_path", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.Column("method", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.Column("model", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-        sa.Column("recap_version", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
+        sa.Column("iris_version", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.Column("log_path", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.PrimaryKeyConstraint("run_id"),
     )

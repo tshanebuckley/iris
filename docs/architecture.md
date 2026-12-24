@@ -87,7 +87,6 @@ errors: used everywhere
 | `memo` | What IRIS works out from an image alone (normalised channels, smoothed ICP8, the marker mask), kept in memory for the next measurement. | No. |
 | `fast` | Faster versions of the slowest steps with the same results: the compiled `iris-fast` (Rust) when installed, else the plain step. | No. |
 | `compat` | Files written before 5.10 (the ICP8 call was named "infected" / "VRC+") read under the names used now. | No. |
-| `renamed` | IRIS was called recap up to 6.x: a recap workspace's files are renamed on opening, recap's settings folder is copied once. The `recap` package beside `iris` passes old imports on. See [install.md](install.md#coming-from-recap). | No. |
 | `ai.science` | General science skills for the assistant (statistics, plots, experimental design), from Scientific Agent Skills; fetched on request. | No. |
 
 ## Public interface

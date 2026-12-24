@@ -31,7 +31,6 @@ from iris.errors import IrisError
 log = logging.getLogger(__name__)
 
 APPS_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\iris"  # (HKEY_CURRENT_USER)
-OLD_APPS_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\recap"  # (IRIS's name before 7)
 STARDIST_MODEL = Path.home() / ".keras" / "models" / "StarDist2D" / "2D_versatile_fluo"
 
 
@@ -73,14 +72,14 @@ class Plan:
 
 def old_ai_folder() -> Path:
     """Where IRIS before 5.17 kept its built-in AI model (ai-models/) and llama.cpp's GPU build
-    (llama-gpu/): recap's data folder of this user (IRIS was called recap then)."""
+    (llama-gpu/): IRIS's data folder of this user."""
     if os.environ.get("IRIS_AI_MODELS"):
         return Path(os.environ["IRIS_AI_MODELS"]).parent
     if sys.platform == "win32":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "recap"
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "iris"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "recap"
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "recap"
+        return Path.home() / "Library" / "Application Support" / "iris"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "iris"
 
 
 def install_folder(environ=None) -> Path | None:
@@ -95,8 +94,7 @@ def install_folder(environ=None) -> Path | None:
 
 def is_install(folder: Path) -> bool:
     """A folder the offline installer made: the launcher and the unpacked environment."""
-    # (recap, recap.bat: an install from before IRIS 7, when it was called recap)
-    has_launcher = any((folder / n).is_file() for n in ("iris.bat", "iris", "recap.bat", "recap"))
+    has_launcher = (folder / "iris.bat").is_file() or (folder / "iris").is_file()
     has_env = (folder / "env").is_dir() or (folder / "activate.sh").is_file() or (folder / "activate.bat").is_file()
     return has_launcher and has_env and not (folder / "pixi.toml").exists() and not (folder / ".git").exists()
 
@@ -109,12 +107,7 @@ def other_versions(folder: Path) -> list[Path]:
         siblings = sorted(p for p in parent.iterdir() if p != folder and p.is_dir())
     except OSError:
         return []
-    named = [p for p in siblings if parent.name == "iris" or p.name.startswith(("iris-", "recap-"))]
-    if parent.name == "iris":  # (installs of recap, IRIS's name before 7: in the folder next to IRIS's)
-        try:
-            named += sorted(p for p in (parent.parent / "recap").iterdir() if p.is_dir())
-        except OSError:
-            pass
+    named = [p for p in siblings if parent.name == "iris" or p.name.startswith("iris-")]
     return [p for p in named if is_install(p)]
 
 
@@ -210,7 +203,6 @@ def remove_older(folder: Path | None = None) -> list[str]:
                 f"could not remove {old} ({e.__class__.__name__}): close the older IRIS, then delete the folder"
             )
     said = said or ["no older version of IRIS to remove."]
-    said += _forget_recap(folder)
     for name, what in (("ai-models", "built-in AI model (about 3 GB)"), ("llama-gpu", "llama.cpp build")):
         old = old_ai_folder() / name
         if old.is_dir():
@@ -218,29 +210,6 @@ def remove_older(folder: Path | None = None) -> list[str]:
                 f"IRIS no longer has a chat of its own: the {what} of an older version is still in {old}. "
                 "Delete that folder to free the space."
             )
-    return said
-
-
-def _forget_recap(folder: Path) -> list[str]:
-    """Once no install of recap (IRIS's name before 7) is left: its empty folder and its entry in
-    Windows' Settings > Apps go too. Its settings folder stays (IRIS has its own copy)."""
-    said = []
-    old_parent = folder.parent.parent / "recap" if folder.parent.name == "iris" else None
-    if old_parent is not None and old_parent.is_dir():
-        try:
-            if any(is_install(p) for p in old_parent.iterdir() if p.is_dir()):
-                return said  # (one could not be removed: its entry still works)
-            old_parent.rmdir()  # (only when empty)
-        except OSError:
-            pass
-    if sys.platform == "win32":
-        try:
-            import winreg
-
-            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, OLD_APPS_KEY)
-            said.append("removed recap (IRIS's old name) from Settings > Apps")
-        except OSError:
-            pass
     return said
 
 

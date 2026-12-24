@@ -30,7 +30,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from iris import renamed, workflow
+from iris import workflow
 from iris.errors import ConfigError, IrisError
 from iris.gui import common as C
 from iris.gui import messages
@@ -207,9 +207,7 @@ class IrisPanel(QWidget):
         C.remember_workspace(ws.root)
         self.viewer.layers.clear()  # (the last workspace's image is not this one's)
         self.refresh()
-        if ws.renamed:  # (it was a recap workspace: one message says what its files are called now)
-            messages.information(self, "IRIS", renamed.message(ws.renamed, ws.upgrade))
-        elif ws.upgrade is not None:
+        if ws.upgrade is not None:
             messages.information(self, "IRIS", ws.upgrade.message())
         C.STATE.tell(C.STATE.on_workspace, ws)
         if not ws.has_settings:

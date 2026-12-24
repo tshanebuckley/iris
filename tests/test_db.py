@@ -19,7 +19,7 @@ CREATE TABLE images (sha256 TEXT PRIMARY KEY, path TEXT, name TEXT, width INTEGE
     channels INTEGER, dtype TEXT, pixel_size REAL, size_bytes INTEGER, mtime REAL, seen_at TEXT);
 CREATE INDEX images_path ON images(path);
 CREATE TABLE runs (run_id TEXT PRIMARY KEY, out_dir TEXT, stamp TEXT, status TEXT, config_path TEXT,
-    method TEXT, model TEXT, recap_version TEXT, log_path TEXT);
+    method TEXT, model TEXT, iris_version TEXT, log_path TEXT);
 CREATE TABLE results (run_id TEXT, sha256 TEXT, image TEXT, n_nuclei INTEGER, n_infected INTEGER,
     n_nuclei_low INTEGER, n_nuclei_high INTEGER, n_infected_low INTEGER, n_infected_high INTEGER,
     qc_flags TEXT, labels_path TEXT, excluded_path TEXT, table_path TEXT, PRIMARY KEY (run_id, sha256));
@@ -148,7 +148,7 @@ def test_processes_that_open_an_old_workspace_together_upgrade_it_once(tmp_path)
         command.downgrade(db.alembic_config(conn), "-1")  # (as the IRIS before left it)
     engine.dispose()
     con = sqlite3.connect(ws.db_path)
-    con.execute("UPDATE meta SET value = '6.1.0' WHERE key IN ('iris_version', 'recap_version')")
+    con.execute("UPDATE meta SET value = '6.1.0' WHERE key = 'iris_version'")
     con.commit()
     con.close()
     go = str(time.time() + 6)

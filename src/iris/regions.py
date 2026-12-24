@@ -53,9 +53,6 @@ def _read(ws, sha: str) -> dict:
         return {"next": 1, "regions": []}
     if not (isinstance(d, dict) and isinstance(d.get("regions"), list)):
         return {"next": 1, "regions": []}
-    for r in d["regions"]:  # (flagged by IRIS's own check before IRIS 7, when it was recap)
-        if isinstance(r, dict) and r.get("by") == "recap":
-            r["by"] = IRIS
     return d
 
 

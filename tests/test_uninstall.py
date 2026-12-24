@@ -26,7 +26,7 @@ def installed(tmp_path, monkeypatch):
     monkeypatch.setenv("IRIS_LAUNCHER", str(new / "iris"))
     icon = tmp_path / "Desktop" / "iris.desktop"
     icon.parent.mkdir()
-    icon.write_text("[Desktop Entry]\nX-Recap-Desktop-Icon=true\n", encoding="utf-8")
+    icon.write_text("[Desktop Entry]\nX-IRIS-Desktop-Icon=true\n", encoding="utf-8")
     from iris.desktop import _record
 
     _record([icon])

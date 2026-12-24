@@ -27,16 +27,7 @@ def settings_path() -> Path:
         base = os.path.join(os.environ["APPDATA"], "iris")
     else:
         base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(Path.home(), ".config"), "iris")
-    global _looked_for_recap
-    if not _looked_for_recap:  # (once per process: the settings of recap, IRIS's name before 7, are taken over)
-        _looked_for_recap = True
-        from iris import renamed
-
-        renamed.copy_settings(Path(base))
     return Path(base) / "settings.yaml"
-
-
-_looked_for_recap = False
 
 
 _read_as: dict[str, Any] = {}  # the file as this process last read it (what a save is compared with)

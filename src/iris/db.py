@@ -229,8 +229,7 @@ def current_state(engine: Engine) -> tuple[str | None, str | None]:
     if "images" not in tables:
         return None, None
     with Session(engine) as s:
-        # ("recap_version": a database last written by recap, IRIS's name before 7; migration 0010 renames it)
-        row = s.get(Meta, "iris_version") or s.get(Meta, "recap_version")
+        row = s.get(Meta, "iris_version")
     revision = None
     if "alembic_version" in tables:
         with engine.connect() as c:

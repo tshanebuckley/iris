@@ -3,9 +3,6 @@
 **IRIS: Image Reasoning and Interpretation System.** Counts nuclei and scores HSV-1
 infection (ICP8+) in fluorescence images, with a person checking every mask.
 
-IRIS was called **recap** up to version 6. Workspaces, settings and modules made with recap are
-taken over the first time IRIS opens them ([coming from recap](docs/install.md#coming-from-recap)).
-
 > [!WARNING]
 > **Under development.** IRIS is research software: its results were checked by eye on a few
 > images, and commands and file formats may still change. Check its masks yourself before relying

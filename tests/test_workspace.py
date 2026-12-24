@@ -111,9 +111,7 @@ def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -
     for name, note in notes.items():
         con.execute("UPDATE batches SET note = ? WHERE name = ?", (note, name))
     con.execute("UPDATE alembic_version SET version_num = '0003'")
-    # (it was recap then: the column and the key that migration 0010 renames)
-    con.execute("ALTER TABLE runs RENAME COLUMN iris_version TO recap_version")
-    con.execute("UPDATE meta SET key = 'recap_version', value = '4.4.0' WHERE key = 'iris_version'")
+    con.execute("UPDATE meta SET value = '4.4.0' WHERE key = 'iris_version'")
     con.commit()
     con.close()
 

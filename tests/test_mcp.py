@@ -565,7 +565,7 @@ def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_iris_entries_o
                 "args": ["/c", "C:\\Users\\t\\iris\\5.16.0\\iris.bat", "mcp", "D:\\ws"],
             },
             "nuclei": {"command": "C:/py/python.exe", "args": ["-m", "iris", "mcp", "--read-only"]},
-            "recapture": {"command": "recapture.exe", "args": ["mcp"]},
+            "irisscan": {"command": "irisscan.exe", "args": ["mcp"]},
             "files": {"command": "npx", "args": ["-y", "server-filesystem", "C:/iris/mcp"]},
         },
     }
@@ -573,7 +573,7 @@ def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_iris_entries_o
     done = mcp_server.setup("claude-desktop", None, read_only=True)
     assert done.files == [store, plain] and done.active == store and done.changed == {store: True, plain: True}
     data = json.loads(store.read_text(encoding="utf-8"))
-    assert set(data["mcpServers"]) == {"iris", "recapture", "files"} and data["preferences"] == old["preferences"]
+    assert set(data["mcpServers"]) == {"iris", "irisscan", "files"} and data["preferences"] == old["preferences"]
     assert data["mcpServers"]["iris"] == mcp_server.client_config(None, True)
     assert data["mcpServers"]["iris"]["args"][-2:] == ["mcp", "--read-only"]
     assert sorted(done.removed[store]) == ["iris-5.16", "nuclei"] and done.removed[plain] == []
@@ -605,7 +605,7 @@ def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_iris_entries_o
     assert any("older extension" in n for n in mcp_server.setup("claude-desktop").notes)
     # out again: every entry of IRIS's
     assert mcp_server.disconnect("claude-desktop") == [store, plain]
-    assert set(json.loads(store.read_text())["mcpServers"]) == {"recapture", "files"}
+    assert set(json.loads(store.read_text())["mcpServers"]) == {"irisscan", "files"}
     # GitHub Copilot: its own file; VS Code's older per-user file loses its IRIS entry (with a copy)
     profile = home / "AppData" / "Roaming" / "Code" / "User" / "mcp.json"
     profile.parent.mkdir(parents=True)

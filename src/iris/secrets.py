@@ -15,7 +15,6 @@ from iris import safewrite
 
 log = logging.getLogger(__name__)
 SERVICE = "iris"
-OLD_SERVICE = "recap"
 # providers of IRIS's own chat (removed in 5.17): their saved keys are still forgotten on uninstall
 OLD_AI_PROVIDERS = ("local", "claude", "azure", "copilot", "openai", "gemini", "ollama", "other")
 
@@ -52,8 +51,7 @@ def get_secret(name: str) -> str | None:
     kr = _keyring()
     if kr is not None:
         try:
-            # (saved by recap, IRIS's name before 7: read where IRIS has none of its own)
-            return kr.get_password(SERVICE, name) or kr.get_password(OLD_SERVICE, name)
+            return kr.get_password(SERVICE, name)
         except Exception:  # noqa: BLE001
             pass
     return _read_file().get(name)

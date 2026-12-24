@@ -35,7 +35,7 @@ import typing
 from pathlib import Path
 from typing import Any
 
-from iris import __version__, renamed
+from iris import __version__
 from iris.errors import IrisError
 
 INSTRUCTIONS = """\
@@ -280,7 +280,7 @@ class Session:
         self.follow = False
         if root is not None:
             self.open(root)
-        elif renamed.has_settings(Path.cwd()):
+        elif (Path.cwd() / "iris.yaml").is_file():
             self.open(Path.cwd())
         else:
             self.follow = True
@@ -301,7 +301,7 @@ class Session:
         from iris.workspace import Workspace
 
         root = Path(root).expanduser().resolve()
-        if not renamed.has_settings(root):
+        if not (root / "iris.yaml").is_file():
             raise IrisError(f"{root} is not an IRIS workspace (no iris.yaml): `iris init` makes one")
         ws = Workspace(root)
         self.root, self._deps = root, tools.Deps(ws=ws, who=default_counter_name())
@@ -325,7 +325,7 @@ def app_workspace() -> Path | None:
 
     for p in load_settings().get("recent_workspaces", [])[:1]:
         root = Path(p)
-        if renamed.has_settings(root):
+        if (root / "iris.yaml").is_file():
             return root.resolve()
     return None
 
@@ -707,9 +707,7 @@ def set_opencode_pictures(on: bool) -> None:
 
 def _is_iris_skills(entry) -> bool:
     """Whether an entry of OpenCode's `skills` list is an IRIS's skills folder (this one or an older one)."""
-    return isinstance(entry, str) and entry.replace("\\", "/").rstrip("/").endswith(
-        ("iris/ai/skills", "recap/ai/skills")
-    )
+    return isinstance(entry, str) and entry.replace("\\", "/").rstrip("/").endswith("iris/ai/skills")
 
 
 def _client(client: str) -> str:
@@ -1202,7 +1200,7 @@ def _is_iris(key: str, entry) -> bool:
     current entry is written."""
     import re
 
-    if re.fullmatch(r"(iris|recap)([ ._-].*)?", str(key).strip().lower()):  # (recap: IRIS's name before 7)
+    if re.fullmatch(r"iris([ ._-].*)?", str(key).strip().lower()):
         return True
     if not isinstance(entry, dict):
         return False
@@ -1211,9 +1209,7 @@ def _is_iris(key: str, entry) -> bool:
     for i, token in enumerate(line):
         name = token.replace("\\", "/").rsplit("/", 1)[-1].lower()
         stem = name.rsplit(".", 1)[0] if name.rsplit(".", 1)[-1] in ("exe", "cmd", "bat", "sh", "py") else name
-        if "mcp" in line[i + 1 :] and (
-            stem in ("iris", "recap") or (token == "-m" and line[i + 1 : i + 2] in (["iris"], ["recap"]))
-        ):
+        if "mcp" in line[i + 1 :] and (stem == "iris" or (token == "-m" and line[i + 1 : i + 2] == ["iris"])):
             return True
     return False
 
@@ -1325,7 +1321,7 @@ def claude_extension_folders() -> list[Path]:
     out = []
     for f in client_files("claude-desktop"):
         for ext in f.parent.glob("Claude Extensions*") if f.parent.is_dir() else []:
-            out += [p for p in ext.iterdir() if p.is_dir() and ("iris" in p.name.lower() or "recap" in p.name.lower())]
+            out += [p for p in ext.iterdir() if p.is_dir() and "iris" in p.name.lower()]
     return out
 
 

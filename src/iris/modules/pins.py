@@ -92,7 +92,7 @@ def counting_pin(ws, sha: str, method: str, source: str = "auto") -> dict[str, A
                            "settings": r.get("settings_hash")}  # fmt: skip
     pins = ws.run_pins(r["run_id"]) if hasattr(ws, "run_pins") else None
     if pins:
-        pin["iris"] = pins.get("iris") or pins.get("recap")  # ("recap": a run made before IRIS 7)
+        pin["iris"] = pins.get("iris")
         pin["module"] = (pins.get("modules") or {}).get(pins.get("module") or "")
     return pin
 

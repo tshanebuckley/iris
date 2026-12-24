@@ -496,7 +496,7 @@ class ModuleManager:
             path = Path(source).expanduser()
             if not path.is_absolute():  # relative: in the workspace if it is there, else from here
                 path = self.root / path if (self.root / path).exists() else Path.cwd() / path
-            if path.suffix in store.ARCHIVE_SUFFIXES:
+            if path.suffix == store.ARCHIVE_SUFFIX:
                 dest = self.root / MODULES_DIR / "archives" / path.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 if path.resolve() != dest.resolve():

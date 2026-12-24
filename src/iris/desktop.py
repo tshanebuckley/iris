@@ -32,8 +32,6 @@ log = logging.getLogger(__name__)
 
 NAME = "IRIS"
 MARKER = "X-IRIS-Desktop-Icon"  # in .desktop files and Info.plist; Windows shortcuts are recorded only
-OLD_MARKER = "X-Recap-Desktop-Icon"  # (an icon recap made, IRIS's name before 7: removed like IRIS's own)
-OLD_NAME = "recap"
 DESCRIPTION = "IRIS: Image Reasoning and Interpretation System"
 PUBLISHER = "Shane Buckley"  # shown by Windows: Settings > Apps, the installer's properties (packaging/)
 
@@ -114,12 +112,10 @@ def icon_file(suffix: str) -> Path:
 def _is_ours(p: Path) -> bool:
     try:
         if p.suffix == ".desktop" and p.is_file():
-            text = p.read_text(encoding="utf-8", errors="ignore")
-            return MARKER in text or OLD_MARKER in text
+            return MARKER in p.read_text(encoding="utf-8", errors="ignore")
         if p.suffix == ".app" and (p / "Contents" / "Info.plist").is_file():
             with open(p / "Contents" / "Info.plist", "rb") as f:
-                info = plistlib.load(f)
-                return bool(info.get(MARKER) or info.get(OLD_MARKER))
+                return bool(plistlib.load(f).get(MARKER))
     except (OSError, plistlib.InvalidFileException):
         return False
     return False
@@ -303,10 +299,10 @@ def _version() -> str:
 def usual_places(platform: str) -> list[Path]:
     """Where an IRIS icon from an older install may sit (removed only if it carries the marker)."""
     if platform == "darwin":
-        return [Path.home() / d / f"{n}.app" for n in (NAME, OLD_NAME) for d in ("Desktop", "Applications")]
+        return [Path.home() / "Desktop" / f"{NAME}.app", Path.home() / "Applications" / f"{NAME}.app"]
     if platform.startswith("linux"):
         apps, desktop = linux_dirs()
-        return [d / f"{n}.desktop" for n in (NAME, OLD_NAME) for d in ([apps, desktop] if desktop else [apps])]
+        return [apps / f"{NAME}.desktop"] + ([desktop / f"{NAME}.desktop"] if desktop else [])
     return []
 
 

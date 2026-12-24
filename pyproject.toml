@@ -60,7 +60,7 @@ iris = "iris:napari.yaml"
 path = "src/iris/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/iris", "src/recap"]  # (recap: IRIS's old name, a few lines that pass old imports on to iris)
+packages = ["src/iris"]
 
 [tool.ruff]
 line-length = 120

@@ -1,19 +1,6 @@
 # Changelog
 
-IRIS was called recap up to 6.x; entries before 7.0.0 keep that name.
-
 ## 7.0.0 — 2026-12-22
-
-**recap is now IRIS** (Image Reasoning and Interpretation System): the program has grown past
-counting nuclei. The app, the `iris` command, the Python package (`import iris`), the workspace's
-files (`iris.yaml`, `iris-data/iris.db`, `iris-modules.yaml`, `.irisignore`), a module's
-`iris-module.yaml`, the environment variables (`IRIS_...`), the compiled package (`iris-fast`), the
-settings folder and the icon all carry the new name. What recap left is taken over: a workspace's
-files are renamed the first time IRIS opens it (a message lists them; the database is backed up
-first), recap's settings and sign-ins are copied, its installs, icons and AI-app entries are
-replaced, and modules, notebooks, packed modules (`.recapmod`), exported models and metadata
-documents written for recap are still read (`docs/install.md`, Coming from recap). The entries of
-earlier versions keep the name recap.
 
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
@@ -428,7 +415,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   version of that moment: `first` and `now`, the same at first (`module_pins.json` in the image's
   folder). A module that is changed afterwards, for another image or for the workspace, does not
   reach it: its steps, their order and their functions stay (the older version is restored from
-  the module's history into `recap-data/module-versions/`). Images not started yet get the
+  the module's history into `iris-data/module-versions/`). Images not started yet get the
   workspace's current version.
 - **A step's mask records what made it** (`steps/<name>.json`: module, version, hash, when, and
   whether it was corrected by hand afterwards).
@@ -441,24 +428,24 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   `counting_module` with each image), and an image's settings fingerprint is made from its own
   version: before, both said the workspace's newest version for every image of the run.
 - **Everything a module provides is the image's version:** its steps, its counting method (a run
-  of the image) and its analyses. Running or analysing an image pins it, if it was not. recap's
-  built-in modules are not pinned: they come with recap's version.
+  of the image) and its analyses. Running or analysing an image pins it, if it was not. IRIS's
+  built-in modules are not pinned: they come with IRIS's version.
 - **A module an assistant changes is a variant until a person promotes it.** The new version is the
   newest, but images not started yet go on starting with the workspace's default. The image it was
-  made for moves to it (`use_current_module`). `recap modules promote NAME`, or *Make MODULE VERSION
+  made for moves to it (`use_current_module`). `iris modules promote NAME`, or *Make MODULE VERSION
   the default for new images* on the step's page, makes it the default; a module change a person
   enables is the default at once. Images already started keep their own version either way.
 
 ## 6.0.0 — 2026-12-18
-**Breaking.** recap is in development: a workspace made with 5.x opens, but see the first point.
+**Breaking.** IRIS is in development: a workspace made with 5.x opens, but see the first point.
 
 - **Settings belong to images. There is no batch level.** A `batches:` entry of an older
-  `recap.yaml` keeps its note but its values are no longer read: set them for the images.
-  `recap settings set --batch`, `Workspace.update_level("batch", ...)`, `set_channels(..., "batch")`
+  `iris.yaml` keeps its note but its values are no longer read: set them for the images.
+  `iris settings set --batch`, `Workspace.update_level("batch", ...)`, `set_channels(..., "batch")`
   and `save_effective("batch", ...)` are refused with that message. The Channels and Metadata
-  dialogs offer *These images* or *The starting values of new images (recap.yaml)*. Metadata set
+  dialogs offer *These images* or *The starting values of new images (iris.yaml)*. Metadata set
   "for a batch" (the Metadata table, a metadata file) is written to each of its images. A staining
-  batch is now only a label for grouping. `recap.yaml` gives an image its starting values.
+  batch is now only a label for grouping. `iris.yaml` gives an image its starting values.
 - **Home groups images by their stains.** A stain box lists the stain combinations of the loaded
   images. An image's stains are known when a person confirmed its channels (or it was run), or
   when the file names its channels (OME-TIFF, ImageJ TIFF, ND2); otherwise it is in **Unknown**
@@ -472,11 +459,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   the step (`modules.<module>.<option>`) and change them with `change_settings`.
 - **Fixed: the mobile device link never looked for the phone.** It stopped at once with "Bluetooth
   cannot be used on this computer: callback must be callable with 2 parameters": bleak 3 takes a scan
-  callback of exactly two parameters (device, advertisement), and recap's had four. Any computer was
+  callback of exactly two parameters (device, advertisement), and IRIS's had four. Any computer was
   affected; the phone (LabelForge) went on waiting. The tests' stand-in for bleak now checks this too.
 
 ## 5.22.0 — 2026-12-18
-- **Steps are components.** Every step of an image's masks has the same interface (`recap.steps`):
+- **Steps are components.** Every step of an image's masks has the same interface (`iris.steps`):
   a name, a title, its place in the order, the steps it needs, a function that makes its mask, and
   the mask it leaves. A module adds a step anywhere in the order with `@MODULE.step(title=...,
   after="nuclei")` (or `before=`; `needs=`); `ctx.masks` gives it the other masks.
@@ -490,16 +477,16 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
 ## 5.21.0 — 2026-12-18
 - **Ask the assistant** (Masks tab of an image): asks the chosen assistant to make this image's
-  masks step by step. recap cannot type into another app's chat, so the request is copied and
+  masks step by step. IRIS cannot type into another app's chat, so the request is copied and
   the assistant opens: paste it, or type *go* (the request is also kept for the agent, which sees
   it in `workspace_overview`). Claude Code takes the request as it starts.
 - **Modules an assistant writes are enabled when their tests pass**, by default. AI setup has *Ask
-  me before a module the assistant wrote is enabled* (`recap ai drafts ask-first yes|no`) for
+  me before a module the assistant wrote is enabled* (`iris ai drafts ask-first yes|no`) for
   people who want to review first.
 - **One notebook per analysis, for every image.** A module can ship the notebook of an analysis
-  (`notebooks/<analysis>.py` in the module); else recap's template is used. As first made it is
+  (`notebooks/<analysis>.py` in the module); else IRIS's template is used. As first made it is
   kept in `notebooks/.original/` for reference. A notebook a person or an assistant changed is
-  the workspace's own and is no longer replaced when recap updates; an untouched one still follows.
+  the workspace's own and is no longer replaced when IRIS updates; an untouched one still follows.
 - **The agent's `change_settings` works on one image only** (`image`, `values`): the workspace and
   batch levels are gone from the AI tools. (Removing them from the app and the commands is the next,
   breaking, release.)
@@ -519,10 +506,10 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   **What it did** lists its steps. New skill for assistants: `make-masks`.
 - **Pictures for the agent.** `show_image` returns the stains, the masks or both, whole or a region,
   with each nucleus's id written on it (replaces `image_preview`, which the MCP server did not
-  offer). recap's data policy (numbers / previews / anything), its dialog and `recap ai policy` are
+  offer). IRIS's data policy (numbers / previews / anything), its dialog and `iris ai policy` are
   removed: an AI app is given what the tools return.
-- **Command line.** New: `recap agent status`, `recap agent stop IMAGE`. Removed: `recap ai policy`.
-  `recap_command` no longer lists commands that were removed in 5.17 (`ai model`, `ai gpu`, `count`).
+- **Command line.** New: `iris agent status`, `iris agent stop IMAGE`. Removed: `iris ai policy`.
+  `iris_command` no longer lists commands that were removed in 5.17 (`ai model`, `ai gpu`, `count`).
 
 ## 5.19.0 — 2026-12-18
 - **Merge works where you draw it.** Merge now joins every nucleus its shape touches: a small loop
@@ -537,16 +524,16 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - **Moving a mask.** With Select, Alt + an arrow key moves the held nucleus one pixel (with Shift:
   five), besides dragging it. New **Move** tools for the VRC and marker sub-steps drag one VRC (it
   stays inside its nucleus) or one piece of the marker mask.
-- **AI setup writes the settings file for you.** *Add recap to Claude* now finds Claude Desktop's
+- **AI setup writes the settings file for you.** *Add IRIS to Claude* now finds Claude Desktop's
   `claude_desktop_config.json` (every install on the computer; the one in use is named), keeps a
-  dated copy beside it before each change (newest 5, plus the first as `.before-recap`), takes out
-  old recap entries (by name, or by what they start), writes the current entry, reads it back, and
+  dated copy beside it before each change (newest 5, plus the first as `.before-iris`), takes out
+  old IRIS entries (by name, or by what they start), writes the current entry, reads it back, and
   lists the next steps (quit Claude completely, start it again, what to ask, where the log is). The
   page shows the file it found before you press. A file that is not plain JSON is left alone.
-  `recap mcp --connect claude-desktop` does the same (the extension is now `--how extension`); the
+  `iris mcp --connect claude-desktop` does the same (the extension is now `--how extension`); the
   plugin file is under *the other ways*.
-- **GitHub Copilot in VS Code** is a new assistant (free for verified students): `recap mcp
-  --connect copilot` or AI setup writes `~/.copilot/mcp-config.json` the same way, cleans a recap
+- **GitHub Copilot in VS Code** is a new assistant (free for verified students): `iris mcp
+  --connect copilot` or AI setup writes `~/.copilot/mcp-config.json` the same way, cleans an iris
   entry out of VS Code's older `mcp.json`, and the Assistant button opens VS Code in the workspace's
   folder. OpenCode and Claude Code stay; OpenCode gets the same copies and clean-up.
 - **Lock and zoom.** The lock is a button, first in the row under the image, no longer in the View
@@ -557,19 +544,19 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   `icp8_mean_norm`) is at least `measurement.icp8_min_mean` (default 0.12). The old rule (a pixel
   threshold and an area fraction, or five puncta) and its two settings are gone from the app. It is
   its own sub-step of Masks, **B ICP8+**, after the nuclei: the outlines' colours (magenta ICP8+,
-  cyan ICP8-) and the counts follow the threshold as you change it, and recap shows the lowest,
+  cyan ICP8-) and the counts follow the threshold as you change it, and IRIS shows the lowest,
   middle and highest mean of the image's nuclei. **Flip ICP8+ / ICP8-** flips a nucleus with a
   click (a dot marks the ones you set; right-click, or *Threshold decides all*, undoes it). The
   old hand-marking button is gone. A nucleus with a VRC is ICP8+ whatever else. Sub-steps are now
   A Nuclei, B ICP8+, C VRC, D Vimentin. Images approved before keep their numbers. Note: a
   nucleus with only a few small puncta has a low mean, so whether it is ICP8+ (early) depends on
   the threshold; puncta are still counted. The default is not validated against a person's calls.
-- **Every analysis is a marimo notebook.** recap's analysis window and the Modules window's *Run an
+- **Every analysis is a marimo notebook.** IRIS's analysis window and the Modules window's *Run an
   analysis* box are removed. **Analyses** (step 4, the Menu) and **Modules > Open its notebook**
   open the analysis's own notebook (`notebooks/<module>-<analysis>.py`, made the first time): the
   open image chosen already, its parameters as controls with what each means, the result and an
   overlay, Save, Run on every image, and the saved results of every image.
-  `recap notebook --analysis MODULE ANALYSIS`; `recap modules run` is unchanged.
+  `iris notebook --analysis MODULE ANALYSIS`; `iris modules run` is unchanged.
 - **Drawing tools closer to Fiji.** The tools that enclose something (Draw, Erase, Split, Merge, and
   the VRC and marker tools) work with any **shape**: Lasso (as before), **Polygon** (click the
   corners; double-click, the first corner, or Enter finishes; Esc starts over), **Oval** (Shift: a
@@ -586,12 +573,12 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   that says what the mask is shown as (blue when filled), with a pointer cursor and a tooltip. The
   row under the image is two rows (what is shown; what the colours mean) and no longer scrolls
   sideways.
-- **Mobile device link (lablink).** Renamed from *phone link*: the device may be a tablet. recap
+- **Mobile device link (lablink).** Renamed from *phone link*: the device may be a tablet. IRIS
   checks this computer's Bluetooth before it shows a code: without a usable adapter (none, switched
   off, not allowed, no Bluetooth Low Energy) it shows a page that says so, and no QR code, with
   **Check again**. With Bluetooth ready, the line above the code says how far the connection is
   (waiting, found: connecting, Bluetooth connection made, **Connected** in green), a list keeps
-  every step with its time, and every step is in recap's log. While waiting it says how many
+  every step with its time, and every step is in IRIS's log. While waiting it says how many
   other Bluetooth devices are in range (so this computer's Bluetooth works) and what to check on
   the mobile device. A connection that fails is tried again while the code is valid.
 - Fixed: the counts under the tools showed the automatic VRCs instead of the edited VRC mask.
@@ -600,39 +587,39 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   and an **X** that closes it; a click anywhere on one still closes it too.
 
 ## 5.17.0 — 2026-12-18
-- **Claude gets recap as a plugin file you upload.** AI setup > **Save recap's plugin for Claude**
-  (or `recap mcp --plugin`) saves `recap.plugin` in your Downloads folder and shows it there. In
+- **Claude gets IRIS as a plugin file you upload.** AI setup > **Save IRIS's plugin for Claude**
+  (or `iris mcp --plugin`) saves `iris.plugin` in your Downloads folder and shows it there. In
   Claude's desktop app: Customize > Plugins > Add plugin > Upload plugin, and choose that file.
-  recap no longer opens or edits anything of Claude's on this path. The plugin carries recap's
-  tools (how Claude starts this computer's recap) and recap's skills. The older ways (the `.mcpb`
+  IRIS no longer opens or edits anything of Claude's on this path. The plugin carries IRIS's
+  tools (how Claude starts this computer's IRIS) and IRIS's skills. The older ways (the `.mcpb`
   extension file, Claude Desktop's settings file) are under *the other ways*.
-- **AI apps keep working after an update.** They now start recap through a small script in recap's
-  settings folder (`recap.cmd` on Windows, `recap` elsewhere) instead of the launcher inside the
+- **AI apps keep working after an update.** They now start IRIS through a small script in IRIS's
+  settings folder (`iris.cmd` on Windows, `iris` elsewhere) instead of the launcher inside the
   version's own folder. Each version's installer points that script at itself, so the plugin and
   the OpenCode / Claude Code / Claude Desktop entries do not have to be made again. (Entries made
-  by recap before 5.17 name the old folder: add recap once more.)
-- **recap's own chat is removed, for now.** Gone: the chat window and the *recap's own chat* and
-  *Tools for recap's own chat* tabs of AI setup; `recap ai chat`, `model`, `gpu`, `login`,
-  `logout`, `setup`, `status`, `providers` and `recap ai mcp`; the built-in AI model (Qwen3.5-4B)
-  and llama.cpp. recap is used from AI apps (Claude, OpenCode, Claude Code, VS Code) through
-  `recap mcp`, whose tools are unchanged. Kept: `recap ai policy` (what an AI may see),
-  `recap ai assistant`, `recap ai drafts`. Pydantic AI, the Anthropic and OpenAI SDKs, MSAL and
+  by IRIS before 5.17 name the old folder: add IRIS once more.)
+- **IRIS's own chat is removed, for now.** Gone: the chat window and the *IRIS's own chat* and
+  *Tools for IRIS's own chat* tabs of AI setup; `iris ai chat`, `model`, `gpu`, `login`,
+  `logout`, `setup`, `status`, `providers` and `iris ai mcp`; the built-in AI model (Qwen3.5-4B)
+  and llama.cpp. IRIS is used from AI apps (Claude, OpenCode, Claude Code, VS Code) through
+  `iris mcp`, whose tools are unchanged. Kept: `iris ai policy` (what an AI may see),
+  `iris ai assistant`, `iris ai drafts`. Pydantic AI, the Anthropic and OpenAI SDKs, MSAL and
   llama.cpp are no longer installed, so the bundle is smaller. The code is in git at v5.16.0.
-  A 3 GB model that an older recap installed is not deleted: the installer says where it is, and
-  `recap uninstall --remove-model` removes it.
-- **Installer: the folder is named for the version installed.** recap Setup named the folder when
-  it started, from the version its kit held then, so 5.16.0 was installed into `recap\5.11.0`. It
+  A 3 GB model that an older IRIS installed is not deleted: the installer says where it is, and
+  `iris uninstall --remove-model` removes it.
+- **Installer: the folder is named for the version installed.** IRIS Setup named the folder when
+  it started, from the version its kit held then, so 5.16.0 was installed into `iris\5.11.0`. It
   now names the folder when it installs, for the version it installs. A folder you typed or
   browsed to is kept as it is.
-- **Installer: nothing is installed for an AI.** recap Setup has one component, recap. The install
+- **Installer: nothing is installed for an AI.** IRIS Setup has one component, IRIS. The install
   scripts no longer look for AI model parts next to the bundle and no longer run the AI check at
   the end. The release no longer carries the model parts or llama.cpp's GPU builds.
-- **Installer: it says how it ended.** recap Setup shows a message box: *recap <version> is
-  installed in <folder>*, or *Installing recap did not finish* with the reason (also for Download
+- **Installer: it says how it ended.** IRIS Setup shows a message box: *IRIS <version> is
+  installed in <folder>*, or *Installing IRIS did not finish* with the reason (also for Download
   and Copy to a flash drive). Run by themselves, the Windows installer shows a message box and the
   Mac and Linux installer a notification; both print `NOT INSTALLED` and return an error when they
-  stop. Setup also refuses to say "installed" when the installer ended without making recap's
-  launcher. recap Setup is now 1.2.0.
+  stop. Setup also refuses to say "installed" when the installer ended without making IRIS's
+  launcher. IRIS Setup is now 1.2.0.
 
 ## 5.16.0 — 2026-12-18
 - **Settings and Masks are one step with sub-steps.** The image window now has four steps: Image,
@@ -652,8 +639,8 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 ## 5.15.2 — 2026-12-18
 - **Saved masks keep their numbers.** The table of a corrected mask is measured when the mask is
   saved and kept beside it (`<mask>_nuclei.csv`). Results, Home and analyses read that file, so a
-  newer recap or settings changed afterwards no longer alter the numbers of masks already saved or
-  approved; only saving the masks again does. Masks saved by an earlier recap have no such file:
+  newer IRIS or settings changed afterwards no longer alter the numbers of masks already saved or
+  approved; only saving the masks again does. Masks saved by an earlier IRIS have no such file:
   they are measured once on first use and kept from then on, and if that differs from the counts
   recorded at their approval, step 5 says so (before and after).
 - **Step 3 shows the counts.** Unchanged settings: the counts as run. After a change: the counts
@@ -662,31 +649,31 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   "From the settings (as run)": what the automatic masks gave, to compare.
 
 ## 5.15.1 — 2026-12-18
-- **Claude Desktop and OpenCode reach marimo.** An AI app connected to recap can now see what a
+- **Claude Desktop and OpenCode reach marimo.** An AI app connected to IRIS can now see what a
   notebook that is open for editing shows: the open notebooks, their cells, outputs, errors and
-  tables (marimo's own MCP tools, passed on by recap as `notebook_live_tools` and
-  `notebook_live_call`). Nothing is added in the AI app. recap starts marimo's MCP server with the
-  notebook's edit server; it listens on this computer only, behind the token recap already used.
+  tables (marimo's own MCP tools, passed on by IRIS as `notebook_live_tools` and
+  `notebook_live_call`). Nothing is added in the AI app. IRIS starts marimo's MCP server with the
+  notebook's edit server; it listens on this computer only, behind the token IRIS already used.
   The tools only look, so they are there in read-only mode too.
 
 ## 5.15.0 — 2026-12-17
 - **Phone link (lablink) is per image.** It opens from step 1 of the open image (or the Menu) and
   applies to that image only. The Home button and the right-click entry for a selection are gone.
 - **The guide is six short pages** (install; workspace and images; one image, five steps; results
-  and notebooks; assistants; models and modules) and a glossary, all describing recap as it is
+  and notebooks; assistants; models and modules) and a glossary, all describing IRIS as it is
   now. The thirteen older pages, organised by user story and partly out of date, were removed.
 - **Installing removes older versions.** After installing, the installers run the new
-  `recap remove-older`: other versions next to the new one are deleted, and the Cellpose add-on an
-  older recap left. A recap already in the target folder is replaced instead of mixed with.
-  Workspaces, settings and models are never touched; `RECAP_KEEP_OLDER=1` keeps older versions.
-- **Notebooks explain their columns.** Every table in recap's marimo notebooks says what a column
+  `iris remove-older`: other versions next to the new one are deleted, and the Cellpose add-on an
+  older IRIS left. An IRIS already in the target folder is replaced instead of mixed with.
+  Workspaces, settings and models are never touched; `IRIS_KEEP_OLDER=1` keeps older versions.
+- **Notebooks explain their columns.** Every table in IRIS's marimo notebooks says what a column
   means when the pointer rests on its header (`notebook_data.table`), and the results notebook has
-  the whole data dictionary of recap's tables, with a CSV download. recap's own notebooks are
+  the whole data dictionary of IRIS's tables, with a CSV download. IRIS's own notebooks are
   replaced by the new version on first use (the old ones are kept in `notebooks/.kept/`).
-- **Claude and the notebooks.** Assistants with recap added (Claude Desktop, Claude Code, OpenCode,
-  recap's chat) have a new `data_dictionary` tool beside the notebook tools they already had, and
+- **Claude and the notebooks.** Assistants with IRIS added (Claude Desktop, Claude Code, OpenCode,
+  IRIS's chat) have a new `data_dictionary` tool beside the notebook tools they already had, and
   an open notebook now reloads when an assistant saves a new version (`--watch`). marimo's own AI
-  panel gets the same knowledge through rules in a `.marimo.toml` recap writes into the workspace
+  panel gets the same knowledge through rules in a `.marimo.toml` IRIS writes into the workspace
   once (an existing file is left alone).
 
 ## 5.14.0 — 2026-12-17
@@ -694,25 +681,25 @@ One image at a time, each with its own settings.
 
 - **Settings belong to the image.** What an image is run with is saved beside its results
   (`settings.yaml`) and used for it from then on. An image not run yet starts from the settings last
-  run in its staining batch, else in the workspace, else recap.yaml. Step 3's **Run** saves for this
+  run in its staining batch, else in the workspace, else iris.yaml. Step 3's **Run** saves for this
   image only; nothing is saved for a batch or the workspace any more, and no reason is asked for.
 - **Nothing goes out of date.** A result belongs to the settings (and the counting module) it was
-  made with. The "out of date" state and `recap run --out-of-date` are gone.
+  made with. The "out of date" state and `iris run --out-of-date` are gone.
 - **Approved masks keep their exact settings** (`<mask>_settings.yaml`, or `approved_settings.yaml`
   for approved automatic masks). Step 3 offers **Approved masks' settings** when the image's
   settings have been changed since.
-- **One image per run**, in the app and the terminal: `recap run FOLDER -i IMAGE`. `recap settings
+- **One image per run**, in the app and the terminal: `iris run FOLDER -i IMAGE`. `iris settings
   set --image IMAGE KEY=VALUE` changes an image's own settings. Staining batches stay as the record
-  of which images were stained together (Home, folders, channels); recap.yaml's own sections are
+  of which images were stained together (Home, folders, channels); iris.yaml's own sections are
   only what an image starts from when nothing has been run yet.
-- **Cellpose removed**: the model, its add-ons and installers, `recap cellpose`, Cellpose training,
+- **Cellpose removed**: the model, its add-ons and installers, `iris cellpose`, Cellpose training,
   the pixi environments. It was slow and cannot keep overlapping nuclei. Settings that name it load
   with StarDist. An installed Cellpose add-on folder can be deleted.
 - **Phone link (lablink) is where you look for it**: a **Phone link** button on Home, **Phone link
   (lablink)...** in step 1 and in the Menu (it was a right-click entry called "Metadata from a
   phone").
-- Still there underneath, for workspaces made before 5.14: batch and image entries in recap.yaml
-  are read as starting values, and a hidden `recap run --all` remains for recap's own tests.
+- Still there underneath, for workspaces made before 5.14: batch and image entries in iris.yaml
+  are read as starting values, and a hidden `iris run --all` remains for IRIS's own tests.
 
 ## 5.13.0 — 2026-12-17
 Masks built from masks: nuclei first, then what is asked of each nucleus.
@@ -727,7 +714,7 @@ Masks built from masks: nuclei first, then what is asked of each nucleus.
   `overlap_area` says how much of a nucleus is shared. `area` is the whole nucleus.
 - **StarDist can keep overlapping shapes**: step 3, *StarDist: nuclei may overlap*
   (`segmentation.allow_overlap`, off by default). Cellpose and the classical method cannot overlap.
-- **Marker mask and cell types.** With a marker channel (e.g. Vimentin), recap makes a marker mask
+- **Marker mask and cell types.** With a marker channel (e.g. Vimentin), IRIS makes a marker mask
   by threshold (Otsu, or `measurement.marker_level`) and calls a nucleus marker-positive when at
   least `measurement.marker_min_fraction` of it and the ring around it lies in the mask. New
   columns `marker_fraction`, `marker_pos`, `cell_type` (default names NPC / neuron:
@@ -736,7 +723,7 @@ Masks built from masks: nuclei first, then what is asked of each nucleus.
   type**.
 - The hidden parts of overlapping nuclei are saved beside a mask as `<name>_under.tif`, the marker
   mask as `<name>_marker.tif`. A mask file alone is still a valid mask (the view from above), so
-  modules, training and older recap read it as before.
+  modules, training and older IRIS read it as before.
 - Limits: a VRC in an overlap belongs to the nucleus on top; the automatic VRC mask looks at the
   visible part of a nucleus only. Split and Merge work on the visible parts.
 
@@ -771,19 +758,19 @@ Stages of infection, and the masks and tools of step 4 put right.
   step (small, medium, large); Shift + arrow moves three times as far.
 
 ## 5.11.1 — 2026-12-17
-Two faults found on the first day of 5.11.0, both on an installed recap on Windows.
+Two faults found on the first day of 5.11.0, both on an installed IRIS on Windows.
 
-- **Fixed: Cellpose never ran in an installed recap with the Cellpose add-on** ("cannot import name
+- **Fixed: Cellpose never ran in an installed IRIS with the Cellpose add-on** ("cannot import name
   'models' from 'cellpose' (unknown location)"; before 5.11 it simply seemed not to load). The add-on
   lives in the install folder's `cellpose` folder, and Python offers a folder of that name as an
-  empty package. recap took that for Cellpose itself and ran Cellpose in its own Python, which has
-  neither Cellpose nor PyTorch, instead of the add-on's. recap now asks for the real package
+  empty package. IRIS took that for Cellpose itself and ran Cellpose in its own Python, which has
+  neither Cellpose nor PyTorch, instead of the add-on's. IRIS now asks for the real package
   (`stardist_worker.has_cellpose`). In a checkout with pixi it always worked.
-- **Fixed: Claude Desktop could not start recap when the extension's Workspace setting was empty.**
-  Claude Desktop passes an empty setting as the text `${user_config.workspace}`, which recap took
-  for a folder name and stopped. recap now reads it as "no workspace named" and works on the
-  workspace open in recap's app, as intended. The extension already installed keeps working: only
-  recap needed the fix.
+- **Fixed: Claude Desktop could not start IRIS when the extension's Workspace setting was empty.**
+  Claude Desktop passes an empty setting as the text `${user_config.workspace}`, which IRIS took
+  for a folder name and stopped. IRIS now reads it as "no workspace named" and works on the
+  workspace open in IRIS's app, as intended. The extension already installed keeps working: only
+  IRIS needed the fix.
 
 ## 5.11.0 — 2026-12-17
 The app, rebuilt around one image at a time: far less on screen, one button per step, steps that
@@ -794,7 +781,7 @@ lock until the one before is submitted.
   the image window on it. The Images tab, the top bar's ten controls, the out-of-date banner and
   the two lines of text under the image are gone; the image window's top bar is **Home**, the
   image's name and one **Menu**.
-- **Five steps, strictly in order** (`recap.workflow`): **1 Image** (the raw view; metadata),
+- **Five steps, strictly in order** (`iris.workflow`): **1 Image** (the raw view; metadata),
   **2 Channels** (*Confirm channels*), **3 Settings** (*Run*), **4 Masks** (*Approve*),
   **5 Results**. A step's tab is greyed until the step before it has been submitted, however it is
   reached (click, shortcut, code); the tooltip says what it waits for. Each page ends with its one
@@ -805,46 +792,46 @@ lock until the one before is submitted.
   their masks and their place in the steps. The page shows Segmentation, ICP8 call and VRC mask;
   the rest is under *More settings*.
 - **Counting by hand is removed, everywhere.** No Count step, no Count in Fiji, no Import counts, no
-  recap-vs-manual report, no spot check, no manual columns. A click count has no areas; a corrected
-  mask gives counts and measurements. Gone with it: the commands `recap count`, `import-counts`,
-  `report`, `tune` and `fiji`; `recap run --no-spot-check`; the modules `recap.counts`, `counting`,
+  iris-vs-manual report, no spot check, no manual columns. A click count has no areas; a corrected
+  mask gives counts and measurements. Gone with it: the commands `iris count`, `import-counts`,
+  `report`, `tune` and `fiji`; `iris run --no-spot-check`; the modules `iris.counts`, `counting`,
   `importers`, `report`, `spotcheck`, `tune`, `fiji`, `fijicount` and Fiji's counting script; the
-  `manual_counts` columns of `image_summary`, `recap status` and the notebooks; `Workspace.counts`,
-  `add_count`, `import_count`, `report`, `fiji`, `tuning`; the Tuning panel. `recap gui --napari`
-  (recap's panels docked in napari, with its manual page) is gone too.
+  `manual_counts` columns of `image_summary`, `iris status` and the notebooks; `Workspace.counts`,
+  `add_count`, `import_count`, `report`, `fiji`, `tuning`; the Tuning panel. `iris gui --napari`
+  (IRIS's panels docked in napari, with its manual page) is gone too.
   - **Old workspaces still open.** Manual counts and tuning results made before stay in the
-    database and in `recap-data/` (recap no longer reads them; a deleted image's record still
-    carries its old counts). A `validation:` section in recap.yaml is accepted and ignored, and
-    `recap validate` says so. A Fiji location in your settings file is ignored.
+    database and in `iris-data/` (IRIS no longer reads them; a deleted image's record still
+    carries its old counts). A `validation:` section in iris.yaml is accepted and ignored, and
+    `iris validate` says so. A Fiji location in your settings file is ignored.
   - `Module(tuning=...)` is accepted and unused, so modules written for 5.10 load.
-  - `recap status` shows each image's **step** (channels, settings, masks, approved);
+  - `iris status` shows each image's **step** (channels, settings, masks, approved);
     `notebook_data.images` has `step`, `approved_nuclei` and `approved_icp8_pos`, and the Results
     notebook plots the automatic masks against the approved corrected ones.
-  - Your name and recent workspaces moved from `recap.fiji` / `recap.counts` to
-    `recap.usersettings` (the same file).
-- **Add recap to Claude Desktop or OpenCode with one button.** **Menu > Connect AI apps...** (or
-  **Assistant > Connect...**), Claude Desktop first: **Add recap to Claude Desktop** writes a small
-  extension file (`.mcpb`: recap's name, icon and how to start this computer's recap) and opens it;
-  Claude Desktop shows **Install**, and keeps recap's settings (the workspace, only look) under
-  Settings > Extensions. No settings file to edit, nothing to merge or paste. **Add recap to
-  OpenCode** writes recap into OpenCode's settings and keeps the rest (the file as it was:
-  `<name>.before-recap`). Claude Code and VS Code: one button copies the command or the entry. The
+  - Your name and recent workspaces moved from `iris.fiji` / `iris.counts` to
+    `iris.usersettings` (the same file).
+- **Add IRIS to Claude Desktop or OpenCode with one button.** **Menu > Connect AI apps...** (or
+  **Assistant > Connect...**), Claude Desktop first: **Add IRIS to Claude Desktop** writes a small
+  extension file (`.mcpb`: IRIS's name, icon and how to start this computer's IRIS) and opens it;
+  Claude Desktop shows **Install**, and keeps IRIS's settings (the workspace, only look) under
+  Settings > Extensions. No settings file to edit, nothing to merge or paste. **Add IRIS to
+  OpenCode** writes IRIS into OpenCode's settings and keeps the rest (the file as it was:
+  `<name>.before-iris`). Claude Code and VS Code: one button copies the command or the entry. The
   entry itself is shown only under *Show the other ways (by hand)*, where Claude Desktop's settings
-  file can be written instead. In a terminal: `recap mcp --connect default` (Claude Desktop),
+  file can be written instead. In a terminal: `iris mcp --connect default` (Claude Desktop),
   `--connect opencode`, `--connect claude-desktop --how settings`, `--disconnect APP`, `--config`.
-  recap knows where Claude Desktop from the Microsoft Store keeps its settings on Windows, writes
-  OpenCode's old or new settings shape, and starts an installed recap through `cmd.exe` where an AI
-  app cannot run a batch file. The AI app can use any model. **stdio only**: recap has no HTTP
+  IRIS knows where Claude Desktop from the Microsoft Store keeps its settings on Windows, writes
+  OpenCode's old or new settings shape, and starts an installed IRIS through `cmd.exe` where an AI
+  app cannot run a batch file. The AI app can use any model. **stdio only**: IRIS has no HTTP
   server and never listens on the network.
 - **The Assistant button opens your assistant.** **AI setup** (Home, Menu) has one choice, *The
   Assistant button opens:* **Claude Desktop** (the default), **OpenCode**, **Claude Code** or
-  **recap's own chat**, and one button that adds recap to the chosen app (Claude Code: recap runs
+  **IRIS's own chat**, and one button that adds IRIS to the chosen app (Claude Code: IRIS runs
   its `claude mcp add` for you). Until that is done the Assistant button leads to AI setup;
   afterwards it brings up Claude Desktop, or opens a terminal in the workspace's folder running
-  `opencode` / `claude`, or shows recap's chat window. `recap ai assistant [NAME]` shows or sets it.
-- **The assistant is on the workspace you are looking at.** recap is added to an app without a
+  `opencode` / `claude`, or shows IRIS's chat window. `iris ai assistant [NAME]` shows or sets it.
+- **The assistant is on the workspace you are looking at.** IRIS is added to an app without a
   workspace of its own: started in a workspace's folder (the terminal assistants) it serves that
-  one; otherwise (Claude Desktop) it serves the workspace open in recap's app and follows you when
+  one; otherwise (Claude Desktop) it serves the workspace open in IRIS's app and follows you when
   you open another. `open_workspace` still goes to any other folder, and stays there.
 - **AI setup moved out of the chat window.** The chat window is the conversation, a status line and
   an **AI setup...** button. Which AI answers there, its settings and sign-in, the tools of other
@@ -854,34 +841,34 @@ lock until the one before is submitted.
   *downloading its model (once), 34% of 1.15G, 00:12 left*, loading its model, *on the processor:
   minutes per image*, segmenting. Before, Cellpose's first use downloaded 1.15 GB and then worked
   for minutes with one unchanging line on screen.
-- **Cellpose runs on a graphics card, with the processor as the fallback.** recap used to keep
+- **Cellpose runs on a graphics card, with the processor as the fallback.** IRIS used to keep
   Cellpose on the processor (minutes per image). Now it uses a card when PyTorch can use one: an
   NVIDIA card (CUDA) or a Mac's own GPU (MPS). If the card fails on an image (out of memory, a
-  driver problem), that image is done again on the processor and the card is left alone until recap
-  restarts; without a card it runs on the processor as before. The wait and `recap cellpose` say
-  which it is and why. `RECAP_CELLPOSE_DEVICE=cpu` keeps it on the processor. Training with Cellpose
+  driver problem), that image is done again on the processor and the card is left alone until IRIS
+  restarts; without a card it runs on the processor as before. The wait and `iris cellpose` say
+  which it is and why. `IRIS_CELLPOSE_DEVICE=cpu` keeps it on the processor. Training with Cellpose
   uses the card too.
   - **NVIDIA cards need PyTorch with CUDA**: a new environment `cellpose-gpu` (`pixi install -e
-    cellpose-gpu`; recap's helper prefers it to `cellpose`) and a second add-on for the installers,
-    `recap-<version>-<system>-cellpose-gpu.zip` (Windows, Linux; 3 to 4 GB, attached to a release
-    in parts), which recap Setup offers as *Cellpose on an NVIDIA graphics card* (not ticked; it
+    cellpose-gpu`; IRIS's helper prefers it to `cellpose`) and a second add-on for the installers,
+    `iris-<version>-<system>-cellpose-gpu.zip` (Windows, Linux; 3 to 4 GB, attached to a release
+    in parts), which IRIS Setup offers as *Cellpose on an NVIDIA graphics card* (not ticked; it
     replaces the standard add-on and runs on the processor where there is no card). The standard
     add-on and the `cellpose` environment are unchanged; on a Mac they use the Apple GPU.
   - A card and the processor can differ in the last digits: a count may differ by a nucleus.
   - **Not run on a real card yet**: tested with stand-ins for PyTorch and Cellpose. The add-on for
     cards has never been built (its job in the release workflow may fail without holding back the
     release).
-- **The helpers' logs are where recap's log is.** `recap_stardist_worker.log` and
-  `recap_cellpose_worker.log` moved from the temp folder to recap's logs folder, **Menu > Logs
+- **The helpers' logs are where IRIS's log is.** `iris_stardist_worker.log` and
+  `iris_cellpose_worker.log` moved from the temp folder to IRIS's logs folder, **Menu > Logs
   folder** opens it, and when a helper stops, the message carries its last lines.
-- **recap's assistant can use other programs' tools (MCP servers).** `recap ai mcp add NAME --
+- **IRIS's assistant can use other programs' tools (MCP servers).** `iris ai mcp add NAME --
   COMMAND...`, `list`, `check`, `enable`, `disable`, `remove`, `import FILE` (another app's
   `mcpServers`); in the app, the same dialog's second tab. The servers are programs on this
   computer started over stdio (Pydantic AI's `MCPToolset`; new dependency `fastmcp-slim[client]`);
   a URL is refused. Their tools are named `<server>_<tool>`, **every call asks you first**, and a
   server that does not start is left out and named, without stopping the assistant. Works with
   whichever model the assistant uses. Kept in your user settings, not in the workspace.
-- **The installers leave out the built-in AI model unless you ask.** recap Setup ticks recap,
+- **The installers leave out the built-in AI model unless you ask.** IRIS Setup ticks IRIS,
   Cellpose and its weights; the 3 GB model and its graphics-card build are optional (`--with
   ...,ai-model,ai-gpu`). The assistant works with the model you choose and can install the built-in
   one later. **Fiji is no longer downloaded or set up** by Setup or mentioned by the bundle's
@@ -911,13 +898,13 @@ lock until the one before is submitted.
 Usability, step 2 of 2: a main menu, images opened by what they are stained with, every method and
 analysis in a window of its own, open images side by side, and metadata per image.
 
-- **Main menu (Home).** recap starts with a small window: the workspace (recent, Open..., New...),
+- **Main menu (Home).** IRIS starts with a small window: the workspace (recent, Open..., New...),
   its images grouped by what they are stained with, and Assistant, Modules and Results. A row is
   a **context**: one stain combination ("dapi, icp8, vimentin") with how many images it has, how
   many are up to date, which counting methods and how many analyses fit it, and its metadata.
   **Open images** shows the image window with that context's images only (its title names the
   context); the row *(every image)* lists them all. The image window's **Home** button brings
-  the menu back; closing the image window returns to it, closing Home closes recap.
+  the menu back; closing the image window returns to it, closing Home closes IRIS.
   `Workspace.contexts()` gives the same grouping.
 - **A method is a window of its own.** **Methods** (top bar, beside the image chooser) lists the
   counting methods; those the open image's stains do not fit are greyed, with the reason. Choosing
@@ -929,10 +916,10 @@ analysis in a window of its own, open images side by side, and metadata per imag
 - **Showing changes the view only.** **Showing:** (the former Counting method box) chooses whose
   counts and outlines the image window shows, for this session: nothing is written
   (`ModuleManager.show` / `shown`; `Workspace.active_method` follows it in the app's process).
-  The workspace's default method (`pipeline:` in recap-modules.yaml: what `recap run` counts
+  The workspace's default method (`pipeline:` in iris-modules.yaml: what `iris run` counts
   with and what the window shows when the workspace opens) changes only with **Use by default**,
-  in a method's window or in Modules (was: Use for counting), or `recap modules use-pipeline`.
-  Before, looking at another method silently changed what `recap run` used.
+  in a method's window or in Modules (was: Use for counting), or `iris modules use-pipeline`.
+  Before, looking at another method silently changed what `iris run` used.
 - **An analysis is a window of its own.** **Analyses** lists every analysis by module (in italics
   where the open image lacks a stain it needs, with the reason); choosing one opens it in its own
   window, where it measures the image in the active view, follows it when another image is
@@ -951,21 +938,21 @@ analysis in a window of its own, open images side by side, and metadata per imag
   pictures so that one micrometre is as long in each (Link views), and *Show in the active
   view* under each.
   The active view stays the one place where an image is counted, corrected and previewed
-  (napari draws one image at a time); the side-by-side pictures are recap's own, for looking.
+  (napari draws one image at a time); the side-by-side pictures are IRIS's own, for looking.
 - **Metadata per image.** Any fields (`viral_strain`, `moi`, `organoid_age_days`,
   `hours_post_infection`, `treatment` are suggested; any other name works), set for the
   workspace, a staining batch or an image; each level adds to or replaces the one above
-  (`metadata:` in recap.yaml). In the app: Images > right-click > **Set metadata...** (shows each
+  (`metadata:` in iris.yaml). In the app: Images > right-click > **Set metadata...** (shows each
   value and where it comes from; only changed rows are saved, an emptied value removes the
-  field). Commands: `recap metadata set field=value [--batch B | --image I]`, `recap metadata
-  show`, and `recap settings set metadata.field=value`. Metadata is beside the image chooser, in
+  field). Commands: `iris metadata set field=value [--batch B | --image I]`, `iris metadata
+  show`, and `iris settings set metadata.field=value`. Metadata is beside the image chooser, in
   the Images table, on Home, in the open images' and Compare's captions, in the notebooks
   (`nd.images` has a column per field; `nd.metadata(ws)`; `nd.load_analysis` adds the fields to
   the per-image numbers), in each saved analysis (`metadata` in its JSON) and for the assistant
   (`list_images`). It is never part of a result's fingerprint: changing it leaves every result
   up to date, and an image with only metadata of its own needs no reason and is not marked as
   having its own settings.
-- **ICP8+ / ICP8- is the per-nucleus call.** What recap called VRC+ / VRC- (a nucleus whose ICP8
+- **ICP8+ / ICP8- is the per-nucleus call.** What IRIS called VRC+ / VRC- (a nucleus whose ICP8
   covers enough of it) is now named for what it is: **ICP8+ / ICP8-**, everywhere: the app, the
   commands, the docs, and the outputs. Columns: `infected` -> `icp8_pos`; `n_infected`,
   `n_uninfected`, `pct_infected` -> `n_icp8_pos`, `n_icp8_neg`, `pct_icp8_pos` (and `_low` /
@@ -973,12 +960,12 @@ analysis in a window of its own, open images side by side, and metadata per imag
   `vrc_call`, `vrc_marked` -> `icp8_call`, `icp8_marked`; analyses' `vrc_pos` / `vrc_neg` (also
   inside names: `npc_vrc_pos` -> `npc_icp8_pos`) -> `icp8_pos` / `icp8_neg`; the report's
   `manual_infected` ... -> `manual_icp8_pos` ...; tuning's `vrc_error` -> `icp8_error`; the
-  hsv1-nuclei analysis `vrc_fractions` -> `icp8_fractions`. `recap import-counts --icp8-pos`
+  hsv1-nuclei analysis `vrc_fractions` -> `icp8_fractions`. `iris import-counts --icp8-pos`
   (`--vrc-pos` still works). **VRC** now only means a replication compartment (as *vrc per
   nucleus* finds it). Settings keep their names (`input.vrc_channel`, `normalization.vrc_range`,
   `measurement.vrc_threshold`, `measurement.infected_fraction`, `validation.count_infected`).
   **Nothing needs recounting:** run logs, tables, summaries, manual-count files and saved
-  analysis numbers from before 5.10 are read under the new names (`recap.compat`), and the
+  analysis numbers from before 5.10 are read under the new names (`iris.compat`), and the
   database renames its columns (revision 0007). Module API 2: a table's call is `icp8_pos`; a
   module written for API 1 still runs (its analyses get `infected` beside it, its pipeline may
   return `infected`). hsv1-nuclei 1.3.0, quantify 1.5.0, npc-neurons 1.3.0. Notebooks of your
@@ -998,8 +985,8 @@ analysis in a window of its own, open images side by side, and metadata per imag
   Statistics adds VRC+ nuclei, % VRC+, % VRC+ of ICP8+ and the median VRC area per source.
   Images counted before 5.10 (and those counted by a module's method) get their VRCs found when
   first needed, and stay up to date: the three new settings are left out of a result's
-  fingerprint while at their defaults (`levels.NEW_DEFAULTS`). `recap.measure.find_vrcs`,
-  `vrc_piece`, `vrc_columns`; `recap.corrected.vrc_mask`. The *vrc per nucleus* analysis is
+  fingerprint while at their defaults (`levels.NEW_DEFAULTS`). `iris.measure.find_vrcs`,
+  `vrc_piece`, `vrc_columns`; `iris.corrected.vrc_mask`. The *vrc per nucleus* analysis is
   unchanged and still reports its own pattern (vrc / puncta / none), with slightly different
   rules: on the example image it finds 169 nuclei with a VRC, the new call 177.
 - **The pages follow the work on one image.** The tabs are now numbered steps in the order of the
@@ -1008,7 +995,7 @@ analysis in a window of its own, open images side by side, and metadata per imag
   what came out), **6 Adjust masks** (was Fix outlines), *View masks*, **7 Statistics** (new).
   Each tab shows where the open image stands (✓ done, ● to do, ○ optional, · waits for an
   earlier step; the tooltip says why), and **Next: ...** above the tabs goes to the first step
-  still to do (`recap.workflow.steps`). **A step that needs an earlier one is locked** (its tab
+  still to do (`iris.workflow.steps`). **A step that needs an earlier one is locked** (its tab
   is greyed and says why): Count, Settings and Run until the image's channels are confirmed
   (**Channels are right** in step 2, or OK in Set channels...; it holds until the channels are
   set differently; images counted before 5.10 count as confirmed), Adjust masks, View masks and
@@ -1016,8 +1003,8 @@ analysis in a window of its own, open images side by side, and metadata per imag
   shown goes to its next step.
 - **One image at a time in the app.** Counting is step 5 of an image, checked by a person: the
   Images tab's Run button (out-of-date / selected / all images), Run in its right-click menu and
-  the method window's Count out-of-date images are gone from recap's window. Nothing was removed
-  underneath: `recap run` (a workspace, `--out-of-date`, `-i IMG`) and recap's panels docked in
+  the method window's Count out-of-date images are gone from IRIS's window. Nothing was removed
+  underneath: `iris run` (a workspace, `--out-of-date`, `-i IMG`) and IRIS's panels docked in
   napari still run many images. `Workspace.confirm_channels`, `channels_confirmed`; status rows have `channels_ok`.
 - **Masks are approved.** A corrected mask can be saved as a **draft** (kept, shown in the
   editor, not used) or **saved and approved**; **Approve as they are** approves a draft, or the
@@ -1032,24 +1019,24 @@ analysis in a window of its own, open images side by side, and metadata per imag
   approved corrected mask, a draft if one waits, and each manual count; rows: nuclei, VRC+,
   VRC-, % VRC+, nucleus area (median, IQR), ICP8+ fraction. The source in use is marked, the
   differences are written out (*-2 nuclei (-0.4%), % VRC+ 52.5 -> 53.0*), and it exports as CSV
-  (`recap.stats.image_statistics`, `stats.table`).
+  (`iris.stats.image_statistics`, `stats.table`).
 - **Metadata for many images.** Images > More > **Metadata table...**: images as rows, fields
   as columns; type, paste a block from a spreadsheet (Ctrl+V), add columns; values from the
   workspace or a batch are in grey italics, and a cell set back to them gives up the image's
-  own. **Import YAML... / Export YAML...** there, and `recap metadata export FILE [--template]`
-  / `recap metadata import FILE [--dry-run]`: one document with `workspace`, `batches` (by
+  own. **Import YAML... / Export YAML...** there, and `iris metadata export FILE [--template]`
+  / `iris metadata import FILE [--dry-run]`: one document with `workspace`, `batches` (by
   name) and `images` (by file name or `*` pattern); an import says what it will set and which
-  names match nothing before it does (`recap.metadata_io`: `export`, `template`, `load`,
+  names match nothing before it does (`iris.metadata_io`: `export`, `template`, `load`,
   `plan`, `apply`). This document is also what a phone will send (planned: a short-lived
   Bluetooth link opened from a QR code).
 - **Metadata from a phone.** Images > right-click > **Metadata from a phone...** shows a QR code;
   a phone app (LabelForge) that scans it connects over Bluetooth and sends what it read off a
-  slide's label. recap shows the fields, their values, what the image has now and what each field
+  slide's label. IRIS shows the fields, their values, what the image has now and what each field
   means, and saves them as the selected images' own metadata only on **Apply** (the phone is told
   either way). No network and no pairing: the link is the new shared package
   [lablink](https://github.com/tshanebuckley/lablink) (encrypted with a one-time key in the code,
   valid five minutes), 0.1.1 or later, installed from its GitHub release, with `bleak` (Bluetooth) and `segno` (the
-  QR picture). `recap.phone_link` (`Link`, `read`, `apply`), `recap.gui.phone`. Checked against a
+  QR picture). `iris.phone_link` (`Link`, `read`, `apply`), `iris.gui.phone`. Checked against a
   phone in memory; **not yet tried over real Bluetooth with a real phone.**
 - **A table's corner button has a tooltip** (*Select every cell of the table*): on a Mac it was the one
   control of five windows without one.
@@ -1061,10 +1048,10 @@ analysis in a window of its own, open images side by side, and metadata per imag
   (large files no longer stall the window). A closed method, analysis or Compare window stops
   listening for changes (it used to go on refreshing unseen). The open images show from two
   images on (the top bar's **Open images** shows them earlier). With one staining in the
-  workspace, recap skips Home and opens the image you last had open there (remembered per
+  workspace, IRIS skips Home and opens the image you last had open there (remembered per
   workspace, per user); Home stays one click away.
 - **One way to each thing.** The workspace is chosen on Home only (the Images tab no longer has
-  Workspace / Open... / New...; recap's panels docked in napari keep them). The image dropdown
+  Workspace / Open... / New...; IRIS's panels docked in napari keep them). The image dropdown
   and its arrows are gone: the top bar names the open image (state, place in the list), images
   are chosen in the open images or the Images table, and Page Up / Page Down (Alt+Left /
   Alt+Right) step through the list. Six tabs (Ctrl+1 to Ctrl+6).
@@ -1079,12 +1066,12 @@ Usability, step 1 of 2: what every column means, stains per image, toasts, toolt
 
 - **Data dictionary for every table.** An analysis describes its table's columns and its per-image
   numbers (`@MODULE.analysis(columns=, numbers=)` or `MODULE.describe(...)`, with `Col(label,
-  meaning, unit)`; `*` patterns; recap describes the columns every table shares). Each saved
+  meaning, unit)`; `*` patterns; IRIS describes the columns every table shares). Each saved
   result has it in its JSON (`dictionary`) and as `<analysis>.dictionary.csv` next to the table.
   Every counting run writes `data_dictionary_<stamp>.csv` for its per-nucleus and per-image
-  tables (`recap.dictionary`). The app shows the meanings as tooltips on table headers and
+  tables (`iris.dictionary`). The app shows the meanings as tooltips on table headers and
   number rows (Measure tab); the Results notebook lists them under each table ("What these
-  columns mean") with a CSV download. All of recap's own analyses are described (hsv1-nuclei
+  columns mean") with a CSV download. All of IRIS's own analyses are described (hsv1-nuclei
   1.2.0, quantify 1.4.0, npc-neurons 1.2.0); a test fails if one returns an undescribed column.
 - **Stains per image.** `input.stains: {name: channel}` (workspace, batch or image level) names
   the stains of the other channels (e.g. `{vimentin: 0}`); Set channels has a name field under
@@ -1098,14 +1085,14 @@ Usability, step 1 of 2: what every column means, stains per image, toasts, toolt
   naming a stain changes no count.
 - **Notifications.** Toasts in the corner of the window for what needs no answer (info, success,
   warning; errors stay until clicked), stacked, kept in the History with time and kind
-  (`recap.gui.notify`); dialogs only for decisions and for errors that stop what was asked.
+  (`iris.gui.notify`); dialogs only for decisions and for errors that stop what was asked.
 - **Tooltips on every control.** Buttons, fields, comboboxes, tabs and menu entries (menus now
-  show them); `recap.gui.tips` fills in any that has none, and a test fails when a control of the
+  show them); `iris.gui.tips` fills in any that has none, and a test fails when a control of the
   app's windows has no tooltip.
-- **Notebooks close with recap.** The notebook window is now a browser process of recap's own
-  (its own profile), closed when recap closes, and the notebook server is stopped with the
+- **Notebooks close with IRIS.** The notebook window is now a browser process of IRIS's own
+  (its own profile), closed when IRIS closes, and the notebook server is stopped with the
   processes it started (on Windows the kernel could survive). Where no Edge or Chrome is found,
-  the notebook opens in the default browser as a tab, which recap cannot close.
+  the notebook opens in the default browser as a tab, which IRIS cannot close.
 - Fix: the Measure tab kept the chosen analysis when the list was refilled (it could jump to the
   first one).
 
@@ -1113,27 +1100,27 @@ Usability, step 1 of 2: what every column means, stains per image, toasts, toolt
 Nikon ND2 images, the ICP8 compartments of each nucleus, and fixes to the file dialogs and the
 release builds.
 
-- **ND2 files are images like TIFFs** (`recap.io`): Add images, folder rescans, `recap add`,
+- **ND2 files are images like TIFFs** (`iris.io`): Add images, folder rescans, `iris add`,
   running, correcting, the Measure tab and every analysis take `.nd2`. A Z stack is projected;
   a file with several time points or stage positions is refused with a message saying to export
   them separately. The Channels dialog shows the stain names the file carries (*channel 0: DAPI*),
-  and the image's pixel size comes from the file. The `nd2` package is installed with recap (as a
+  and the image's pixel size comes from the file. The `nd2` package is installed with IRIS (as a
   wheel: conda-forge's build would add about 100 MB of dask to every bundle). Guide: US-57.
 - **`quantify / vrc_per_nucleus` (quantify 1.3.0):** one row per nucleus with `cell_id`, its area,
   its ICP8 (mean and integrated), and the compartments that ICP8 forms inside it: how many, their
   area, the largest one, and `pattern` — `vrc` (one replication compartment), `puncta` (scattered)
-  or `none` — beside recap's own `vrc_pos`. Its default threshold, `recap`, is the workspace's own
+  or `none` — beside IRIS's own `vrc_pos`. Its default threshold, `iris`, is the workspace's own
   ICP8-positive level, so the patterns agree with the VRC+ counts; areas come in square
   micrometres where the pixel size is known. The Measure tab draws a layer per group and one for
-  the compartments. `recap.quantify.vrc_compartments`, `compartments_image`,
+  the compartments. `iris.quantify.vrc_compartments`, `compartments_image`,
   `compartment_summary`; `signal_threshold` also takes `triangle`. Guide: US-58.
-- **Every file and folder dialog goes through `recap.gui.messages`** (`open_file`, `open_files`,
+- **Every file and folder dialog goes through `iris.gui.messages`** (`open_file`, `open_files`,
   `open_folder`, `save_file`): it belongs to its window and comes to the front, and when the
-  system's dialog never opens (reported on Windows: Add images did nothing) recap asks again with
-  Qt's own, which always opens. `$RECAP_QT_FILE_DIALOGS=1` uses Qt's own from the start. Add
+  system's dialog never opens (reported on Windows: Add images did nothing) IRIS asks again with
+  Qt's own, which always opens. `$IRIS_QT_FILE_DIALOGS=1` uses Qt's own from the start. Add
   images also reports what went wrong instead of doing nothing.
-- **A release can no longer carry recap Setup without the bundles it installs** (v5.7.0 did): the
-  workflow attaches Setup only when the bundle and model jobs attached theirs. recap Setup, faced
+- **A release can no longer carry IRIS Setup without the bundles it installs** (v5.7.0 did): the
+  workflow attaches Setup only when the bundle and model jobs attached theirs. IRIS Setup, faced
   with a release that has no files for a system, says so and installs the newest release that has
   them (`release_to_install`, `newest_usable`).
 - `ImageContext.pixel_size`: an image's micrometres per pixel, for analyses.
@@ -1142,15 +1129,15 @@ release builds.
 Fixes for the CI and the release builds (the 5.7.0 tag's builds failed; found in GitHub's logs).
 
 - **GPU build download on Windows:** a downloaded zip (saved as `<file>.partial`) was opened as a
-  tar file, so `recap ai gpu install` without a file failed on Windows. What the file is now comes
+  tar file, so `iris ai gpu install` without a file failed on Windows. What the file is now comes
   from the build's name. (Windows CI.)
 - **Cellpose check in the installed bundles (Linux, Windows):** the helper process sent PyTorch's
-  version as PyTorch's own string class, which recap's main environment (no PyTorch) cannot read,
-  so `recap cellpose` and the add-on's installer said Cellpose does not run. The helper now sends
+  version as PyTorch's own string class, which IRIS's main environment (no PyTorch) cannot read,
+  so `iris cellpose` and the add-on's installer said Cellpose does not run. The helper now sends
   plain text.
 - **Windows Cellpose add-on installer:** `install-cellpose.ps1` had `$target:` in a message, a
   PowerShell syntax error (`${target}:`), so the add-on never installed.
-- **recap Setup for Mac:** the app is zipped with `ditto`, which keeps the bundle's symbolic links;
+- **IRIS Setup for Mac:** the app is zipped with `ditto`, which keeps the bundle's symbolic links;
   zipping file by file broke them and the unzipped app could not start (`No module named
   '_struct'`).
 - **The built-in AI in the Linux and Mac bundles:** llama.cpp is pinned below 12767 on every system,
@@ -1158,26 +1145,26 @@ Fixes for the CI and the release builds (the 5.7.0 tag's builds failed; found in
   (Linux: `libssl.so.4` not found; the 5.7.0 bundles and the ai-model job failed on it). The lock
   now has 12418 everywhere (OpenSSL 3), the only change in `pixi.lock`.
 - **Tests on Mac and Windows:** the Modules window keeps the workspace's order (the active method
-  first) instead of sorting by name, which put *quantify* first on Mac and Windows; the recap
+  first) instead of sorting by name, which put *quantify* first on Mac and Windows; the IRIS
   Setup command-line test no longer assumes it runs on Linux.
 
 ## 5.7.4 — 2026-12-14
 Everything that makes a result is pinned, from the counting module to the analysis module.
 
-- **The lock pins what each module needs:** `recap-modules.lock` records, for every module, the
+- **The lock pins what each module needs:** `iris-modules.lock` records, for every module, the
   exact version and content hash of each module it `requires`, all the way down (`pins`). If the
-  lock no longer has what a module was locked with, recap stops and says to lock again; when a
-  lock changes a module others need, recap logs that their saved results are out of date.
+  lock no longer has what a module was locked with, IRIS stops and says to lock again; when a
+  lock changes a module others need, iris logs that their saved results are out of date.
 - **Every counting run is pinned:** the run log's `run.pins` and the database (`runs.pins`,
-  migration 0006): recap's version, the counting module, and every module's version, hash and
-  commit. A workspace with only recap's modules is locked before its first run, so every run
+  migration 0006): IRIS's version, the counting module, and every module's version, hash and
+  commit. A workspace with only IRIS's modules is locked before its first run, so every run
   folder has the lock.
-- **Every saved analysis is pinned:** its JSON records `pins` (recap, its module and the modules
+- **Every saved analysis is pinned:** its JSON records `pins` (IRIS, its module and the modules
   that module needs, the counting run or corrected mask it used, the records of analyses it used)
-  and the image's SHA-256. `recap.modules.pins`.
+  and the image's SHA-256. `iris.modules.pins`.
 - **Out-of-date results:** a saved analysis is out of date when anything that made it changed:
   the module or one it needs, the image counted again or corrected, an analysis it uses saved
-  again. `recap modules results` lists every saved result with its state and why; `recap modules
+  again. `iris modules results` lists every saved result with its state and why; `iris modules
   run ... --out-of-date` redoes only the missing and out-of-date ones; the Results notebook shows
   the state (`state`, `why` in `load_analysis`) and its buttons redo out-of-date results; the
   Measure tab says when the open image's saved result is out of date; an analysis that uses
@@ -1189,14 +1176,14 @@ Everything that makes a result is pinned, from the counting module to the analys
   under the same version (code changed without a new version), makes them out of date.
 - **Counts go out of date when the counting module changes** (a new MAJOR version, or other files): an image's state
   is *out of date* when its settings or its counting module changed since it was counted (`why`
-  in `Workspace.status`, shown in the image's banner), so Run out-of-date / `recap run
+  in `Workspace.status`, shown in the image's banner), so Run out-of-date / `iris run
   --out-of-date` count it again. Runs from before 5.7.4 recorded no pins and are not flagged.
   Manual counts are not affected.
-- Fixes found in review: a workspace whose modules all come with recap now locks itself (a fresh
-  clone's example workspace, which lists npc-neurons and has no lock in git, said to run `recap
+- Fixes found in review: a workspace whose modules all come with IRIS now locks itself (a fresh
+  clone's example workspace, which lists npc-neurons and has no lock in git, said to run `iris
   modules lock`); a saved result made with another counting method is compared with that method's
   counts, not the active one's; every saved analysis pins the counting it used, also one that
-  declares no needs; out-of-date counts give the actual reason; an image left out by .recapignore
+  declares no needs; out-of-date counts give the actual reason; an image left out by .irisignore
   says so instead of "not counted yet".
 - Docs: modules (pinned results), architecture, README, guide page 10.
 
@@ -1204,23 +1191,23 @@ Everything that makes a result is pinned, from the counting module to the analys
 What an analysis needs first, and modules that need other modules.
 
 - **Analyses declare what each image needs first** (`@MODULE.analysis(needs=[...])`: `nuclei`,
-  `vrc`, `channel:ROLE`, `channel:{OPTION}`, `analysis:MODULE/NAME`). recap checks every image
+  `vrc`, `channel:ROLE`, `channel:{OPTION}`, `analysis:MODULE/NAME`). IRIS checks every image
   before running (`ModuleManager.readiness`): images that are not ready are skipped with the reason
   and what to do (e.g. *not counted yet: run the VRC counting first*; *no marker channel in its
   settings*), the others run; if none is ready, it stops with the reason. Out-of-date counts are a
-  warning. recap's own analyses declare theirs: quantify 1.2.0, hsv1-nuclei 1.1.0 (their
-  analyses), npc-neurons 1.1.0 (`vrc` and the marker channel). Older recap versions cannot run
-  these module versions (`recap: ">=5.7.3"`); workspaces follow them on their own (minor versions).
+  warning. IRIS's own analyses declare theirs: quantify 1.2.0, hsv1-nuclei 1.1.0 (their
+  analyses), npc-neurons 1.1.0 (`vrc` and the marker channel). Older IRIS versions cannot run
+  these module versions (`iris: ">=5.7.3"`); workspaces follow them on their own (minor versions).
 - **Measure tab:** a yellow bar says what the open image needs first, with a button that does it
   (*Run the counting on this image*, *Open Settings*, or the analysis to run first); Measure and
   Save stay off until the image is ready, and come back on when the run finishes. A channel the
   settings lack stays shown (it was replaced by the first channel without a word).
 - **Results notebook:** the ICP8 and NPC sections list the images that are not ready and why.
-  `recap.notebook_data.not_ready`.
-- **`recap modules run`, the Modules window, the assistant and AI apps:** skipped images with their
+  `iris.notebook_data.not_ready`.
+- **`iris modules run`, the Modules window, the assistant and AI apps:** skipped images with their
   reasons; `describe_analyses` lists each analysis's `needs`.
 - **Modules that need modules (`requires`):** adding one brings along the modules that come with
-  recap it requires; any other must be added first (a clear message); a module another one needs
+  IRIS it requires; any other must be added first (a clear message); a module another one needs
   cannot be removed first. The Modules window has a *needs* column (and *needed by*).
 - Docs: modules (needs, requires), guide pages 9 and 10, README.
 
@@ -1235,15 +1222,15 @@ NPCs and neurons: a second built-in analysis module, across the Vimentin and VRC
   calls come from the counting method, with a person's marks first. Calibrated on the day-79
   example image: 30 NPCs (20 VRC+, 10 VRC-), 442 neurons (228 VRC+, 214 VRC-). With a skill
   file for the assistant and its own tests.
-- `recap.quantify`: `surround` (how much of a ring around each nucleus a marker covers, in 16
+- `iris.quantify`: `surround` (how much of a ring around each nucleus a marker covers, in 16
   directions), `cell_types`, `cell_type_counts`; `signal_threshold` also takes `triangle` and a
   number given as text.
-- **Adding recap's own optional modules:** `recap modules add builtin:NAME`; the Modules window's
-  Add > Comes with recap. The example workspace (`examples/recap-modules.yaml`) uses npc-neurons.
+- **Adding IRIS's own optional modules:** `iris modules add builtin:NAME`; the Modules window's
+  Add > Comes with IRIS. The example workspace (`examples/iris-modules.yaml`) uses npc-neurons.
 - **Results notebook:** a section *NPCs and neurons, VRC+ and VRC-*: add the module, count the
   images that have no counts yet, counts by batch and image (CSV), a stacked bar of the four
   groups and % VRC+ of NPCs vs neurons by batch, and one image coloured by group (clickable).
-  `recap.widgets.image_view` takes `colours=` (label -> colour) and `caption=`.
+  `iris.widgets.image_view` takes `colours=` (label -> colour) and `caption=`.
 - **Measure tab:** any module's analysis whose table has `label` and `group` gets an overlay, a
   layer per group (`notebook_data.group_overlay`).
 - Fixes: `--param channel=2` (a number for a channel or threshold) was refused by quantify's
@@ -1254,47 +1241,47 @@ NPCs and neurons: a second built-in analysis module, across the Vimentin and VRC
 ## 5.7.1 — 2026-12-14
 The built-in AI on the graphics card.
 
-- **llama.cpp's GPU build, with the CPU build as the fallback (`recap.ai.gpu`).** recap installs
+- **llama.cpp's GPU build, with the CPU build as the fallback (`iris.ai.gpu`).** IRIS installs
   llama.cpp's own GPU build of `llama-server` (release b13265: Vulkan on Windows and Linux, for
   NVIDIA, AMD and Intel graphics with their ordinary drivers; Metal on Apple-silicon Macs; about
   30 MB, SHA-256 checked) into the user's data folder (`llama-gpu/` beside `ai-models/`), from a
   download or its release file. The model then runs with all its layers on the graphics card
   (`-ngl 99`). The setting `ai_device` (`auto`, the default: the graphics card when the GPU build
-  is installed and finds one; `gpu`; `cpu`; or `$RECAP_AI_DEVICE`) chooses. If the GPU build does
-  not start, recap starts the CPU build that comes with it instead, and remembers the failure so
+  is installed and finds one; `gpu`; `cpu`; or `$IRIS_AI_DEVICE`) chooses. If the GPU build does
+  not start, IRIS starts the CPU build that comes with it instead, and remembers the failure so
   later messages do not wait for it (choosing a setting again tries again).
-- **Commands:** `recap ai gpu status / install [FILE] / use auto|gpu|cpu / remove`. `recap ai
+- **Commands:** `iris ai gpu status / install [FILE] / use auto|gpu|cpu / remove`. `iris ai
   model check` (and Check it works) says what the model ran on and how many tokens a second it
-  read and wrote; `recap ai model status` shows the GPU build. The assistant may run `recap ai
+  read and wrote; `iris ai model status` shows the GPU build. The assistant may run `iris ai
   gpu status` without asking.
 - **The app:** Assistant > Set up the model... has a *Runs on* choice and *GPU build from a
   file...*, *Download it*, *Remove it*; Close moved to the bottom.
-- **Releases and recap Setup:** each release carries llama.cpp's GPU build for each system
+- **Releases and IRIS Setup:** each release carries llama.cpp's GPU build for each system
   (`pixi run bundle llama-gpu <platform>`; the bundle test installs it and checks it runs).
-  recap Setup 1.1.0 has the component *AI on the graphics card* (`ai-gpu`): in the kit, so it
+  IRIS Setup 1.1.0 has the component *AI on the graphics card* (`ai-gpu`): in the kit, so it
   also installs offline.
-- `recap uninstall` removes the GPU build together with the AI model, when the models are to go.
+- `iris uninstall` removes the GPU build together with the AI model, when the models are to go.
 - Docs: guide US-55; README, gui, architecture, glossary.
 
 ## 5.7.0 — 2026-12-13
-recap becomes easier to use with AI apps and adds measurements beyond counting: spots,
+IRIS becomes easier to use with AI apps and adds measurements beyond counting: spots,
 colocalization and localization, looked at in marimo notebooks next to the napari app.
 
 - **Measurements (the standard module `quantify`).** Every workspace now has a second built-in
-  module, old workspaces included; it cannot be removed (`STANDARD` in `recap.modules.spec`).
+  module, old workspaces included; it cannot be removed (`STANDARD` in `iris.modules.spec`).
   Analyses, in each nucleus, cell (nucleus + `ring_px`) or cytoplasm: `spots` (LoG puncta per
   object), `spot_positions` (distance to the nuclear edge), `colocalization` (pixel-based:
   Pearson, Spearman, Manders M1/M2 with Costes, Otsu or no thresholds, overlap, Li's ICQ,
   optional Costes randomization p-value), `object_colocalization` (objects as spots or by Otsu;
   overlap or centroid distance; fraction colocalized, Jaccard, Dice, expected fraction and
   p-value from random placements), `localization` (N/C ratio, fraction nuclear) and
-  `radial_profile`. The functions are plain Python in `recap.quantify`. Guide: US-49.
-- **marimo notebooks.** `recap notebook [analysis|measure|NAME]` (and More > Analysis /
+  `radial_profile`. The functions are plain Python in `iris.quantify`. Guide: US-49.
+- **marimo notebooks.** `iris notebook [analysis|measure|NAME]` (and More > Analysis /
   Measure notebook in the app) opens a notebook in the browser: *analysis* (counts by batch,
-  recap vs manual, every saved analysis, CSV downloads) and *measure* (one image, an analysis's
+  IRIS vs manual, every saved analysis, CSV downloads) and *measure* (one image, an analysis's
   options as controls, its result and an overlay, save or run on every image). Notebooks are
-  copied into the workspace's `notebooks/`; `--edit` to change them, `--reset` for recap's
-  version, `--edit --mcp` for marimo's MCP server. `recap.notebook_data` reads a workspace for
+  copied into the workspace's `notebooks/`; `--edit` to change them, `--reset` for IRIS's
+  version, `--edit --mcp` for marimo's MCP server. `iris.notebook_data` reads a workspace for
   your own notebooks. Guide: US-50.
 - **ICP8 across the image** (the lab's standard question: nuclei, infected nuclei, ICP8): quantify
   1.1.0 adds `icp8_signal` (per nucleus: mean and integrated ICP8, VRC+ vs VRC-; the whole image:
@@ -1305,58 +1292,58 @@ colocalization and localization, looked at in marimo notebooks next to the napar
   workspace's marimo notebooks (one local server per workspace, in a window of its own). The new
   **Measure** tab runs an analysis on the open image with its options as controls and draws what
   it measured on the image (cells, objects, spots); **Save for this image** / **Run on every
-  image**. `recap.widgets.image_view`: the image with clickable nuclei for notebooks, linked to
+  image**. `iris.widgets.image_view`: the image with clickable nuclei for notebooks, linked to
   any table. Guide: US-49, US-50.
-- **Ask an AI for a new pipeline or analysis.** The assistant (and AI apps through `recap mcp`)
+- **Ask an AI for a new pipeline or analysis.** The assistant (and AI apps through `iris mcp`)
   can write notebooks (`write_notebook`: checked with `marimo check` and a run on the workspace
   before it is saved; the old version kept) and module drafts for new segmentation, counting or
   measurements (as before; through MCP too); a person enables a module. Skill: write-a-notebook.
   Guide: US-53.
-- **recap Setup**, an installer app for Windows, Mac and Linux (each release:
-  `recap-setup-windows.exe`, `recap-setup-macos.zip`, `recap-setup-linux`). It downloads what it
-  needs (recap, the Cellpose add-on and its weights, the AI model, Fiji) into a kit next to itself,
-  checked and resumable, installs it all (and tells recap where Fiji is), and copies itself with the
+- **IRIS Setup**, an installer app for Windows, Mac and Linux (each release:
+  `iris-setup-windows.exe`, `iris-setup-macos.zip`, `iris-setup-linux`). It downloads what it
+  needs (IRIS, the Cellpose add-on and its weights, the AI model, Fiji) into a kit next to itself,
+  checked and resumable, installs it all (and tells IRIS where Fiji is), and copies itself with the
   kit to a flash drive, for systems you choose, so other computers install with no internet.
 - **Cellpose next to StarDist.** The Settings tab's 2. Segmentation has **Model** (stardist,
   cellpose, classical), for the workspace, a batch or an image. Cellpose runs in a helper process
   of its own (as StarDist does), with the `cellpose` pixi environment's Python when this one has no
-  Cellpose (`pixi install -e cellpose` once, or `RECAP_CELLPOSE_PYTHON`), so the app and
-  `recap run` use either model from the default environment; training a Cellpose version from the
+  Cellpose (`pixi install -e cellpose` once, or `IRIS_CELLPOSE_PYTHON`), so the app and
+  `iris run` use either model from the default environment; training a Cellpose version from the
   app runs there too. Offline installs: the release's second zip per system,
-  `recap-<version>-<system>-cellpose.zip`, installed by recap's installer when it is unpacked next to
-  the bundle, or later by its own **Install Cellpose.bat** / `install-cellpose.sh`; `recap cellpose`
+  `iris-<version>-<system>-cellpose.zip`, installed by IRIS's installer when it is unpacked next to
+  the bundle, or later by its own **Install Cellpose.bat** / `install-cellpose.sh`; `iris cellpose`
   checks that it runs.
-- **recap's logo** in the window, the taskbar (Windows: recap's own AppUserModelID) and the dock,
+- **IRIS's logo** in the window, the taskbar (Windows: IRIS's own AppUserModelID) and the dock,
   instead of napari's.
-- **No terminal window (Windows).** `recap gui`, the desktop icon and `pixi run recap gui` start the
+- **No terminal window (Windows).** `iris gui`, the desktop icon and `pixi run iris gui` start the
   app as a process of its own with no console window and return at once; `--foreground` keeps it
-  in the terminal. Messages: logs\recap.log in recap's settings folder.
-- **Built-in modules follow recap.** A newer MINOR / PATCH version of a built-in module (e.g.
-  quantify 1.1.0's ICP8 analyses) is locked without `recap modules lock --update`; a new MAJOR
+  in the terminal. Messages: logs\iris.log in IRIS's settings folder.
+- **Built-in modules follow IRIS.** A newer MINOR / PATCH version of a built-in module (e.g.
+  quantify 1.1.0's ICP8 analyses) is locked without `iris modules lock --update`; a new MAJOR
   version (results can change) still waits for it.
-- **The AI can run recap's commands** (`recap_command`, in the assistant and through `recap mcp`):
+- **The AI can run IRIS's commands** (`iris_command`, in the assistant and through `iris mcp`):
   commands that only look (status, modules list, settings show, --help, ...) run at once, others
   ask the person first; gui, notebook, mcp, count, uninstall and the person's own AI settings are
   not available to it.
 - **Fixed:** the built-in AI answered the first question but failed on the next (*System message
-  must be at the beginning*): Qwen's chat template takes one system message, first; recap now
+  must be at the beginning*): Qwen's chat template takes one system message, first; IRIS now
   merges them.
 - **The app, tidied.** Top bar: **Add images**, **Tools** (Tuning and training, Modules, the
   notebooks), **Results**, **Assistant**, **Method**, ◀ images ▶. Images tab: one
   **Run out-of-date (N)** button whose arrow runs the selected images or all; Set batch,
   Summary; **More** grouped (images, counts, settings); a hint when the workspace has no images.
   Above the tabs, **History** lists every message of the session.
-- **Dialogs grey out only their own window** (`recap.gui.messages`): a question or dialog that
-  ended up behind another window (or on another screen) used to leave every recap window greyed
+- **Dialogs grey out only their own window** (`iris.gui.messages`): a question or dialog that
+  ended up behind another window (or on another screen) used to leave every IRIS window greyed
   out and unclickable; the Assistant, which opens its model setup and approval questions this
   way, looked frozen (its text box took no clicks). Opening the Assistant or Modules now brings a
   waiting question to the front, and the log names it.
 - **Notebooks from the app** open in a window of their own (Edge or Chrome as an app window, else
   the browser); one server per workspace (marimo on its notebooks/ folder), reused, with a private
-  token, stopped when recap closes.
-- **`recap mcp`: recap for AI apps.** An MCP server so Claude Desktop, Claude Code, VS Code and
-  other MCP apps use recap's functions (the assistant's tools, each marked read-only, writes
-  results or changes; `--read-only`), with recap's skill files as resources. `--config` prints
+  token, stopped when IRIS closes.
+- **`iris mcp`: IRIS for AI apps.** An MCP server so Claude Desktop, Claude Code, VS Code and
+  other MCP apps use IRIS's functions (the assistant's tools, each marked read-only, writes
+  results or changes; `--read-only`), with IRIS's skill files as resources. `--config` prints
   the setup for each app. What the AI may see follows the AI policy (numbers only by default).
   Guide: US-51.
 - **`describe_analyses`** (assistant and MCP): every analysis's options with their types,
@@ -1367,105 +1354,105 @@ colocalization and localization, looked at in marimo notebooks next to the napar
   opened, and failed there.
 - **Fixed (Windows):** the first StarDist run failed with *[WinError 1314] A required privilege
   is not held by the client*: csbdeep links the downloaded model's folder, which Windows allows
-  only with Developer Mode or admin rights. recap now copies the folder instead.
+  only with Developer Mode or admin rights. IRIS now copies the folder instead.
 - **Fixed (Windows):** the built-in AI did not start: conda-forge's newest llama.cpp build (12767)
   needs OpenSSL 4 DLLs it does not install. pixi.toml keeps Windows on the build before it
-  (12418); `recap ai model check` now says when a DLL is missing instead of only an exit code.
+  (12418); `iris ai model check` now says when a DLL is missing instead of only an exit code.
 - The AI assistant's model and training are unchanged in this release.
 
 ## 5.6.2 — 2026-12
-- **Fixed:** uninstalling on Windows waited for recap's own process to end; it no longer waits
+- **Fixed:** uninstalling on Windows waited for IRIS's own process to end; it no longer waits
   for the process that runs the uninstall.
 
 ## 5.6.1 — 2026-12
 - Uninstalling writes a log of what it removed, to find out why an uninstall fails.
 
 ## 5.6.0 — 2026-11-30
-recap becomes modular, with version-pinned modules that can be shared on GitHub or offline, and
+IRIS becomes modular, with version-pinned modules that can be shared on GitHub or offline, and
 gets an AI assistant, offline by default, that can write new modules.
 
-- **Modules.** recap's DAPI + ICP8 counting is now the built-in module `hsv1-nuclei`, which every
+- **Modules.** IRIS's DAPI + ICP8 counting is now the built-in module `hsv1-nuclei`, which every
   workspace uses by default, so counts do not change. A module adds **analyses** (numbers or a
   table from an image's results) or **counting methods** (pipelines). Built-in analyses:
   `infection_summary`, `nucleus_sizes` (option `min_area`), `vrc_fractions`. Writing one:
   `docs/modules.md`. Guide: US-39, US-42.
 - **Macs need macOS 13.3 or later.** pixi.toml now says so (`[system-requirements]`): current
-  conda-forge builds recap needs (via Qt and llama.cpp) require it, and without it the Mac
+  conda-forge builds IRIS needs (via Qt and llama.cpp) require it, and without it the Mac
   environment did not solve ("__osx >=13.3, for which no candidates were found").
 - **Module API version.** What module code may use has a version of its own (module API 1;
-  `API_VERSION` in `recap.modules.api`). A module says which it is written for (`api:` in
-  recap-module.yaml; new modules and the assistant's write it; missing means 1). recap refuses a
-  module written for a newer API (update recap) or for one it no longer runs (update the
-  module), with a plain message, instead of failing inside the module's code. `recap modules
+  `API_VERSION` in `iris.modules.api`). A module says which it is written for (`api:` in
+  iris-module.yaml; new modules and the assistant's write it; missing means 1). IRIS refuses a
+  module written for a newer API (update IRIS) or for one it no longer runs (update the
+  module), with a plain message, instead of failing inside the module's code. `iris modules
   list` and the Modules window show it.
 - **Several counting methods per image.** Every pipeline of every module is a method (`module`,
   or `module:pipeline` when a module has several); each keeps its own counts, states, outlines
-  (the image's `methods/<method>/` folder; recap's own stay where they were) and run folders
+  (the image's `methods/<method>/` folder; IRIS's own stay where they were) and run folders
   (`method_module` in the run log; a run counts with one method). The app shows one at a time:
   top bar > **Method** switches the Images table, states, outlines, Masks tab, Summary, Settings,
-  tuning and training, and switching back finds the earlier results. `recap run --method NAME`
-  (repeatable, or `all`), `recap status --method`, and `recap report` gives each method its own
+  tuning and training, and switching back finds the earlier results. `iris run --method NAME`
+  (repeatable, or `all`), `iris status --method`, and `iris report` gives each method its own
   column against the manual counts. Guide: US-47.
 - **Methods have settings, a preview, tuning and training.** `Module(options=...)`: settings in
-  `recap.yaml` (`modules: {module: {...}}`, for the workspace, a batch or an image; `recap
+  `iris.yaml` (`modules: {module: {...}}`, for the workspace, a batch or an image; `iris
   settings set modules.M.OPTION=V`), checked when saved, shown in the Settings tab as a form
   with a live preview (`@MODULE.preview`); changing them makes only that module's methods out
-  of date. `Module(tuning=...)`: `recap tune --method` and Tuning in the app. `@MODULE.train`:
-  `recap train --method`, versions in `recap-data/models/module-<module>/`, `recap models
+  of date. `Module(tuning=...)`: `iris tune --method` and Tuning in the app. `@MODULE.train`:
+  `iris train --method`, versions in `iris-data/models/module-<module>/`, `iris models
   compare/use --method`, Training in the app.
-- **Parallel runs.** `recap run --jobs N` counts N images at once in worker processes (each with
+- **Parallel runs.** `iris run --jobs N` counts N images at once in worker processes (each with
   its own copy of the model); outputs are written in order. If the workers stop, the remaining
   images are counted in the main process.
 - **Corrected masks carry VRC marks.** Fix outlines > **VRC+ / VRC-**: click (VRC+), Shift+click
-  (VRC-), right-click (back to recap's call); saved with the mask (database 0005). Guide: US-48.
+  (VRC-), right-click (back to IRIS's call); saved with the mask (database 0005). Guide: US-48.
 - **A mask and its table always match.** Analyses, the Masks tab and training use the image's
-  corrected mask with a table measured from it (recap's measurements; `vrc_call`, `vrc_marked`,
+  corrected mask with a table measured from it (IRIS's measurements; `vrc_call`, `vrc_marked`,
   `infected`), else the method's latest run, whose mask and table were written together; never
   one from each. Analysis results are kept per source (`modules/<module>/<corrected|method>/`)
   and record it. The Masks tab now shows a module method's own VRC call instead of recalculating
-  recap's.
-- **Number of manual counts**: a *counts* column in the Images table and `recap status`, and
+  IRIS's.
+- **Number of manual counts**: a *counts* column in the Images table and `iris status`, and
   `manual_counts` (with `counting_method`) in each run's `image_summary` and in analysis results.
-- **Dependency management**: each workspace has `recap-modules.yaml` (modules, sources, version
-  ranges, which one counts) and `recap-modules.lock` (exact version, commit and a sha256 over
+- **Dependency management**: each workspace has `iris-modules.yaml` (modules, sources, version
+  ranges, which one counts) and `iris-modules.lock` (exact version, commit and a sha256 over
   every file), checked on every run and copied into each run folder. Sources: built in, a
   folder, GitHub (`github:owner/repo`, versions are tags `vX.Y.Z`), any git URL, or a
-  `.recapmod` file. `recap modules add / remove / lock [--update] / sync`; downloads are cached
+  `.irismod` file. `iris modules add / remove / lock [--update] / sync`; downloads are cached
   per computer by hash, so locked workspaces open offline. Guide: US-40.
 - **Version control and sharing**: each module you write is its own git repository (dulwich: no
-  git install needed). `recap modules new / test / release / history / publish /
+  git install needed). `iris modules new / test / release / history / publish /
   github-login`; `export` / `import` for computers without internet (hash-checked). Guide: US-41,
   US-42.
-- **The assistant** (`recap ai`, and **Assistant** in the app), built on Pydantic AI and Pydantic
-  AI Harness with skill files (recap's own and each module's). It works only through recap's
+- **The assistant** (`iris ai`, and **Assistant** in the app), built on Pydantic AI and Pydantic
+  AI Harness with skill files (IRIS's own and each module's). It works only through IRIS's
   functions; changing settings and running images need your approval each time. AIs: Claude
   (Anthropic API key, or through Azure/Microsoft Foundry), Microsoft 365 Copilot (work account
   with a Copilot licence and a one-time app registration by IT; the Copilot Chat API is a
-  Microsoft preview, text only, so recap runs the functions it asks for), Azure OpenAI / Foundry
-  (Microsoft sign-in or key), OpenAI, Gemini (`recap[gemini]`), any Pydantic AI model, Ollama,
+  Microsoft preview, text only, so IRIS runs the functions it asks for), Azure OpenAI / Foundry
+  (Microsoft sign-in or key), OpenAI, Gemini (`iris[gemini]`), any Pydantic AI model, Ollama,
   and the built-in model (below). Keys and sign-ins are kept in the system's password store. Guide: US-43,
   US-44.
 - **Data policy**: asked the first time the assistant is used; the default is **numbers only**
   (counts, settings, measurements, image names). With *previews*, each small picture is asked
-  for; *anything* sends previews without asking. `recap ai policy`.
+  for; *anything* sends previews without asking. `iris ai policy`.
 - **Modules written by the assistant** are drafts in `modules/drafts/` (git, with history). When
-  the assistant starts one, recap asks once: **enable it automatically when its tests pass** (no
+  the assistant starts one, IRIS asks once: **enable it automatically when its tests pass** (no
   code review needed) or **let me review it first** (then each test run of its code is asked for,
-  and a person enables it). The choice can be changed in Modules > Drafts or with `recap ai drafts
+  and a person enables it). The choice can be changed in Modules > Drafts or with `iris ai drafts
   auto`. The assistant can also **change** a module it wrote (`edit_module`): the same question,
   and the change becomes the next minor version; if its tests fail, the module stays as it was.
-  Enabled modules start at 0.1.0; `recap-data/ai/enabled.jsonl` records how each was enabled.
+  Enabled modules start at 0.1.0; `iris-data/ai/enabled.jsonl` records how each was enabled.
   Guide: US-45.
 - **A built-in AI model, the default**: Qwen3.5-4B (Apache 2.0) runs on the computer with
-  llama.cpp's `llama-server` (conda-forge, installed with recap), started on the first message on
-  127.0.0.1 with its own key and stopped when recap closes. The assistant works without internet
+  llama.cpp's `llama-server` (conda-forge, installed with IRIS), started on the first message on
+  127.0.0.1 with its own key and stopped when IRIS closes. The assistant works without internet
   or any account, and nothing leaves the computer. Its 3 GB file is over GitHub's 2 GiB limit per
   release file, so each release carries it as two parts (`<file>.part1of2`, `.part2of2`; `pixi
   run bundle ai-model`) that the installers install when they are next to the bundle. It also
   comes with a bundle built with `--with-ai-model` (for flash drives), from a file or its first
-  part (`recap ai model install FILE`, Assistant > Set up the model...), or one download; the
-  whole file's SHA-256 is checked. `recap ai model check` (and **Check it works**) says whether
-  it works on this computer: llama-server runs, and the model starts and calls one of recap's
+  part (`iris ai model install FILE`, Assistant > Set up the model...), or one download; the
+  whole file's SHA-256 is checked. `iris ai model check` (and **Check it works**) says whether
+  it works on this computer: llama-server runs, and the model starts and calls one of IRIS's
   tools. The installers run it at the end, and the release workflow runs it on every system and
   once with the real model.
   Guide: US-46.
@@ -1476,9 +1463,9 @@ gets an AI assistant, offline by default, that can write new modules.
   `pydantic-ai-slim`, `anthropic`, `openai`, `pydantic-ai-harness` (Pydantic AI's extras written
   out as packages: conda-forge's packages have none, so pixi warned about them), `msal`,
   `keyring`, `dulwich`, `httpx`, `packaging`. Pydantic AI's start-up banner is off and its calls
-  are traced by Logfire like the rest of recap (local unless `OTEL_EXPORTER_OTLP_ENDPOINT` is
+  are traced by Logfire like the rest of IRIS (local unless `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set).
-- `recap uninstall --remove-settings` (and the app's checkbox) also forgets saved sign-ins (AI
+- `iris uninstall --remove-settings` (and the app's checkbox) also forgets saved sign-ins (AI
   keys, the Microsoft sign-in, the GitHub token) and removes downloaded modules.
   `--remove-model` also removes the built-in AI model.
 - Docs: new `docs/modules.md` and guide page 9 (US-39 to US-47), US-48 on page 3; README, architecture, gui,
@@ -1489,23 +1476,23 @@ For the development workflow: uninstalling, logging, unsaved work that really go
 discard it, clearer settings, a publisher name on Windows, and tuning against manual counts.
 
 - **Tuning is scored against the manual counts**, not the corrected masks. It adjusts the
-  settings of the unsupervised steps that make recap's first masks (ICP8 weight; StarDist's
+  settings of the unsupervised steps that make IRIS's first masks (ICP8 weight; StarDist's
   thresholds or the classical method's smoothing, threshold and watershed; fragment merging; the
   focus, roundness and border filters; and, when the counts recorded VRC+, the infection call)
   and keeps those whose counts come closest: nuclei as a % of the manual count plus % VRC+ in
   percentage points (an image counted by several people: their average). Corrected masks are now
-  only for training and comparing model versions. `recap tune` and the Tuning tab report "nuclei
-  off by", whether recap counts more or fewer, and "% VRC+ off by". Tuning trials from before
+  only for training and comparing model versions. `iris tune` and the Tuning tab report "nuclei
+  off by", whether IRIS counts more or fewer, and "% VRC+ off by". Tuning trials from before
   5.5 (F1) are listed after the new ones. Guide: US-17.
-- **Uninstall** from the app (Images > More > Uninstall recap...), from Windows' Settings > Apps,
-  or with `recap uninstall` (`--all-versions`, `--remove-settings`, `--remove-model`): the
-  installed program (deleted a moment after recap closes), its desktop and Start-menu icons and
+- **Uninstall** from the app (Images > More > Uninstall IRIS...), from Windows' Settings > Apps,
+  or with `iris uninstall` (`--all-versions`, `--remove-settings`, `--remove-model`): the
+  installed program (deleted a moment after IRIS closes), its desktop and Start-menu icons and
   its Apps entry. Workspaces are never touched; from a source checkout only the icons go.
   Guide: US-37.
 - **Logging with structlog and Pydantic Logfire.** Every command and the app print their
-  start-up details in the terminal (version, where recap is installed, Python, system, log file,
+  start-up details in the terminal (version, where IRIS is installed, Python, system, log file,
   where telemetry goes); `gui`, `run`, `tune` and `train` also what they do. New `--log-level`
-  (and `RECAP_LOG_LEVEL`). Everything is kept in `logs/recap.log` in the user settings folder.
+  (and `IRIS_LOG_LEVEL`). Everything is kept in `logs/iris.log` in the user settings folder.
   Nothing leaves the computer unless `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry server:
   then messages and the timing of runs, images and tuning trials go there (Logfire's SDK, with
   Logfire's own service off). New dependencies: `structlog`, `logfire`. Guide: US-38.
@@ -1519,8 +1506,8 @@ discard it, clearer settings, a publisher name on Windows, and tuning against ma
   lists them and says that runs, counts and image states use only saved settings; **Save N
   change(s)** and **Undo changes** are enabled only when there is something to save or undo.
   Saving says how many images it made out of date; nothing changes state before that.
-- **Windows installer**: `Install recap.exe` (built from `packaging/installer.cs`) replaces
-  `Install recap.bat`. It carries the publisher, Shane Buckley, and recap's icon; recap is listed
+- **Windows installer**: `Install iris.exe` (built from `packaging/installer.cs`) replaces
+  `Install iris.bat`. It carries the publisher, Shane Buckley, and IRIS's icon; IRIS is listed
   in Settings > Apps with that publisher. It is not code-signed yet, so Windows still reports an
   unverified publisher (CONTRIBUTING: how to sign it later). CI checks the publisher and that
   uninstalling removes the installed folder on all three systems.
@@ -1534,17 +1521,17 @@ Delete, a lock for the view, and outlines you can size and read.
 
 - **Channels per image or batch.** Which channel holds DAPI, ICP8 and the marker is now a setting
   a batch or a single image can change, like any other (`input.dapi_channel`, `vrc_channel`,
-  `neuron_channel` under `batches:` / `images:` in recap.yaml). In the app: right-click >
+  `neuron_channel` under `batches:` / `images:` in iris.yaml). In the app: right-click >
   **Set channels...** shows every channel of the image side by side and saves for these images,
   their batch(es) or every image, naming any image that still uses other channels; or the
-  Settings tab's new step *0. Channels*, with the live preview. Terminal: `recap settings set
+  Settings tab's new step *0. Channels*, with the live preview. Terminal: `iris settings set
   input.dapi_channel=N --image IMG --reason ...`. Changing channels makes the images out of date.
   Two stains on one channel are refused, and an image with fewer channels than the settings name
   stops with a message naming the fix. Guide: US-33.
 - **Raw image tab.** Every channel of the file, each with its own colour, on/off and brightness
   range. Find objects in a channel, or in a merge of chosen channels with one of them weighted
   (it starts as the recovery step), by Otsu's method (or Li, triangle) and watershed, with the
-  object count. Nothing is saved. Terminal: the new `recap threshold IMG -c N [-c M
+  object count. Nothing is saved. Terminal: the new `iris threshold IMG -c N [-c M
   --weight-channel M --weight W] [-o FILE]`. Guide: US-35.
 - **Masks tab.** The saved mask (corrected if any) over the channels, VRC+ (magenta) and VRC−
   (cyan) on or off separately, as outlines over the whole image or with only the nuclei visible.
@@ -1553,13 +1540,13 @@ Delete, a lock for the view, and outlines you can size and read.
 - **Right-click menu on the images table**: open, run, set batch, set channels, ignore / stop
   ignoring, summary, count in Fiji, show the image file or the output folder, copy paths, and
   **Delete...**. Deleting moves the images' raw files and output folders to
-  `recap-data/deleted/<date_time>/` with `deleted.json` (batch, own settings, manual counts with
-  their points, masks, results), then removes them from the database and recap.yaml: recoverable
-  by hand. Terminal: the new `recap delete IMG... [--yes]`. Guide: US-34.
+  `iris-data/deleted/<date_time>/` with `deleted.json` (batch, own settings, manual counts with
+  their points, masks, results), then removes them from the database and iris.yaml: recoverable
+  by hand. Terminal: the new `iris delete IMG... [--yes]`. Guide: US-34.
 - **Lock** (padlock at the left of the Show bar): no panning or zooming in any tab, for example
   while drawing outlines; clicks still count and draw.
 - **Outline width** (1 to 8 px) for every outline in the window, and a **legend** under the Show
-  bar saying what each colour means in the current tab. recap's outlines in the Images and Fix
+  bar saying what each colour means in the current tab. IRIS's outlines in the Images and Fix
   outlines tabs are now coloured by its call, VRC+ magenta and VRC− cyan (corrected masks too),
   with nuclei drawn or split since in yellow; excluded nuclei are grey.
 - The window has six tabs (Images, Raw image, Masks, Count, Fix outlines, Settings); Ctrl+1 to
@@ -1598,9 +1585,9 @@ Documentation brought up to date with the code, with pictures of the app.
 - `docs/images/make_screenshots.py` makes all of them again from the example image (a demo
   workspace in a temporary folder, deleted afterwards); see CONTRIBUTING.
 - Fixed in the docs: image paths from before the 5.1 layout (`data/...`) in commands and in the
-  `recap.yaml` example (an image's entry is its path under `raw/`); `input.images` (removed in
-  5.0) in the settings overview; `cd recap-4.1.0`; "the recap tab" (now the Images tab); the
-  story range on the testing page (US-01 to US-32); the glossary's description of `recap-data/`
+  `iris.yaml` example (an image's entry is its path under `raw/`); `input.images` (removed in
+  5.0) in the settings overview; `cd iris-4.1.0`; "the IRIS tab" (now the Images tab); the
+  story range on the testing page (US-01 to US-32); the glossary's description of `iris-data/`
   (corrected masks and reports are in `processed/` since 5.1) and of VRC− (no detectable
   compartments, not necessarily uninfected); the `gui` module's description; the test count in
   CONTRIBUTING. New: a Linux / NixOS note in the README's install section.
@@ -1608,13 +1595,13 @@ Documentation brought up to date with the code, with pictures of the app.
 ## 5.3.3 — 2026-11-27
 Fix: the app on NixOS (`EGL not available`, then a traceback from napari on the first image).
 
-- **NixOS's graphics driver is found.** recap's environment loads OpenGL through libglvnd, which
+- **NixOS's graphics driver is found.** IRIS's environment loads OpenGL through libglvnd, which
   looks for drivers where most Linux systems keep them; NixOS keeps them in `/run/opengl-driver`.
-  When that folder exists (and `__EGL_VENDOR_LIBRARY_DIRS` is not already set), `recap gui`
+  When that folder exists (and `__EGL_VENDOR_LIBRARY_DIRS` is not already set), `iris gui`
   restarts itself once with `__EGL_VENDOR_LIBRARY_DIRS` and `LD_LIBRARY_PATH` pointing there, which
   gives the real GPU driver (tested on NixOS: AMD Radeon 680M, radeonsi). Nothing changes on other
-  systems; `RECAP_SYSTEM_GL=0` turns it off.
-- **No OpenGL: a message instead of a traceback.** recap checks that OpenGL works before opening
+  systems; `IRIS_SYSTEM_GL=0` turns it off.
+- **No OpenGL: a message instead of a traceback.** IRIS checks that OpenGL works before opening
   the window, and otherwise says what to do (message box and terminal) and exits.
 - Documented in `docs/gui.md` (OpenGL). Tests: the NixOS variables and the single restart, and
   the message when OpenGL is missing.
@@ -1623,11 +1610,11 @@ Fix: the app on NixOS (`EGL not available`, then a traceback from napari on the 
 Fix: pixi could not read `pixi.toml` (`expected a string, found table` at `conda-pypi-map`).
 
 - Removed the `conda-pypi-map` line added in 4.4.0. It pointed pixi at a `map.json` that was
-  never part of recap (a leftover from the build machine) and uses a form older pixi versions do
+  never part of IRIS (a leftover from the build machine) and uses a form older pixi versions do
   not accept. pixi again uses its normal conda-to-PyPI name mapping, as in 4.3.0.
 
 ## 5.3.1 — 2026-11-25
-Documentation: how recap counts.
+Documentation: how IRIS counts.
 
 - **New `docs/pipeline.md`**: each step from the image file to the counts (load, recovery,
   segmentation, clean-up and fragments, measurement, filters, infection call, quality checks,
@@ -1644,19 +1631,19 @@ Documentation: how recap counts.
 The app no longer loads TensorFlow: fast drawing on Linux without a GPU, no freeze, prompt exit;
 and a window that fits laptop screens.
 
-- **StarDist runs in a helper process for the app** (new `recap.stardist_worker`): the app sends
-  the combined image to `python -m recap.stardist_worker` (started on first use, restarted if it
-  stops, ended when the app closes; log: `recap_stardist_worker.log` in the temp folder) and gets
+- **StarDist runs in a helper process for the app** (new `iris.stardist_worker`): the app sends
+  the combined image to `python -m iris.stardist_worker` (started on first use, restarted if it
+  stops, ended when the app closes; log: `iris_stardist_worker.log` in the temp folder) and gets
   the outlines back, identical to running StarDist in the app (472 / 248 on the example). Training
   from the Training tab runs there too, with its progress shown. The command line is unchanged.
 - **Fixed DEF-006 (Linux without a GPU: seconds per redraw).** With TensorFlow out of the window's
-  process, Mesa's llvmpipe no longer crashes, so `recap gui` no longer forces softpipe: a redraw
+  process, Mesa's llvmpipe no longer crashes, so `iris gui` no longer forces softpipe: a redraw
   took 49 ms instead of 2,813 ms in a test on the example image.
 - **Windows "Not Responding" after typing the ICP8 range.** The freeze came with the session's
   first segmentation, run in a background thread of the app's process (TensorFlow's libraries
   loading next to the window's thread; 0% CPU). TensorFlow no longer loads in that process. Not
   yet confirmed on Windows: see DEF-007 in the test plan.
-- **The app exits promptly.** After the window closes, recap stops the helper process, flushes its
+- **The app exits promptly.** After the window closes, IRIS stops the helper process, flushes its
   logs and ends at once, instead of Python's own shutdown, which could stall after TensorFlow or
   an error.
 - **The window fits the screen.** It opens at 1500 x 950 or smaller on a smaller screen (centred,
@@ -1666,7 +1653,7 @@ and a window that fits laptop screens.
   sideways when narrower, the side panel widens to the Settings rows when there is room, the
   image list cuts long names (the full path is its tooltip), and the help line wraps.
 - Tests: `tests/test_worker.py` (the helper's requests, errors and restart; StarDist routed to it;
-  training from the app through it; the window on a small screen; with RECAP_SLOW_TESTS, a real
+  training from the app through it; the window on a small screen; with IRIS_SLOW_TESTS, a real
   StarDist prediction through the helper equal to the one in-process).
 
 ## 5.2.0 — 2026-11-25
@@ -1676,127 +1663,127 @@ Earlier runs kept, and settings files and StarDist models shared between workspa
   to `previous/` in the image's folder, and what was in `previous/` is zipped into
   `previous_runs/<date_time>.zip` (named after the run that made it; checked before the files are
   removed). Corrected masks are never moved. The database and run logs point at the new places
-  (an archived output points at its zip; `recap report` and `recap compare` treat it as not
+  (an archived output points at its zip; `iris report` and `iris compare` treat it as not
   available). A batch change moves `previous/` and `previous_runs/` with the image.
-- **Settings files**: `recap settings export FILE [--with-images]` writes the whole recap.yaml
+- **Settings files**: `iris settings export FILE [--with-images]` writes the whole iris.yaml
   (comments kept, a line saying where it came from; batch settings included; single-image settings
-  only on request). `recap settings import FILE [--with-batches] [--with-images]` makes a file the
-  workspace's settings, after saving the old recap.yaml in `recap-data/settings_backups/`; the
+  only on request). `iris settings import FILE [--with-batches] [--with-images]` makes a file the
+  workspace's settings, after saving the old iris.yaml in `iris-data/settings_backups/`; the
   workspace keeps its own batch and image settings unless asked. Both say when the settings name
   a trained model the other workspace does not have. App: Images > More > Export / Import
   settings file...
-- **Settings with their model**: `recap settings export FILE.zip --with-model` (the app offers it)
+- **Settings with their model**: `iris settings export FILE.zip --with-model` (the app offers it)
   puts the settings and the trained StarDist version they use in one file; importing it adds the
   model as the next version of the other workspace (whatever number that is) and points the
   settings at it. A plain settings file naming a trained model the workspace does not have leaves
   the workspace's model as it is (with a note), and any change of the model in use is reported.
-- **Fixed: trained models are found from any folder.** recap.yaml names a trained version relative
-  to the workspace (`recap-data/models/stardist/v2`), but it was looked up relative to the folder
-  recap was started in, so a run or the app started elsewhere stopped with "unknown StarDist
-  model". Model paths now resolve against the workspace (new `recap.modelpath`), and models are
+- **Fixed: trained models are found from any folder.** iris.yaml names a trained version relative
+  to the workspace (`iris-data/models/stardist/v2`), but it was looked up relative to the folder
+  IRIS was started in, so a run or the app started elsewhere stopped with "unknown StarDist
+  model". Model paths now resolve against the workspace (new `iris.modelpath`), and models are
   cached by their full path, so two workspaces' `v1` are not mixed up.
-- **StarDist models**: `recap models export VERSION FILE.zip` writes a version's weights,
-  thresholds and config with `recap_model.yaml` (origin, scores, parent; TensorBoard logs left
-  out). `recap models import FILE [--use] [--note]` adds a recap export, or any StarDist model
+- **StarDist models**: `iris models export VERSION FILE.zip` writes a version's weights,
+  thresholds and config with `iris_model.yaml` (origin, scores, parent; TensorBoard logs left
+  out). `iris models import FILE [--use] [--note]` adds an IRIS export, or any StarDist model
   folder or zip, as the next version (unsafe zip paths are refused). App: Training tab > Export
   selected version..., Import a model...
 - Commands that take an image (`run -i`, `count`, `batch assign|remove`, `settings set|unset|clear
-  --image`, `settings show`, `import-counts`) accept a path recap has since moved the image from,
+  --image`, `settings show`, `import-counts`) accept a path IRIS has since moved the image from,
   and say clearly when a path is neither.
 - Moving never overwrites a file (a clash gets `_2`), and an image's folder is moved file by file,
   subfolders included, so everything that names those files is updated. A run records the moves of
   its images' earlier outputs once, at its end (also after a cancel), and leaves its own run log
   as written. Batch folder names avoid names Windows refuses (CON, NUL, COM1, ...).
-- New module `recap.transfer`; tests: `tests/test_transfer.py`, previous runs and zips, the app's
+- New module `iris.transfer`; tests: `tests/test_transfer.py`, previous runs and zips, the app's
   export and import. Guide: US-32.
 
 ## 5.1.0 — 2026-11-25
-Raw images and everything recap makes from them in two mirrored folders, by staining batch.
+Raw images and everything IRIS makes from them in two mirrored folders, by staining batch.
 
 - **Workspace layout.** `raw/batches/<batch>/` holds the images as acquired (`raw/unbatched/`:
-  no batch); `processed/batches/<batch>/<image>/` holds everything recap makes from each image:
+  no batch); `processed/batches/<batch>/<image>/` holds everything IRIS makes from each image:
   its label images, tables and QC overlay from its latest run, and its corrected masks (now
-  `<image>_corrected_<N>.tif`, previously in `recap-data/masks/`). Each run's summaries, run log,
-  final config and spot check go to `processed/runs/<date_time>/`; comparison runs (`recap run
+  `<image>_corrected_<N>.tif`, previously in `iris-data/masks/`). Each run's summaries, run log,
+  final config and spot check go to `processed/runs/<date_time>/`; comparison runs (`iris run
   --settings`) to `processed/comparisons/<name>/`; reports to `processed/reports/<date_time>/`.
-  `output.directory` in a workspace's recap.yaml is no longer used for its own runs.
+  `output.directory` in a workspace's iris.yaml is no longer used for its own runs.
 - **Files follow batches.** Assigning, changing or removing an image's batch, and renaming or
-  deleting a batch, move its raw file and its `processed/` folder (new module `recap.layout`,
-  `Workspace.organize`). Added images are copied straight into `raw/` (`recap add --to` is gone);
+  deleting a batch, move its raw file and its `processed/` folder (new module `iris.layout`,
+  `Workspace.organize`). Added images are copied straight into `raw/` (`iris add --to` is gone);
   images dropped anywhere else in the folder move into `raw/unbatched/` at the next scan; ignored
   images stay where they are. Folders left empty are removed. Each move updates the database,
-  the image's entry under `images:` in recap.yaml and the run logs that name the file, and is
-  listed in `recap-data/moves.csv`; commands and runs accept an image's old path
+  the image's entry under `images:` in iris.yaml and the run logs that name the file, and is
+  listed in `iris-data/moves.csv`; commands and runs accept an image's old path
   (`Workspace.current_path`, `sha_of`). A file that cannot be moved (open elsewhere on Windows)
   stays and is moved next time.
 - **Older workspaces are reorganized automatically** the first time 5.1 opens them: images from
   anywhere in the folder, run outputs from the flat output folder, run-level files into one
-  folder per run, corrected masks from `recap-data/masks/`. recap never moves a file from
+  folder per run, corrected masks from `iris-data/masks/`. IRIS never moves a file from
   outside the workspace: a copied workspace whose run logs still name the original folder's files
   uses (and points its run logs at) its own copies.
-- **Reports**: a workspace report compares "recap" (each image's latest result across the
-  workspace's runs) and each comparison run with the manual counts. `recap report` and `recap
+- **Reports**: a workspace report compares "IRIS" (each image's latest result across the
+  workspace's runs) and each comparison run with the manual counts. `iris report` and `iris
   compare` find each image's files through the run log (older flat run folders still work).
   Each image's folder keeps only its latest outputs: to compare two settings image by image, make
   one of them a comparison run.
-- `.gitignore` excludes `raw/`, `processed/` and `.recapignore`.
+- `.gitignore` excludes `raw/`, `processed/` and `.irisignore`.
 - Tests: batch folders following assign / rename / delete and hand moves; adding images into
   `raw/`; a 5.0-style workspace reorganized on opening; a copied 5.0 workspace takes nothing from
   the original. Guide: US-31 (where files live).
 
 ## 5.0.0 — 2026-11-25
-Every setting in recap.yaml, images left out with .recapignore, and every run in a workspace.
-Major version: `recap run` / `run_pipeline` no longer run a settings file on its own, and the
-database layout changes (an older recap cannot open a workspace once 5.0 has used it).
+Every setting in iris.yaml, images left out with .irisignore, and every run in a workspace.
+Major version: `iris run` / `run_pipeline` no longer run a settings file on its own, and the
+database layout changes (an older IRIS cannot open a workspace once 5.0 has used it).
 
-- **All settings in recap.yaml.** Batch and single-image settings move from the database into
-  the workspace's recap.yaml, under `batches:` (each batch's note and values) and `images:` (each
+- **All settings in iris.yaml.** Batch and single-image settings move from the database into
+  the workspace's iris.yaml, under `batches:` (each batch's note and values) and `images:` (each
   image's reason, who saved it and when, and its values), after the workspace's own sections.
-  The app's Settings tab (Save to workspace / batch / this image), `recap settings set|unset|clear`,
+  The app's Settings tab (Save to workspace / batch / this image), `iris settings set|unset|clear`,
   renaming and deleting batches, and tuning all write there, keeping the file's comments. An
   image's entry follows the file when it is moved or renamed inside the workspace. The database
   keeps which image is in which batch.
 - **Upgrading a 4.3 / 4.4 workspace:** opening it copies its batch and image settings (and batch
-  notes) from the database into recap.yaml, then backs up and upgrades the database (migration
+  notes) from the database into iris.yaml, then backs up and upgrades the database (migration
   0004 removes the `level_settings` table and `batches.note`). 4.2's workspace-wide settings in
-  the database still move into recap.yaml as before.
+  the database still move into iris.yaml as before.
 - **`input.images` is gone.** A workspace is every image in its folder and subfolders, except
-  those listed in **`.recapignore`** (gitignore-like: paths, `folder/`, `*_bad.tif`, `!path`).
-  New: `recap ignore PATH...` (no path: list what is ignored), `recap unignore PATH...`, and in
+  those listed in **`.irisignore`** (gitignore-like: paths, `folder/`, `*_bad.tif`, `!path`).
+  New: `iris ignore PATH...` (no path: list what is ignored), `iris unignore PATH...`, and in
   the app More > **Ignore selected images** / **Stop ignoring selected images** with the table
   filter **ignored images (N)**. Ignored images keep their counts and masks but are not run,
-  counted in the spot check, tuned, trained on or reported; `recap run -i` refuses them. An old
-  recap.yaml's `input.images` is removed when the workspace is opened, and if it listed only
-  some images, the others are written to `.recapignore`. `recap init --from FILE` does not copy
+  counted in the spot check, tuned, trained on or reported; `iris run -i` refuses them. An old
+  iris.yaml's `input.images` is removed when the workspace is opened, and if it listed only
+  some images, the others are written to `.irisignore`. `iris init --from FILE` does not copy
   `input.images` or another workspace's `images:` section.
 - **`input.use_workspace_settings` is gone** (ignored with a note): remove a batch's or image's
-  entry from recap.yaml instead.
-- **Every run happens in a workspace.** `recap run FILE.yaml` and `run_pipeline(FILE)` refuse a
-  settings file that is not a workspace's recap.yaml and say how to make one (`recap init FOLDER
-  --from FILE`). `recap validate FILE` still checks a settings file on its own. `recap template`
-  writes a file to start workspaces from. Comparing methods: `recap run FOLDER --settings
-  other.yaml` (a comparison run: that file's settings in place of recap.yaml's own sections,
+  entry from iris.yaml instead.
+- **Every run happens in a workspace.** `iris run FILE.yaml` and `run_pipeline(FILE)` refuse a
+  settings file that is not a workspace's iris.yaml and say how to make one (`iris init FOLDER
+  --from FILE`). `iris validate FILE` still checks a settings file on its own. `iris template`
+  writes a file to start workspaces from. Comparing methods: `iris run FOLDER --settings
+  other.yaml` (a comparison run: that file's settings in place of iris.yaml's own sections,
   outputs in its output folder, no spot check, not recorded as the images' results).
   `examples/other_settings/cellpose.yaml` is used this way.
 - Run logs list the run's images (`image_files`); `final_config_*.yaml` no longer does (it is the
-  settings applied). `recap report` and `recap compare` read the image list from the run log,
+  settings applied). `iris report` and `iris compare` read the image list from the run log,
   and still read older run folders.
-- `config_template.yaml` is regenerated from `recap template` (it had drifted), and a test keeps
+- `config_template.yaml` is regenerated from `iris template` (it had drifted), and a test keeps
   them the same.
-- Tests: the old 4.4 database upgraded into recap.yaml; batches renamed, deleted and moved images
-  in recap.yaml; `.recapignore` from the library, the command line and the app; comparison runs.
+- Tests: the old 4.4 database upgraded into iris.yaml; batches renamed, deleted and moved images
+  in iris.yaml; `.irisignore` from the library, the command line and the app; comparison runs.
 
 ## 4.4.0 — 2026-11-25
-recap's own window instead of the full napari window, and adding images into batches.
+IRIS's own window instead of the full napari window, and adding images into batches.
 
-- **One window** (`recap gui`): the image on the left, drawn by napari's canvas only (no layer
+- **One window** (`iris gui`): the image on the left, drawn by napari's canvas only (no layer
   list, layer controls or napari menus), and four tabs on the right: **Images** (the workspace,
   the image table, runs and More, as before), **Count**, **Fix outlines** and **Settings**
   (Guided mode). A **Show** bar under the image turns each stain on or off and sets brightness;
-  each tab shows only its own layers (no recap outlines while counting; only the preview in
+  each tab shows only its own layers (no IRIS outlines while counting; only the preview in
   Settings). Ctrl+1 to Ctrl+4 switch tabs, Ctrl+Z undoes the last point or outline edit, ◀ ▶ move
   between images. **Tuning and training** open in their own window. Leaving a tab, an image or
-  the window with an unsaved count, outline corrections or settings asks first. `recap gui
+  the window with an unsaved count, outline corrections or settings asks first. `iris gui
   --napari` keeps the 4.3 layout (napari with docked panels).
 - **Count tab**: click = VRC−, Shift+click = VRC+, right-click removes the nearest point; a drag
   pans instead of adding a point. Undo, Clear, Save count, Continue my last count, and Count
@@ -1806,13 +1793,13 @@ recap's own window instead of the full napari window, and adding images into bat
   between them is closed); Undo (30 steps), Save corrected mask. Dragging pans except while
   drawing or splitting. The editing logic is in `gui/editing.py`, without Qt.
 - **Adding images**: **Add images** in the app (image files or a folder, searched with its
-  subfolders) and `recap add FILES_OR_FOLDERS [--batch NAME | --no-batch] [--to SUBFOLDER]
+  subfolders) and `iris add FILES_OR_FOLDERS [--batch NAME | --no-batch] [--to SUBFOLDER]
   [--note TEXT]`. Both ask which batch the images go into, or make a new one (the command
   asks when neither option is given, and refuses when it cannot ask). Images from outside the
   workspace are copied into a subfolder named after the batch; images already in the workspace
   folder are indexed where they are; an image whose content is already in the workspace is not
-  copied again but still goes into the chosen batch. recap's own outputs (label images,
-  `recap-data/`) are skipped. Library: `Workspace.add_images`, `workspace.image_files_in`.
+  copied again but still goes into the chosen batch. IRIS's own outputs (label images,
+  `iris-data/`) are skipped. Library: `Workspace.add_images`, `workspace.image_files_in`.
 - **Channel names** in the app include their channel number (`DAPI (ch 2)`, `ICP8 (ch 1)`,
   `marker (ch 0)`), so a wrong channel in the settings shows at a glance.
 - Tests: `tests/test_window.py` (the editing logic; the window with Qt off-screen: tabs, layer
@@ -1822,25 +1809,25 @@ recap's own window instead of the full napari window, and adding images into bat
 One settings file and one database per workspace; the command line and the app do the same
 things through the same code.
 
-- **Workspaces** have exactly one settings file, `recap.yaml` (`input.images: []` = every image
-  in the folder), and one database, `recap-data/recap.db`. `recap init FOLDER [--from FILE]` or
+- **Workspaces** have exactly one settings file, `iris.yaml` (`input.images: []` = every image
+  in the folder), and one database, `iris-data/iris.db`. `iris init FOLDER [--from FILE]` or
   the app's **New...** makes one; a 4.2 workspace's workspace-wide settings move from the
-  database into recap.yaml (comments are kept when recap writes to it: ruamel.yaml). The
-  example folder is now a workspace (`examples/recap.yaml`); the Cellpose settings moved to
+  database into iris.yaml (comments are kept when IRIS writes to it: ruamel.yaml). The
+  example folder is now a workspace (`examples/iris.yaml`); the Cellpose settings moved to
   `examples/other_settings/cellpose.yaml`.
 - **Changed commands** (they take a workspace, default the current folder's, instead of a
   settings file): `run`, `validate`, `status`, `tune`, `train`, `models compare|list`,
   `settings show` (no `-c`), `report` (a workspace: all its runs vs all its counts),
-  `fiji show|check` (`-w` instead of `-c`), `count` (recap's adjusted view by default,
+  `fiji show|check` (`-w` instead of `-c`), `count` (IRIS's adjusted view by default,
   `--original`; `--remember` keeps your name). A settings file that is not a workspace's
-  recap.yaml still runs on its own with `recap run FILE` (no batch or image settings).
+  iris.yaml still runs on its own with `iris run FILE` (no batch or image settings).
 - **New commands**: `init`, `run -i IMG / --out-of-date / --no-spot-check`, `settings unset|clear`,
   `batch rename|delete`, `tune --apply-to workspace|batch:NAME`, `train --use`, `models use`.
   `settings set` now adds to a level instead of replacing it.
 - **Up to date or not**: each result records a fingerprint of the settings it used (migration
-  0003); `recap status` and the app say whether each image is up to date, out of date (its
-  recap.yaml, batch, own settings or model changed since) or not run.
-- **App**: one recap panel with the workspace (Open... / New..., recent workspaces), the image
+  0003); `iris status` and the app say whether each image is up to date, out of date (its
+  iris.yaml, batch, own settings or model changed since) or not run.
+- **App**: one IRIS panel with the workspace (Open... / New..., recent workspaces), the image
   table (with state and a filter), **Run selected / out-of-date / all** (with progress, cancel
   and the spot check), a banner with **Run this image**, and a **Manual | Guided** switch that
   shows one set of outlines at a time and asks before dropping unsaved Guided changes. Manual
@@ -1848,7 +1835,7 @@ things through the same code.
   Pick, Erase, Fill, brush size) with instructions, Save corrected mask. Guided mode: plain-word
   tooltips, an explanation of each Save-to level, a warning when a more specific level still
   wins, Clear this image's own settings. More: batches (rename, delete), import counts, report,
-  Fiji location, your name (asked once, can be remembered), edit recap.yaml, rescan.
+  Fiji location, your name (asked once, can be remembered), edit iris.yaml, rescan.
   Tuning: Apply the best settings to the workspace or a batch. Training: Use selected version /
   standard model, with the version in use marked.
 - **Shared code** for both: `counting` (Fiji and click counts), `Workspace.save_effective`,
@@ -1858,26 +1845,26 @@ things through the same code.
   relative Fiji path works in the app too; the spot check shows each image with its own
   settings; tests no longer write to the real user settings file; report plots no longer switch
   matplotlib's global backend (safe from the app); commands work from any folder inside a
-  workspace; `recap run` looks for Fiji only when the spot check needs it, and runs the spot
+  workspace; `iris run` looks for Fiji only when the spot check needs it, and runs the spot
   check only on a whole workspace (as the app's Run all); spot-check counts are recorded even
   when the outputs are outside the folder.
 - Offline bundles: the installers keep a StarDist model already in the user's cache instead of
-  failing to copy over it; the Windows bundle ships the environment as `recap-env.tar` with
+  failing to copy over it; the Windows bundle ships the environment as `iris-env.tar` with
   `pixi-unpack.exe` (a self-extracting PowerShell script of 1.4 GiB ran out of memory);
   pixi-pack and pixi-unpack are pinned to 0.7.12.
 - Windows: a second launch of the app now reliably brings the open window forward (the
   running app reads the request asynchronously; the second launch waits until it is read).
 - Results from before 4.3 have no settings fingerprint, so they show as out of date until run
-  again; with an invalid recap.yaml the state is "unknown".
+  again; with an invalid iris.yaml the state is "unknown".
 - New: `docs/guide/`, a user guide organised by the test plan's user stories; GitHub issue
   template for defects and a pull-request checklist; `CITATION.cff`; a development-status
-  notice; `.gitignore` keeps lab images, counts, results and `recap-data/` out of git everywhere.
+  notice; `.gitignore` keeps lab images, counts, results and `iris-data/` out of git everywhere.
 
 ## 4.2.0 — 2026-11-24
 - **Settings levels** (`levels.py`): settings file → workspace → staining batch → image, most
   specific wins. Levels may change recovery, segmentation thresholds, fragments, measurement,
   filters and `exclude_regions`, never the model; an image's own settings need a reason.
-  `recap batch assign|remove|list`, `recap settings set|show`. Run, spot check, tuning and
+  `iris batch assign|remove|list`, `iris settings set|show`. Run, spot check, tuning and
   training use each image's effective settings (`input.use_workspace_settings`, default on).
   New summary columns `settings`, `overridden`, `settings_reason`.
 - **Database migration 0002**: `batches`, `image_batches`, `level_settings`. Workspaces from
@@ -1887,7 +1874,7 @@ things through the same code.
   when a setting it depends on changes; filter and infection changes show in well under a
   second. Each value shows its level; Save stores only what differs from the level above.
 - **Workspace panel**: batch and own-settings columns, multi-select, "Set batch".
-- `recap gui` sets `GALLIUM_DRIVER=softpipe` on Linux (Mesa llvmpipe crashes next to TensorFlow
+- `iris gui` sets `GALLIUM_DRIVER=softpipe` on Linux (Mesa llvmpipe crashes next to TensorFlow
   on machines without a GPU).
 - Verified on the day-79 image: 472 / 248 unchanged with no levels; a batch `min_area` and an
   image `vrc_weight` apply and are recorded.
@@ -1895,18 +1882,18 @@ things through the same code.
 ## 4.1.0 — 2026-11-24
 - **Database on SQLModel + Alembic** (`db.py`, `migrations/`): the workspace tables are SQLModel
   classes, upgraded by Alembic migrations shipped in the package. Opening a workspace compares
-  the recap version that last wrote it with this one; if older, the database is first copied to
-  `recap-data/backups/recap_v<version>_<date>_<time>.db`, then upgraded; if newer, recap refuses.
+  the IRIS version that last wrote it with this one; if older, the database is first copied to
+  `iris-data/backups/iris_v<version>_<date>_<time>.db`, then upgraded; if newer, IRIS refuses.
   Databases from 4.0.0 are recognised and upgraded. The CLI and the app say when this happened.
   `pixi run db-revision "..."` writes a migration; a test checks tables and migrations agree.
 - **Offline bundles** (`packaging/`, `pixi run bundle <platform>`): one zip per system with the
-  whole environment (pixi-pack, recap injected as a wheel), the StarDist model and installers
-  (`Install recap.bat`, `Install recap.command`, `install.sh`) that unpack into the user folder,
-  make a `recap` launcher and the desktop icon. Everything except Fiji. The Linux bundle was
+  whole environment (pixi-pack, IRIS injected as a wheel), the StarDist model and installers
+  (`Install iris.bat`, `Install iris.command`, `install.sh`) that unpack into the user folder,
+  make an `iris` launcher and the desktop icon. Everything except Fiji. The Linux bundle was
   built, installed without pixi or a cached model, and reproduced 472 / 248.
 - **CI** (`.github/workflows/bundle.yml`): on a `v*` tag, each system builds and test-installs its
   bundle and attaches it to the GitHub Release.
-- Desktop icons from a bundle install run its `recap` launcher (`RECAP_LAUNCHER`).
+- Desktop icons from a bundle install run its `iris` launcher (`IRIS_LAUNCHER`).
 - New dependencies: sqlmodel 0.0.50 (pinned: pre-1.0), alembic.
 
 ## 4.0.0 — 2026-11-23
@@ -1915,26 +1902,26 @@ Breaking: the in-process Fiji bridge is gone. Old settings files still load.
 - **Removed**: tuning in Fiji windows (`interactive` section), pyimagej and Java. Fiji is now
   started as its own program and brings its own Java, so this works on macOS too. An old
   `interactive` section is ignored with a note; `interactive.fiji` is used as the new
-  `validation.fiji`. `recap fiji check --start` and the automatic Fiji download are gone.
-- **Counting in Fiji** (`fijicount.py`, `assets/fiji_count.groovy`): `recap count IMAGE...`, the
+  `validation.fiji`. `iris fiji check --start` and the automatic Fiji download are gone.
+- **Counting in Fiji** (`fijicount.py`, `assets/fiji_count.groovy`): `iris count IMAGE...`, the
   spot check and the app open images in Fiji with the Multi-point tool; "Done counting" shows the
   totals and asks whether to import them. Points are saved every second; if Fiji is closed first,
-  recap asks whether to keep them. One Fiji serves a whole spot check.
-- **Workspaces** (`workspace.py`): `recap-data/recap.db` (SQLite) indexes images (by content),
+  IRIS asks whether to keep them. One Fiji serves a whole spot check.
+- **Workspaces** (`workspace.py`): `iris-data/iris.db` (SQLite) indexes images (by content),
   runs, manual counts, edited masks, model versions and tuning; paths relative to the folder.
-  `recap status FOLDER`; `recap import-counts -w`; `recap report -m recap-data/recap.db`; the
-  spot check's `previous_counts` also accepts recap.db.
-- **Tuning** (`tune.py`, `recap tune`): random search over the VRC weight, StarDist threshold,
+  `iris status FOLDER`; `iris import-counts -w`; `iris report -m iris-data/iris.db`; the
+  spot check's `previous_counts` also accepts iris.db.
+- **Tuning** (`tune.py`, `iris tune`): random search over the VRC weight, StarDist threshold,
   fragment merging and focus / circularity / border filters, scored against edited masks
   (`evaluate.py`). Segmentation is rerun only when its settings change. Best settings written as
   a complete settings file; all trials stored.
-- **Training** (`train.py`, `recap train`, `recap models list|compare`): fine-tune StarDist on
-  edited masks into new versions (`recap-data/models/stardist/vN`, never overwritten), each with
+- **Training** (`train.py`, `iris train`, `iris models list|compare`): fine-tune StarDist on
+  edited masks into new versions (`iris-data/models/stardist/vN`, never overwritten), each with
   its training images and validation scores against the starting model. Cellpose training is
   implemented but untested. New setting `segmentation.cellpose_model`.
 - **napari plugin** (`napari.yaml`, `gui/panels.py`): Workspace (status table, filters,
   per-image summary with plots, open with edited or program mask and last count, count in Fiji or
-  by clicking, save counts and edited masks), Tuning and Training panels. `recap gui` accepts a
+  by clicking, save counts and edited masks), Tuning and Training panels. `iris gui` accepts a
   workspace folder or a settings file and docks them.
 - Manual counts gain a `tool` column (fiji, napari, cell-counter, multipoint-csv, typed).
 - `pipeline.segment_stage` / `finish_stage` split the slow and fast parts of `process_image`.
@@ -1943,14 +1930,14 @@ Breaking: the in-process Fiji bridge is gone. Old settings files still load.
 ## 3.2.0 — 2026-11-23
 Desktop app (early version).
 
-- **`recap gui [CONFIG]`**: opens an image in napari with its channels (additive colours,
+- **`iris gui [CONFIG]`**: opens an image in napari with its channels (additive colours,
   percentile contrast), the counted-nuclei mask from the last run as editable outlines, and the
   excluded nuclei (hidden). Default: the day-79 example. One app per user: a second launch brings
   the open window forward; a crashed app does not block the next start.
-- **`recap desktop-icon [--remove]`**: desktop icon that runs `recap gui` (Linux `.desktop` in the
+- **`iris desktop-icon [--remove]`**: desktop icon that runs `iris gui` (Linux `.desktop` in the
   applications menu and on the desktop; Windows `.lnk` on the desktop and in the Start menu;
-  macOS `recap.app` on the desktop). Old recap icons are removed first; files recap did not make
-  are never touched. From a pixi environment the icon runs `pixi run --frozen ... recap gui`.
+  macOS `iris.app` on the desktop). Old IRIS icons are removed first; files IRIS did not make
+  are never touched. From a pixi environment the icon runs `pixi run --frozen ... iris gui`.
 - **pixi**: new `gui` feature (napari 0.10, PyQt6) in both environments; solves on Linux,
   Windows and Apple-silicon macOS. pip: `pip install -e ".[gui]"`.
 - **Docs**: `docs/gui.md` (layout, next steps, useful napari plugins) for whoever builds the app.
@@ -1968,14 +1955,14 @@ Windows and Mac support.
   `fiji-macos-arm64`, `ImageJ-macosx`, ...) and per-OS install folders (`C:\Fiji.app`,
   `%LOCALAPPDATA%`, Desktop, Downloads, `/Applications/Fiji.app`, and `Fiji` as well as
   `Fiji.app`). Launchers inside `Fiji.app/Contents/MacOS/` and `.bat` wrappers are followed.
-  Settings live in `%APPDATA%\recap\settings.yaml` on Windows. Java is found as
+  Settings live in `%APPDATA%\iris\settings.yaml` on Windows. Java is found as
   `java.exe` under `JAVA_HOME`.
 - **Fix**: a missing Windows path in `interactive.fiji` (e.g. `C:\Fiji.app`) was taken as a
   Maven download coordinate; it is now reported as not found.
-- **macOS**: `recap run` stops at once with an explanation when tuning is on, or when the spot
+- **macOS**: `iris run` stops at once with an explanation when tuning is on, or when the spot
   check would need new counts (pyimagej cannot open Fiji windows from a command-line program on
   macOS). A spot check whose sample is covered by `previous_counts` (e.g. from
-  `recap import-counts`) runs normally.
+  `iris import-counts`) runs normally.
 - **Fix (Windows)**: all text files are read and written as UTF-8; `report.md` with "VRC−" and
   configs with non-ASCII comments no longer fail. Console output never fails on symbols.
 - **Settings files**: invalid YAML gives a readable error, with a hint when Windows backslashes
@@ -1993,22 +1980,22 @@ Windows and Mac support.
   `pixi.lock` changes (`direnv allow` once). `.direnv/` ignored by git.
 
 ## 3.0.1 — 2026-11-23
-- Documentation: the name recap stands for **Reconstruction of Cellular Architecture and Phenotypes**; stated in the README,
-  docs, contributor guide, `recap --help`, the settings template, report headers and package metadata.
+- Documentation: the name IRIS stands for **Image Reasoning and Interpretation System**; stated in the README,
+  docs, contributor guide, `iris --help`, the settings template, report headers and package metadata.
 
 ## 3.0.0 — 2026-11-23
 Breaking: code layout and library interface (settings files and existing outputs still work).
 
 - **Library + thin CLI.** `cli.py` split into modules (`config`, `io`, `segment`, `geometry`,
   `measure`, `filters`, `qc`, `pipeline`, `counts`, `importers`, `report`, `compare`, `fiji`,
-  `tuning`, `spotcheck`, `runner`, `runlog`, `errors`). Public interface in `recap`:
+  `tuning`, `spotcheck`, `runner`, `runlog`, `errors`). Public interface in `iris`:
   `load_config`, `process_image`, `process_file`, `run_batch`, `run_pipeline` (with `progress`,
-  `cancel`, `decide` callbacks), `Result`, `RunResult`, `RecapError`, `ConfigError`, `Cancelled`.
+  `cancel`, `decide` callbacks), `Result`, `RunResult`, `IrisError`, `ConfigError`, `Cancelled`.
   Library code never prints or exits. See `docs/architecture.md`.
-- **`recap import-counts`**: counts made in plain Fiji (Cell Counter XML, Multi-point CSV with
+- **`iris import-counts`**: counts made in plain Fiji (Cell Counter XML, Multi-point CSV with
   optional `--pixel-size`, typed totals) into a manual_counts CSV; `--by` records the counter;
   re-importing replaces. Manual counts gain `counted_by` and `origin` columns (old files still load).
-- **`recap report`**: several runs and manual counts across all images: program vs manual (bias,
+- **`iris report`**: several runs and manual counts across all images: program vs manual (bias,
   limits of agreement, % VRC+, missed / merged / extra, per-nucleus VRC+ agreement), methods vs
   each other, counters vs each other, plots and `report.md`.
 - **QC**: new `qc` settings; `image_summary` gains `qc_flags`, count ranges
@@ -2018,38 +2005,38 @@ Breaking: code layout and library interface (settings files and existing outputs
 - **Repo**: ruff lint/format settings, GitHub Actions CI (pixi), `pixi run test|lint|format`,
   `CONTRIBUTING.md`, `LICENSE` (MIT, holder to fill in), `docs/output_columns.md` kept in sync by a
   test, tests split by area (49).
-- Run log: logging from every module goes to `run_*.log`; `recap compare` no longer exits on a
-  missing file (raises `RecapError`).
+- Run log: logging from every module goes to `run_*.log`; `iris compare` no longer exits on a
+  missing file (raises `IrisError`).
 
 ## 2.9.0 — 2026-11-23
-- `recap fiji` is now a command group:
-  - `recap fiji set PATH [--force]` — checks a Fiji installation (folder or launcher) and saves it
-    as the user default in `~/.config/recap/settings.yaml`; refuses invalid or failing installs.
-  - `recap fiji check [-c config] [--start]` — validates the Fiji that would be used (layout,
+- `iris fiji` is now a command group:
+  - `iris fiji set PATH [--force]` — checks a Fiji installation (folder or launcher) and saves it
+    as the user default in `~/.config/iris/settings.yaml`; refuses invalid or failing installs.
+  - `iris fiji check [-c config] [--start]` — validates the Fiji that would be used (layout,
     ImageJ version, launcher, plugins, Java version, pyimagej); `--start` launches it headless.
     Exit status 1 on failure.
-  - `recap fiji show [-c config]` (also plain `recap fiji`) and `recap fiji unset`.
+  - `iris fiji show [-c config]` (also plain `iris fiji`) and `iris fiji unset`.
 - The saved default is part of the search order (after config and environment variables, before
   PATH and common folders); a saved folder that no longer exists is skipped with a note.
 - Tests: set / unset / check / precedence / Java parsing — 30 tests.
 
 ## 2.8.0 — 2026-11-23
-- recap finds an installed Fiji automatically: `interactive.fiji` (now optional), then
-  `$RECAP_FIJI` / `$FIJI_HOME`, launchers on PATH (symlinks and wrapper scripts followed),
+- IRIS finds an installed Fiji automatically: `interactive.fiji` (now optional), then
+  `$IRIS_FIJI` / `$FIJI_HOME`, launchers on PATH (symlinks and wrapper scripts followed),
   common install folders, else download. A bad `interactive.fiji` path fails before processing.
-- New `recap fiji [config]`: shows which Fiji would be used, how it was found, and the Java version.
+- New `iris fiji [config]`: shows which Fiji would be used, how it was found, and the Java version.
 - Run log records the Fiji used (`fiji:` with endpoint and how it was found).
-- `pixi.toml`: commented `[activation.env] RECAP_FIJI` for a lab-wide Fiji location.
+- `pixi.toml`: commented `[activation.env] IRIS_FIJI` for a lab-wide Fiji location.
 - Tests: Fiji resolution (config, env var, PATH symlink, wrapper script, fallback, command) — 24 tests.
 
 ## 2.7.0 — 2026-11-23
-- Renamed to **recap** and packaged: `pyproject.toml` installs a `recap` command
-  (`recap template | validate | run | compare`, `recap --version`; also `python -m recap`).
-- Code moved to `src/recap/` (`cli.py`, `compare.py`). The comparison tool is now `recap compare`.
-- pixi installs recap in editable mode in every environment; tasks `segment` / `compare` replaced
-  by the `recap` command (`pixi run recap ...` or `pixi shell`).
-- Run log records `tool: recap` and `version` (was `script_version`); logger name `recap`.
-- Tests: `recap --version`, installed command, `recap compare` (18 tests).
+- Renamed to **IRIS** and packaged: `pyproject.toml` installs an `iris` command
+  (`iris template | validate | run | compare`, `iris --version`; also `python -m iris`).
+- Code moved to `src/iris/` (`cli.py`, `compare.py`). The comparison tool is now `iris compare`.
+- pixi installs IRIS in editable mode in every environment; tasks `segment` / `compare` replaced
+  by the `iris` command (`pixi run iris ...` or `pixi shell`).
+- Run log records `tool: iris` and `version` (was `script_version`); logger name `iris`.
+- Tests: `iris --version`, installed command, `iris compare` (18 tests).
 
 ## Packaging update to 2.6.0 — 2026-11-23 (program unchanged)
 - `pixi.toml` with `default` (StarDist, TensorFlow CPU) and `cellpose` (Cellpose 4, PyTorch CPU)

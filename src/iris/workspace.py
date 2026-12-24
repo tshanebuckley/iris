@@ -36,7 +36,7 @@ import yaml
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from iris import renamed, safewrite, yamlio
+from iris import safewrite, yamlio
 from iris.db import (
     BatchRow,
     CountRow,
@@ -171,8 +171,6 @@ def workspace_root(path: Path) -> Path | None:
     for d in (start, *start.parents):
         if (d / SETTINGS_NAME).is_file() or (d / DATA_DIR / DB_NAME).is_file():
             return d
-        if renamed.is_old_workspace(d):  # (as recap left it: Workspace() renames its files to IRIS's)
-            return d
     return None
 
 
@@ -242,8 +240,6 @@ class Workspace:
         self.root = Path(root).resolve()
         if not self.root.is_dir():
             raise IrisError(f"workspace folder not found: {root}")
-        # a workspace last used with recap (IRIS before 7): its files are renamed to IRIS's, once
-        self.renamed: list[str] = renamed.move_workspace(self.root) or renamed.moved_before(self.root)
         self.data = self.root / DATA_DIR
         self.data.mkdir(exist_ok=True)
         self.db_path = self.data / DB_NAME

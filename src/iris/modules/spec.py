@@ -44,20 +44,17 @@ from typing import Any
 import yaml
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from iris import yamlio
 from iris.errors import IrisError
 
 MANIFEST = "iris-module.yaml"
-OLD_MANIFEST = "recap-module.yaml"  # (what the file was called before IRIS 7: still read)
 
 
 def manifest_file(folder: Path) -> Path:
-    """A module's manifest: iris-module.yaml, or recap-module.yaml in a module written before the
-    rename (read as it is: renaming it would change the module's pinned contents)."""
-    new, old = Path(folder) / MANIFEST, Path(folder) / OLD_MANIFEST
-    return old if old.is_file() and not new.is_file() else new
+    """A module's manifest file."""
+    return Path(folder) / MANIFEST
 
 
 SPEC = "iris-modules.yaml"
@@ -104,8 +101,7 @@ class Manifest(BaseModel):
     title: str = ""
     description: str = ""
     api: int = Field(1, ge=1)  # the module API it is written for (1 when missing: written for IRIS 5.6)
-    # (a module written before the rename says `recap: ">=5.6"`: read as the same thing)
-    iris: str = Field(">=5.6", validation_alias=AliasChoices("iris", "recap"))
+    iris: str = ">=5.6"
     entry: str = "module.py"
     requires: dict[str, str] = Field(default_factory=dict)
     # the stains an image must have for the module's counting methods (its pipelines), e.g. [dapi, icp8];
@@ -229,7 +225,7 @@ class Locked(BaseModel):
 class Lock(BaseModel):
     model_config = ConfigDict(extra="forbid")
     lock_version: int = LOCK_VERSION
-    iris: str = Field("", validation_alias=AliasChoices("iris", "recap"))  # ("recap": a lock written before the rename)
+    iris: str = ""
     pipeline: str = DEFAULT_PIPELINE
     modules: dict[str, Locked] = Field(default_factory=dict)
 

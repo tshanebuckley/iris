@@ -235,7 +235,7 @@ class ModulesWindow(QDialog):
             self._do(lambda: self.mm().add(d), "Added {out[0]} {out[1].version}.")
 
     def add_file(self) -> None:
-        f = messages.open_file(self, "A module file", filter="IRIS modules (*.irismod *.recapmod)")
+        f = messages.open_file(self, "A module file", filter="IRIS modules (*.irismod)")
         if f:
             self._do(lambda: self.mm().add(f), "Added {out[0]} {out[1].version} (its hash was checked).")
 

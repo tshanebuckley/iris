@@ -132,7 +132,7 @@ def test_health_says_what_runs_where_and_what_needs_attention(ws, monkeypatch):
     assert checks["IRIS's app"]["text"] == "not running" and checks["the assistant"]["ok"] is False
     assert "no AI app has IRIS's connection open" in checks["the assistant's connection"]["text"]
     assert checks["agent work"]["ok"] is True and checks["changes in progress"]["text"] == "none"
-    assert checks["the workspace database"]["ok"] is True and "0010" in checks["the workspace database"]["text"]
+    assert checks["the workspace database"]["ok"] is True and "0009" in checks["the workspace database"]["text"]
     assert (
         checks["the last crash"]["text"] == "none recorded" and "kept 7 days, at most 10 MB" in checks["logs"]["text"]
     )

@@ -5,9 +5,6 @@ class IrisError(Exception):
     """Base class for IRIS errors."""
 
 
-RecapError = IrisError  # its name before IRIS 7, for modules and notebooks written then
-
-
 class ConfigError(IrisError):
     """The configuration is invalid or refers to missing files."""
 

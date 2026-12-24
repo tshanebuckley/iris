@@ -150,7 +150,7 @@ def write_file(root: Path, name: str, rel: str, content: str, who: str | None = 
 def delete_file(root: Path, name: str, rel: str, who: str | None = "assistant") -> None:
     folder = draft_folder(root, name)
     p = _inside(folder, rel)
-    if rel in ("iris-module.yaml", "recap-module.yaml") or not p.is_file():
+    if rel in ("iris-module.yaml",) or not p.is_file():
         raise IrisError(f"{rel} cannot be deleted")
     p.unlink()
     vcs.commit(folder, f"Delete {rel}", who)

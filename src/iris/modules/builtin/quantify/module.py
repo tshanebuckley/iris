@@ -13,7 +13,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from iris import quantify as q
 from iris.modules.api import Col, ImageContext, Module
@@ -246,11 +246,6 @@ class SignalOptions(Options):
     threshold: str = Field(
         "otsu", description="Positive pixels: otsu, triangle (a sparse bright stain), or above this number"
     )
-
-    @field_validator("threshold", mode="before")
-    @classmethod
-    def _old_name(cls, v):  # ("recap": what "iris" was called in settings saved before IRIS 7)
-        return "iris" if v == "recap" else v
 
 
 def _signal(ctx: ImageContext, p: SignalOptions):
