@@ -206,6 +206,11 @@ class AgentBar(QFrame):
                 f"{who} finished {what} while you have corrections that are not saved. Save draft keeps yours; "
                 "close and open the image to see its masks as they are now."
             )
+        if self.win.settings.unsaved():  # (settings the person is changing are theirs: kept as they are)
+            return self.win.say(
+                f"{who} finished {what} while you have settings that are not saved: they are kept as you set "
+                "them. Discard them, or close and open the image, to see it as it is now."
+            )
         self.reload()
         self.win.settings.load(sha, force=True)
         self.win.say(f"{who} finished {what}: the image is shown as it is now.")
@@ -229,6 +234,25 @@ class AgentBar(QFrame):
             return
         self.win.follow_outside(last)
 
+    def follow_image(self) -> None:
+        """The open image's settings and masks as they are on disk now, after a change from outside
+        that held no lock (a command in a terminal: recap settings set). Only what the person has
+        not changed: unsaved settings or corrections stay as they are, and an image an agent works
+        on has its own way (its record)."""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None or self.locked or self.busy is not None:
+            return
+        try:
+            if self.win.outlines.unsaved() or self.win.settings.unsaved():
+                return  # (showing the image again would take what the person has not saved)
+            key = self._mask_key(ws, sha)
+            if key != self._masks:
+                self._masks = key
+                self.reload()
+            self.win.settings.load(sha, force=True)
+        except (RecapError, OSError, ValueError, AttributeError, RuntimeError):
+            pass
+
     def _others(self, ws, sha: str) -> None:
         """Say once when another image's step waits for the person."""
         for other, d in agentwork.all_states(ws).items():
@@ -247,6 +271,15 @@ class AgentBar(QFrame):
                 self.win.say(str(e))
         o.cancel()
         o.select(None)
+        try:
+            lost = self.win.settings.unsaved()
+        except (AttributeError, RuntimeError):
+            lost = []
+        if lost:  # (said, not dropped without a word: the image is counted with its saved settings)
+            self.win.say(
+                f"Settings you had not saved ({', '.join(str(k) for k in lost[:3])}{', ...' if len(lost) > 3 else ''}) "
+                "are not used while the image is being changed from outside: it has its saved settings."
+            )
 
     def reload(self) -> None:
         """Show the image's masks as they are on disk now, keeping the view and the step shown."""

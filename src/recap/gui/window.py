@@ -2184,6 +2184,7 @@ class RecapWindow(QMainWindow):
             if C.STATE.sha is not None:
                 self.fill_methods()
                 self.results.refresh()
+                self.agent.follow_image()  # (its settings and masks, when nothing of the person's is unsaved)
         except (RecapError, OSError, ValueError, KeyError) as e:
             return self.say(f"Something changed in the workspace, but it could not be shown again: {e}")
         self.say(f"{last.get('who') or 'Another recap'} {last.get('what') or 'changed something'}: shown as it is now.")

@@ -63,6 +63,7 @@ def _main(
 
     if ctx.invoked_subcommand not in (None, "gui", "mcp"):  # (who an image is busy with, told to the others)
         busy.set_actor(f"recap {ctx.invoked_subcommand} (a terminal)")
+        ctx.call_on_close(lambda: _says_it_changed(sys.argv[1:]))
 
     # (`recap gui` on Windows only starts the app as a process of its own and returns: that process
     # has the start's log file, this one writes a line to the shared one)
@@ -121,7 +122,34 @@ def _ws(path: Path = Path("."), settings: bool = True):
             ws.settings()
     except (RecapError, ConfigError) as e:
         _fail(f"ERROR: {e}")
+    _OPENED.append(ws)  # (for _says_it_changed: the app follows what a command changed)
     return ws
+
+
+_OPENED: list = []  # the workspaces this command opened
+# Commands that change nothing in a workspace: the first word, or the last word of a group's command
+_ONLY_READ = {"template", "init", "validate", "status", "health", "logs", "files", "compare", "gui", "mcp",
+              "notebook", "desktop-icon", "uninstall", "stable-launcher", "remove-older"}  # fmt: skip
+_ONLY_READ_LAST = {"list", "show", "export", "history", "results", "test", "status", "publish", "github-login",
+                   "compare", "new", "review", "science-skills", "assistant"}  # fmt: skip
+
+
+def _says_it_changed(words: list[str]) -> None:
+    """When a command that can change a workspace is done: say so (recap.busy.note_change), so that
+    the app, if it has the workspace open, shows things as they are now without being asked."""
+    names = [w for w in words if not w.startswith("-")][:3]
+    if not names or names[0] in _ONLY_READ or not _OPENED:
+        return
+    group = names[0] in ("batch", "settings", "metadata", "models", "modules", "ai", "agent")
+    if group and any(w in _ONLY_READ_LAST for w in names[1:3]):
+        return
+    from recap import busy
+
+    if busy._noted:  # (the command said what it changed in its own words: recap plan, recap run)
+        return
+    said = " ".join(names[:2] if group else names[:1])
+    for ws in {id(w): w for w in _OPENED}.values():
+        busy.note_change(ws, f"did `recap {said}`")
 
 
 def _is_workspace_target(path: Path) -> bool:

@@ -282,6 +282,10 @@ def note_change(ws, what: str, sha: str | None = None) -> None:
     are now (AgentBar: what an assistant does is seen without the person doing anything)."""
     with contextlib.suppress(OSError):
         _write(_file(ws, WORKSPACE, "changed"), _me({"what": str(what), "sha": sha}))
+        _noted.append(str(what))
+
+
+_noted: list[str] = []  # what this process has said it changed (a command says it once, in its own words)
 
 
 def workspace_stamp(ws) -> float:

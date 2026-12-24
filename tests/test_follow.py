@@ -106,6 +106,35 @@ def test_a_terminal_and_mask_work_from_outside_are_followed_too(win, synth_dir):
     w.agent.tick()
     assert "changed what is ticked for img1.tif" in w.msg.text() and w.results.ticked() == ["quantify/spots"]
 
+    # other commands typed in a terminal: an image left out, one's own settings changed
+    done = subprocess.run([*cli, "ignore", "img2.tif"], cwd=synth_dir, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-800:]
+    w.agent.tick()
+    tb = w.images.table
+    names = [tb.item(k, 0).text() for k in range(tb.rowCount())]
+    assert "did `recap ignore`" in w.msg.text() and "img2.tif" not in names and "img1.tif" in names
+    done = subprocess.run([*cli, "settings", "set", "--image", rel, "filters.min_area=66"], cwd=synth_dir,
+                          capture_output=True, text=True)  # fmt: skip
+    assert done.returncode == 0, done.stderr[-800:]
+    w.agent.tick()
+    assert ws.resolve(sha).cfg.filters.min_area == 66 and w.guided.current().filters.min_area == 66
+    # a setting the person is changing and has not saved is theirs: what comes from outside waits
+    w.guided.rows["measurement.icp8_min_mean"].edit.setValue(0.33)
+    assert w.guided.unsaved()
+    done = subprocess.run([*cli, "settings", "set", "--image", rel, "filters.min_area=88"], cwd=synth_dir,
+                          capture_output=True, text=True)  # fmt: skip
+    assert done.returncode == 0, done.stderr[-800:]
+    w.agent.tick()
+    assert ws.resolve(sha).cfg.filters.min_area == 88  # (saved by the terminal)
+    assert abs(w.guided.current().measurement.icp8_min_mean - 0.33) < 1e-9 and w.guided.unsaved()
+    w.guided.discard()
+    w.agent.follow_image()
+    assert w.guided.current().filters.min_area == 88 and not w.guided.unsaved()
+    done = subprocess.run([*cli, "status"], cwd=synth_dir, capture_output=True, text=True)  # (a look: no change)
+    said = w.msg.text()
+    w.agent.tick()
+    assert done.returncode == 0 and w.msg.text() == said
+
     # an assistant starts on the open image: locked; it deletes a nucleus: the masks shown are the new ones
     before = int(w.outlines.edit.n_nuclei)
     assistant(synth_dir, ("start_mask_work", {"image": "img1.tif", "agent": "Claude"}))
