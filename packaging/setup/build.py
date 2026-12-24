@@ -1,10 +1,10 @@
-"""Build recap Setup for the system this runs on (PyInstaller), into dist/:
+"""Build IRIS Setup for the system this runs on (PyInstaller), into dist/:
 
     python packaging/setup/build.py [OWNER/REPO]
 
-    Windows   dist/recap-setup-windows.exe      one file; recap's icon
-    Mac       dist/recap-setup-macos.zip        "recap Setup.app", zipped to keep it whole
-    Linux     dist/recap-setup-linux            one file
+    Windows   dist/iris-setup-windows.exe      one file; IRIS's icon
+    Mac       dist/iris-setup-macos.zip        "IRIS Setup.app", zipped to keep it whole
+    Linux     dist/iris-setup-linux            one file
 
 OWNER/REPO (default: $GITHUB_REPOSITORY, as in GitHub Actions) is the repository whose releases
 Setup downloads; it is written into the app. Needs PyInstaller and Pillow (pip install pyinstaller
@@ -21,34 +21,34 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-NAMES = {"win32": "recap-setup-windows.exe", "darwin": "recap-setup-macos.zip"}
+NAMES = {"win32": "iris-setup-windows.exe", "darwin": "iris-setup-macos.zip"}
 
 
 def main() -> None:
     repo = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GITHUB_REPOSITORY", "")
     if "/" not in repo:
-        raise SystemExit("usage: build.py OWNER/REPO (the repository with recap's releases)")
+        raise SystemExit("usage: build.py OWNER/REPO (the repository with IRIS's releases)")
     work = ROOT / "dist" / "setup-build"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    src = (HERE / "recap_setup.py").read_text(encoding="utf-8").replace("@REPO@", repo)
-    script = work / "recap_setup.py"
+    src = (HERE / "iris_setup.py").read_text(encoding="utf-8").replace("@REPO@", repo)
+    script = work / "iris_setup.py"
     script.write_text(src, encoding="utf-8")
-    png = ROOT / "src" / "recap" / "assets" / "recap.png"
-    shutil.copy2(png, work / "recap.png")
+    png = ROOT / "src" / "iris" / "assets" / "iris.png"
+    shutil.copy2(png, work / "iris.png")
     icon = []
     if sys.platform in ("win32", "darwin"):
         from PIL import Image
 
         ext = ".ico" if sys.platform == "win32" else ".icns"
         with Image.open(png) as im:
-            im.save(work / f"recap{ext}")
-        icon = ["--icon", str(work / f"recap{ext}")]
-    name = "recap Setup" if sys.platform == "darwin" else "recap-setup"
+            im.save(work / f"iris{ext}")
+        icon = ["--icon", str(work / f"iris{ext}")]
+    name = "IRIS Setup" if sys.platform == "darwin" else "iris-setup"
     sep = ";" if sys.platform == "win32" else ":"
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--name", name, "--distpath",
            str(work / "out"), "--workpath", str(work / "tmp"), "--specpath", str(work),
-           "--add-data", f"{work / 'recap.png'}{sep}.", *icon, "--windowed" if sys.platform != "linux" else "--console",
+           "--add-data", f"{work / 'iris.png'}{sep}.", *icon, "--windowed" if sys.platform != "linux" else "--console",
            *([] if sys.platform == "darwin" else ["--onefile"]), str(script)]  # fmt: skip
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
@@ -63,7 +63,7 @@ def main() -> None:
         subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(out)], check=True)
     else:
         built = work / "out" / (name + (".exe" if sys.platform == "win32" else ""))
-        out = dist / NAMES.get(sys.platform, "recap-setup-linux")
+        out = dist / NAMES.get(sys.platform, "iris-setup-linux")
         shutil.copy2(built, out)
     print(f"\n{out}  ({out.stat().st_size / 2**20:.1f} MiB)")
 

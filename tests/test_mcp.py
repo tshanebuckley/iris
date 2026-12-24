@@ -1,4 +1,4 @@
-"""recap as an MCP server, used by a real MCP client over stdio (as Claude Desktop or Claude Code
+"""IRIS as an MCP server, used by a real MCP client over stdio (as Claude Desktop or Claude Code
 would start it), and in-process."""
 
 import json
@@ -41,7 +41,7 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
         from mcp.client.stdio import stdio_client
 
         params = StdioServerParameters(
-            command=sys.executable, args=["-m", "recap", "mcp", str(root)], env=dict(os.environ)
+            command=sys.executable, args=["-m", "iris", "mcp", str(root)], env=dict(os.environ)
         )
         async with stdio_client(params) as (read, write), ClientSession(read, write) as s:
             init = await s.initialize()
@@ -57,7 +57,7 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
             skills = [r.uri for r in (await s.list_resources()).resources]
             options = _json(await s.call_tool("snapshot_options", {"image": one}))
             snap = await s.call_tool("snapshot", {"image": one, "channels": ["dapi"], "masks": ["nuclei"]})
-            view = await s.read_resource("ui://recap/snapshot.html")
+            view = await s.read_resource("ui://iris/snapshot.html")
             nope = await s.call_tool("snapshot", {"image": one, "channels": ["gfp"]})
             return init, tools, overview, analyses, spots, bad, preview, skills, (options, snap, view, nope)
 
@@ -71,7 +71,7 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
     (file,) = (root / "snapshots").glob("*.png")
     assert file.name.startswith("img1_dapi-nuclei_") and str(file) in snap.content[1].text
     assert "Shows channels: dapi; masks: nuclei." in snap.content[1].text
-    assert tools["snapshot"].meta == {"ui": {"resourceUri": "ui://recap/snapshot.html"}}
+    assert tools["snapshot"].meta == {"ui": {"resourceUri": "ui://iris/snapshot.html"}}
     assert tools["show_image"].meta is None and tools["snapshot"].annotations.destructive_hint is False
     (page,) = view.contents
     assert page.mime_type == "text/html;profile=mcp-app" and "ui/notifications/tool-result" in page.text
@@ -91,7 +91,7 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
         assert subprocess.run(["node", "--check", str(js)], capture_output=True).returncode == 0
         js.unlink()
     assert nope.is_error and "No channel named gfp in this image. It has: dapi, icp8." in _text(nope)
-    assert init.server_info.name == "recap" and "colocalization" in init.instructions
+    assert init.server_info.name == "iris" and "colocalization" in init.instructions
     assert {"workspace_overview", "run_analysis", "describe_analyses", "run_images", "change_settings"} <= set(tools)
     assert tools["list_images"].annotations.read_only_hint is True
     assert (
@@ -103,11 +103,11 @@ def test_a_client_lists_tools_and_measures_over_stdio(synth_dir):
     assert loc[0]["numbers"]["cells"] == 4 and "nc_ratio" in loc[0]["table"]["columns"]
     assert bad.is_error and "no image" in _text(bad)
     assert preview.content[0].type == "image"  # (a picture of the image, for the AI app to look at)
-    assert any(str(u).startswith("recap://skills/quantify-") for u in skills)
+    assert any(str(u).startswith("iris://skills/quantify-") for u in skills)
 
 
 def test_read_only_leaves_out_tools_that_change_things(synth_dir):
-    from recap.mcp_server import build_server
+    from iris.mcp_server import build_server
 
     root = _workspace(synth_dir)
     names = {t.name for t in anyio.run(build_server(root, read_only=True).list_tools)}
@@ -117,7 +117,7 @@ def test_read_only_leaves_out_tools_that_change_things(synth_dir):
 
 
 def test_pictures_are_given_and_workspaces_can_be_opened(synth_dir, tmp_path):
-    from recap.mcp_server import build_server
+    from iris.mcp_server import build_server
 
     root = _workspace(synth_dir)
     server = build_server(None)
@@ -140,22 +140,22 @@ def test_pictures_are_given_and_workspaces_can_be_opened(synth_dir, tmp_path):
     # (the folder comes back inside JSON, where Windows' backslashes are escaped: compare its name)
     assert "open_workspace" in str(no_ws) and root.name in str(opened)
     assert "image/jpeg" in blob  # (what an assistant looks at is a JPEG: smaller, so faster)
-    assert "not a recap workspace" in str(not_ws)
+    assert "not an IRIS workspace" in str(not_ws)
 
 
 def test_config_prints_what_clients_need(synth_dir):
     root = _workspace(synth_dir)
     res = run_cli("mcp", root, "--config", "--read-only")
     assert res.exit_code == 0 and '"mcp"' in res.output and "--read-only" in res.output
-    assert "claude mcp add recap --" in res.output and '"type": "stdio"' in res.output
+    assert "claude mcp add IRIS --" in res.output and '"type": "stdio"' in res.output
     assert run_cli("mcp", synth_dir / "data", "--config").exit_code == 1  # (not a workspace)
 
 
 def test_an_ai_app_writes_a_notebook_and_a_module_draft(synth_dir):
     """Through MCP an AI app writes notebooks (checked before saving) and module drafts, which stay
     drafts until a person enables them."""
-    from recap import notebook
-    from recap.mcp_server import build_server
+    from iris import notebook
+    from iris.mcp_server import build_server
 
     root = _workspace(synth_dir)
     server = build_server(root)
@@ -178,14 +178,14 @@ def test_an_ai_app_writes_a_notebook_and_a_module_draft(synth_dir):
     # (the answer's JSON is written with or without spaces, by the mcp package's version)
     assert '"passed":true' in text.replace(" ", "") and "mine" in text and "ring-area" in text
     assert (root / "notebooks" / "mine.py").is_file() and (root / "modules" / "drafts" / "ring-area").is_dir()
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     assert "ring-area" not in {m["name"] for m in ModuleManager(root).status()}  # (a person enables it)
 
 
-def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_path, monkeypatch):
-    """`recap mcp --connect APP` writes recap's server into the app's own settings and keeps the rest."""
-    from recap import mcp_server
+def test_iris_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_path, monkeypatch):
+    """`iris mcp --connect APP` writes IRIS's server into the app's own settings and keeps the rest."""
+    from iris import mcp_server
 
     root = _workspace(synth_dir)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -200,21 +200,19 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     res = run_cli("mcp", root, "--connect", "claude-desktop", "--how", "settings", "--read-only")
     assert res.exit_code == 0 and str(claude) in res.output and "Start Claude Desktop again" in res.output
     data = json.loads(claude.read_text(encoding="utf-8"))
-    entry = data["mcpServers"]["recap"]
+    entry = data["mcpServers"]["iris"]
     assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}  # (the rest is kept)
     assert entry["args"][-3:] == ["mcp", str(root.resolve()), "--read-only"] and entry["command"]
-    assert json.loads((claude.parent / (claude.name + ".before-recap")).read_text())["theme"] == "dark"
+    assert json.loads((claude.parent / (claude.name + ".before-iris")).read_text())["theme"] == "dark"
     assert mcp_server.connected("claude-desktop")[0][0] == claude
     # OpenCode: a new file in the current (v2) shape; an existing v1 file keeps its shape
     assert run_cli("mcp", "--connect", "opencode").exit_code == 0
     (oc,) = mcp_server.client_files("opencode")
     data = json.loads(oc.read_text(encoding="utf-8"))
     assert data["$schema"] == "https://opencode.ai/config.json"
-    assert (
-        data["mcp"]["servers"]["recap"]["type"] == "local" and data["mcp"]["servers"]["recap"]["command"][-1] == "mcp"
-    )
-    # OpenCode 2 (its desktop app too): recap's tools on the model's own list, and recap's skills folder
-    assert data["mcp"]["servers"]["recap"]["codemode"] is False
+    assert data["mcp"]["servers"]["iris"]["type"] == "local" and data["mcp"]["servers"]["iris"]["command"][-1] == "mcp"
+    # OpenCode 2 (its desktop app too): IRIS's tools on the model's own list, and IRIS's skills folder
+    assert data["mcp"]["servers"]["iris"]["codemode"] is False
     (skills_dir,) = data["skills"]
     assert (Path(skills_dir) / "make-masks" / "SKILL.md").is_file()
     data["skills"].insert(0, "~/mine")
@@ -223,13 +221,13 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert json.loads(oc.read_text(encoding="utf-8"))["skills"] == ["~/mine", skills_dir]
     assert run_cli("mcp", "--disconnect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))
-    assert data["skills"] == ["~/mine"] and "recap" not in data["mcp"]["servers"]
+    assert data["skills"] == ["~/mine"] and "iris" not in data["mcp"]["servers"]
     # a file with commas before closing brackets (as OpenCode's own examples) is read; nothing is lost
     oc.write_text('{\n  "model": "m,}",\n  "mcp": {"servers": {"jira": {"type": "remote", "url": "u",},},},\n}\n')
     assert run_cli("mcp", "--connect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))
-    assert data["model"] == "m,}" and data["mcp"]["servers"]["jira"]["url"] == "u" and "recap" in data["mcp"]["servers"]
-    # pictures in OpenCode's chat: on as it comes, off when the person says so; recap takes out only what it put in
+    assert data["model"] == "m,}" and data["mcp"]["servers"]["jira"]["url"] == "u" and "iris" in data["mcp"]["servers"]
+    # pictures in OpenCode's chat: on as it comes, off when the person says so; IRIS takes out only what it put in
     assert data["experimental"] == {"mcp_apps": True}
     res = run_cli("mcp", "--connect", "opencode", "--no-pictures-in-chat")
     assert "experimental" not in json.loads(oc.read_text(encoding="utf-8")) and "does not show a picture" in res.output
@@ -248,7 +246,7 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     assert run_cli("mcp", "--connect", "opencode", "--no-pictures-in-chat").exit_code == 0
     assert "experimental" not in json.loads(oc.read_text(encoding="utf-8"))
     data = json.loads(oc.read_text(encoding="utf-8")) | {"experimental": {"mcp_apps": True, "other": 1}}
-    oc.write_text(json.dumps(data), encoding="utf-8")  # (their own setting: recap leaves it, on or off)
+    oc.write_text(json.dumps(data), encoding="utf-8")  # (their own setting: IRIS leaves it, on or off)
     assert run_cli("mcp", "--connect", "opencode", "--pictures-in-chat").exit_code == 0
     assert run_cli("mcp", "--disconnect", "opencode").exit_code == 0
     assert json.loads(oc.read_text(encoding="utf-8"))["experimental"] == {"mcp_apps": True, "other": 1}
@@ -257,34 +255,34 @@ def test_recap_connects_itself_to_claude_desktop_and_opencode(synth_dir, tmp_pat
     oc.write_text(json.dumps({"mcp": {"jira": {"type": "remote", "url": "https://x"}}, "model": "m"}), encoding="utf-8")
     assert run_cli("mcp", root, "--connect", "opencode").exit_code == 0
     data = json.loads(oc.read_text(encoding="utf-8"))
-    assert data["mcp"]["recap"] == {"type": "local", "command": data["mcp"]["recap"]["command"], "enabled": True}
+    assert data["mcp"]["iris"] == {"type": "local", "command": data["mcp"]["iris"]["command"], "enabled": True}
     assert data["mcp"]["jira"]["url"] == "https://x" and data["model"] == "m" and "servers" not in data["mcp"]
-    assert "skills" not in data and "codemode" not in data["mcp"]["recap"]  # (OpenCode 1 knows neither)
-    assert data["mcp"]["recap"]["command"][-2:] == ["mcp", str(root.resolve())]
+    assert "skills" not in data and "codemode" not in data["mcp"]["iris"]  # (OpenCode 1 knows neither)
+    assert data["mcp"]["iris"]["command"][-2:] == ["mcp", str(root.resolve())]
     # the server it wrote starts and answers (what the app will do)
-    cmd = data["mcp"]["recap"]["command"]
+    cmd = data["mcp"]["iris"]["command"]
     from helpers import mcp_tool_names
 
-    args = ["-m", "recap", *cmd[cmd.index("mcp") :]]  # (this Python as the launcher, not pixi run)
+    args = ["-m", "iris", *cmd[cmd.index("mcp") :]]  # (this Python as the launcher, not pixi run)
     names = mcp_tool_names(sys.executable, args)
     assert "workspace_overview" in names and "run_images" in names
     # taken out again; a file with comments is left alone, with what to paste instead
     res = run_cli("mcp", "--disconnect", "opencode")
-    assert res.exit_code == 0 and "recap" not in json.loads(oc.read_text(encoding="utf-8"))["mcp"]
-    assert "did not have recap" in run_cli("mcp", "--disconnect", "opencode").output
-    assert "Settings > Extensions > recap" in run_cli("mcp", "--disconnect", "claude-desktop").output
+    assert res.exit_code == 0 and "iris" not in json.loads(oc.read_text(encoding="utf-8"))["mcp"]
+    assert "did not have IRIS" in run_cli("mcp", "--disconnect", "opencode").output
+    assert "Settings > Extensions > IRIS" in run_cli("mcp", "--disconnect", "claude-desktop").output
     oc.write_text('{\n  // my servers\n  "mcp": {}\n}\n', encoding="utf-8")
     res = run_cli("mcp", "--connect", "opencode")
     assert res.exit_code == 1 and "leaves it alone" in res.output and "// my servers" in oc.read_text(encoding="utf-8")
     assert run_cli("mcp", "--connect", "vscode").exit_code == 1 and run_cli("mcp", "--connect", "nope").exit_code == 1
     out = run_cli("mcp", root, "--config").output
-    assert "Claude Desktop" in out and "OpenCode" in out and "opencode mcp add recap --global --" in out
-    assert "recap mcp --connect claude-desktop | copilot" in out and "Copilot Global" in out
-    assert "claude mcp add recap --" in out and '"type": "stdio"' in out
+    assert "Claude Desktop" in out and "OpenCode" in out and "opencode mcp add iris --global --" in out
+    assert "iris mcp --connect claude-desktop | copilot" in out and "Copilot Global" in out
+    assert "claude mcp add IRIS --" in out and '"type": "stdio"' in out
 
 
 def test_claude_desktop_from_the_store_keeps_its_settings_elsewhere_on_windows(tmp_path, monkeypatch):
-    from recap import mcp_server
+    from iris import mcp_server
 
     monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(mcp_server, "_system", lambda: "windows")
@@ -301,8 +299,8 @@ def test_claude_desktop_from_the_store_keeps_its_settings_elsewhere_on_windows(t
 
 def test_a_packaged_claude_desktop_that_has_no_settings_folder_yet_gets_one(tmp_path, monkeypatch):
     # Store, WinGet or claude-setup.exe: the app reads Packages/Claude_*/LocalCache/Roaming/Claude, and
-    # that folder and the file may not exist yet. recap writes there, not only in AppData/Roaming.
-    from recap import mcp_server
+    # that folder and the file may not exist yet. IRIS writes there, not only in AppData/Roaming.
+    from iris import mcp_server
 
     monkeypatch.setattr(mcp_server.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(mcp_server, "_system", lambda: "windows")
@@ -316,42 +314,42 @@ def test_a_packaged_claude_desktop_that_has_no_settings_folder_yet_gets_one(tmp_
     assert mcp_server.client_files("claude-desktop") == [file] and not file.parent.exists()
     assert mcp_server.claude_desktop_found() and mcp_server.claude_desktop_active() == file
     done = mcp_server.setup("claude-desktop")
-    assert done.files == [file] and "recap" in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
+    assert done.files == [file] and "iris" in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
     # an older install's folder in AppData/Roaming beside it: both are written, the package's too
     plain = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
     plain.parent.mkdir(parents=True)
     file.unlink()
     assert mcp_server.setup("claude-desktop").files == [file, plain] and file.is_file() and plain.is_file()
-    # an installed recap starts through recap's stable launcher (a .cmd in its settings folder, which
-    # names the installed version's recap.bat): an AI app can only run that through cmd.exe
-    from recap import desktop
-    from recap.usersettings import settings_path
+    # an installed IRIS starts through IRIS's stable launcher (a .cmd in its settings folder, which
+    # names the installed version's iris.bat): an AI app can only run that through cmd.exe
+    from iris import desktop
+    from iris.usersettings import settings_path
 
-    launcher = tmp_path / "5.17.0" / "recap.bat"
+    launcher = tmp_path / "5.17.0" / "iris.bat"
     launcher.parent.mkdir()
     launcher.write_text("", encoding="utf-8")
-    monkeypatch.setenv("RECAP_LAUNCHER", str(launcher))
+    monkeypatch.setenv("IRIS_LAUNCHER", str(launcher))
     monkeypatch.setattr(desktop, "_windows", lambda: True)
     assert len(mcp_server.connect("claude-desktop")) == 2
-    entry = json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]["recap"]
-    stable = settings_path().parent / "recap.cmd"
+    entry = json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]["iris"]
+    stable = settings_path().parent / "iris.cmd"
     assert entry == {"command": "cmd.exe", "args": ["/c", str(stable), "mcp"]}
     assert f'"{launcher}" %*' in stable.read_text(encoding="utf-8")
     # the next version's installer rewrites that script: the AI app's entry stays as it is
-    newer = tmp_path / "5.18.0" / "recap.bat"
+    newer = tmp_path / "5.18.0" / "iris.bat"
     newer.parent.mkdir()
     newer.write_text("", encoding="utf-8")
-    monkeypatch.setenv("RECAP_LAUNCHER", str(newer))
+    monkeypatch.setenv("IRIS_LAUNCHER", str(newer))
     assert desktop.stable_launcher() == stable and f'"{newer}" %*' in stable.read_text(encoding="utf-8")
     assert mcp_server.client_config(None) == entry
 
 
-def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir, tmp_path, monkeypatch):
+def test_claude_desktop_gets_iris_as_an_extension_it_installs_itself(synth_dir, tmp_path, monkeypatch):
     """The older way: one file (.mcpb) that Claude Desktop opens with an Install button. Its
-    settings there (the workspace, only look) reach recap as an argument and an environment variable."""
+    settings there (the workspace, only look) reach IRIS as an argument and an environment variable."""
     import zipfile
 
-    from recap import __version__, mcp_server
+    from iris import __version__, mcp_server
 
     root = _workspace(synth_dir)
     opened = []
@@ -361,7 +359,7 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     res = run_cli("mcp", root, "--connect", "claude-desktop", "--how", "extension")
     assert res.exit_code == 0 and "press Install there" in res.output
     (path,) = opened
-    assert path.name == "recap-for-claude-desktop.mcpb" and not list(
+    assert path.name == "iris-for-claude-desktop.mcpb" and not list(
         (tmp_path / "cfg").rglob("claude_desktop_config.json")
     )
     with zipfile.ZipFile(path) as z:
@@ -370,11 +368,11 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
         script = z.read(m["server"]["entry_point"]).decode()
         assert z.read("icon.png")[:4] == b"\x89PNG"
     assert {"manifest.json", "icon.png", m["server"]["entry_point"]} == names
-    assert m["manifest_version"] == "0.3" and m["name"] == "recap" and m["version"] == __version__
+    assert m["manifest_version"] == "0.3" and m["name"] == "iris" and m["version"] == __version__
     assert m["author"]["name"] and m["description"] and m["server"]["type"] == "binary"
     cfg = m["server"]["mcp_config"]
     assert cfg["args"][-2:] == ["mcp", "${user_config.workspace}"] and "${__dirname}" not in json.dumps(cfg)
-    assert cfg["env"] == {"RECAP_MCP_READ_ONLY": "${user_config.read_only}"}
+    assert cfg["env"] == {"IRIS_MCP_READ_ONLY": "${user_config.read_only}"}
     assert m["user_config"]["workspace"] == {
         "type": "directory", "title": "Workspace", "required": False, "default": str(root.resolve()),
         "description": m["user_config"]["workspace"]["description"],
@@ -387,8 +385,8 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
 
     def tools(workspace: str, only_look: str) -> list[str]:
         args = [a.replace("${user_config.workspace}", workspace) for a in cfg["args"]]
-        args = ["-m", "recap", *args[args.index("mcp") :]]  # (this Python as the launcher, not pixi run)
-        return mcp_tool_names(sys.executable, args, {**os.environ, "RECAP_MCP_READ_ONLY": only_look})
+        args = ["-m", "iris", *args[args.index("mcp") :]]  # (this Python as the launcher, not pixi run)
+        return mcp_tool_names(sys.executable, args, {**os.environ, "IRIS_MCP_READ_ONLY": only_look})
 
     full = tools(str(root), "false")
     assert "run_images" in full and "workspace_overview" in full
@@ -408,60 +406,60 @@ def test_claude_desktop_gets_recap_as_an_extension_it_installs_itself(synth_dir,
     assert run_cli("mcp", "--connect", "claude-desktop", "--how", "magic").exit_code == 1
 
 
-def test_claude_gets_recap_as_a_plugin_file_the_person_uploads(synth_dir, tmp_path, monkeypatch):
-    """The way for Claude: recap saves one file (recap.plugin, in Downloads) and the person uploads it in
-    Claude. It holds recap's server (started through the stable launcher) and recap's skills."""
+def test_claude_gets_iris_as_a_plugin_file_the_person_uploads(synth_dir, tmp_path, monkeypatch):
+    """The way for Claude: IRIS saves one file (iris.plugin, in Downloads) and the person uploads it in
+    Claude. It holds IRIS's server (started through the stable launcher) and IRIS's skills."""
     import zipfile
 
-    from recap import __version__, mcp_server
-    from recap.ai import launch
-    from recap.usersettings import settings_path
+    from iris import __version__, mcp_server
+    from iris.ai import launch
+    from iris.usersettings import settings_path
 
     home = tmp_path / "home"
     (home / "Downloads").mkdir(parents=True)
     monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
     res = run_cli("mcp", "--plugin")
-    path = home / "Downloads" / "recap.plugin"
+    path = home / "Downloads" / "iris.plugin"
     assert res.exit_code == 0 and str(path) in res.output and "Upload plugin" in res.output
     assert launch.is_added("claude-desktop")
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         manifest = json.loads(z.read(".claude-plugin/plugin.json"))
         servers = json.loads(z.read(".mcp.json"))
-        skill = z.read("skills/recap-basics/SKILL.md").decode()
+        skill = z.read("skills/iris-basics/SKILL.md").decode()
     assert manifest == {
-        "name": "recap", "version": __version__, "description": manifest["description"],
+        "name": "iris", "version": __version__, "description": manifest["description"],
         "author": {"name": "Shane Buckley"},
     }  # fmt: skip
     assert {"README.md", "skills/write-a-module/SKILL.md", "skills/write-a-notebook/SKILL.md"} <= names
     assert not any(n.startswith("bin/") for n in names)  # (Claude refuses a plugin with a bin/ folder)
-    assert skill.startswith("---\nname: recap-basics\n")
-    entry = servers["mcpServers"]["recap"]
+    assert skill.startswith("---\nname: iris-basics\n")
+    entry = servers["mcpServers"]["iris"]
     if os.name == "nt":  # (a .cmd, which an AI app can only start through cmd.exe)
-        stable = settings_path().parent / "recap.cmd"
+        stable = settings_path().parent / "iris.cmd"
         assert entry == {"command": "cmd.exe", "args": ["/c", str(stable), "mcp"]} and stable.is_file()
     else:
-        stable = settings_path().parent / "recap"
+        stable = settings_path().parent / "iris"
         assert entry == {"command": str(stable), "args": ["mcp"]} and os.access(stable, os.X_OK)
-    # what Claude then starts: the stable launcher, which starts this recap
+    # what Claude then starts: the stable launcher, which starts this IRIS
     from helpers import mcp_tool_names
 
     assert "workspace_overview" in mcp_tool_names(entry["command"], entry["args"], dict(os.environ))
     # "default" is the plugin too; --to names the file or folder; only look leaves out the changing tools
     assert run_cli("mcp", "--connect", "default", "--to", tmp_path, "--read-only").exit_code == 0
-    with zipfile.ZipFile(tmp_path / "recap.plugin") as z:
-        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"][-2:] == ["mcp", "--read-only"]
+    with zipfile.ZipFile(tmp_path / "iris.plugin") as z:
+        assert json.loads(z.read(".mcp.json"))["mcpServers"]["iris"]["args"][-2:] == ["mcp", "--read-only"]
 
 
-def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_open_in_the_app(
+def test_without_a_workspace_iris_serves_the_folder_it_starts_in_or_the_one_open_in_the_app(
     synth_dir, tmp_path_factory, monkeypatch
 ):
-    """An assistant app adds recap once, with no workspace: a terminal assistant starts it in the
-    project's folder; Claude Desktop gets the workspace open in recap's app, and follows it."""
+    """An assistant app adds IRIS once, with no workspace: a terminal assistant starts it in the
+    project's folder; Claude Desktop gets the workspace open in IRIS's app, and follows it."""
     import shutil
 
-    from recap.mcp_server import Session
-    from recap.usersettings import load_settings, save_settings
+    from iris.mcp_server import Session
+    from iris.usersettings import load_settings, save_settings
 
     root = _workspace(synth_dir)
     other = tmp_path_factory.mktemp("second") / "other"
@@ -469,7 +467,7 @@ def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_ope
     monkeypatch.chdir(tmp_path_factory.mktemp("elsewhere"))  # (no workspace here, none open in the app)
     s = Session(None)
     assert s.follow and s.root is None
-    with pytest.raises(Exception, match="open one in recap's app"):
+    with pytest.raises(Exception, match="open one in IRIS's app"):
         _ = s.deps
 
     def app_opens(folder):
@@ -489,16 +487,16 @@ def test_without_a_workspace_recap_serves_the_folder_it_starts_in_or_the_one_ope
     assert not t.follow and t.root == root.resolve()
     assert run_cli("ai", "assistant").output.splitlines()[0].startswith(" * claude-desktop")
     out = run_cli("ai", "assistant", "opencode").output
-    assert " * opencode" in out and "(recap not added yet)" in out
+    assert " * opencode" in out and "(IRIS not added yet)" in out
     assert run_cli("ai", "assistant", "nope").exit_code == 1
 
 
-def test_ai_apps_reach_marimo_through_recap(synth_dir):
-    """Claude Desktop and OpenCode are connected to recap; recap passes marimo's own tools on (the
+def test_ai_apps_reach_marimo_through_iris(synth_dir):
+    """Claude Desktop and OpenCode are connected to IRIS; IRIS passes marimo's own tools on (the
     notebooks open now: cells, outputs, errors), so nothing more is set up in the AI app."""
     pytest.importorskip("marimo")
-    from recap import notebook
-    from recap.mcp_server import CHANGING, build_server
+    from iris import notebook
+    from iris.mcp_server import CHANGING, build_server
 
     _workspace(synth_dir)
     server = build_server(synth_dir)
@@ -519,7 +517,7 @@ def test_ai_apps_reach_marimo_through_recap(synth_dir):
         active, again = anyio.run(go)
         assert "notebook" in active.lower() and again["note"] == ""  # (the same server, found again)
         live = notebook.live_server(synth_dir, start=False)
-        assert live["mcp"].endswith("/mcp/server") and (synth_dir / "recap-data" / notebook.LIVE_FILE).is_file()
+        assert live["mcp"].endswith("/mcp/server") and (synth_dir / "iris-data" / notebook.LIVE_FILE).is_file()
         assert not {"notebook_live_tools", "notebook_live_call"} & CHANGING  # (they only look: also when read-only)
     finally:
         notebook.stop_all()
@@ -527,16 +525,16 @@ def test_ai_apps_reach_marimo_through_recap(synth_dir):
         notebook.live_server(synth_dir, start=False)
 
 
-def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_recap_entries_out(tmp_path, monkeypatch):
-    """`recap mcp --connect claude-desktop` (and AI setup's button): the settings file of the Claude
-    Desktop in use is found, a dated copy is kept beside it, every old entry of recap's goes (by name
+def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_iris_entries_out(tmp_path, monkeypatch):
+    """`iris mcp --connect claude-desktop` (and AI setup's button): the settings file of the Claude
+    Desktop in use is found, a dated copy is kept beside it, every old entry of IRIS's goes (by name
     or by what it starts), the current one is written, and the steps that follow are said. A file that
     is not plain JSON is left alone. GitHub Copilot gets its own file, and VS Code's older one is cleaned."""
     import os
     import time
 
-    from recap import mcp_server
-    from recap.errors import RecapError
+    from iris import mcp_server
+    from iris.errors import IrisError
 
     home = tmp_path / "home"
     monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
@@ -548,7 +546,7 @@ def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_recap_entries_
     plain = home / "AppData" / "Roaming" / "Claude" / "claude_desktop_config.json"
     store = home / "AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/claude_desktop_config.json"
     # no Claude Desktop: said, nothing written
-    with pytest.raises(RecapError, match="start it once"):
+    with pytest.raises(IrisError, match="start it once"):
         mcp_server.setup("claude-desktop")
     assert not plain.exists() and mcp_server.claude_desktop_active() is None
     # two installs' folders: both are written; the one last used is named as the one in use
@@ -561,61 +559,61 @@ def test_setup_finds_the_settings_file_keeps_a_copy_and_takes_old_recap_entries_
     old = {
         "preferences": {"sidebarMode": "chat"},
         "mcpServers": {
-            "recap": {"command": "C:\\recap\\5.14.0\\recap.bat", "args": ["mcp"]},
-            "recap-5.16": {
+            "iris": {"command": "C:\\iris\\5.14.0\\iris.bat", "args": ["mcp"]},
+            "iris-5.16": {
                 "command": "cmd.exe",
-                "args": ["/c", "C:\\Users\\t\\recap\\5.16.0\\recap.bat", "mcp", "D:\\ws"],
+                "args": ["/c", "C:\\Users\\t\\iris\\5.16.0\\iris.bat", "mcp", "D:\\ws"],
             },
-            "nuclei": {"command": "C:/py/python.exe", "args": ["-m", "recap", "mcp", "--read-only"]},
+            "nuclei": {"command": "C:/py/python.exe", "args": ["-m", "iris", "mcp", "--read-only"]},
             "recapture": {"command": "recapture.exe", "args": ["mcp"]},
-            "files": {"command": "npx", "args": ["-y", "server-filesystem", "C:/recap/mcp"]},
+            "files": {"command": "npx", "args": ["-y", "server-filesystem", "C:/iris/mcp"]},
         },
     }
     store.write_text(json.dumps(old), encoding="utf-8")
     done = mcp_server.setup("claude-desktop", None, read_only=True)
     assert done.files == [store, plain] and done.active == store and done.changed == {store: True, plain: True}
     data = json.loads(store.read_text(encoding="utf-8"))
-    assert set(data["mcpServers"]) == {"recap", "recapture", "files"} and data["preferences"] == old["preferences"]
-    assert data["mcpServers"]["recap"] == mcp_server.client_config(None, True)
-    assert data["mcpServers"]["recap"]["args"][-2:] == ["mcp", "--read-only"]
-    assert sorted(done.removed[store]) == ["nuclei", "recap-5.16"] and done.removed[plain] == []
+    assert set(data["mcpServers"]) == {"iris", "recapture", "files"} and data["preferences"] == old["preferences"]
+    assert data["mcpServers"]["iris"] == mcp_server.client_config(None, True)
+    assert data["mcpServers"]["iris"]["args"][-2:] == ["mcp", "--read-only"]
+    assert sorted(done.removed[store]) == ["iris-5.16", "nuclei"] and done.removed[plain] == []
     backup = done.backups[store]
-    assert backup.name.startswith("claude_desktop_config.recap-backup-") and json.loads(backup.read_text()) == old
-    assert json.loads((store.parent / (store.name + ".before-recap")).read_text()) == old
+    assert backup.name.startswith("claude_desktop_config.iris-backup-") and json.loads(backup.read_text()) == old
+    assert json.loads((store.parent / (store.name + ".before-iris")).read_text()) == old
     assert done.backups[plain] is None  # (there was no file to copy)
     text = done.text()
-    assert "(the Claude Desktop in use)" in text and "old recap entries taken out: " in text and str(backup) in text
+    assert "(the Claude Desktop in use)" in text and "old IRIS entries taken out: " in text and str(backup) in text
     assert "1. Claude Desktop is running now. Quit Claude Desktop completely: right-click" in text
-    assert "2. Start Claude Desktop again." in text and "mcp-server-recap.log" in text and "<ol><li>" in done.html()
+    assert "2. Start Claude Desktop again." in text and "mcp-server-iris.log" in text and "<ol><li>" in done.html()
     # again: nothing to change, no new copy
     again = mcp_server.setup("claude-desktop", None, read_only=True)
     assert again.changed == {store: False, plain: False} and "already right" in again.text()
-    assert len(list(store.parent.glob("*.recap-backup-*.json"))) == 1
-    # each change keeps a dated copy; only the newest few stay (the first, .before-recap, always)
+    assert len(list(store.parent.glob("*.iris-backup-*.json"))) == 1
+    # each change keeps a dated copy; only the newest few stay (the first, .before-iris, always)
     for i in range(mcp_server.BACKUPS_KEPT + 3):
         mcp_server.setup("claude-desktop", None, read_only=i % 2 == 0)
-    assert len(list(store.parent.glob("*.recap-backup-*.json"))) == mcp_server.BACKUPS_KEPT
-    assert json.loads((store.parent / (store.name + ".before-recap")).read_text()) == old
+    assert len(list(store.parent.glob("*.iris-backup-*.json"))) == mcp_server.BACKUPS_KEPT
+    assert json.loads((store.parent / (store.name + ".before-iris")).read_text()) == old
     # a file that is not plain JSON is left exactly as it is
     plain.write_text('{"mcpServers": {  // mine\n}}', encoding="utf-8")
-    with pytest.raises(RecapError, match="not plain JSON"):
+    with pytest.raises(IrisError, match="not plain JSON"):
         mcp_server.setup("claude-desktop")
     assert "// mine" in plain.read_text(encoding="utf-8")
     plain.unlink()
-    # recap's older extension inside Claude Desktop is pointed out
-    (store.parent / "Claude Extensions" / "local.mcpb.shane-buckley.recap").mkdir(parents=True)
+    # IRIS's older extension inside Claude Desktop is pointed out
+    (store.parent / "Claude Extensions" / "local.mcpb.shane-buckley.iris").mkdir(parents=True)
     assert any("older extension" in n for n in mcp_server.setup("claude-desktop").notes)
-    # out again: every entry of recap's
+    # out again: every entry of IRIS's
     assert mcp_server.disconnect("claude-desktop") == [store, plain]
     assert set(json.loads(store.read_text())["mcpServers"]) == {"recapture", "files"}
-    # GitHub Copilot: its own file; VS Code's older per-user file loses its recap entry (with a copy)
+    # GitHub Copilot: its own file; VS Code's older per-user file loses its IRIS entry (with a copy)
     profile = home / "AppData" / "Roaming" / "Code" / "User" / "mcp.json"
     profile.parent.mkdir(parents=True)
-    profile.write_text(json.dumps({"servers": {"recap": {"type": "stdio", "command": "x"}, "gh": {"url": "u"}}}))
+    profile.write_text(json.dumps({"servers": {"iris": {"type": "stdio", "command": "x"}, "gh": {"url": "u"}}}))
     res = run_cli("mcp", "--connect", "copilot")
     file = home / ".copilot" / "mcp-config.json"
     assert res.exit_code == 0 and str(file) in res.output and "Developer: Reload Window" in res.output
-    entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["recap"]
+    entry = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["iris"]
     assert entry == {"type": "stdio", **mcp_server.client_config(None), "tools": ["*"]}
     assert json.loads(profile.read_text()) == {"servers": {"gh": {"url": "u"}}} and str(profile) in res.output
     assert mcp_server.connected("copilot")[0][0] == file and "copilot" in mcp_server.CONNECT
@@ -628,8 +626,8 @@ def test_the_assistant_reads_skills_with_a_tool_and_is_offered_ready_requests(sy
     each with its skill's text, so the assistant starts with the way through the task."""
     import zipfile
 
-    from recap import mcp_server
-    from recap.ai import prompts
+    from iris import mcp_server
+    from iris.ai import prompts
 
     root = _workspace(synth_dir)
     server = mcp_server.build_server(root)
@@ -655,34 +653,34 @@ def test_the_assistant_reads_skills_with_a_tool_and_is_offered_ready_requests(sy
     assert "read_skill" in mcp_server.INSTRUCTIONS and "never guesses which stain" in mcp_server.INSTRUCTIONS
     assert list(found) == [p.key for p in prompts.PROMPTS] and found["analysis"].title == "An analysis that..."
     text = analysis.messages[0].content.text
-    assert text.startswith("Use recap to give me an analysis that counts ICP8+ nuclei near the edge, in the workspace")
-    assert "--- recap's skill write-a-module (follow it) ---" in text and "create_module_draft" in text
+    assert text.startswith("Use IRIS to give me an analysis that counts ICP8+ nuclei near the edge, in the workspace")
+    assert "--- IRIS's skill write-a-module (follow it) ---" in text and "create_module_draft" in text
     assert "make the masks of the image img1.tif" in masks.messages[0].content.text
-    assert "recap's skill make-masks" in masks.messages[0].content.text
+    assert "IRIS's skill make-masks" in masks.messages[0].content.text
     # the same skills as files to upload in Claude, where a plugin cannot be
     files = mcp_server.write_skills(tmp_path / "skills")
-    names = ["make-masks", "recap-basics", "write-a-module", "write-a-notebook"]
+    names = ["iris-basics", "make-masks", "write-a-module", "write-a-notebook"]
     assert [f.name for f in files] == [f"{n}.skill" for n in names]
-    assert zipfile.ZipFile(files[0]).namelist() == ["make-masks/SKILL.md"]
+    assert zipfile.ZipFile(files[0]).namelist() == ["iris-basics/SKILL.md"]
     r = run_cli("mcp", "--skills", "--to", str(tmp_path / "again"))
-    assert r.exit_code == 0 and "make-masks.skill" in r.output and (tmp_path / "again" / "recap-basics.skill").is_file()
+    assert r.exit_code == 0 and "make-masks.skill" in r.output and (tmp_path / "again" / "iris-basics.skill").is_file()
 
 
 def test_ready_requests_in_words():
     from types import SimpleNamespace
 
-    from recap.ai import prompts
-    from recap.errors import RecapError
+    from iris.ai import prompts
+    from iris.errors import IrisError
 
     ws = SimpleNamespace(root="/data/day79")
     text = prompts.text("module", ws, None, "  segments nuclei   with a watershed. ")
-    assert text.startswith("Use recap to add a module that segments nuclei with a watershed, in the workspace day79.")
+    assert text.startswith("Use IRIS to add a module that segments nuclei with a watershed, in the workspace day79.")
     assert "on one image" in prompts.text("analysis", ws, None, "x")
-    with pytest.raises(RecapError, match="What should the analysis measure"):
+    with pytest.raises(IrisError, match="What should the analysis measure"):
         prompts.text("analysis", ws, None, " ")
-    with pytest.raises(RecapError, match="Open an image first"):
+    with pytest.raises(IrisError, match="Open an image first"):
         prompts.text("explain", ws, None)
-    with pytest.raises(RecapError, match="No request named dance"):
+    with pytest.raises(IrisError, match="No request named dance"):
         prompts.text("dance", ws, None)
     assert all(p.button.endswith("...") == bool(p.ask) for p in prompts.PROMPTS)  # (... means: you type the rest)
     assert all(
@@ -690,15 +688,15 @@ def test_ready_requests_in_words():
     )
 
 
-def test_general_science_skills_come_with_recap_and_the_rest_on_request(synth_dir, tmp_path, monkeypatch):
-    """17 skills of Scientific Agent Skills (K-Dense, MIT) are inside recap: statistics, plots,
+def test_general_science_skills_come_with_iris_and_the_rest_on_request(synth_dir, tmp_path, monkeypatch):
+    """17 skills of Scientific Agent Skills (K-Dense, MIT) are inside IRIS: statistics, plots,
     experimental design, image analysis, writing. An assistant reads them through read_skill, as
-    science-NAME. The whole collection is fetched on request into recap's settings folder."""
+    science-NAME. The whole collection is fetched on request into IRIS's settings folder."""
     import zipfile
 
-    from recap import mcp_server
-    from recap.ai import launch, science
-    from recap.errors import RecapError
+    from iris import mcp_server
+    from iris.ai import launch, science
+    from iris.errors import IrisError
 
     own = science.bundled()
     assert len(own) == 17 and {"statistical-analysis", "experimental-design", "scientific-visualization",
@@ -722,7 +720,7 @@ def test_general_science_skills_come_with_recap_and_the_rest_on_request(synth_di
         )]  # fmt: skip
 
     listed, skill, ref, outside, missing = anyio.run(go)
-    assert listed.startswith("recap's skills") and "- make-masks: " in listed and "General science skills" in listed
+    assert listed.startswith("IRIS's skills") and "- make-masks: " in listed and "General science skills" in listed
     assert "- science-statistical-analysis: " in listed and "K-Dense" in listed and len(listed) < 6000
     assert skill.startswith("---\nname: statistical-analysis") and len(ref) > 500 and not ref.startswith("ERROR")
     assert "has no file" in outside and "No science skill named science-astrology" in missing
@@ -744,34 +742,34 @@ def test_general_science_skills_come_with_recap_and_the_rest_on_request(synth_di
         and not (science.fetched_dir() / "README.md").exists()
     )
     assert len(science.folders()) == 18 and science.read("science-qutip").endswith("# QuTiP\n")
-    assert "Newer." in science.read("science-statsmodels")  # (a fetched skill takes the place of recap's copy)
+    assert "Newer." in science.read("science-statsmodels")  # (a fetched skill takes the place of IRIS's copy)
     assert "and 1 more (read one to see what it is for): science-qutip" in science.listing()
     assert "and 1 more you downloaded" in launch.science_skills_state()
     r = run_cli("ai", "science-skills")
-    assert r.exit_code == 0 and "18 science skills (17 come with recap, 1 more downloaded" in r.output
+    assert r.exit_code == 0 and "18 science skills (17 come with IRIS, 1 more downloaded" in r.output
     assert "Removed the downloaded collection." in run_cli("ai", "science-skills", "--remove").output
     assert not science.is_fetched() and len(science.folders()) == 17
 
     def no_network(url, file):
         raise OSError("no route to host")
 
-    with pytest.raises(RecapError, match="could not be fetched .*no route to host.*17 go on working"):
+    with pytest.raises(IrisError, match="could not be fetched .*no route to host.*17 go on working"):
         science.fetch(no_network)
-    assert not science.is_fetched() and not science.fetched_dir().with_name("science-skills.recap-tmp").exists()
-    # with recap's skills as files for Claude: the science ones in a folder of their own
+    assert not science.is_fetched() and not science.fetched_dir().with_name("science-skills.iris-tmp").exists()
+    # with IRIS's skills as files for Claude: the science ones in a folder of their own
     files = mcp_server.write_skills(tmp_path / "out")
     assert len(files) == 4 and len(list((tmp_path / "out" / "science").glob("*.skill"))) == 17
     names = zipfile.ZipFile(tmp_path / "out" / "science" / "statistical-analysis.skill").namelist()
     assert "statistical-analysis/SKILL.md" in names and all(n.startswith("statistical-analysis/") for n in names)
 
 
-def test_an_assistant_opens_a_notebook_as_recap_does(synth_dir, monkeypatch):
+def test_an_assistant_opens_a_notebook_as_iris_does(synth_dir, monkeypatch):
     """open_notebook: the workspace's notebook server and a window of its own, as the app opens a
     report: report mode (the code hidden) unless the person asked for the code."""
-    from recap import mcp_server, notebook
-    from recap.ai import tools
-    from recap.errors import RecapError
-    from recap.workspace import Workspace
+    from iris import mcp_server, notebook
+    from iris.ai import tools
+    from iris.errors import IrisError
+    from iris.workspace import Workspace
 
     root = _workspace(synth_dir)
     ws = Workspace(root)
@@ -794,7 +792,7 @@ def test_an_assistant_opens_a_notebook_as_recap_does(synth_dir, monkeypatch):
     calls.clear()
     assert tools.open_notebook(ctx, "analysis.py", edit=True)["mode"].startswith("edit") and calls[0][2] is True
     for bad in ({"name": "nope"}, {"module": "quantify"}, {"name": "analysis", "module": "a", "analysis": "b"}):
-        with pytest.raises(RecapError):
+        with pytest.raises(IrisError):
             tools.open_notebook(ctx, **bad)
     # offered to every assistant, also read-only; and the texts say to use it, not marimo or a browser
     assert mcp_server.TOOLS["open_notebook"] == mcp_server.READ and "open_notebook" not in mcp_server.CHANGING
@@ -808,8 +806,8 @@ def test_an_assistant_opens_a_notebook_as_recap_does(synth_dir, monkeypatch):
 
 
 def test_the_assistant_button_opens_opencodes_desktop_app(tmp_path, monkeypatch):
-    from recap.ai import launch
-    from recap.errors import RecapError
+    from iris.ai import launch
+    from iris.errors import IrisError
 
     folder = tmp_path / "my ws"
     folder.mkdir()
@@ -817,7 +815,7 @@ def test_the_assistant_button_opens_opencodes_desktop_app(tmp_path, monkeypatch)
     monkeypatch.setattr(launch.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(launch.shutil, "which", lambda name, *a, **k: None)
     assert launch.opencode_desktop_command(folder) is None
-    with pytest.raises(RecapError, match="desktop app"):
+    with pytest.raises(IrisError, match="desktop app"):
         launch.open_app("opencode", folder, starter=lambda a, cwd: None)
     (tmp_path / "Applications" / "OpenCode.app").mkdir(parents=True)
     argv = launch.opencode_desktop_command(folder)

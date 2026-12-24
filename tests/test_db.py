@@ -8,11 +8,11 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlmodel import SQLModel
 
-from recap import __version__, db
-from recap.errors import RecapError
-from recap.workspace import Workspace
+from iris import __version__, db
+from iris.errors import IrisError
+from iris.workspace import Workspace
 
-# The schema recap 4.0.0 created with plain SQL, before Alembic.
+# The schema IRIS 4.0.0 created with plain SQL, before Alembic.
 SCHEMA_4_0_0 = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE images (sha256 TEXT PRIMARY KEY, path TEXT, name TEXT, width INTEGER, height INTEGER,
@@ -39,7 +39,7 @@ INSERT INTO counts
     VALUES ('abc', '/data/a.tif', 'a.tif', 'ana', 'fiji', 'new', '2026-11-23T10:00:00', 2, 1,
     '[[1.0, 2.0, 0], [3.0, 4.0, 1]]');
 INSERT INTO models (family, version, path, parent, metrics, train_images, val_images, settings)
-    VALUES ('stardist', 1, 'recap-data/models/stardist/v1', '2D_versatile_fluo', '{"new": {"f1": 0.9}}',
+    VALUES ('stardist', 1, 'iris-data/models/stardist/v1', '2D_versatile_fluo', '{"new": {"f1": 0.9}}',
     '["abc"]', '[]', '{}');
 """
 
@@ -47,13 +47,13 @@ INSERT INTO models (family, version, path, parent, metrics, train_images, val_im
 def _version(path):
     con = sqlite3.connect(path)
     try:
-        return dict(con.execute("SELECT key, value FROM meta").fetchall()).get("recap_version")
+        return dict(con.execute("SELECT key, value FROM meta").fetchall()).get("iris_version")
     finally:
         con.close()
 
 
 def _backups(ws_root):
-    d = ws_root / "recap-data" / "backups"
+    d = ws_root / "iris-data" / "backups"
     return sorted(d.glob("*.db")) if d.exists() else []
 
 
@@ -64,7 +64,7 @@ def test_new_workspace_is_at_head(tmp_path):
 
 
 def test_tables_and_migrations_agree(tmp_path):
-    """Fails when a table in recap/db.py changed without a migration (pixi run db-revision "...")."""
+    """Fails when a table in iris/db.py changed without a migration (pixi run db-revision "...")."""
     ws = Workspace(tmp_path)
     with ws.engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), SQLModel.metadata)
@@ -72,19 +72,19 @@ def test_tables_and_migrations_agree(tmp_path):
 
 
 def test_upgrade_from_4_0_0_backs_up_first(tmp_path):
-    data = tmp_path / "recap-data"
+    data = tmp_path / "iris-data"
     data.mkdir()
-    con = sqlite3.connect(data / "recap.db")
+    con = sqlite3.connect(data / "iris.db")
     con.executescript(SCHEMA_4_0_0)
     con.commit()
     con.close()
     from helpers import run_cli
 
     res = run_cli("status", tmp_path)  # the CLI says what it did
-    assert res.exit_code == 0 and "upgraded from recap 4.0.0" in res.output
+    assert res.exit_code == 0 and "upgraded from IRIS 4.0.0" in res.output
     ws = Workspace(tmp_path)
     (b,) = _backups(tmp_path)
-    assert re.fullmatch(r"recap_v4\.0\.0_\d{4}-\d{2}-\d{2}_\d{6}\.db", b.name)
+    assert re.fullmatch(r"iris_v4\.0\.0_\d{4}-\d{2}-\d{2}_\d{6}\.db", b.name)
     old = sqlite3.connect(b)
     assert old.execute("SELECT COUNT(*) FROM counts").fetchone() == (1,)  # the backup holds the old data
     assert old.execute("SELECT name FROM sqlite_master WHERE name = 'alembic_version'").fetchone() is None
@@ -92,7 +92,7 @@ def test_upgrade_from_4_0_0_backs_up_first(tmp_path):
     assert _version(ws.db_path) == __version__
     kept = sqlite3.connect(
         ws.db_path
-    )  # manual counts written by 4.0.0 stay in the database (recap no longer reads them)
+    )  # manual counts written by 4.0.0 stay in the database (IRIS no longer reads them)
     assert kept.execute("SELECT counted_by FROM counts").fetchall() == [("ana",)]
     kept.close()
     assert ws.models()[0]["metrics"] == {"new": {"f1": 0.9}}
@@ -103,24 +103,24 @@ def test_upgrade_from_4_0_0_backs_up_first(tmp_path):
 def test_older_version_upgrades_and_newer_is_refused(tmp_path):
     ws = Workspace(tmp_path)
     con = sqlite3.connect(ws.db_path)
-    con.execute("UPDATE meta SET value = '4.0.5' WHERE key = 'recap_version'")
+    con.execute("UPDATE meta SET value = '4.0.5' WHERE key = 'iris_version'")
     con.commit()
     con.close()
     Workspace(tmp_path)
     assert [b.name.split("_")[1] for b in _backups(tmp_path)] == ["v4.0.5"]
     assert _version(ws.db_path) == __version__
     con = sqlite3.connect(ws.db_path)
-    con.execute("UPDATE meta SET value = '99.0.0' WHERE key = 'recap_version'")
+    con.execute("UPDATE meta SET value = '99.0.0' WHERE key = 'iris_version'")
     con.commit()
     con.close()
-    with pytest.raises(RecapError, match="newer than this recap"):
+    with pytest.raises(IrisError, match="newer than this IRIS"):
         Workspace(tmp_path)
     assert _version(ws.db_path) == "99.0.0"  # untouched
 
 
 OPENER = """
 import sys, time
-from recap.workspace import Workspace
+from iris.workspace import Workspace
 while time.time() < float(sys.argv[2]):
     pass
 try:
@@ -145,10 +145,10 @@ def test_processes_that_open_an_old_workspace_together_upgrade_it_once(tmp_path)
     ws = Workspace(tmp_path)
     engine = create_engine(f"sqlite:///{ws.db_path}")
     with engine.begin() as conn:
-        command.downgrade(db.alembic_config(conn), "-1")  # (as the recap before left it)
+        command.downgrade(db.alembic_config(conn), "-1")  # (as the IRIS before left it)
     engine.dispose()
     con = sqlite3.connect(ws.db_path)
-    con.execute("UPDATE meta SET value = '6.1.0' WHERE key = 'recap_version'")
+    con.execute("UPDATE meta SET value = '6.1.0' WHERE key IN ('iris_version', 'recap_version')")
     con.commit()
     con.close()
     go = str(time.time() + 6)
@@ -165,7 +165,7 @@ def test_processes_that_open_an_old_workspace_together_upgrade_it_once(tmp_path)
     marker.write_text("1")
     os.utime(marker, (time.time() - db.UPGRADE_STALE_S - 5,) * 2)
     con = sqlite3.connect(ws.db_path)
-    con.execute("UPDATE meta SET value = '6.2.0' WHERE key = 'recap_version'")
+    con.execute("UPDATE meta SET value = '6.2.0' WHERE key = 'iris_version'")
     con.commit()
     con.close()
     Workspace(tmp_path)

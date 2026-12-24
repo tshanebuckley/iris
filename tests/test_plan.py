@@ -1,15 +1,15 @@
 """What to run on an image: the counting methods and analyses ticked for it, among those that fit
-its stains (recap.plan; the app's box under the channels; recap plan; the tools image_plan, set_plan)."""
+its stains (iris.plan; the app's box under the channels; iris plan; the tools image_plan, set_plan)."""
 
 import json
 
 import pytest
 
 from helpers import make_ws, run_cli
-from recap import plan
-from recap.errors import RecapError
-from recap.modules.manager import ModuleManager
-from recap.workspace import Workspace
+from iris import plan
+from iris.errors import IrisError
+from iris.modules.manager import ModuleManager
+from iris.workspace import Workspace
 
 pytestmark = pytest.mark.real_channels
 
@@ -41,7 +41,7 @@ def test_what_fits_an_image_goes_by_its_chosen_stains(synth_dir):
     o = plan.options(ws, one)
     assert not o["chosen"] and o["stains"] == [] and not any(m["fits"] or m["ticked"] for m in o["methods"])
     assert {m["why"] for m in o["methods"]} == {"choose the image's stains first"}
-    with pytest.raises(RecapError, match="choose its stains first"):
+    with pytest.raises(IrisError, match="choose its stains first"):
         plan.set(ws, one, ["hsv1-nuclei"])
     ws.set_stains([one], {"dapi": 0, "icp8": 1}, by="ana")
     o = plan.options(ws, one)
@@ -62,11 +62,11 @@ def test_what_fits_an_image_goes_by_its_chosen_stains(synth_dir):
     assert got["own"] and got["methods"] == ["hsv1-nuclei"] and got["by"] == "ana"
     assert got["analyses"] == ["hsv1-nuclei/infection_summary", "quantify/icp8_signal"]
     assert json.loads((ws.image_folder(one) / plan.FILE).read_text())["analyses"] == got["analyses"]
-    with pytest.raises(RecapError, match="does not fit its stains .needs marker"):
+    with pytest.raises(IrisError, match="does not fit its stains .needs marker"):
         plan.set(ws, one, analyses=["quantify/colocalization"])
-    with pytest.raises(RecapError, match="No method named cellpose"):
+    with pytest.raises(IrisError, match="No method named cellpose"):
         plan.set(ws, one, methods=["cellpose"])
-    with pytest.raises(RecapError, match="npc-neurons does not fit .needs a marker mask chosen first"):
+    with pytest.raises(IrisError, match="npc-neurons does not fit .needs a marker mask chosen first"):
         plan.set(ws, one, methods=["npc-neurons"])
     assert plan.get(ws, one)["analyses"] == got["analyses"]  # (a refused change leaves the plan as it was)
 
@@ -74,7 +74,7 @@ def test_what_fits_an_image_goes_by_its_chosen_stains(synth_dir):
 def test_methods_and_analyses_are_a_graph_of_what_they_need(synth_dir):
     """Stains -> methods -> analyses: a method made of others appears once those are ticked; what
     something needs is pulled with it, and what needed something goes when that is unticked."""
-    from recap import graph
+    from iris import graph
 
     ws, three = _three(synth_dir)
     methods = {m["id"]: m for m in plan.options(ws, three)["methods"]}
@@ -92,7 +92,7 @@ def test_methods_and_analyses_are_a_graph_of_what_they_need(synth_dir):
     assert made["fits"] and not made["ticked"] and made["title"].startswith("hsv1-nuclei + vimentin: ")
     got = plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin", "npc-neurons"], by="ana")
     assert got["methods"] == ["hsv1-nuclei", "npc-neurons", "marker:vimentin"]
-    assert "npc-neurons" in ModuleManager(synth_dir).load_all()  # (it comes with recap: added by the tick)
+    assert "npc-neurons" in ModuleManager(synth_dir).load_all()  # (it comes with IRIS: added by the tick)
     keys = {a["key"] for a in plan.options(ws, three)["analyses"]}
     assert {"npc-neurons/npc_neurons", "npc-neurons/icp8_by_cell_type", "quantify/colocalization"} <= keys
     # pulled: ticking only the method made of others brings what it needs (one other stain: that marker)
@@ -112,7 +112,7 @@ def test_methods_and_analyses_are_a_graph_of_what_they_need(synth_dir):
     assert "accept the" in shown["quantify/spots"]["why"] and not graph.of(ws, three).any_ready()
     # a refused change leaves everything as it was: the methods, the image's marker, the analyses
     was = plan.get(ws, three)
-    with pytest.raises(RecapError, match="No analysis .module/analysis. named quantify/nothing"):
+    with pytest.raises(IrisError, match="No analysis .module/analysis. named quantify/nothing"):
         plan.set(ws, three, ["hsv1-nuclei"], ["quantify/nothing"])
     assert plan.get(ws, three) == was and ws.resolve(three).cfg.input.neuron_channel == 2
     # what is counted by the marker mask waits for that mask too (step 3 D), not only for the VRCs
@@ -163,7 +163,7 @@ def test_run_does_what_is_ticked(synth_dir):
     assert plan.run(ws, [two]) == {"methods": {}, "analyses": []}
 
 
-def test_recap_plan_on_the_command_line(synth_dir):
+def test_iris_plan_on_the_command_line(synth_dir):
     ws, sha = _ws(synth_dir)
     one = ws.image_path(sha["img1.tif"])
     r = run_cli("plan", one)
@@ -175,7 +175,7 @@ def test_recap_plan_on_the_command_line(synth_dir):
     assert "[ ] hsv1-nuclei/infection_summary" in r.output
     r = run_cli("run", synth_dir, "-i", one)  # (counted; the analysis waits for a person to accept its masks)
     assert r.exit_code == 0 and "img1.tif: quantify/icp8_signal: skipped: accept the" in r.output
-    assert "(waiting: accept the" in run_cli("plan", one).output  # (recap plan says the same)
+    assert "(waiting: accept the" in run_cli("plan", one).output  # (iris plan says the same)
     assert "[ ] quantify/icp8_signal" in run_cli("plan", one, "--no-analyses").output
 
 
@@ -184,8 +184,8 @@ def test_the_plan_box_under_the_channels(synth_dir, monkeypatch):
     from qtpy.QtCore import Qt
     from qtpy.QtWidgets import QApplication
 
-    from recap.gui import common
-    from recap.gui.planbox import PlanBox
+    from iris.gui import common
+    from iris.gui.planbox import PlanBox
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
     ws, sha = _ws(synth_dir)
@@ -223,8 +223,8 @@ def test_the_plan_box_offers_methods_as_what_they_need_is_ticked(synth_dir, monk
     from qtpy.QtCore import Qt
     from qtpy.QtWidgets import QApplication
 
-    from recap.gui import common
-    from recap.gui.planbox import PlanBox
+    from iris.gui import common
+    from iris.gui.planbox import PlanBox
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
     ws, three = _three(synth_dir)
@@ -270,20 +270,20 @@ def test_the_plan_box_offers_methods_as_what_they_need_is_ticked(synth_dir, monk
     box.item("marker:vimentin").setCheckState(Qt.CheckState.Checked)
     assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"] and ws.resolve(three).cfg.input.neuron_channel is None
     assert box.item("marker:vimentin").checkState() == Qt.CheckState.Unchecked
-    # ... and from outside the app, not while another recap is changing the image
-    from recap import busy
+    # ... and from outside the app, not while another IRIS is changing the image
+    from iris import busy
 
-    monkeypatch.setattr(busy, "holder", lambda ws, sha: {"pid": -1, "who": "recap run", "what": "counting"})
+    monkeypatch.setattr(busy, "holder", lambda ws, sha: {"pid": -1, "who": "iris run", "what": "counting"})
     monkeypatch.setattr(busy, "mine", lambda h: False)
-    with pytest.raises(RecapError, match="is busy: recap run is counting"):
+    with pytest.raises(IrisError, match="is busy: iris run is counting"):
         plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin"])
     assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"]
 
 
 def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
-    """Stains -> methods -> analyses with what is chosen, run and done (recap.graph.diagram), and the
+    """Stains -> methods -> analyses with what is chosen, run and done (iris.graph.diagram), and the
     window that draws it (Menu > Graph of this image...)."""
-    from recap import graph
+    from iris import graph
 
     ws, three = _three(synth_dir)
     d = graph.diagram(ws, three)
@@ -327,7 +327,7 @@ def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
     pytest.importorskip("qtpy")
     from qtpy.QtWidgets import QApplication, QWidget
 
-    from recap.gui import common, graphview
+    from iris.gui import common, graphview
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
     monkeypatch.setattr(common.STATE, "workspace", ws)
@@ -352,7 +352,7 @@ def test_a_listener_whose_window_is_gone_does_not_stop_the_others():
     """A window that Qt has deleted may still be listed to hear of changes. Calling it raised an
     error in a Qt slot (which ends the app) and the listeners after it never heard of the change."""
     pytest.importorskip("qtpy")
-    from recap.gui.common import SharedState
+    from iris.gui.common import SharedState
 
     heard = []
 

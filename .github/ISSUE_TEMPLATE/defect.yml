@@ -1,12 +1,12 @@
 name: Defect
-description: Something in recap failed, gave wrong numbers or was confusing (same fields as the test plan's Defects tab)
+description: Something in IRIS failed, gave wrong numbers or was confusing (same fields as the test plan's Defects tab)
 title: "[US-xx] "
 labels: [defect]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing recap. Do not attach unpublished images or counts here; describe them, or
+        Thanks for testing IRIS. Do not attach unpublished images or counts here; describe them, or
         share them with the developers privately. Step-by-step help for every story: docs/guide/.
   - type: input
     id: story
@@ -37,15 +37,15 @@ body:
   - type: input
     id: system
     attributes:
-      label: System and recap version
-      description: e.g. "Windows 11, recap 4.3.0 (offline bundle)" (recap --version shows the version)
+      label: System and IRIS version
+      description: e.g. "Windows 11, IRIS 4.3.0 (offline bundle)" (iris --version shows the version)
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: What you did
-      description: Steps to reproduce, from opening recap. Button names or the exact command.
+      description: Steps to reproduce, from opening IRIS. Button names or the exact command.
     validations:
       required: true
   - type: textarea

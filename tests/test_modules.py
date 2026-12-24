@@ -7,14 +7,14 @@ import pytest
 import yaml
 
 from helpers import img, make_ws, run_cli
-from recap.errors import RecapError
-from recap.modules import vcs
-from recap.modules.manager import ModuleManager, release, run_module_tests
-from recap.workspace import Workspace, init_workspace
+from iris.errors import IrisError
+from iris.modules import vcs
+from iris.modules.manager import ModuleManager, release, run_module_tests
+from iris.workspace import Workspace, init_workspace
 
 PIPELINE_MODULE = """
-from recap.explore import threshold
-from recap.modules.api import Module, make_result, measure_objects
+from iris.explore import threshold
+from iris.modules.api import Module, make_result, measure_objects
 
 MODULE = Module()
 
@@ -28,7 +28,7 @@ def count(ctx):
 
 def _new_ws(synth_dir):
     make_ws(synth_dir)
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     ModuleManager(synth_dir).ensure_files()
     return Workspace(synth_dir)
@@ -37,19 +37,19 @@ def _new_ws(synth_dir):
 def test_new_workspaces_use_the_builtin_module_and_its_tests_pass(tmp_path):
     (tmp_path / "w").mkdir()
     ws = init_workspace(tmp_path / "w")
-    spec = yaml.safe_load((ws.root / "recap-modules.yaml").read_text(encoding="utf-8"))
-    lock = yaml.safe_load((ws.root / "recap-modules.lock").read_text(encoding="utf-8"))
+    spec = yaml.safe_load((ws.root / "iris-modules.yaml").read_text(encoding="utf-8"))
+    lock = yaml.safe_load((ws.root / "iris-modules.lock").read_text(encoding="utf-8"))
     builtin = {"builtin": True}
     assert spec == {"pipeline": "hsv1-nuclei", "modules": {"hsv1-nuclei": builtin, "quantify": builtin}}
-    assert lock["modules"]["quantify"]["source"] == "built in"  # (recap's standard analyses: every workspace)
+    assert lock["modules"]["quantify"]["source"] == "built in"  # (IRIS's standard analyses: every workspace)
     assert lock["modules"]["hsv1-nuclei"]["version"] == "2.0.0" and lock["modules"]["hsv1-nuclei"]["hash"].startswith(
         "sha256:"
     )
     mm = ModuleManager(ws.root)
-    assert mm.pipeline_module() is None and mm.fingerprint() == ""  # recap's own pipeline: nothing changes
+    assert mm.pipeline_module() is None and mm.fingerprint() == ""  # IRIS's own pipeline: nothing changes
     row = mm.status()[0]
     assert row["pipelines"] == ["count"] and "infection_summary" in row["analyses"] and row["error"] is None
-    from recap.modules.loader import builtin_folder
+    from iris.modules.loader import builtin_folder
 
     ok, out = run_module_tests(builtin_folder("hsv1-nuclei"))
     assert ok, out
@@ -73,18 +73,18 @@ def test_own_module_analysis_versions_and_lock(synth_dir):
     (folder / "module.py").write_text(
         (folder / "module.py").read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
     )
-    with pytest.raises(RecapError, match="changed since it was locked"):
+    with pytest.raises(IrisError, match="changed since it was locked"):
         mm.sync()
     assert release(folder, "0.2.0", who="ana") == "v0.2.0" and not vcs.dirty(folder)
     assert mm.lock().modules["area-stats"].version == "0.2.0"
     assert {r.name for r in mm.sync()} == {"hsv1-nuclei", "quantify", "area-stats"}
-    with pytest.raises(RecapError, match="already tagged"):
+    with pytest.raises(IrisError, match="already tagged"):
         vcs.tag(folder, "0.2.0")
     # a module whose tests fail is not released
     (folder / "tests" / "test_module.py").write_text("def test_no():\n    assert False\n", encoding="utf-8")
-    with pytest.raises(RecapError, match="tests fail"):
+    with pytest.raises(IrisError, match="tests fail"):
         release(folder, "0.3.0")
-    spec = yaml.safe_load((ws.root / "recap-modules.yaml").read_text(encoding="utf-8"))
+    spec = yaml.safe_load((ws.root / "iris-modules.yaml").read_text(encoding="utf-8"))
     assert spec["modules"]["area-stats"] == {"path": "modules/area-stats"}
 
 
@@ -93,7 +93,7 @@ def test_a_pipeline_module_counts_and_makes_images_out_of_date(synth_dir):
     run_cli("run", synth_dir)
     folder = synth_dir / "modules" / "otsu-count"
     (folder / "tests").mkdir(parents=True)
-    (folder / "recap-module.yaml").write_text("name: otsu-count\nversion: 1.0.0\n", encoding="utf-8")
+    (folder / "iris-module.yaml").write_text("name: otsu-count\nversion: 1.0.0\n", encoding="utf-8")
     (folder / "module.py").write_text(PIPELINE_MODULE, encoding="utf-8")
     mm = ModuleManager(ws.root)
     mm.add(str(folder))
@@ -107,27 +107,27 @@ def test_a_pipeline_module_counts_and_makes_images_out_of_date(synth_dir):
         rows["img1.tif"]["state"] == "up to date" and rows["img1.tif"]["n_icp8_pos"] == 0
     )  # its call: nothing infected
     runs = sorted((synth_dir / "processed" / "runs").iterdir())
-    assert "otsu-count" in (runs[-1] / "recap-modules.lock").read_text(encoding="utf-8")
+    assert "otsu-count" in (runs[-1] / "iris-modules.lock").read_text(encoding="utf-8")
     sha = rows["img1.tif"]["sha256"]
     assert (ws.image_folder(sha) / "methods" / "otsu-count" / "img1_nuclei.csv").is_file()
-    assert (ws.image_folder(sha) / "img1_nuclei.csv").is_file()  # recap's own outputs stay where they were
-    mm.use_pipeline("hsv1-nuclei")  # back: recap's own results were kept, still up to date
+    assert (ws.image_folder(sha) / "img1_nuclei.csv").is_file()  # IRIS's own outputs stay where they were
+    mm.use_pipeline("hsv1-nuclei")  # back: IRIS's own results were kept, still up to date
     assert {r["state"] for r in ws.status()} == {"up to date"}
     assert {r["name"]: r["n_nuclei"] for r in ws.status()} == before
     assert {r["state"] for r in ws.status("otsu-count")} == {"up to date"}  # (each method, on request)
 
 
 def test_export_import_offline_and_tampering(synth_dir, tmp_path, monkeypatch):
-    from recap.modules.store import export_archive
+    from iris.modules.store import export_archive
 
     ws = _new_ws(synth_dir)
     folder = ModuleManager(ws.root).new("area-stats")
     archive = export_archive(folder, tmp_path)
-    assert archive.name == "area-stats-0.1.0.recapmod"
+    assert archive.name == "area-stats-0.1.0.irismod"
     other = tmp_path / "other"
     other.mkdir()
     init_workspace(other)
-    monkeypatch.setenv("RECAP_OFFLINE", "1")
+    monkeypatch.setenv("IRIS_OFFLINE", "1")
     shutil.rmtree(tmp_path / "module-cache", ignore_errors=True)
     res = run_cli("modules", "import", archive, "-w", other)
     assert res.exit_code == 0, res.output
@@ -135,13 +135,13 @@ def test_export_import_offline_and_tampering(synth_dir, tmp_path, monkeypatch):
     assert {r.name for r in ModuleManager(other).sync()} == {"hsv1-nuclei", "quantify", "area-stats"}
     import zipfile
 
-    bad = tmp_path / "bad.recapmod"
+    bad = tmp_path / "bad.irismod"
     with zipfile.ZipFile(archive) as z, zipfile.ZipFile(bad, "w") as out:
         for item in z.namelist():
             data = z.read(item)
             out.writestr(item, data + b"\n# altered" if item.endswith("module.py") else data)
     shutil.rmtree(tmp_path / "module-cache", ignore_errors=True)
-    with pytest.raises(RecapError, match="do not match the hash"):
+    with pytest.raises(IrisError, match="do not match the hash"):
         ModuleManager(other).add(str(bad), name="altered")
 
 
@@ -155,23 +155,23 @@ def test_git_source_picks_the_newest_fitting_tag_and_works_offline_once_cached(s
     name, locked = mm.add("file://" + upstream.as_posix(), version=">=1,<2")
     assert locked.version == "1.1.0" and locked.commit
     assert mm.lock(update=True).modules["area-stats"].version == "1.1.0"
-    monkeypatch.setenv("RECAP_OFFLINE", "1")
+    monkeypatch.setenv("IRIS_OFFLINE", "1")
     from_cache = {r.name for r in ModuleManager(ws.root).sync()}
     assert from_cache == {"hsv1-nuclei", "quantify", "area-stats"}
     shutil.rmtree(tmp_path / "module-cache")
-    with pytest.raises(RecapError, match="recap is offline"):
+    with pytest.raises(IrisError, match="IRIS is offline"):
         ModuleManager(ws.root).sync()
 
 
 def test_spec_errors_are_plain(synth_dir):
     ws = _new_ws(synth_dir)
-    (ws.root / "recap-modules.yaml").write_text(
+    (ws.root / "iris-modules.yaml").write_text(
         "pipeline: nope\nmodules:\n  hsv1-nuclei: {builtin: true}\n", encoding="utf-8"
     )
-    with pytest.raises(RecapError, match="pipeline: nope is not a method of the modules"):
+    with pytest.raises(IrisError, match="pipeline: nope is not a method of the modules"):
         ModuleManager(ws.root).spec()
-    (ws.root / "recap-modules.yaml").write_text("modules:\n  Bad_Name: {builtin: true}\n", encoding="utf-8")
-    with pytest.raises(RecapError, match="lower case"):
+    (ws.root / "iris-modules.yaml").write_text("modules:\n  Bad_Name: {builtin: true}\n", encoding="utf-8")
+    with pytest.raises(IrisError, match="lower case"):
         ModuleManager(ws.root).spec()
 
 
@@ -193,7 +193,7 @@ def test_modules_commands(synth_dir):
 
 
 def test_push_versions_to_another_repository_then_add_from_it(synth_dir, tmp_path):
-    """What `recap modules publish` does on GitHub (push commits and tags), with a local repository."""
+    """What `iris modules publish` does on GitHub (push commits and tags), with a local repository."""
     from dulwich import porcelain
 
     ws = _new_ws(synth_dir)
@@ -216,7 +216,7 @@ def test_push_versions_to_another_repository_then_add_from_it(synth_dir, tmp_pat
 
 
 def test_skill_files_are_checked_with_the_tests(synth_dir):
-    from recap.modules.manager import check_skills
+    from iris.modules.manager import check_skills
 
     ws = _new_ws(synth_dir)
     folder = ModuleManager(ws.root).new("area-stats")
@@ -236,9 +236,9 @@ def test_skill_files_are_checked_with_the_tests(synth_dir):
 
 # ---- the module API version ---------------------------------------------------------------------
 # What module API 1 offers. A module written for API 1 may use any of it, so none of it may go while
-# API_VERSION is 1: removing or renaming any of it means raising API_VERSION (recap.modules.api).
+# API_VERSION is 1: removing or renaming any of it means raising API_VERSION (iris.modules.api).
 API_1 = {
-    "recap.modules.api": {
+    "iris.modules.api": {
         "ROLES": None,
         "ImageContext": [
             "name", "channels", "cfg", "labels", "table", "path", "sha256", "params", "options",
@@ -255,7 +255,7 @@ API_1 = {
         "measure_objects": None,
         "normalise_output": None,
     },
-    "recap.modules.testing": {
+    "iris.modules.testing": {
         "synthetic_image": None,
         "synthetic_context": None,
         "load_module_under_test": None,
@@ -267,7 +267,7 @@ def test_module_api_1_is_all_still_there():
     import dataclasses
     import importlib
 
-    from recap.modules.api import API_VERSION
+    from iris.modules.api import API_VERSION
 
     if API_VERSION != 1:
         pytest.skip("API_VERSION was raised: write down what the new API offers here")
@@ -284,44 +284,44 @@ def test_module_api_1_is_all_still_there():
             for m in members or []:
                 if not (m in fields or hasattr(target, m)):
                     missing.append(f"{mod_name}.{name}.{m}")
-    assert not missing, f"module API 1 lost {missing}: raise API_VERSION (recap.modules.api) or put them back"
+    assert not missing, f"module API 1 lost {missing}: raise API_VERSION (iris.modules.api) or put them back"
 
 
 def _module_with_api(folder, api):
     folder.mkdir(parents=True)
     line = "" if api is None else f"api: {api}\n"
-    (folder / "recap-module.yaml").write_text(f"name: {folder.name}\nversion: 1.0.0\n{line}", encoding="utf-8")
+    (folder / "iris-module.yaml").write_text(f"name: {folder.name}\nversion: 1.0.0\n{line}", encoding="utf-8")
     (folder / "module.py").write_text(PIPELINE_MODULE, encoding="utf-8")
     return folder
 
 
 def test_module_api_version_is_checked(tmp_path, monkeypatch, synth_dir):
-    from recap.modules import api, loader, store
-    from recap.modules.spec import read_manifest
+    from iris.modules import api, loader, store
+    from iris.modules.spec import read_manifest
 
-    # a module without `api:` was written for recap 5.6: API 1
+    # a module without `api:` was written for IRIS 5.6: API 1
     old = _module_with_api(tmp_path / "no-api", None)
     assert read_manifest(old).api == 1
     loader.load(old, store.tree_hash(old))
 
-    # written for a newer recap
+    # written for a newer IRIS
     new = _module_with_api(tmp_path / "from-the-future", api.API_VERSION + 1)
-    with pytest.raises(RecapError, match=f"module API {api.API_VERSION + 1}; this recap .* update recap"):
+    with pytest.raises(IrisError, match=f"module API {api.API_VERSION + 1}; this IRIS .* update IRIS"):
         loader.load(new, store.tree_hash(new))
 
-    # written for an API this recap no longer runs
+    # written for an API this IRIS no longer runs
     monkeypatch.setattr(api, "OLDEST_API", 2)
     monkeypatch.setattr(api, "API_VERSION", 2)
-    with pytest.raises(RecapError, match="module API 1, which this recap .* no longer runs .* update the module"):
+    with pytest.raises(IrisError, match="module API 1, which this IRIS .* no longer runs .* update the module"):
         loader.load(old, store.tree_hash(old) + "x")  # (another hash: not the copy loaded above)
     monkeypatch.undo()
 
     # not a number, or below 1
     bad = _module_with_api(tmp_path / "bad-api", 0)
-    with pytest.raises(RecapError, match="api"):
+    with pytest.raises(IrisError, match="api"):
         read_manifest(bad)
 
-    # new modules (people's and the assistant's) declare the current API; `recap modules list` says it
+    # new modules (people's and the assistant's) declare the current API; `iris modules list` says it
     ws = _new_ws(synth_dir)
     folder = ModuleManager(ws.root).new("api-check", who="ana", add=True)
     assert read_manifest(folder).api == api.API_VERSION
@@ -332,7 +332,7 @@ def test_module_api_version_is_checked(tmp_path, monkeypatch, synth_dir):
 
 SYNCER = """
 import sys, time
-from recap.modules.manager import ModuleManager
+from iris.modules.manager import ModuleManager
 while time.time() < float(sys.argv[2]):
     pass
 try:
@@ -347,16 +347,16 @@ except Exception as e:  # noqa: BLE001
 
 
 def test_processes_that_start_together_after_an_update_bring_the_lock_up_to_date_once(tmp_path):
-    """After recap was updated, a module that comes with it has a newer version than the workspace's
+    """After IRIS was updated, a module that comes with it has a newer version than the workspace's
     lock. The app and the assistant's connection start in the same moment: each found the lock the
-    other was writing and stopped with "recap-modules.yaml changed since ...". Now one updates it."""
+    other was writing and stopped with "iris-modules.yaml changed since ...". Now one updates it."""
     import re
     import subprocess
     import sys
     import time
 
-    from recap.modules.spec import LOCK
-    from recap.workspace import Workspace
+    from iris.modules.spec import LOCK
+    from iris.workspace import Workspace
 
     Workspace(tmp_path)
     mm = ModuleManager(tmp_path)
@@ -372,4 +372,4 @@ def test_processes_that_start_together_after_an_update_bring_the_lock_up_to_date
     said = [p.communicate(timeout=120)[0].strip().splitlines()[-1] for p in procs]
     assert said == ["ok"] * 5, said
     assert f"version: {now}" in lock.read_text(encoding="utf-8")
-    assert not list((tmp_path / "recap-data").glob("*.updating")) and not list(tmp_path.glob("*.tmp"))
+    assert not list((tmp_path / "iris-data").glob("*.updating")) and not list(tmp_path.glob("*.tmp"))

@@ -1,18 +1,18 @@
-# Contributing to recap
+# Contributing to IRIS
 
-recap: Reconstruction of Cellular Architecture and Phenotypes.
+IRIS: Image Reasoning and Interpretation System.
 
 ## Setup
 
 ```bash
-pixi install            # default environment (StarDist), recap installed in editable mode
+pixi install            # default environment (StarDist), IRIS installed in editable mode
 pixi run test           # pytest: over 100 tests, under a minute, no Fiji needed
 pixi run lint           # ruff check + format check (what CI runs)
 pixi run format         # apply formatting and safe lint fixes
 ```
 
 With direnv (Linux, Mac, WSL2), run `direnv allow` once: the default environment then activates whenever you
-`cd` into the repo (`.envrc` re-evaluates when `pixi.lock` changes), and `recap`, `pytest` and
+`cd` into the repo (`.envrc` re-evaluates when `pixi.lock` changes), and `iris`, `pytest` and
 `ruff` work directly.
 
 Commit `pixi.lock` so everyone (and CI) gets the same packages. After the first commit of the
@@ -21,13 +21,13 @@ lock file, set `locked: true` and `cache: true` in `.github/workflows/ci.yml`.
 ## Where things go
 
 See `docs/architecture.md`. In short: commands in `cli.py` only parse arguments and print;
-all work happens in library modules, which log and raise `RecapError`s instead of printing or
+all work happens in library modules, which log and raise `IrisError`s instead of printing or
 exiting.
 
-**Logging.** Modules log with `logging.getLogger(__name__)` (or `recap.logs.get_logger()` for
-key-value messages); `recap.logs` renders them with structlog in the terminal and
-`logs/recap.log`. Time a step for the OpenTelemetry export with `with span("step {name}",
-name=...)`. While developing, `recap --log-level DEBUG ...` shows everything, and a local
+**Logging.** Modules log with `logging.getLogger(__name__)` (or `iris.logs.get_logger()` for
+key-value messages); `iris.logs` renders them with structlog in the terminal and
+`logs/iris.log`. Time a step for the OpenTelemetry export with `with span("step {name}",
+name=...)`. While developing, `iris --log-level DEBUG ...` shows everything, and a local
 collector (for example `docker run -p 4318:4318 jaegertracing/jaeger` with
 `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`) shows runs as timelines. Never set it on a lab
 computer to a server outside the lab.
@@ -35,9 +35,9 @@ computer to a server outside the lab.
 ## Common changes
 
 **A new setting**
-1. Add a field with a description and range to the model in `src/recap/config.py`.
-2. Add it, with a comment, to `TEMPLATE` in the same file (`recap template` writes it), then
-   `pixi run recap template config_template.yaml --force` (a test checks the two match). If a
+1. Add a field with a description and range to the model in `src/iris/config.py`.
+2. Add it, with a comment, to `TEMPLATE` in the same file (`iris template` writes it), then
+   `pixi run iris template config_template.yaml --force` (a test checks the two match). If a
    staining batch or a single image may change it, add its section to `SECTIONS` in `levels.py`.
 3. Use it; add a test (including an invalid value if it has a range).
 4. Mention it in `README.md` if users will change it; add a `CHANGELOG.md` line.
@@ -48,55 +48,55 @@ computer to a server outside the lab.
 
 **A new command**
 1. Put the logic in a library module (testable without the CLI).
-2. Add a thin Typer command in `cli.py`: first docstring line short (shown in `recap --help`),
-   then a paragraph with details. Check `recap --help` and `recap COMMAND --help`.
-3. If people need it in the app, add the button in `src/recap/gui/` calling the same library
+2. Add a thin Typer command in `cli.py`: first docstring line short (shown in `iris --help`),
+   then a paragraph with details. Check `iris --help` and `iris COMMAND --help`.
+3. If people need it in the app, add the button in `src/iris/gui/` calling the same library
    function (never its own copy of the logic), and add a row to the table in `docs/gui.md`.
 4. Test the library function and the command (`tests/helpers.py: run_cli`, `make_ws` for a
    workspace) and the button (`tests/test_panels.py`).
 
 **A new analysis or counting method**
-Usually a module, not a change to recap: `recap modules new NAME` in a test workspace, then
+Usually a module, not a change to IRIS: `iris modules new NAME` in a test workspace, then
 [`docs/modules.md`](docs/modules.md). A module that every lab member should have can become
-built-in (`src/recap/modules/builtin/<name>/`, listed by `loader.builtin_names`); changes to the
-built-in `hsv1-nuclei` raise its version in `recap-module.yaml` like any module's. Changing
-`recap/modules/api.py` or `recap/modules/testing.py` in a way that could break existing modules
+built-in (`src/iris/modules/builtin/<name>/`, listed by `loader.builtin_names`); changes to the
+built-in `hsv1-nuclei` raise its version in `iris-module.yaml` like any module's. Changing
+`iris/modules/api.py` or `iris/modules/testing.py` in a way that could break existing modules
 (removing, renaming, changing what something means) raises `API_VERSION` there: see *Module API
 versions* in docs/modules.md.
 
 **Something the assistant can do**
-Add a tool to `src/recap/ai/tools.py` that calls a library function and returns numbers or
+Add a tool to `src/iris/ai/tools.py` that calls a library function and returns numbers or
 text; mark it `requires_approval=True` if it changes anything, and gate any image data on
-`deps.policy`. Say when to use it in `src/recap/ai/skills/` (skill descriptions in quotes, at
+`deps.policy`. Say when to use it in `src/iris/ai/skills/` (skill descriptions in quotes, at
 most 1024 characters). Test it with a scripted `FunctionModel` (`tests/test_ai.py`), never a
 real AI or real account.
-The same tools are offered to AI apps by `recap mcp` (`src/recap/mcp_server.py`): add the new
+The same tools are offered to AI apps by `iris mcp` (`src/iris/mcp_server.py`): add the new
 tool's name to `TOOLS` there with its annotations (read-only, writes results, or changes; a
 changing tool also goes in `CHANGING`, left out by `--read-only`). Errors a person should read
-are `RecapError`s (the server turns them into MCP tool errors). `tests/test_mcp.py` runs a real
+are `IrisError`s (the server turns them into MCP tool errors). `tests/test_mcp.py` runs a real
 MCP client against the server.
 
 **A new measurement** (spots, colocalization, localization)
-Write it as a function on arrays in `src/recap/quantify.py` with a known-answer test
+Write it as a function on arrays in `src/iris/quantify.py` with a known-answer test
 (`tests/test_quantify.py`), then an analysis in the standard module
-(`src/recap/modules/builtin/quantify/module.py`: a Pydantic options model with a `description`
+(`src/iris/modules/builtin/quantify/module.py`: a Pydantic options model with a `description`
 on every field, since notebooks and AI apps build forms from them), raise its MINOR version and
 say when to use it in its skill file.
 
-**Notebooks** (`src/recap/notebooks/`, marimo)
-Edit with `pixi run marimo edit src/recap/notebooks/NAME.py -- --workspace examples` and check
-with `pixi run marimo check src/recap/notebooks`. Each name is defined in one cell only (prefix
-cell-local names with `_`); data comes from `recap.notebook_data`, never from reading
-recap-data's files directly. `tests/test_notebooks.py` runs each notebook top to bottom on a
+**Notebooks** (`src/iris/notebooks/`, marimo)
+Edit with `pixi run marimo edit src/iris/notebooks/NAME.py -- --workspace examples` and check
+with `pixi run marimo check src/iris/notebooks`. Each name is defined in one cell only (prefix
+cell-local names with `_`); data comes from `iris.notebook_data`, never from reading
+iris-data's files directly. `tests/test_notebooks.py` runs each notebook top to bottom on a
 synthetic workspace.
 Results belong in notebooks, not in the app's Qt code: the app does image work (and the Measure
-tab's one-image preview); a new view of results is a notebook (recap's `analysis`, or a new
-template in `notebook.TEMPLATES`). Widgets for notebooks go in `src/recap/widgets.py`
+tab's one-image preview); a new view of results is a notebook (IRIS's `analysis`, or a new
+template in `notebook.TEMPLATES`). Widgets for notebooks go in `src/iris/widgets.py`
 (anywidget: Python traits plus a small ES module; test them by setting their traits, as
 `tests/test_notebooks.py` does). Notebooks an AI writes go through `notebook_authoring.write`.
 
 **Changing results** (segmentation, filters, measurements)
-Re-run the example workspace (`recap run examples`, expect 472 / 248) and note the count before
+Re-run the example workspace (`iris run examples`, expect 472 / 248) and note the count before
 and after in the pull request; validated settings depend on these numbers.
 
 ## Tests
@@ -104,40 +104,40 @@ and after in the pull request; validated settings depend on these numbers.
 - `tests/conftest.py` makes synthetic images with known content (4 nuclei, 1 VRC+).
 - Fiji is never started in tests: `tests/fake_fiji.py` speaks the same protocol as
   `assets/fiji_count.groovy` (change both together); the napari panels are tested with Qt
-  off-screen and a stand-in viewer. StarDist training is marked slow (`RECAP_SLOW_TESTS=1`).
+  off-screen and a stand-in viewer. StarDist training is marked slow (`IRIS_SLOW_TESTS=1`).
 - Keep tests fast; anything needing StarDist weights or real data belongs in a separately
   marked test, not the default run.
 
 ## The compiled steps (optional)
 
-`rust/recap-fast` holds Rust versions of recap's slowest steps ([roadmap](docs/roadmap.md#rust-pyo3-now)).
-recap works the same without it. To build it into your environment (needs Rust: rustup.rs):
+`rust/iris-fast` holds Rust versions of IRIS's slowest steps ([roadmap](docs/roadmap.md#rust-pyo3-now)).
+IRIS works the same without it. To build it into your environment (needs Rust: rustup.rs):
 
 ```bash
 pip install maturin
-maturin develop --release --manifest-path rust/recap-fast/Cargo.toml
-python -m pytest tests/test_fast.py rust/recap-fast/tests     # the two give the same results
+maturin develop --release --manifest-path rust/iris-fast/Cargo.toml
+python -m pytest tests/test_fast.py rust/iris-fast/tests     # the two give the same results
 ```
 
-`RECAP_FAST=0` switches it off. A new compiled step gets its plain twin in `src/recap/fast.py` and
-a test that compares the two. The offline bundles build the wheel and install it with recap
-(`fast_wheel` in `packaging/build_bundle.py`; `RECAP_REQUIRE_FAST=1` makes a failed build an error
-instead of a warning). The first line of recap's log says which steps are in use.
+`IRIS_FAST=0` switches it off. A new compiled step gets its plain twin in `src/iris/fast.py` and
+a test that compares the two. The offline bundles build the wheel and install it with IRIS
+(`fast_wheel` in `packaging/build_bundle.py`; `IRIS_REQUIRE_FAST=1` makes a failed build an error
+instead of a warning). The first line of IRIS's log says which steps are in use.
 
 Work that depends on the image alone (not on the mask) can be kept between measurements with
-`recap.memo.keep(key, make)`: the key holds `memo.digest()` of every array the result is made from
+`iris.memo.keep(key, make)`: the key holds `memo.digest()` of every array the result is made from
 and every setting used; kept arrays are read-only.
 
 ## Changing the database
 
-The workspace database tables are SQLModel classes in `src/recap/db.py`; Alembic migrations in
-`src/recap/migrations/versions/` bring older databases up to date. To change a table:
+The workspace database tables are SQLModel classes in `src/iris/db.py`; Alembic migrations in
+`src/iris/migrations/versions/` bring older databases up to date. To change a table:
 
 1. Edit the class in `db.py`.
 2. `pixi run db-revision "add notes to masks"` writes the migration; read it and fix anything
    Alembic guessed wrong (renames look like a drop plus an add).
 3. `pixi run test`: `tests/test_db.py` fails if the classes and the migrations disagree, and
-   tests upgrading a database from recap 4.0.0.
+   tests upgrading a database from IRIS 4.0.0.
 4. Bump the version. Every version change backs the database up before upgrading it, so a bad
    migration can be undone by copying the backup back.
 
@@ -150,26 +150,26 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/bundle.yml`: each system builds i
 (`packaging/build_bundle.py`, with pixi-pack), installs it as a test, and attaches it to the
 GitHub Release. Bundles are not kept as run artifacts unless you start the workflow by hand and
 tick "keep artifacts" (they are larger than the free plan's Actions storage). Each bundle's test
-runs `recap ai model check`, so a release fails if llama-server does not run on one of the systems.
-The `setup` job builds recap Setup for each system (`python packaging/setup/build.py
+runs `iris ai model check`, so a release fails if llama-server does not run on one of the systems.
+The `setup` job builds IRIS Setup for each system (`python packaging/setup/build.py
 OWNER/REPO`: PyInstaller, with the repository written into the app) and attaches
-`recap-setup-windows.exe`, `recap-setup-macos.zip` and `recap-setup-linux`. Setup finds a release's
-files by their names (`recap-<v>-<system>.zip`, `-cellpose.zip`, `*.gguf.part*`, the setup files):
+`iris-setup-windows.exe`, `iris-setup-macos.zip` and `iris-setup-linux`. Setup finds a release's
+files by their names (`iris-<v>-<system>.zip`, `-cellpose.zip`, `*.gguf.part*`, the setup files):
 keep those names. `tests/test_setup_app.py` runs it against a release served from the test.
 Each system also builds the Cellpose add-on (`pixi run bundle cellpose <system>`: the
 `cellpose-helper` environment, PyTorch and Cellpose without the desktop app, as
-`recap-<version>-<system>-cellpose.zip`); the test unpacks it next to the bundle, so the
-installer installs it too, and runs `recap cellpose` (Cellpose and PyTorch must import there).
+`iris-<version>-<system>-cellpose.zip`); the test unpacks it next to the bundle, so the
+installer installs it too, and runs `iris cellpose` (Cellpose and PyTorch must import there).
 
 The assistant's built-in model (about 3 GB, the same for every system) is over GitHub's 2 GiB
 limit per release file. The workflow's `ai-model` job downloads it (cached by its SHA-256), runs
-it for real with `recap ai model check` (it must start and call one of recap's tools), splits it
+it for real with `iris ai model check` (it must start and call one of IRIS's tools), splits it
 with `pixi run bundle ai-model FILE` into `<file>.part1of2` and `.part2of2`, and attaches them.
-The installers install the parts when they are next to the bundle; `recap ai model install`
+The installers install the parts when they are next to the bundle; `iris ai model install`
 takes the first part and joins them, checking the whole file's SHA-256. For flash drives,
 `pixi run bundle win-64 --with-ai-model [FILE]` puts the whole model in the bundle's
 `ai-models/` instead (that zip is over 2 GiB: not for a release). The model, its URL and SHA-256 are `MODEL` in
-`src/recap/ai/local.py`: to change models, change those (and test that it calls recap's tools
+`src/iris/ai/local.py`: to change models, change those (and test that it calls IRIS's tools
 well), and `llama.cpp` in `pixi.toml` if the new model needs a newer one.
 
 ## The desktop app
@@ -187,8 +187,8 @@ and update the numbered keys in the guide pages that show the pictures.
 ## Modules and the assistant: data and secrets
 
 - Module repositories may be public: no images, counts or paths to lab data in a module, its
-  tests or its history. Tests use `recap.modules.testing` (made-up images).
-- Keys and tokens go through `recap.secrets` (the system's password store), never into a
+  tests or its history. Tests use `iris.modules.testing` (made-up images).
+- Keys and tokens go through `iris.secrets` (the system's password store), never into a
   workspace, the settings file, a log or a test fixture.
 - Tests never reach the network: `tests/conftest.py` gives each test its own module cache and
   secrets file; GitHub is replaced by local bare repositories and Copilot by
@@ -209,15 +209,15 @@ CI runs the tests on all three, so code has to be portable:
 
 ## Versions and releases
 
-**The Windows installer** is `Install recap.exe`, built by `packaging/build_bundle.py` from
-`packaging/installer.cs` with the publisher's name (`PUBLISHER` in `src/recap/desktop.py`) in its
+**The Windows installer** is `Install IRIS.exe`, built by `packaging/build_bundle.py` from
+`packaging/installer.cs` with the publisher's name (`PUBLISHER` in `src/iris/desktop.py`) in its
 file properties and in Settings > Apps. It is not code-signed, so Windows shows the publisher as
 unverified. To sign it later, get a code-signing certificate in the same name (for example Azure
-Artifact Signing, or a certificate file) and sign `Install recap.exe` and `install.ps1` with
+Artifact Signing, or a certificate file) and sign `Install IRIS.exe` and `install.ps1` with
 `signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ...`: as a step in
 `build_bundle.py` between building the exe and writing the zip.
 
-Semantic versioning, set in `src/recap/__init__.py` (and `pixi.toml`, `CITATION.cff` and the
+Semantic versioning, set in `src/iris/__init__.py` (and `pixi.toml`, `CITATION.cff` and the
 README's title):
 major = a change to the public interface (`docs/architecture.md`) or to existing output
 columns; minor = new features, settings or columns; patch = fixes. Every release gets a

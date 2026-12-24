@@ -6,20 +6,20 @@ import subprocess
 import pandas as pd
 import pytest
 
-import recap
+import iris
 from helpers import BASE, img, run_cli, runs, summary  # noqa: F401
 
 
 # ----------------------------------------------------------------- command line entry points
 def test_version_option():
     res = run_cli("--version")
-    assert res.exit_code == 0 and res.output.strip() == f"recap {recap.__version__}"
+    assert res.exit_code == 0 and res.output.strip() == f"IRIS {iris.__version__}"
 
 
-@pytest.mark.skipif(shutil.which("recap") is None, reason="recap not installed (pip install -e .)")
+@pytest.mark.skipif(shutil.which("iris") is None, reason="IRIS not installed (pip install -e .)")
 def test_installed_command():
-    out = subprocess.run(["recap", "--version"], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == f"recap {recap.__version__}"
+    out = subprocess.run(["iris", "--version"], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == f"IRIS {iris.__version__}"
 
 
 def test_compare_two_runs(write_config, synth_dir):
@@ -38,7 +38,7 @@ def test_compare_two_runs(write_config, synth_dir):
 
 def test_comparison_run_with_another_settings_file(synth_dir, tmp_path_factory):
     from helpers import make_ws
-    from recap.workspace import Workspace
+    from iris.workspace import Workspace
 
     make_ws(synth_dir)
     assert run_cli("run", synth_dir, "-i", synth_dir / "data" / "img1.tif").exit_code == 0  # moved into raw/ first
@@ -56,9 +56,9 @@ def test_comparison_run_with_another_settings_file(synth_dir, tmp_path_factory):
     row = next(r for r in ws.status() if r["name"] == "img1.tif")
     assert row["n_nuclei"] == 4 and row["state"] == "up to date"
     res = run_cli("run", other)
-    assert res.exit_code == 1 and "recap init FOLDER --from" in res.output
+    assert res.exit_code == 1 and "iris init FOLDER --from" in res.output
     res = run_cli("settings", "show", synth_dir / "raw" / "unbatched" / "never_here.tif")
-    assert res.exit_code == 1 and "not an image recap has moved" in res.output
+    assert res.exit_code == 1 and "not an image IRIS has moved" in res.output
     assert run_cli("settings", "show", synth_dir / "data" / "img1.tif").exit_code == 0  # an old path: followed
 
 
@@ -66,7 +66,7 @@ def test_logging_start_up_message_level_and_log_file(tmp_path, monkeypatch, caps
     """The terminal gets structured start-up details; nothing is exported without an OTLP server."""
     import logging
 
-    from recap import logs
+    from iris import logs
 
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
     info = logs.startup_info("run")
@@ -76,7 +76,7 @@ def test_logging_start_up_message_level_and_log_file(tmp_path, monkeypatch, caps
     with pytest.raises(ValueError, match="log level"):
         logs._level("loud", None)
     res = run_cli("--log-level", "INFO", "template", tmp_path / "t.yaml")
-    assert res.exit_code == 0 and "recap" in res.output and "starting" in res.output
+    assert res.exit_code == 0 and "iris" in res.output and "starting" in res.output
     assert "telemetry='local only'" in res.output
     res = run_cli("--log-level", "WARNING", "template", tmp_path / "t2.yaml")
     assert "starting" not in res.output

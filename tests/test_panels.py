@@ -1,4 +1,4 @@
-"""recap's napari panels, with Qt off-screen and a stand-in viewer (no OpenGL needed)."""
+"""IRIS's napari panels, with Qt off-screen and a stand-in viewer (no OpenGL needed)."""
 
 import os
 
@@ -9,8 +9,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("qtpy.QtWidgets")
 
 from helpers import img, make_ws, run_cli  # noqa: E402
-from recap.gui import common, messages, panels  # noqa: E402
-from recap.workspace import Workspace  # noqa: E402
+from iris.gui import common, messages, panels  # noqa: E402
+from iris.workspace import Workspace  # noqa: E402
 
 
 class Layer:
@@ -86,7 +86,7 @@ def _state(panel, name):
 def test_new_workspace_from_a_settings_file(app, synth_dir, monkeypatch):
     monkeypatch.setattr(common, "STATE", common.SharedState())
     (synth_dir / "old.yaml").write_text("input: {images: [data/*.tif]}\noutput: {directory: res}\n", encoding="utf-8")
-    from recap.gui import dialogs
+    from iris.gui import dialogs
 
     def press_copy(box):
         box.clickedButton = lambda: box.buttons()[0]  # "Copy a settings file..."
@@ -96,7 +96,7 @@ def test_new_workspace_from_a_settings_file(app, synth_dir, monkeypatch):
     monkeypatch.setattr(messages, "open_file", lambda *a, **k: synth_dir / "old.yaml")
     new = dialogs.make_workspace(None, synth_dir)
     assert new.has_settings and len(new.status()) == 6  # every image of the folder
-    assert "images" not in (synth_dir / "recap.yaml").read_text(encoding="utf-8")  # input.images is not copied
+    assert "images" not in (synth_dir / "iris.yaml").read_text(encoding="utf-8")  # input.images is not copied
     assert new.settings().output.directory.as_posix() == "res"
 
 
@@ -137,14 +137,14 @@ def test_questions_from_a_background_thread(app, monkeypatch):
     assert asker.yesno("same thread") is True  # no deadlock when asked from the window's thread
 
 
-def test_ai_setup_lists_the_claude_desktops_found_and_adds_recap_to_the_one_chosen(app, ws, tmp_path, monkeypatch):
+def test_ai_setup_lists_the_claude_desktops_found_and_adds_iris_to_the_one_chosen(app, ws, tmp_path, monkeypatch):
     import json
     import os
     import time
 
-    from recap import mcp_server
-    from recap.ai import launch
-    from recap.gui import connect
+    from iris import mcp_server
+    from iris.ai import launch
+    from iris.gui import connect
 
     home = tmp_path / "home"
     monkeypatch.setattr(mcp_server.Path, "home", lambda: home)
@@ -169,13 +169,13 @@ def test_ai_setup_lists_the_claude_desktops_found_and_adds_recap_to_the_one_chos
     assert a.install.itemText(2) == "Every one found (2)"
     assert a.claude_file() == store and str(store) in a.state.text()  # (the one last used is offered)
     a.connect()
-    assert "recap" in json.loads(store.read_text(encoding="utf-8"))["mcpServers"] and not plain.exists()
+    assert "iris" in json.loads(store.read_text(encoding="utf-8"))["mcpServers"] and not plain.exists()
     # another one is chosen: kept for the next time, and only that file is written
     a.install.setCurrentIndex(1)
     a._install_chosen()
     assert launch.claude_file() == plain and str(plain) in a.state.text()
     a.connect()
-    assert "recap" in json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]
+    assert "iris" in json.loads(plain.read_text(encoding="utf-8"))["mcpServers"]
     second = connect.ConnectDialog(None)
     b = second.apps
     assert b.claude_file() == plain and b.install.currentIndex() == b.install.findData(str(plain))
@@ -194,7 +194,7 @@ def test_ai_setup_lists_the_claude_desktops_found_and_adds_recap_to_the_one_chos
     # another assistant: no list
     b.app.setCurrentIndex(b.app.findData("opencode"))
     assert b.install.isHidden()
-    # OpenCode: recap's pictures in its chat, ticked as it comes; the person's choice is kept
+    # OpenCode: IRIS's pictures in its chat, ticked as it comes; the person's choice is kept
     assert not b.pictures.isHidden() and b.pictures.isChecked() and mcp_server.opencode_pictures()
     b.pictures.setChecked(False)
     fifth = connect.ConnectDialog(None)
@@ -206,13 +206,13 @@ def test_ai_setup_lists_the_claude_desktops_found_and_adds_recap_to_the_one_chos
     launch.choose("claude-desktop")
 
 
-def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, monkeypatch):
+def test_ai_setup_chooses_the_assistant_and_adds_iris_to_it(app, ws, tmp_path, monkeypatch):
     import json
     import zipfile
 
-    from recap import mcp_server
-    from recap.ai import launch
-    from recap.gui import connect
+    from iris import mcp_server
+    from iris.ai import launch
+    from iris.gui import connect
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setattr(mcp_server, "_system", lambda: "linux")
@@ -235,28 +235,28 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
         starter=lambda argv, cwd: started.append((argv, cwd)),
     )
     a = d.apps
-    assert not hasattr(d, "tabs") and not hasattr(d, "own")  # (one page: recap's own chat is gone)
+    assert not hasattr(d, "tabs") and not hasattr(d, "own")  # (one page: IRIS's own chat is gone)
     assert [a.app.itemData(i) for i in range(a.app.count())] == ["claude-desktop", "copilot", "opencode", "claude-code"]
     # Claude first: with no Claude Desktop on the computer, the page says so and nothing is written
     assert a.app.currentData() == "claude-desktop" == launch.chosen() and not launch.is_added("claude-desktop")
-    assert a.connect_btn.text() == "Add recap to Claude" and "found no Claude Desktop" in a.state.text()
+    assert a.connect_btn.text() == "Add IRIS to Claude" and "found no Claude Desktop" in a.state.text()
     assert a.details.isHidden() and not a.more_btn.isChecked()
     file = tmp_path / "cfg" / "Claude" / "claude_desktop_config.json"
     a.connect()
     assert "start it once" in a.state.text() and not file.exists() and not launch.is_added("claude-desktop")
-    # with one: the file is named before anything is written (and the old recap entry in it); one button
-    # keeps a copy, takes old recap entries out, writes the current one and says what to do next
+    # with one: the file is named before anything is written (and the old IRIS entry in it); one button
+    # keeps a copy, takes old IRIS entries out, writes the current one and says what to do next
     file.parent.mkdir(parents=True)
-    old = {"mcpServers": {"recap-5.16": {"command": "C:/old/5.16.0/recap.bat", "args": ["mcp"]}, "x": {"command": "y"}}}
+    old = {"mcpServers": {"iris-5.16": {"command": "C:/old/5.16.0/iris.bat", "args": ["mcp"]}, "x": {"command": "y"}}}
     file.write_text(json.dumps(old), encoding="utf-8")
     a.refresh()
-    assert str(file) in a.state.text() and "recap-5.16" in a.state.text() and "brings you here" in a.state.text()
+    assert str(file) in a.state.text() and "iris-5.16" in a.state.text() and "brings you here" in a.state.text()
     a.connect()
     servers = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
-    assert set(servers) == {"recap", "x"} and servers["recap"]["args"][-1] == "mcp" and said == []
+    assert set(servers) == {"iris", "x"} and servers["iris"]["args"][-1] == "mcp" and said == []
     text = a.state.text()
-    assert "recap-5.16" in text and "recap-backup-" in text and "Quit Claude Desktop completely" in text
-    assert launch.is_added("claude-desktop") and a.connect_btn.text() == "Add recap to Claude again"
+    assert "iris-5.16" in text and "iris-backup-" in text and "Quit Claude Desktop completely" in text
+    assert launch.is_added("claude-desktop") and a.connect_btn.text() == "Add IRIS to Claude again"
     assert a.disconnect_btn.isEnabled() and not a.folder_btn.isHidden()
     a.show_file()
     assert opened[-1] == file
@@ -265,40 +265,40 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     assert not a.details.isHidden() and '"mcpServers"' in a.text.toPlainText() and not a.plugin_btn.isHidden()
     a.save_plugin()
     plugin = opened[-1]
-    assert plugin == home / "Downloads" / "recap.plugin" and "Upload plugin" in a.state.text()
+    assert plugin == home / "Downloads" / "iris.plugin" and "Upload plugin" in a.state.text()
     with zipfile.ZipFile(plugin) as z:
-        assert json.loads(z.read(".mcp.json"))["mcpServers"]["recap"]["args"][-1:] == ["mcp"]
-        assert json.loads(z.read(".claude-plugin/plugin.json"))["name"] == "recap"
+        assert json.loads(z.read(".mcp.json"))["mcpServers"]["iris"]["args"][-1:] == ["mcp"]
+        assert json.loads(z.read(".claude-plugin/plugin.json"))["name"] == "iris"
     a.open_extension()
-    assert opened[-1].name == "recap-for-claude-desktop.mcpb" and "press <b>Install</b>" in a.state.text()
+    assert opened[-1].name == "iris-for-claude-desktop.mcpb" and "press <b>Install</b>" in a.state.text()
     a.disconnect()
-    assert "recap" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
+    assert "iris" not in json.loads(file.read_text(encoding="utf-8"))["mcpServers"]
     assert not launch.is_added("claude-desktop")
     # OpenCode: one button writes its settings; Open starts it in a terminal in the workspace's folder
     monkeypatch.setattr("shutil.which", lambda name, *a, **k: None)
     a.app.setCurrentIndex(a.app.findData("opencode"))
-    assert launch.chosen() == "opencode" and changed and a.connect_btn.text() == "Add recap to OpenCode"
+    assert launch.chosen() == "opencode" and changed and a.connect_btn.text() == "Add IRIS to OpenCode"
     a.connect()
     oc = json.loads((tmp_path / "cfg" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
-    assert oc["mcp"]["servers"]["recap"]["command"][-1] == "mcp" and launch.is_added("opencode")
+    assert oc["mcp"]["servers"]["iris"]["command"][-1] == "mcp" and launch.is_added("opencode")
     a.open_now()
     assert "was not found on this computer" in a.state.text() and started == []  # (no opencode here)
     monkeypatch.setattr("shutil.which", lambda name, *a, **k: f"/usr/bin/{name}")
     a.open_now()
     ((argv, cwd),) = started
     assert cwd == str(w.root) and "opencode" in " ".join(argv) and "OpenCode is opening" in a.state.text()
-    # Claude Code: its own command adds recap, for every folder
+    # Claude Code: its own command adds IRIS, for every folder
     a.app.setCurrentIndex(a.app.findData("claude-code"))
     a.connect()
     assert ran[0][1:5] == ["mcp", "remove", "--scope", "user"]
-    assert ran[1][1:7] == ["mcp", "add", "--scope", "user", "recap", "--"] and ran[1][-1] == "mcp"
+    assert ran[1][1:7] == ["mcp", "add", "--scope", "user", "iris", "--"] and ran[1][-1] == "mcp"
     assert launch.is_added("claude-code") and "added to Claude Code" in a.state.text()
     assert a.extension_btn.isHidden() and a.plugin_btn.isHidden()  # (Claude's own ways only)
     # GitHub Copilot in VS Code: Copilot's own settings file; Open starts VS Code in the workspace's folder
     a.app.setCurrentIndex(a.app.findData("copilot"))
-    assert a.connect_btn.text() == "Add recap to GitHub Copilot (VS Code)" and "mcp-config.json" in a.state.text()
+    assert a.connect_btn.text() == "Add IRIS to GitHub Copilot (VS Code)" and "mcp-config.json" in a.state.text()
     a.connect()
-    cp = json.loads((home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"]["recap"]
+    cp = json.loads((home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"]["iris"]
     assert cp["type"] == "stdio" and cp["args"][-1] == "mcp" and cp["tools"] == ["*"]
     assert "Reload Window" in a.state.text() and launch.is_added("copilot")
     started.clear()
@@ -308,7 +308,7 @@ def test_ai_setup_chooses_the_assistant_and_adds_recap_to_it(app, ws, tmp_path, 
     # what an assistant is given is said on the page (the data policy and its dialog are gone)
     assert "pictures of your images" in a.sees.text() and not hasattr(connect, "PolicyDialog")
     # modules an assistant writes: enabled when their tests pass, unless this box is ticked
-    from recap.ai import config as ai_config
+    from iris.ai import config as ai_config
 
     assert not a.ask_first.isChecked() and not ai_config.load().ask_before_enabling
     a.ask_first.setChecked(True)
@@ -320,8 +320,8 @@ def test_ai_setup_gets_all_science_skills_only_when_asked(app, tmp_path, monkeyp
 
     from qtpy.QtWidgets import QMessageBox
 
-    from recap.ai import science
-    from recap.gui import connect, messages
+    from iris.ai import science
+    from iris.gui import connect, messages
 
     d = connect.ConnectDialog(None)
     a = d.apps
@@ -335,7 +335,7 @@ def test_ai_setup_gets_all_science_skills_only_when_asked(app, tmp_path, monkeyp
     fetched = []
     a.downloader = lambda url, file: fetched.append(url) or file.write_bytes(archive.read_bytes())
     a.fetch_science()  # (No: nothing is downloaded)
-    assert fetched == [] and "17 general science skills come with recap" in asked[0] and not science.is_fetched()
+    assert fetched == [] and "17 general science skills come with IRIS" in asked[0] and not science.is_fetched()
     a.fetch_science()
     assert fetched == [science.URL] and science.is_fetched() and "All 1 science skills are in" in a.state.text()
     a.fetch_science()  # (there already: said, not asked or downloaded again)
@@ -346,14 +346,14 @@ def test_asking_claude_opens_a_new_chat_with_the_request_written_in_it(monkeypat
     """Ask AI copied the request and brought Claude up: nothing started in its chat until the person
     pasted. Claude's desktop app takes a prompt in its claude:// link: a new chat opens with the
     request in its box, to press Enter on. A request too long for a link becomes a short one that
-    sends the assistant to the request recap keeps; without the link, the app opens as before."""
+    sends the assistant to the request IRIS keeps; without the link, the app opens as before."""
     from urllib.parse import parse_qs, urlsplit
 
-    from recap.ai import launch
+    from iris.ai import launch
 
-    link = launch.claude_chat_link("Use recap to make the masks of img1.tif, step by step & show me.")
+    link = launch.claude_chat_link("Use IRIS to make the masks of img1.tif, step by step & show me.")
     assert link.startswith("claude://claude.ai/new?q=") and " " not in link and "&" not in link.split("?q=")[1]
-    assert parse_qs(urlsplit(link).query)["q"] == ["Use recap to make the masks of img1.tif, step by step & show me."]
+    assert parse_qs(urlsplit(link).query)["q"] == ["Use IRIS to make the masks of img1.tif, step by step & show me."]
     long = launch.claude_chat_link("x " * 3000)
     assert len(long) <= launch.LINK_LIMIT and parse_qs(urlsplit(long).query)["q"] == [launch.SHORT_REQUEST]
     assert "workspace_overview" in launch.SHORT_REQUEST

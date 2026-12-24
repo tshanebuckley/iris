@@ -8,10 +8,10 @@ import pytest
 import yaml
 
 from helpers import img, make_ws, run_cli
-from recap import notebook_data as nd
-from recap.config import PipelineConfig, metadata_field
-from recap.levels import allowed, settings_hash
-from recap.modules.manager import ModuleManager
+from iris import notebook_data as nd
+from iris.config import PipelineConfig, metadata_field
+from iris.levels import allowed, settings_hash
+from iris.modules.manager import ModuleManager
 
 
 def test_field_names_and_values():
@@ -50,7 +50,7 @@ def test_levels_add_to_each_other_and_results_stay_up_to_date(synth_dir):
     assert ws.metadata_sources(a) == {"viral_strain": "workspace", "organoid_age_days": "workspace",
                                       "moi": "image", "treatment": "image"}  # fmt: skip
     assert ws.metadata_fields() == ["viral_strain", "organoid_age_days", "moi", "treatment"]
-    doc = yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))
+    doc = yaml.safe_load((synth_dir / "iris.yaml").read_text(encoding="utf-8"))
     assert doc["metadata"] == {"viral_strain": "KOS", "organoid_age_days": 79}
     entry = next(iter(doc["images"].values()))
     assert entry == {"metadata": {"moi": 0.1, "treatment": "mock"}}  # (no reason, by or date for metadata)
@@ -58,7 +58,7 @@ def test_levels_add_to_each_other_and_results_stay_up_to_date(synth_dir):
     ws.set_metadata([a], "image", {"moi": None, "treatment": ""})
     ws.set_metadata([], "workspace", {"organoid_age_days": None})
     assert ws.metadata([a])[a] == {"viral_strain": "KOS"} and ws.metadata([b])[b]["moi"] == 1
-    assert len(yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))["images"]) == 1  # (img2's)
+    assert len(yaml.safe_load((synth_dir / "iris.yaml").read_text(encoding="utf-8"))["images"]) == 1  # (img2's)
     with pytest.raises(Exception, match="In no batch"):
         ws.set_metadata([rows["img3.tif"]["sha256"]], "batch", {"moi": 2})
     # real settings for one image still need a reason, with or without metadata beside them
@@ -107,9 +107,7 @@ def test_metadata_yaml_export_and_import_commands(synth_dir, tmp_path):
     r = run_cli("metadata", "export", out, "--template", "-w", synth_dir)
     assert r.exit_code == 0 and "6 image(s)" in r.output
     doc = yaml.safe_load(out.read_text(encoding="utf-8"))
-    assert (
-        doc["recap_metadata"] == 1 and doc["workspace"] == {"viral_strain": "KOS"} and doc["images"]["img1.tif"] == {}
-    )
+    assert doc["iris_metadata"] == 1 and doc["workspace"] == {"viral_strain": "KOS"} and doc["images"]["img1.tif"] == {}
     doc["images"]["img1.tif"] = {"moi": 1}
     doc["images"]["img*.tif"] = {"organoid_age_days": 79}
     out.write_text(yaml.safe_dump(doc), encoding="utf-8")
@@ -124,4 +122,4 @@ def test_metadata_yaml_export_and_import_commands(synth_dir, tmp_path):
     assert meta["img6.tif"] == {"viral_strain": "KOS", "organoid_age_days": 79}
     out.write_text("just: text", encoding="utf-8")
     r = run_cli("metadata", "import", out, "-w", synth_dir)
-    assert r.exit_code == 1 and "not a recap metadata document" in r.output
+    assert r.exit_code == 1 and "not a iris metadata document" in r.output

@@ -4,17 +4,17 @@
 
 ## A workspace is a folder
 
-Open it from Home (**Open...**; **New...** for a folder recap has not seen). recap sorts the files:
+Open it from Home (**Open...**; **New...** for a folder IRIS has not seen). IRIS sorts the files:
 
 | In the folder | What it is |
 |---|---|
-| `raw/` | Your images, by staining batch. recap never changes them |
+| `raw/` | Your images, by staining batch. IRIS never changes them |
 | `processed/.../<image>/` | Each image's masks, tables, `settings.yaml` and corrected masks |
 | `notebooks/` | The workspace's notebooks ([page 4](4-results-and-notebooks.md)) |
-| `recap.yaml`, `recap-data/` | What a new image starts from; recap's records |
+| `iris.yaml`, `iris-data/` | What a new image starts from; IRIS's records |
 
 One folder is one workspace: copy the whole folder to share or back it up.
-Terminal: `recap init FOLDER`, `recap status`.
+Terminal: `iris init FOLDER`, `iris status`.
 
 ## Home
 
@@ -34,11 +34,11 @@ Terminal: `recap init FOLDER`, `recap status`.
 
 A label for images stained together. It groups them on Home and in the folders, and a new image
 starts from the settings last run in its batch. A batch holds no settings of its own.
-Right-click > **Set batch...** (terminal: `recap batch assign NAME IMAGE...`).
+Right-click > **Set batch...** (terminal: `iris batch assign NAME IMAGE...`).
 
 ## Choose the stains
 
-**recap never guesses a stain.** A new image shows every channel as **?** and is not counted until
+**IRIS never guesses a stain.** A new image shows every channel as **?** and is not counted until
 a person has chosen.
 
 ![An image whose stains nobody has chosen yet](../images/step2_channels_unknown.png)
@@ -56,7 +56,7 @@ channels...**):
 | **Marker mask from** | The stain the marker mask (step 3 D) is made from, or none |
 | **Recorded as chosen by** | The name the choice is saved under; **Your name...** changes it. A save that fails says why here |
 
-Terminal: `recap channels IMAGE... dapi=2 icp8=1 vimentin=0 --marker vimentin`.
+Terminal: `iris channels IMAGE... dapi=2 icp8=1 vimentin=0 --marker vimentin`.
 
 ## Methods for this image
 
@@ -67,14 +67,14 @@ with a tick box. This is the only place methods are chosen.
 |---|---|
 | **hsv1-nuclei** | A counting method: it finds the nuclei (needs DAPI and ICP8). Ticked to begin with |
 | **vimentin mask** | The mask of another stain you named (one line per stain; one at a time). It is the image's marker: step 3 gets a **D** sub-step for it |
-| **hsv1-nuclei + vimentin: NPCs and neurons...** | A method made of others. It appears once what it needs is ticked, here hsv1-nuclei and a marker mask. Ticking it adds its module (npc-neurons, which comes with recap) to the workspace |
+| **hsv1-nuclei + vimentin: NPCs and neurons...** | A method made of others. It appears once what it needs is ticked, here hsv1-nuclei and a marker mask. Ticking it adds its module (npc-neurons, which comes with IRIS) to the workspace |
 
 Ticking something ticks what it needs. Unticking something unticks what needed it, and says so.
 **Run the ticked methods** counts. The analyses are chosen later, in [step 4](4-results-and-notebooks.md).
 
 ![Methods for this image](../images/plan_box.png)
 
-Terminal: `recap plan IMAGE... [-m METHOD] [-m marker:STAIN] [-a MODULE/ANALYSIS]`; `recap run` does
+Terminal: `iris plan IMAGE... [-m METHOD] [-m marker:STAIN] [-a MODULE/ANALYSIS]`; `iris run` does
 what is ticked.
 
 ### The graph of an image
@@ -95,9 +95,9 @@ A tick (✓) and a thicker border mark what you chose; a dashed box is not in pl
 pointer on a box to read what it is. The window follows what you do in the app; it only shows:
 methods are ticked on step 2, analyses on step 4.
 
-## recap is already running
+## IRIS is already running
 
-Starting recap a second time asks: **Close it and start here** closes the running one (corrections
+Starting IRIS a second time asks: **Close it and start here** closes the running one (corrections
 that are not saved are kept as a draft first; one that does not answer is ended) and starts the new
 one. **Cancel** brings the running one to the front.
 
@@ -109,7 +109,7 @@ treatment). It is shown on Home, in step 1 and in every results table, and never
 | How | Where |
 |---|---|
 | Type it | Step 1 > **Edit metadata...** |
-| From a phone or tablet (the lablink app, over Bluetooth) | Step 1 > **Mobile device link (lablink)...**: recap checks this computer's Bluetooth, shows a QR code to scan, says when the device is connected, and shows what arrived for you to accept |
+| From a phone or tablet (the lablink app, over Bluetooth) | Step 1 > **Mobile device link (lablink)...**: IRIS checks this computer's Bluetooth, shows a QR code to scan, says when the device is connected, and shows what arrived for you to accept |
 
 If the link stays at *waiting*: keep the lablink screen open on the device, with Bluetooth on and
 allowed for the app. A computer without a working Bluetooth adapter shows no code and says why.

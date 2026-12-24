@@ -3,7 +3,7 @@
 import numpy as np
 
 from helpers import BASE, run_cli, summary  # noqa: F401
-from recap import config, geometry, segment
+from iris import config, geometry, segment
 
 
 # ----------------------------------------------------------------- border clipping geometry

@@ -1,4 +1,4 @@
-"""recap.quantify (spots, colocalization, localization) on images whose answers are known, and the
+"""iris.quantify (spots, colocalization, localization) on images whose answers are known, and the
 built-in quantify module in a workspace."""
 
 import json
@@ -9,8 +9,8 @@ import pytest
 import yaml
 
 from helpers import img, make_ws, run_cli
-from recap import quantify as q
-from recap.errors import RecapError
+from iris import quantify as q
+from iris.errors import IrisError
 
 H = W = 200
 YY, XX = np.mgrid[:H, :W]
@@ -58,7 +58,7 @@ def test_pixel_colocalization_correlated_independent_and_significance():
     assert -0.5 <= t.loc[2, "li_icq"] <= 0.5 and t.loc[1, "li_icq"] > 0.4
     fixed = q.pixel_colocalization(a, b, lab, thresholds=(1e9, 1e9)).set_index("label")
     assert np.isnan(fixed.loc[1, "manders_m1"])  # (nothing above the thresholds)
-    with pytest.raises(RecapError, match="same shape"):
+    with pytest.raises(IrisError, match="same shape"):
         q.pixel_colocalization(a, b[:10], lab)
 
 
@@ -107,7 +107,7 @@ def test_localization_and_radial_profile():
     stain = np.where((XX < 60), 50.0, 0.0)
     limited = q.regions(lab, "cell", ring_px=8, cell_channel=stain)
     assert (limited[(lab == 0) & (XX >= 60)] == 0).all()
-    with pytest.raises(RecapError, match="region"):
+    with pytest.raises(IrisError, match="region"):
         q.regions(lab, "everywhere")
 
 
@@ -136,18 +136,18 @@ def test_quantify_module_in_a_workspace(synth_dir):
 
 
 def test_workspaces_from_before_get_the_quantify_module(synth_dir):
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     root = _workspace(synth_dir)
     ModuleManager(root).ensure_files()
-    (root / "recap-modules.yaml").write_text("pipeline: hsv1-nuclei\nmodules:\n  hsv1-nuclei: {builtin: true}\n",
+    (root / "iris-modules.yaml").write_text("pipeline: hsv1-nuclei\nmodules:\n  hsv1-nuclei: {builtin: true}\n",
                                              encoding="utf-8")  # fmt: skip
-    lock = yaml.safe_load((root / "recap-modules.lock").read_text(encoding="utf-8"))
+    lock = yaml.safe_load((root / "iris-modules.lock").read_text(encoding="utf-8"))
     lock["modules"].pop("quantify")
-    (root / "recap-modules.lock").write_text(yaml.safe_dump(lock), encoding="utf-8")  # (as 5.6 wrote them)
+    (root / "iris-modules.lock").write_text(yaml.safe_dump(lock), encoding="utf-8")  # (as 5.6 wrote them)
     mm = ModuleManager(root)
     assert "quantify" in mm.spec().modules and mm.check_current().modules["quantify"].source == "built in"
-    with pytest.raises(RecapError, match="part of recap"):
+    with pytest.raises(IrisError, match="part of IRIS"):
         mm.remove("quantify")
     assert run_cli("modules", "run", "quantify", "spots", img(root, "img2.tif"), "-w", root).exit_code == 0
 
@@ -201,9 +201,9 @@ def test_icp8_analyses_in_a_workspace(synth_dir):
     assert len(pd.read_csv(folder / "icp8_signal.csv")) == 4 and len(pd.read_csv(folder / "icp8_map.csv")) > 1
 
 
-def test_built_in_modules_follow_recap_within_their_major_version(synth_dir):
-    from recap.modules.manager import ModuleManager
-    from recap.modules.spec import read_lock, write_lock
+def test_built_in_modules_follow_iris_within_their_major_version(synth_dir):
+    from iris.modules.manager import ModuleManager
+    from iris.modules.spec import read_lock, write_lock
 
     make_ws(synth_dir)
     mm = ModuleManager(synth_dir)
@@ -212,12 +212,12 @@ def test_built_in_modules_follow_recap_within_their_major_version(synth_dir):
     lk = read_lock(synth_dir)
     lk.modules["quantify"].version, lk.modules["quantify"].hash = "1.0.0", "old"  # (a workspace from 5.7.0-rc)
     write_lock(synth_dir, lk)
-    assert "icp8_signal" in mm.load_all()["quantify"].module.analyses  # (no `recap modules lock --update`)
+    assert "icp8_signal" in mm.load_all()["quantify"].module.analyses  # (no `iris modules lock --update`)
     assert read_lock(synth_dir).modules["quantify"].version == current
     lk = read_lock(synth_dir)
     lk.modules["quantify"].version = "0.9.0"  # (another MAJOR version: results can differ)
     write_lock(synth_dir, lk)
-    with pytest.raises(RecapError, match="lock --update quantify"):
+    with pytest.raises(IrisError, match="lock --update quantify"):
         mm.load_all()
 
 
@@ -240,20 +240,20 @@ def test_surround_tells_a_ring_of_marker_from_a_speck():
     n = q.cell_type_counts(typed)
     assert (n["npc_icp8_pos"], n["npc_icp8_neg"], n["neuron"], n["no_icp8_call"]) == (1, 1, 1, 1)
     assert q.signal_threshold(marker, "40") == 40.0
-    with pytest.raises(RecapError, match="otsu, triangle or a number"):
+    with pytest.raises(IrisError, match="otsu, triangle or a number"):
         q.signal_threshold(marker, "li")
 
 
-def test_npc_neurons_is_added_from_recap_and_counts_in_a_workspace(synth_dir):
-    from recap import notebook_data as nd
-    from recap.modules.manager import ModuleManager
+def test_npc_neurons_is_added_from_iris_and_counts_in_a_workspace(synth_dir):
+    from iris import notebook_data as nd
+    from iris.modules.manager import ModuleManager
 
     make_ws(synth_dir)
     assert run_cli("run", synth_dir).exit_code == 0
     res = run_cli("modules", "add", "builtin:npc-neurons", "-w", synth_dir)
     assert res.exit_code == 0 and "Added npc-neurons" in res.output, res.output
     assert "npc-neurons" in ModuleManager(synth_dir).spec().modules
-    with pytest.raises(RecapError, match="no built-in module 'nope'.*npc-neurons"):
+    with pytest.raises(IrisError, match="no built-in module 'nope'.*npc-neurons"):
         ModuleManager(synth_dir).add("builtin:nope")
     # (the synthetic images have no marker channel: ICP8, channel 1, stands in for it)
     res = run_cli("modules", "run", "npc-neurons", "npc_neurons", img(synth_dir, "img1.tif"), "-w", synth_dir,
@@ -315,7 +315,7 @@ def test_icp8_compartments_tell_a_vrc_from_puncta():
 
 
 def test_vrc_per_nucleus_in_a_workspace(synth_dir):
-    """The analysis saves one row per nucleus, with recap's own ICP8-positive level by default."""
+    """The analysis saves one row per nucleus, with IRIS's own ICP8-positive level by default."""
     make_ws(synth_dir)
     assert run_cli("run", synth_dir).exit_code == 0
     one = img(synth_dir, "img1.tif")

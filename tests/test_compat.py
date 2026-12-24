@@ -4,11 +4,11 @@ import numpy as np
 import pandas as pd
 
 from helpers import make_ws, run_cli
-from recap import compat
-from recap import notebook_data as nd
-from recap.modules import api
-from recap.modules.manager import image_context
-from recap.workspace import Workspace
+from iris import compat
+from iris import notebook_data as nd
+from iris.modules import api
+from iris.modules.manager import image_context
+from iris.workspace import Workspace
 
 
 def test_old_names_are_read_under_the_new_ones():
@@ -26,7 +26,7 @@ def test_a_workspace_counted_before_5_10_reads_as_before(synth_dir):
     ws = Workspace(synth_dir)
     before = {r["name"]: (r["n_nuclei"], r["n_icp8_pos"], r["state"]) for r in ws.status()}
     sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
-    # as an older recap wrote them: run logs, per-nucleus tables and summaries with the old names
+    # as an older IRIS wrote them: run logs, per-nucleus tables and summaries with the old names
     ws.engine.dispose()
     for p in [*synth_dir.rglob("run_log_*.yaml"), *synth_dir.rglob("*_nuclei.csv"), *synth_dir.rglob("*_summary_*.csv"),
               *synth_dir.rglob("all_nuclei_*.csv")]:  # fmt: skip
@@ -41,7 +41,7 @@ def test_a_workspace_counted_before_5_10_reads_as_before(synth_dir):
     import shutil
 
     old = synth_dir.with_name(synth_dir.name + "_as_before")
-    shutil.copytree(synth_dir, old, ignore=shutil.ignore_patterns("recap.db*", "user-settings"))
+    shutil.copytree(synth_dir, old, ignore=shutil.ignore_patterns("iris.db*", "user-settings"))
     ws = Workspace(old)
     ws.scan()
     assert {r["name"]: (r["n_nuclei"], r["n_icp8_pos"], r["state"]) for r in ws.status()} == before

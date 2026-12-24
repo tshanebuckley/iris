@@ -1,4 +1,4 @@
-"""An AI agent makes an image's masks step by step and a person accepts each step (recap.agentwork):
+"""An AI agent makes an image's masks step by step and a person accepts each step (iris.agentwork):
 the engine, the MCP tools, the command line and the app's side (lock, review, send back, stop)."""
 
 import json
@@ -7,10 +7,10 @@ import anyio
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap import agentwork
-from recap.ai import tools
-from recap.errors import RecapError
-from recap.workspace import Workspace
+from iris import agentwork
+from iris.ai import tools
+from iris.errors import IrisError
+from iris.workspace import Workspace
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def _sha(ws, name="img1.tif"):
 def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     c, sha = ctx(ws), None
     # nothing before it starts; starting locks the image and says where it stands
-    with pytest.raises(RecapError, match="start_mask_work first"):
+    with pytest.raises(IrisError, match="start_mask_work first"):
         tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 1}])
     out = tools.start_mask_work(c, "img1.tif", "Claude")
     sha = _sha(ws)
@@ -46,7 +46,7 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     assert isinstance(seg, tools.WithPicture) and seg.image.data.startswith(b"\xff\xd8\xff")
     assert seg.image.media_type == "image/jpeg" and "the whole image" in seg["picture"]
     assert not isinstance(tools.segment_nuclei(c, "img1.tif", look=False), tools.WithPicture)
-    with pytest.raises(RecapError, match="no setting"):
+    with pytest.raises(IrisError, match="no setting"):
         tools.segment_nuclei(c, "img1.tif", {"filters.nothing": 1})
     listed = tools.list_nuclei(c, "img1.tif", "all")
     row = listed["nuclei"][0]
@@ -61,7 +61,7 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     assert [r["id"] for r in tools.list_nuclei(c, "img1.tif", ids=[row["id"]])["nuclei"]] == [row["id"]]
     box = [row["x"] - 2, row["y"] - 2, row["x"] + 2, row["y"] + 2]
     assert [r["id"] for r in tools.list_nuclei(c, "img1.tif", region=box)["nuclei"]] == [row["id"]]
-    with pytest.raises(RecapError, match='which is "doubtful" or "all"'):
+    with pytest.raises(IrisError, match='which is "doubtful" or "all"'):
         tools.list_nuclei(c, "img1.tif", "some")
     # by hand: operations in order, each reported; one that fails changes nothing; other steps' are refused
     res = tools.edit_masks(
@@ -99,9 +99,9 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     # submitted: with the person; the agent changes nothing meanwhile and cannot accept
     assert tools.submit_step(c, "img1.tif", "One fragment removed.")["status"] == "review"
     assert not agentwork.locked(ws, sha) and "waits for you" in agentwork.headline(agentwork.state(ws, sha))
-    with pytest.raises(RecapError, match="with the person for review"):
+    with pytest.raises(IrisError, match="with the person for review"):
         tools.edit_masks(c, "img1.tif", [{"op": "draw", "circle": [90, 30, 8]}])
-    with pytest.raises(RecapError, match="with the person for review"):
+    with pytest.raises(IrisError, match="with the person for review"):
         tools.run_images(c, ["img1.tif"])
     waiting = tools.wait_for_review(c, "img1.tif", 0.1)
     assert waiting["status"] == "waiting" and "end your turn" in waiting["do"] and "Do not call again" in waiting["do"]
@@ -123,7 +123,7 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     assert (nxt["status"], nxt["next_step"], nxt["note"]) == ("accepted", "icp8", "")
     assert "set_call" in nxt["operations_of_this_step"] and nxt["accepted_steps"] == ["nuclei"]
     assert isinstance(nxt, tools.WithPicture) and "spread" in nxt and "nuclei" in nxt
-    with pytest.raises(RecapError, match="nuclei are accepted"):
+    with pytest.raises(IrisError, match="nuclei are accepted"):
         tools.segment_nuclei(c, "img1.tif", None)
     assert tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 2}])["results"][0]["ok"] is False
     # step B: the threshold, then single calls
@@ -154,7 +154,7 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
         lambda: tools.submit_step(c, "img1.tif"),
         lambda: tools.start_mask_work(c, "img1.tif"),
     ):
-        with pytest.raises(RecapError, match="stopped"):
+        with pytest.raises(IrisError, match="stopped"):
             call()
     assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "stopped"
     status = tools.mask_work_status(c, "img1.tif")
@@ -174,8 +174,8 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
 
 def test_the_agent_loop_through_mcp_and_the_command_line(synth_dir):
     """The same loop as an AI app sees it: tools with their kinds (drafts are not destructive), a
-    picture as image content, errors as tool errors; `recap agent` for the person."""
-    from recap.mcp_server import CHANGING, build_server
+    picture as image content, errors as tool errors; `iris agent` for the person."""
+    from iris.mcp_server import CHANGING, build_server
 
     root = make_ws(synth_dir)
     server = build_server(root)
@@ -225,7 +225,7 @@ def test_the_agent_loop_through_mcp_and_the_command_line(synth_dir):
 STEP_MODULE = """import numpy as np
 from pydantic import BaseModel, Field
 
-from recap.modules.api import Module
+from iris.modules.api import Module
 
 
 class Options(BaseModel):
@@ -248,7 +248,7 @@ def cores(ctx):
 def marker(ctx):
     return {"made_by": 1}
 """
-STEP_TEST = """from recap.modules.testing import load_module_under_test, synthetic_context
+STEP_TEST = """from iris.modules.testing import load_module_under_test, synthetic_context
 
 
 def test_cores():
@@ -259,10 +259,10 @@ def test_cores():
 
 
 def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
-    """Steps are components (recap.steps): an assistant writes a module that declares a step and where
+    """Steps are components (iris.steps): an assistant writes a module that declares a step and where
     it goes; once its tests pass it is one of the image's steps, at that place, for the agent's loop
     and the app alike: made by the module's function, corrected, submitted, accepted by a person."""
-    from recap import steps
+    from iris import steps
 
     c, sha = ctx(ws), _sha(ws)
     assert [s.name for s in steps.for_image(ws, sha)] == ["nuclei", "icp8", "vrc"]
@@ -278,7 +278,7 @@ def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
     new = order[2]
     assert (new.title, new.module, new.after, new.needs) == ("Bright cores", "bright-cores", "icp8", ("nuclei",))
     assert steps.labels(order)["bright-cores-cores"] == "C Bright cores" and steps.labels(order)["vrc"] == "D VRC"
-    # where steps go: before / after any step, recap's or another module's; neither: last
+    # where steps go: before / after any step, IRIS's or another module's; neither: last
     s = steps.Step
     added = [s("m-a", "A", "m", after="nuclei"), s("m-b", "B", "m", before="nuclei"), s("m-c", "C", "m")]
     added += [s("m-d", "D", "m", after="m-a"), s("m-e", "E", "m", after="nuclei")]
@@ -324,7 +324,7 @@ def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
     ws.accept_substep(sha, "bright-cores-cores", "ana")  # (a step's name the workspace knows)
     agentwork.answer(ws, sha, True, "", "ana")
     assert tools.wait_for_review(c, "img1.tif", 0)["next_step"] == "vrc"
-    with pytest.raises(RecapError, match="no sub-step"):
+    with pytest.raises(IrisError, match="no sub-step"):
         ws.accept_substep(sha, "nothing", "ana")
     # a step that breaks says so (it is a module's code), and one that returns the wrong shape too
     import numpy as np
@@ -333,7 +333,7 @@ def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
     monkey = steps.for_image
     try:
         steps.for_image = lambda w, s: [*monkey(w, s), bad]
-        with pytest.raises(RecapError, match="the size of the image"):
+        with pytest.raises(IrisError, match="the size of the image"):
             steps.make(ws, sha, "m-bad")
     finally:
         steps.for_image = monkey
@@ -343,7 +343,7 @@ def test_an_image_keeps_the_module_version_its_work_started_with(ws):
     """Pinning by image: work on an image starts with the module's version of that moment, and what
     is done to the module for another image (a changed function, a new step) does not reach it. Each
     step's mask records the version that made it. An image moves on only when asked for that image."""
-    from recap import steps
+    from iris import steps
 
     c = ctx(ws)
     one, two = _sha(ws, "img1.tif"), _sha(ws, "img2.tif")
@@ -402,11 +402,11 @@ def rims(ctx):
     )
     assert res["module_versions"]["bright-cores"] == {**same, "newest": "0.2.0"}
     # its analyses too are this image's version of the module
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     (ran,) = ModuleManager(ws.root).run_analysis(ws, "bright-cores", "marker", [one])
     assert ran["numbers"] == {"made_by": 1} and ran["version"] == "0.1.0"
-    assert (ws.root / "recap-data" / "module-versions" / "bright-cores").is_dir()  # (0.1.0, restored from its history)
+    assert (ws.root / "iris-data" / "module-versions" / "bright-cores").is_dir()  # (0.1.0, restored from its history)
     # an image not started yet begins with the default (0.1.0), and is pinned to it when its work starts
     assert [s.name for s in steps.for_image(ws, two)] == ["nuclei", "icp8", name, "vrc"]
     assert tools.start_mask_work(c, "img2.tif", "Claude")["steps"] == ["nuclei", "icp8", name, "vrc"]
@@ -449,7 +449,7 @@ def test_a_snapshot_shows_what_is_switched_on_and_is_kept_as_a_png(ws):
     import numpy as np
     from PIL import Image
 
-    from recap.runner import run_workspace
+    from iris.runner import run_workspace
 
     c, sha = ctx(ws), _sha(ws)
     o = tools.snapshot_options(c, "img1.tif")
@@ -483,7 +483,7 @@ def test_a_snapshot_shows_what_is_switched_on_and_is_kept_as_a_png(ws):
     files = sorted((ws.root / "snapshots").glob("*.png"))
     assert len(files) == 6 and any(f.name.startswith("img1_dapi_") for f in files)
     assert any(f.name.startswith("img1_nuclei_") for f in files) and all(f.stat().st_size > 100 for f in files)
-    with pytest.raises(RecapError, match="No mask named cells for this image. It has: nuclei, vrc, marker."):
+    with pytest.raises(IrisError, match="No mask named cells for this image. It has: nuclei, vrc, marker."):
         tools.snapshot(c, "img1.tif", masks=["cells"])
     ws.scan()
     assert len([r for r in ws.status()]) == 6  # (a snapshot is not an image of the workspace)
@@ -496,9 +496,9 @@ def test_an_images_results_are_kept_by_source_the_methods_the_assistants_the_per
     import pandas as pd
     import tifffile
 
-    from recap import notebook_data as nd
-    from recap import stats
-    from recap.runner import run_workspace
+    from iris import notebook_data as nd
+    from iris import stats
+    from iris.runner import run_workspace
 
     sha = _sha(ws)
     run_workspace(ws, [ws.image_path(sha)])
@@ -538,8 +538,8 @@ def test_an_images_results_are_kept_by_source_the_methods_the_assistants_the_per
 
 
 def test_an_assistants_masks_a_person_approved_unchanged_are_two_rows_of_one_mask(ws):
-    from recap import stats
-    from recap.runner import run_workspace
+    from iris import stats
+    from iris.runner import run_workspace
 
     sha = _sha(ws)
     run_workspace(ws, [ws.image_path(sha)])
@@ -560,9 +560,9 @@ def test_an_assistants_masks_a_person_approved_unchanged_are_two_rows_of_one_mas
 
 STUBBORN = """
 import sys, time
-from recap import agentwork
-from recap.errors import RecapError
-from recap.workspace import Workspace
+from iris import agentwork
+from iris.errors import IrisError
+from iris.workspace import Workspace
 ws = Workspace(sys.argv[1])
 end = time.time() + 3
 try:
@@ -570,7 +570,7 @@ try:
         agentwork.check(ws, sys.argv[2])
         agentwork.note(ws, sys.argv[2], "an edit")
     print("never told")
-except RecapError as e:
+except IrisError as e:
     print("told:", str(e)[:40])
 """
 
@@ -593,13 +593,13 @@ def test_a_stop_pressed_while_the_assistant_writes_is_not_lost(ws):
         agentwork.stop(ws, sha, "ana")
         said = p.communicate(timeout=60)[0].strip().splitlines()[-1]
         assert agentwork.state(ws, sha)["status"] == "stopped" and said.startswith("told:"), (i, said)
-    assert not list((ws.root / "recap-data").rglob("*.changing"))
+    assert not list((ws.root / "iris-data").rglob("*.changing"))
 
 
 def test_an_edit_measures_the_masks_once(ws, monkeypatch):
     """Saving the draft, counting it and drawing it each measured the same masks (most of what an
     edit took). The last few tables are kept by what they were made from; a copy is given."""
-    from recap import corrected
+    from iris import corrected
 
     c = ctx(ws)
     tools.start_mask_work(c, "img1.tif", "Claude")

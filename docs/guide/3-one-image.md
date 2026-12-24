@@ -72,7 +72,7 @@ others the other (neurons).
 |---|---|
 | **Draw** | What you enclose becomes a nucleus (*may overlap*: it may lie over another) |
 | **Erase** | What you enclose is taken away |
-| **Wand** | Click a bright object: recap outlines it. *Tolerance* sets how much dimmer still belongs |
+| **Wand** | Click a bright object: IRIS outlines it. *Tolerance* sets how much dimmer still belongs |
 | **Select** | Click a nucleus to hold it: drag to move, drag a corner point to reshape, Alt + arrow keys nudge. The list under the tools shows every nucleus; click a row to go to it |
 | **Delete** | Click one, or enclose several |
 | **Split** | Draw a line across a nucleus, or enclose the part to cut off |
@@ -99,7 +99,7 @@ settings (as run)** (what the automatic masks gave).
 
 **Run** saves the image's settings beside its results and uses them for that image from then on.
 An image not run yet starts from the settings last run in its staining batch (else in the
-workspace, else recap's defaults); the grey line next to Run says which. Approved masks keep the
+workspace, else IRIS's defaults); the grey line next to Run says which. Approved masks keep the
 exact settings they were made with.
 
 ## Stages
@@ -111,7 +111,7 @@ exact settings they were made with.
 | **Mid** | One to a few VRCs |
 | **Late** | One VRC filling the nucleus |
 
-Active replication is mid and late together. Details: [how recap counts](../pipeline.md#stages-of-infection).
+Active replication is mid and late together. Details: [how IRIS counts](../pipeline.md#stages-of-infection).
 
 ## Overlapping nuclei
 

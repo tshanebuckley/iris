@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from helpers import BASE, img, run_cli, runs
-from recap.workspace import Workspace
+from iris.workspace import Workspace
 
 
 def _run(write_config):
@@ -22,7 +22,7 @@ def test_scan_status_and_image_details(write_config, synth_dir):
     assert found == {"images": 0, "runs": 0}  # the run indexed the images and itself
     rows = {r["name"]: r for r in ws.status()}
     assert len(rows) == 6 and "img1_labels.tif" not in rows  # labels / excluded_labels are not images
-    assert rows["img2.tif"]["state"] == "ignored"  # BASE listed only img1: the others went to .recapignore
+    assert rows["img2.tif"]["state"] == "ignored"  # BASE listed only img1: the others went to .irisignore
     assert rows["img1.tif"]["n_nuclei"] == 4 and "manual_nuclei" not in rows["img1.tif"]
     assert rows["img2.tif"]["n_nuclei"] is None  # img2 not in run
     assert rows["img1.tif"]["size"] == "300x200x2"
@@ -71,14 +71,14 @@ def test_init_from_settings_file_drops_input_images(synth_dir):
                    "output: {directory: res}\n", encoding="utf-8")  # fmt: skip
     res = run_cli("init", synth_dir, "--from", old)
     assert res.exit_code == 0 and "6 image(s)" in res.output
-    text = (synth_dir / "recap.yaml").read_text(encoding="utf-8")
+    text = (synth_dir / "iris.yaml").read_text(encoding="utf-8")
     assert "images:" not in text and "x.tif" not in text and "# my images" in text  # not copied; comments kept
-    assert run_cli("init", synth_dir, "--from", old).exit_code == 1  # recap.yaml exists: not replaced
+    assert run_cli("init", synth_dir, "--from", old).exit_code == 1  # iris.yaml exists: not replaced
     assert run_cli("validate", synth_dir).output.strip().endswith("OK: 6 image(s) found.")
 
 
 def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -> None:
-    """Turn a workspace's database back into recap 4.4's: settings per level in level_settings,
+    """Turn a workspace's database back into IRIS 4.4's: settings per level in level_settings,
     batch notes in batches.note."""
     import json
     import sqlite3
@@ -111,12 +111,14 @@ def _make_44_database(ws: Workspace, rows: list[tuple], notes: dict[str, str]) -
     for name, note in notes.items():
         con.execute("UPDATE batches SET note = ? WHERE name = ?", (note, name))
     con.execute("UPDATE alembic_version SET version_num = '0003'")
-    con.execute("UPDATE meta SET value = '4.4.0' WHERE key = 'recap_version'")
+    # (it was recap then: the column and the key that migration 0010 renames)
+    con.execute("ALTER TABLE runs RENAME COLUMN iris_version TO recap_version")
+    con.execute("UPDATE meta SET key = 'recap_version', value = '4.4.0' WHERE key = 'iris_version'")
     con.commit()
     con.close()
 
 
-def test_44_workspace_settings_move_into_recap_yaml(synth_dir):
+def test_44_workspace_settings_move_into_iris_yaml(synth_dir):
     import sqlite3
 
     import yaml
@@ -134,9 +136,9 @@ def test_44_workspace_settings_move_into_recap_yaml(synth_dir):
         ("batch", "stain A", {"filters.min_area": 50, "normalization.vrc_range": [3, 22]}, None),
         ("image", sha["img2.tif"], {"normalization.vrc_weight": 1.4}, "weak DAPI"),
     ], {"stain A": "control slide 4", "stain B": "no settings, just a note"})  # fmt: skip
-    ws = Workspace(synth_dir)  # opening it with 5.0: moved into recap.yaml, then the database is upgraded
+    ws = Workspace(synth_dir)  # opening it with 5.0: moved into iris.yaml, then the database is upgraded
     assert ws.upgrade is not None and ws.upgrade.from_version == "4.4.0"
-    text = (synth_dir / "recap.yaml").read_text(encoding="utf-8")
+    text = (synth_dir / "iris.yaml").read_text(encoding="utf-8")
     doc = yaml.safe_load(text)
     assert "# my comment" in text and doc["filters"]["min_focus"] == 0.6
     assert doc["batches"]["stain A"] == {"note": "control slide 4", "filters": {"min_area": 50},
@@ -149,7 +151,7 @@ def test_44_workspace_settings_move_into_recap_yaml(synth_dir):
     assert (r.batch, r.reason, r.cfg.filters.min_area, r.cfg.normalization.vrc_weight) == (
         "stain A",
         "weak DAPI",
-        None,  # (6.0: the batch's old values in recap.yaml are no longer read)
+        None,  # (6.0: the batch's old values in iris.yaml are no longer read)
         1.4,
     )
     assert {b["name"]: b["note"] for b in ws.batches()} == {"stain A": "control slide 4",
@@ -158,7 +160,7 @@ def test_44_workspace_settings_move_into_recap_yaml(synth_dir):
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "level_settings" not in tables and "note" not in [c[1] for c in con.execute("PRAGMA table_info(batches)")]
     con.close()
-    assert list((synth_dir / "recap-data" / "backups").glob("*4.4.0*"))  # the 4.4 database was backed up
+    assert list((synth_dir / "iris-data" / "backups").glob("*4.4.0*"))  # the 4.4 database was backed up
 
 
 def test_batch_folders_follow_assign_rename_delete_and_hand_moves(synth_dir):
@@ -182,21 +184,21 @@ def test_batch_folders_follow_assign_rename_delete_and_hand_moves(synth_dir):
     assert not (raw / "A").exists() and (raw / "A2" / "img1.tif").is_file()
     assert (proc / "A2" / "img1" / "img1_corrected_1.tif").is_file() and not (proc / "A").exists()
     assert ws.reference_masks()[sha["img1.tif"]] == proc / "A2" / "img1" / "img1_corrected_1.tif"
-    doc = yaml.safe_load((synth_dir / "recap.yaml").read_text(encoding="utf-8"))
+    doc = yaml.safe_load((synth_dir / "iris.yaml").read_text(encoding="utf-8"))
     assert doc["batches"] == {"A2": {"note": "first"}} and list(doc["images"]) == ["raw/batches/A2/img1.tif"]
     # moved by hand inside the workspace: put back into its batch folder at the next scan
     (raw / "A2" / "img1.tif").rename(synth_dir / "loose.tif")
     ws.scan()
     assert (raw / "A2" / "loose.tif").is_file() and ws.resolve(sha["img1.tif"]).cfg.filters.min_focus == 0.5
-    assert ws.current_path(synth_dir / "loose.tif") == raw / "A2" / "loose.tif"  # recap's move, in moves.csv
+    assert ws.current_path(synth_dir / "loose.tif") == raw / "A2" / "loose.tif"  # IRIS's move, in moves.csv
     ws.delete_batch("A2")
     assert not (raw / "A2").exists() and (synth_dir / "raw" / "unbatched" / "loose.tif").is_file()
     assert (synth_dir / "processed" / "unbatched" / "loose" / "img1_corrected_1.tif").is_file()
-    moves = (synth_dir / "recap-data" / "moves.csv").read_text(encoding="utf-8")
+    moves = (synth_dir / "iris-data" / "moves.csv").read_text(encoding="utf-8")
     assert "raw/batches/A/img1.tif,raw/batches/A2/img1.tif" in moves
 
 
-def test_recapignore_and_old_input_images(synth_dir):
+def test_irisignore_and_old_input_images(synth_dir):
     from helpers import make_ws
 
     make_ws(synth_dir)
@@ -214,7 +216,7 @@ def test_recapignore_and_old_input_images(synth_dir):
     states = {r["name"]: r["state"] for r in ws.status()}
     assert states["img1.tif"] == states["img6.tif"] == "ignored" and len(states) == 6  # still listed, as ignored
     assert ws.unignore([synth_dir / "old" / "img6.tif"]) == ["old/img6.tif"]  # inside an ignored folder: !path
-    assert "!old/img6.tif" in (synth_dir / ".recapignore").read_text(encoding="utf-8")
+    assert "!old/img6.tif" in (synth_dir / ".irisignore").read_text(encoding="utf-8")
     assert ws.unignore([unb / "img1.tif"]) == ["raw/unbatched/img1.tif"]
     ws.scan()
     assert len(ws.images()) == 6 and (unb / "img6.tif").is_file()  # brought back: into raw/ now
@@ -224,13 +226,13 @@ def test_recapignore_and_old_input_images(synth_dir):
     res = run_cli("run", synth_dir, "-i", unb / "img2.tif")
     assert res.exit_code == 1 and "ignored" in res.output
     assert run_cli("unignore", unb / "img2.tif").exit_code == 0
-    # an old recap.yaml listing images: the others become ignored, the key goes
-    (synth_dir / ".recapignore").unlink()
-    (synth_dir / "recap.yaml").write_text("input: {images: [raw/unbatched/img1.tif, raw/unbatched/img2.tif]}\n",
+    # an old iris.yaml listing images: the others become ignored, the key goes
+    (synth_dir / ".irisignore").unlink()
+    (synth_dir / "iris.yaml").write_text("input: {images: [raw/unbatched/img1.tif, raw/unbatched/img2.tif]}\n",
                                           encoding="utf-8")  # fmt: skip
     ws = Workspace(synth_dir)
     assert sorted(p.name for p in ws.images()) == ["img1.tif", "img2.tif"]
-    assert "images" not in (synth_dir / "recap.yaml").read_text(encoding="utf-8")
+    assert "images" not in (synth_dir / "iris.yaml").read_text(encoding="utf-8")
 
 
 def test_add_images_files_folders_batches_and_duplicates(synth_dir, tmp_path, monkeypatch):
@@ -246,7 +248,7 @@ def test_add_images_files_folders_batches_and_duplicates(synth_dir, tmp_path, mo
     extra.mkdir(parents=True)
     shutil.copy(src / "img3.tif", extra / "img3.tif")
     shutil.copy(src / "img4.tif", extra / "img4.tif")
-    (extra / "img4_labels.tif").write_bytes((src / "img4.tif").read_bytes())  # a recap output: skipped
+    (extra / "img4_labels.tif").write_bytes((src / "img4.tif").read_bytes())  # an IRIS output: skipped
     ws = Workspace(ws_dir)
     res = ws.add_images([src / "img1.tif"], batch="stain A", note="first")
     raw = ws_dir / "raw"
@@ -269,7 +271,7 @@ def test_add_images_files_folders_batches_and_duplicates(synth_dir, tmp_path, mo
     assert (raw / "unbatched" / "img6.tif").is_file()  # no batch: raw/unbatched/
     # the command: asks which batch when not told
     assert run_cli("add", src / "img2.tif", "-w", ws_dir).exit_code == 1  # not interactive: must say
-    monkeypatch.setattr("recap.cli._interactive", lambda: True)
+    monkeypatch.setattr("iris.cli._interactive", lambda: True)
     res = run_cli("add", tmp_path / "scans", "-w", ws_dir, input="1\n")  # 1) the first batch listed
     assert res.exit_code == 0 and "Which staining batch" in res.output and "2 already in the workspace" in res.output
     res = run_cli("add", src / "img1.tif", "-w", ws_dir, "--batch", "stain C")
@@ -278,15 +280,15 @@ def test_add_images_files_folders_batches_and_duplicates(synth_dir, tmp_path, mo
 
 
 def _make_50_workspace(synth_dir):
-    """A 5.0 workspace: images anywhere, run outputs flat in results/, corrected masks in recap-data/masks/.
+    """A 5.0 workspace: images anywhere, run outputs flat in results/, corrected masks in iris-data/masks/.
     Returns (sha of img1, run stamp)."""
     import tifffile
     import yaml
 
     from helpers import make_ws
-    from recap import __version__
-    from recap.db import MaskRow, open_database
-    from recap.io import file_sha256
+    from iris import __version__
+    from iris.db import MaskRow, open_database
+    from iris.io import file_sha256
 
     make_ws(synth_dir)
     d, res = synth_dir / "data", synth_dir / "results"
@@ -309,18 +311,18 @@ def _make_50_workspace(synth_dir):
                "final_config": {"segmentation": {"method": "classical"}}, "images": entries,
                "image_files": [e["image"] for e in entries]}  # fmt: skip
     (res / f"run_log_{stamp}.yaml").write_text(yaml.safe_dump(run_log), encoding="utf-8")
-    masks = synth_dir / "recap-data" / "masks"
+    masks = synth_dir / "iris-data" / "masks"
     masks.mkdir(parents=True)
     sha1 = file_sha256(d / "img1.tif")
     tifffile.imwrite(masks / f"img1__{sha1[:8]}_edited_1.tif", lab)
-    engine, _ = open_database(synth_dir / "recap-data" / "recap.db", __version__)
+    engine, _ = open_database(synth_dir / "iris-data" / "iris.db", __version__)
     from sqlmodel import Session
 
     with Session(engine) as s:
         s.add(
             MaskRow(
                 sha256=sha1,
-                path=f"recap-data/masks/img1__{sha1[:8]}_edited_1.tif",
+                path=f"iris-data/masks/img1__{sha1[:8]}_edited_1.tif",
                 n_nuclei=1,
                 approved_at="2026-01-01",
             )
@@ -335,7 +337,7 @@ def test_older_workspace_is_organized_into_raw_and_processed_when_opened(synth_d
     import yaml
 
     sha1, stamp = _make_50_workspace(synth_dir)
-    d, res, masks = synth_dir / "data", synth_dir / "results", synth_dir / "recap-data" / "masks"
+    d, res, masks = synth_dir / "data", synth_dir / "results", synth_dir / "iris-data" / "masks"
     ws = Workspace(synth_dir)  # opened by 5.1: everything moves, once
     assert sorted(p.name for p in (synth_dir / "raw" / "unbatched").iterdir()) == [f"img{i}.tif" for i in range(1, 7)]
     assert not d.exists() and not res.exists() and not masks.exists()  # emptied folders are removed
@@ -354,8 +356,8 @@ def test_older_workspace_is_organized_into_raw_and_processed_when_opened(synth_d
     edited, program, _ = ws.latest_masks(sha1)
     assert edited.parent == own and program == own / "img1_labels.tif"
     assert ws.reference_masks() == {sha1: edited}
-    assert ws.run_folders() == [("recap", [run])]
-    assert len((synth_dir / "recap-data" / "moves.csv").read_text(encoding="utf-8").splitlines()) == 1 + 6 + 7 + 4
+    assert ws.run_folders() == [("iris", [run])]
+    assert len((synth_dir / "iris-data" / "moves.csv").read_text(encoding="utf-8").splitlines()) == 1 + 6 + 7 + 4
     assert Workspace(synth_dir).organize() == []  # done once; nothing left to move
 
 
@@ -420,7 +422,7 @@ def test_previous_run_kept_and_earlier_runs_zipped(synth_dir):
 
 
 def test_batch_folder_names_work_everywhere():
-    from recap.layout import group, safe_name
+    from iris.layout import group, safe_name
 
     assert safe_name("stain 2026-10-03") == "stain 2026-10-03"
     assert safe_name("a/b: c?") == "a_b_ c_" and safe_name("  ..") == "batch"
@@ -430,7 +432,7 @@ def test_batch_folder_names_work_everywhere():
 
 SCANNER = """
 import sys, time
-from recap.workspace import Workspace
+from iris.workspace import Workspace
 while time.time() < float(sys.argv[2]):
     pass
 try:
@@ -458,13 +460,13 @@ def test_processes_that_look_for_new_images_together_do_it_one_after_the_other(s
     said = [p.communicate(timeout=180)[0].strip().splitlines()[-1] for p in procs]
     n = len(Workspace(synth_dir).status())
     assert n >= 2 and said == [f"ok {n}"] * 4, said
-    assert not list((synth_dir / "recap-data").glob("*.running"))
+    assert not list((synth_dir / "iris-data").glob("*.running"))
 
 
 SETTER = """
 import sys, time
 from pathlib import Path
-from recap import settingsfile
+from iris import settingsfile
 while time.time() < float(sys.argv[3]):
     pass
 try:
@@ -478,7 +480,7 @@ except Exception as e:  # noqa: BLE001
 
 
 def test_settings_saved_by_two_programs_at_once_are_all_kept(tmp_path):
-    """recap.yaml is changed by reading it, changing one thing and writing it all back. The app
+    """iris.yaml is changed by reading it, changing one thing and writing it all back. The app
     saving one image's settings while the assistant saved another's lost one of the two without a
     word (of 60 changes by four programs, 15 were kept). One writer at a time, in one step."""
     import subprocess

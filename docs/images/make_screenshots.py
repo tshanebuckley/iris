@@ -2,7 +2,7 @@
 
     xvfb-run -a -s "-screen 0 1700x1100x24" python docs/images/make_screenshots.py [IMAGE]
 
-(or without xvfb-run on a desktop: recap's windows open and close by themselves). Without IMAGE the
+(or without xvfb-run on a desktop: IRIS's windows open and close by themselves). Without IMAGE the
 pictures show a made-up example image (drawn by this script: round nuclei, some with ICP8 and bright
 compartments, a marker around some). With IMAGE (a 3-channel image: marker, ICP8, DAPI) they show
 that image; it is not copied into the repository.
@@ -82,8 +82,8 @@ def example_image(seed: int, size: int = SIZE, n: int = 170) -> np.ndarray:
 
 
 # ----------------------------------------------------------------------------- the workspace
-def recap(*args: str, cwd: Path) -> None:
-    subprocess.run([sys.executable, "-m", "recap", *args], cwd=cwd, check=True, capture_output=True)
+def iris(*args: str, cwd: Path) -> None:
+    subprocess.run([sys.executable, "-m", "iris", *args], cwd=cwd, check=True, capture_output=True)
 
 
 def build_workspace(image: Path | None, root: Path) -> None:
@@ -95,11 +95,11 @@ def build_workspace(image: Path | None, root: Path) -> None:
             shutil.copy(image, root / name)
         else:
             tifffile.imwrite(root / name, example_image(7 + k))
-    recap("init", ".", cwd=root)
-    recap("channels", *NAMES[:3], "dapi=2", "icp8=1", "vimentin=0", "--marker", "vimentin", "--by", "ana", cwd=root)
-    recap("batch", "assign", "stained 2026-12-01", *NAMES[:3], cwd=root)
-    recap("plan", NAMES[0], "-a", "hsv1-nuclei/infection_summary", "-a", "quantify/icp8_signal", cwd=root)
-    recap("run", "--all", cwd=root)
+    iris("init", ".", cwd=root)
+    iris("channels", *NAMES[:3], "dapi=2", "icp8=1", "vimentin=0", "--marker", "vimentin", "--by", "ana", cwd=root)
+    iris("batch", "assign", "stained 2026-12-01", *NAMES[:3], cwd=root)
+    iris("plan", NAMES[0], "-a", "hsv1-nuclei/infection_summary", "-a", "quantify/icp8_signal", cwd=root)
+    iris("run", "--all", cwd=root)
 
 
 # ----------------------------------------------------------------------------- pictures
@@ -117,7 +117,7 @@ class Shooter:
         """A picture of a window or of one widget (as it is on the screen). crop: a QRect of it."""
         from qtpy.QtCore import QPoint
 
-        from recap.gui import notify
+        from iris.gui import notify
 
         self.wait()
         for toast in list(getattr(notify.toaster(widget.window()), "toasts", [])):
@@ -148,15 +148,15 @@ def capture(root: Path, out: Path) -> None:
     from qtpy.QtCore import QRect
     from qtpy.QtWidgets import QMessageBox
 
-    from recap import agentwork, regions
-    from recap.ai import launch, tools
-    from recap.gui import common as C
-    from recap.gui.app import keep_tensorflow_out
-    from recap.gui.window import camera, open_window, start
+    from iris import agentwork, regions
+    from iris.ai import launch, tools
+    from iris.gui import common as C
+    from iris.gui.app import keep_tensorflow_out
+    from iris.gui.window import camera, open_window, start
 
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)  # (no prompts)
     keep_tensorflow_out()
-    from recap.gui.steps import ResultsPage
+    from iris.gui.steps import ResultsPage
 
     ResultsPage.AUTO_OPEN = False  # (the report is pictured by itself: notebook_picture)
     app, win = open_window(root)
@@ -197,7 +197,7 @@ def capture(root: Path, out: Path) -> None:
     # an image as it arrives: its channels are "?" until a person chooses the stains
     open_image(new, "channels")
     s.shoot("step2_channels_unknown.png", win)
-    from recap.gui.dialogs import ChannelsDialog
+    from iris.gui.dialogs import ChannelsDialog
 
     d = ChannelsDialog(ws, [new], win)
     d.move(120, 80)
@@ -321,9 +321,9 @@ def capture(root: Path, out: Path) -> None:
 
 
 def notebook_picture(root: Path, out: Path, s: Shooter) -> None:
-    """The image's report as recap opens it (a marimo notebook, the code hidden), pictured with a
+    """The image's report as IRIS opens it (a marimo notebook, the code hidden), pictured with a
     browser (needs the playwright package and Chrome or Edge; left out without them)."""
-    from recap import notebook
+    from iris import notebook
 
     exe = next((p for p in (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser", "msedge")) if p),
                None)  # fmt: skip
@@ -355,10 +355,10 @@ def main() -> None:
     image = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
     if len(sys.argv) > 2 or (image is not None and not image.is_file()):
         sys.exit(__doc__)
-    tmp = Path(tempfile.mkdtemp(prefix="recap-docs-"))
-    os.environ["RECAP_CONFIG_DIR"] = str(tmp / "user-settings")  # leave your own recap settings alone
-    os.environ["RECAP_SECRETS_FILE"] = str(tmp / "user-settings" / "secrets.json")
-    os.environ["RECAP_MODULE_CACHE"] = str(tmp / "module-cache")
+    tmp = Path(tempfile.mkdtemp(prefix="iris-docs-"))
+    os.environ["IRIS_CONFIG_DIR"] = str(tmp / "user-settings")  # leave your own iris settings alone
+    os.environ["IRIS_SECRETS_FILE"] = str(tmp / "user-settings" / "secrets.json")
+    os.environ["IRIS_MODULE_CACHE"] = str(tmp / "module-cache")
     os.environ["USER"] = os.environ["LOGNAME"] = os.environ["USERNAME"] = "ana"  # the name shown in the app
     os.environ["HOME"] = os.environ["USERPROFILE"] = str(tmp / "ana")  # (AI apps' settings files: not yours)
     os.environ.pop("XDG_CONFIG_HOME", None)
@@ -371,7 +371,7 @@ def main() -> None:
     root = tmp / "my-experiment"
     try:
         build_workspace(image, root)
-        capture(root, Path(os.environ.get("RECAP_SHOTS_TO") or HERE))  # (RECAP_SHOTS_TO: another folder, to try it)
+        capture(root, Path(os.environ.get("IRIS_SHOTS_TO") or HERE))  # (IRIS_SHOTS_TO: another folder, to try it)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # the copies of the image go with it
 

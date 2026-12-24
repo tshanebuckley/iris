@@ -1,0 +1,11 @@
+"""IRIS desktop app (napari). A deliberately small starting point for the GUI.
+
+Layout:
+    data.py             what to show: an image's channels and its saved masks (no Qt; tested everywhere)
+    single_instance.py  one running app per user (Qt lock file + local socket)
+    app.py              the napari window: layers, IRIS's logo, bringing the window forward on a second launch
+    launch.py           Windows: the app as a process of its own, with no terminal window
+
+Start it with `iris gui` (or the desktop icon from `iris desktop-icon`). Nothing here is imported
+by the command line or the pipeline unless the GUI is started, so IRIS works without napari.
+"""

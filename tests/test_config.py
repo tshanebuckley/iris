@@ -5,7 +5,7 @@ import yaml
 from pydantic import ValidationError
 
 from helpers import BASE, img, run_cli, summary  # noqa: F401
-from recap import config
+from iris import config
 
 
 # ----------------------------------------------------------------- configuration
@@ -13,7 +13,7 @@ def test_template_round_trip(synth_dir, tmp_path_factory):
     cfg = tmp_path_factory.mktemp("settings") / "t.yaml"
     run_cli("template", cfg)
     res = run_cli("validate", cfg)  # a settings file on its own: checked, with how to start a workspace
-    assert res.exit_code == 0 and "recap init FOLDER --from" in res.output
+    assert res.exit_code == 0 and "iris init FOLDER --from" in res.output
     assert run_cli("init", synth_dir, "--from", cfg).exit_code == 0
     assert (synth_dir / "raw" / "unbatched" / "img6.tif").is_file()  # init put the images into raw/
     assert run_cli("ignore", img(synth_dir, "img6.tif")).exit_code == 0
@@ -45,8 +45,8 @@ def test_bare_yaml_off_accepted():
 
 
 def test_yaml_error_hints_at_windows_backslashes(tmp_path):
-    from recap.config import load_config
-    from recap.errors import ConfigError
+    from iris.config import load_config
+    from iris.errors import ConfigError
 
     p = tmp_path / "w.yaml"
     p.write_text('input:\n  images: ["C:\\Users\\pi\\data\\*.tif"]\n', encoding="utf-8")
@@ -58,18 +58,18 @@ def test_yaml_error_hints_at_windows_backslashes(tmp_path):
     assert load_config(p)[1].input.images == ["C:\\Users\\pi\\data\\*.tif"]
 
 
-def test_config_template_file_matches_recap_template():
+def test_config_template_file_matches_iris_template():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     assert (root / "config_template.yaml").read_text(encoding="utf-8") == config.TEMPLATE, (
-        "config_template.yaml is out of date: pixi run recap template config_template.yaml --force"
+        "config_template.yaml is out of date: pixi run iris template config_template.yaml --force"
     )
 
 
-def test_settings_written_when_recap_had_cellpose_still_load():
+def test_settings_written_when_iris_had_cellpose_still_load():
     """Cellpose was removed in 5.14: a settings file that names it loads, with StarDist in its place."""
-    from recap.config import SegmentationConfig
+    from iris.config import SegmentationConfig
 
     seg = SegmentationConfig.model_validate({"method": "cellpose", "cellpose_model": "models/cp_v1"})
     assert seg.method == "stardist"

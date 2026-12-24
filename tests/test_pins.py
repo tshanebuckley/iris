@@ -1,5 +1,5 @@
 """Pins: every run and every saved analysis records exactly what made it (modules, the modules they
-need, the counting it used, the analyses it used), and recap says when a saved result no longer
+need, the counting it used, the analyses it used), and IRIS says when a saved result no longer
 matches what the workspace would make now."""
 
 import json
@@ -7,13 +7,13 @@ import json
 import yaml
 
 from helpers import img, make_ws, run_cli, runs
-from recap import notebook_data as nd
-from recap.errors import RecapError
-from recap.modules.manager import ModuleManager
-from recap.modules.spec import LOCK
+from iris import notebook_data as nd
+from iris.errors import IrisError
+from iris.modules.manager import ModuleManager
+from iris.modules.spec import LOCK
 
 NEEDER = """
-from recap.modules.api import Module
+from iris.modules.api import Module
 
 MODULE = Module()
 
@@ -27,7 +27,7 @@ def doubled(ctx):
 def _module(root, name, requires="{}"):
     d = root / "modules" / name
     d.mkdir(parents=True)
-    (d / "recap-module.yaml").write_text(
+    (d / "iris-module.yaml").write_text(
         f"name: {name}\nversion: 1.0.0\ntitle: {name}\napi: 1\nentry: module.py\nrequires: {requires}\n",
         encoding="utf-8",
     )
@@ -49,7 +49,7 @@ def test_the_lock_pins_what_each_module_needs(synth_dir):
     lock = yaml.safe_load((synth_dir / LOCK).read_text(encoding="utf-8"))  # someone edits the lock
     lock["modules"]["needer"]["pins"]["npc-neurons"] = "0.9.0 sha256:old"
     (synth_dir / LOCK).write_text(yaml.safe_dump(lock), encoding="utf-8")
-    with pytest.raises(RecapError, match="locked with npc-neurons 0.9.0.*pin them again"):
+    with pytest.raises(IrisError, match="locked with npc-neurons 0.9.0.*pin them again"):
         mm.check_current()
     mm.lock()  # pins them again
     mm.check_current()
@@ -96,7 +96,7 @@ def test_runs_and_analyses_record_what_made_them_and_say_when_they_are_out_of_da
     assert "the module changed (0.1.0 ->" in mm.saved_state(ws, rec_path)[0]
     del rec["pins"]
     rec_path.write_text(json.dumps(rec), encoding="utf-8")
-    assert "saved before recap recorded" in mm.saved_state(ws, rec_path)[0]
+    assert "saved before IRIS recorded" in mm.saved_state(ws, rec_path)[0]
 
 
 def test_an_analysis_that_uses_another_is_out_of_date_when_that_one_is_saved_again(synth_dir):
@@ -122,7 +122,7 @@ def test_an_analysis_that_uses_another_is_out_of_date_when_that_one_is_saved_aga
 
 
 def test_only_a_major_version_changes_results():
-    from recap.modules.pins import code_change
+    from iris.modules.pins import code_change
 
     a = {"version": "1.2.0", "hash": "sha256:a"}
     assert code_change(a, {"version": "1.2.3", "hash": "sha256:b"}) is None  # a patch: results stand
@@ -136,7 +136,7 @@ def test_only_a_major_version_changes_results():
 def test_results_stay_when_the_counting_module_changed(synth_dir):
     from sqlmodel import Session, select
 
-    from recap.db import RunRow
+    from iris.db import RunRow
 
     make_ws(synth_dir)
     assert run_cli("run", synth_dir).exit_code == 0

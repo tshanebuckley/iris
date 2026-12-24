@@ -1,16 +1,16 @@
-"""Build an offline install bundle of recap for one system.
+"""Build an offline install bundle of IRIS for one system.
 
     pixi run bundle linux-64 | win-64 | osx-arm64       (or: python packaging/build_bundle.py <platform>)
 
-Makes dist/recap-<version>-<platform>.zip holding:
-    recap-env.sh                   Linux / Mac: the whole environment (pixi-pack, self-extracting):
-                                   Python, TensorFlow/StarDist, napari, Qt and recap itself (a wheel)
-    recap-env.tar, pixi-unpack.exe Windows: the same environment as a plain pack and its unpacker
+Makes dist/iris-<version>-<platform>.zip holding:
+    iris-env.sh                   Linux / Mac: the whole environment (pixi-pack, self-extracting):
+                                   Python, TensorFlow/StarDist, napari, Qt and IRIS itself (a wheel)
+    iris-env.tar, pixi-unpack.exe Windows: the same environment as a plain pack and its unpacker
                                    (a self-extracting .ps1 this size is more than PowerShell can load)
     stardist-models/               the pretrained StarDist model, so the first run works offline
-    install script(s)              unpack, copy the model, make the `recap` launcher and desktop icon
-    Install recap.exe              Windows: starts install.ps1; carries the publisher's name and recap's
-                                   icon (packaging/installer.cs; "Install recap.bat" if no C# compiler)
+    install script(s)              unpack, copy the model, make the `iris` launcher and desktop icon
+    Install IRIS.exe              Windows: starts install.ps1; carries the publisher's name and IRIS's
+                                   icon (packaging/installer.cs; "Install IRIS.bat" if no C# compiler)
     README.txt
 Linux and Mac bundles can be built from any system; the Windows bundle
 is built on Windows (it ships the Windows pixi-unpack.exe). Each installs only on its own system.
@@ -49,11 +49,11 @@ def pixi_unpack_exe() -> Path:
 
 
 def publisher() -> str:
-    """The name Windows shows as publisher (recap.desktop.PUBLISHER)."""
-    for line in (ROOT / "src" / "recap" / "desktop.py").read_text(encoding="utf-8").splitlines():
+    """The name Windows shows as publisher (iris.desktop.PUBLISHER)."""
+    for line in (ROOT / "src" / "iris" / "desktop.py").read_text(encoding="utf-8").splitlines():
         if line.startswith("PUBLISHER"):
             return line.split('"')[1]
-    raise SystemExit("no PUBLISHER in src/recap/desktop.py")
+    raise SystemExit("no PUBLISHER in src/iris/desktop.py")
 
 
 def csc() -> Path | None:
@@ -67,11 +67,11 @@ def csc() -> Path | None:
 
 
 def installer_exe(out: Path, v: str) -> bool:
-    """Build "Install recap.exe" (packaging/installer.cs) with recap's icon and the publisher's name in
+    """Build "Install IRIS.exe" (packaging/installer.cs) with IRIS's icon and the publisher's name in
     its version information. False if there is no C# compiler (then the .bat is shipped)."""
     compiler = csc()
     if compiler is None:
-        print("WARNING: no C# compiler (csc.exe): shipping Install recap.bat instead", file=sys.stderr)
+        print("WARNING: no C# compiler (csc.exe): shipping Install IRIS.bat instead", file=sys.stderr)
         return False
     from PIL import Image
 
@@ -82,15 +82,15 @@ def installer_exe(out: Path, v: str) -> bool:
     source = (HERE / "installer.cs").read_text(encoding="utf-8")
     source = source.replace("@VERSION@", v).replace("@NUMVERSION@", numeric).replace("@PUBLISHER@", publisher())
     (work / "installer.cs").write_text(source, encoding="utf-8")
-    with Image.open(ROOT / "src" / "recap" / "assets" / "recap.png") as im:
-        im.save(work / "recap.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    run([str(compiler), "/nologo", "/target:exe", "/optimize+", f"/win32icon:{work / 'recap.ico'}",
-         f"/out:{out / 'Install recap.exe'}", str(work / "installer.cs")])  # fmt: skip
+    with Image.open(ROOT / "src" / "iris" / "assets" / "iris.png") as im:
+        im.save(work / "iris.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    run([str(compiler), "/nologo", "/target:exe", "/optimize+", f"/win32icon:{work / 'iris.ico'}",
+         f"/out:{out / 'Install IRIS.exe'}", str(work / "installer.cs")])  # fmt: skip
     return True
 
 
 def version() -> str:
-    for line in (ROOT / "src" / "recap" / "__init__.py").read_text(encoding="utf-8").splitlines():
+    for line in (ROOT / "src" / "iris" / "__init__.py").read_text(encoding="utf-8").splitlines():
         if line.startswith("__version__"):
             return line.split('"')[1]
     raise SystemExit("no __version__")
@@ -126,20 +126,20 @@ def wheel() -> Path:
     wheels = ROOT / "dist" / "wheel"
     shutil.rmtree(wheels, ignore_errors=True)
     run([sys.executable, "-m", "pip", "wheel", str(ROOT), "--no-deps", "-q", "-w", str(wheels)])
-    return next(wheels.glob("recap-*.whl"))
+    return next(wheels.glob("iris-*.whl"))
 
 
 PART_BYTES = 1900 * 2**20  # a release file's parts: each under GitHub's 2 GiB limit
 
 
 def must_have_fast() -> bool:
-    return os.environ.get("RECAP_REQUIRE_FAST", "").strip().lower() in ("1", "yes", "true")
+    return os.environ.get("IRIS_REQUIRE_FAST", "").strip().lower() in ("1", "yes", "true")
 
 
 def fast_wheel() -> Path | None:
-    """The wheel of recap-fast (rust/recap-fast: recap's compiled steps), built here for this
-    system, or None when it cannot be built (no Rust toolchain: recap then installs without it and
-    gives the same results with its plain steps). RECAP_REQUIRE_FAST=1 makes a failure an error;
+    """The wheel of iris-fast (rust/iris-fast: IRIS's compiled steps), built here for this
+    system, or None when it cannot be built (no Rust toolchain: IRIS then installs without it and
+    gives the same results with its plain steps). IRIS_REQUIRE_FAST=1 makes a failure an error;
     without it the bundle is made anyway and the release workflow's test warns. The wheel
     is for the stable ABI (abi3, Python 3.11 and later), so it fits the bundle's Python."""
     must = must_have_fast()
@@ -150,7 +150,7 @@ def fast_wheel() -> Path | None:
         # maturin itself (not pip's build of the project): it checks the Linux wheel and names it for the
         # oldest system it runs on (manylinux), the form installers expect; pip's build would call it
         # plain "linux". The one on PATH, else one fetched by pixi, else pip's build as a last resort.
-        crate = ROOT / "rust" / "recap-fast"
+        crate = ROOT / "rust" / "iris-fast"
         build = ["build", "--release", "--manifest-path", str(crate / "Cargo.toml"), "-i", sys.executable,
                  "--out", str(wheels)]  # fmt: skip
         if shutil.which("maturin"):
@@ -162,19 +162,19 @@ def fast_wheel() -> Path | None:
         print("+", " ".join(cmd), flush=True)
         if subprocess.run(cmd).returncode != 0:
             why = "building it failed (see above)"
-    found = sorted(wheels.glob("recap_fast-*.whl")) if not why else []
+    found = sorted(wheels.glob("iris_fast-*.whl")) if not why else []
     if found:
         return found[0]
     why = why or "the build made no wheel"
     if must:
-        raise SystemExit(f"recap-fast is not in the bundle: {why}")
-    print(f"WARNING: recap-fast is not in the bundle: {why}. recap works the same, slower.", flush=True)
+        raise SystemExit(f"iris-fast is not in the bundle: {why}")
+    print(f"WARNING: iris-fast is not in the bundle: {why}. IRIS works the same, slower.", flush=True)
     return None
 
 
 def split_file(path: Path, limit: int = PART_BYTES) -> list[Path]:
     """<file>.part1ofN ... in place of a file too large for one release file (joined again by putting
-    the parts one after the other; recap Setup does it). A file within the limit is left as it is."""
+    the parts one after the other; IRIS Setup does it). A file within the limit is left as it is."""
     size = path.stat().st_size
     if size <= limit:
         return [path]
@@ -204,18 +204,18 @@ def main() -> None:
         raise SystemExit(f"platform must be one of {', '.join(PLATFORMS)}")
     v = version()
     dist = ROOT / "dist"
-    name = f"recap-{v}-{platform}"
+    name = f"iris-{v}-{platform}"
     out = dist / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     whl = wheel()
     fast = fast_wheel()
     pixi_pack = ["pixi", "exec", "--spec", f"pixi-pack=={PIXI_PACK}", "pixi-pack"]
-    env_file = out / f"recap-env.{PLATFORMS[platform]}"
+    env_file = out / f"iris-env.{PLATFORMS[platform]}"
     windows = platform == "win-64"
     if windows:
         shutil.copy2(pixi_unpack_exe(), out / "pixi-unpack.exe")
-    # recap is installed editable in the lock (not a wheel): skip that entry and inject the built wheel
+    # IRIS is installed editable in the lock (not a wheel): skip that entry and inject the built wheel
     pack = [*pixi_pack, "-e", "default", "-p", platform, *([] if windows else ["--create-executable"]),
             "--ignore-pypi-non-wheel", "--inject", str(whl)]  # fmt: skip
     to = ["-o", str(env_file), str(ROOT / "pixi.toml")]
@@ -228,15 +228,15 @@ def main() -> None:
             if must_have_fast():
                 raise
             # (the compiled steps are optional: a bundle without them beats no bundle)
-            print("WARNING: packing with recap-fast failed; packing without it.", flush=True)
+            print("WARNING: packing with iris-fast failed; packing without it.", flush=True)
             env_file.unlink(missing_ok=True)
             run([*pack, *to])
     stardist_model(out / "stardist-models")
     files = ["README.txt"] + (["install.ps1"] if windows else ["install.sh"])
     if windows and not installer_exe(out, v):
-        files.append("Install recap.bat")
+        files.append("Install IRIS.bat")
     if platform == "osx-arm64":
-        files.append("Install recap.command")
+        files.append("Install IRIS.command")
     for f in files:
         text = (HERE / f).read_text(encoding="utf-8").replace("@VERSION@", v).replace("@PUBLISHER@", publisher())
         newline = "\r\n" if f.endswith((".bat", ".ps1")) else "\n"

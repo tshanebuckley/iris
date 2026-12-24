@@ -1,11 +1,11 @@
-"""StarDist in its helper process (recap.stardist_worker), as the app uses it."""
+"""StarDist in its helper process (iris.stardist_worker), as the app uses it."""
 
 import os
 
 import numpy as np
 import pytest
 
-from recap.stardist_worker import Worker, WorkerError, use_worker, worker
+from iris.stardist_worker import Worker, WorkerError, use_worker, worker
 
 
 def test_helper_answers_reports_errors_and_restarts():
@@ -28,12 +28,12 @@ def test_helper_answers_reports_errors_and_restarts():
 
 def test_stardist_goes_to_the_helper_when_in_use(synth_dir, monkeypatch):
     from helpers import make_ws
-    from recap.config import SegmentationConfig
-    from recap.segment import stardist_labels
-    from recap.workspace import Workspace
+    from iris.config import SegmentationConfig
+    from iris.segment import stardist_labels
+    from iris.workspace import Workspace
 
     make_ws(synth_dir)
-    (synth_dir / "recap-data" / "models" / "stardist" / "v1").mkdir(parents=True)
+    (synth_dir / "iris-data" / "models" / "stardist" / "v1").mkdir(parents=True)
     Workspace(synth_dir)
     seen = {}
 
@@ -44,10 +44,10 @@ def test_stardist_goes_to_the_helper_when_in_use(synth_dir, monkeypatch):
     monkeypatch.setattr(Worker, "predict", fake_predict)
     use_worker()
     try:
-        seg = SegmentationConfig(method="stardist", stardist_model="recap-data/models/stardist/v1")
+        seg = SegmentationConfig(method="stardist", stardist_model="iris-data/models/stardist/v1")
         out = stardist_labels(np.ones((20, 30), np.float32), seg)
         assert out.shape == (20, 30) and seen["shape"] == (20, 30)
-        assert seen["model"] == str((synth_dir / "recap-data/models/stardist/v1").resolve())  # resolved here
+        assert seen["model"] == str((synth_dir / "iris-data/models/stardist/v1").resolve())  # resolved here
     finally:
         use_worker(False)
     assert worker() is None
@@ -57,9 +57,9 @@ def test_training_from_the_app_runs_in_the_helper(synth_dir, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("qtpy.QtWidgets")
     from helpers import make_ws
-    from recap.gui import common
-    from recap.gui.jobs import TrainingPanel
-    from recap.workspace import Workspace
+    from iris.gui import common
+    from iris.gui.jobs import TrainingPanel
+    from iris.workspace import Workspace
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
     make_ws(synth_dir)
@@ -73,7 +73,7 @@ def test_training_from_the_app_runs_in_the_helper(synth_dir, monkeypatch):
             progress("epoch 1/1")
             return "trained"
 
-    monkeypatch.setattr("recap.stardist_worker._WORKER", FakeHelper())
+    monkeypatch.setattr("iris.stardist_worker._WORKER", FakeHelper())
     monkeypatch.setattr(common, "run_in_background", lambda fn, done, err, bridge=None: done(fn()))
     panel = TrainingPanel(None)
     monkeypatch.setattr(panel, "trained", lambda res: calls.append(("done", res)))
@@ -86,10 +86,10 @@ def test_training_from_the_app_runs_in_the_helper(synth_dir, monkeypatch):
 def test_window_stays_on_the_screen():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("qtpy.QtWidgets")
-    from recap.gui.window import RecapWindow, fit_to_screen
+    from iris.gui.window import IrisWindow, fit_to_screen
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
-    win = RecapWindow()
+    win = IrisWindow()
     avail = win.screen().availableGeometry()
     fit_to_screen(win)
     assert win.width() <= max(avail.width(), win.minimumSizeHint().width())
@@ -107,7 +107,7 @@ def test_window_fits_a_small_screen_whatever_the_text_size():
     there with 1020 px), so the row under the image and the step pages scroll sideways instead."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("qtpy.QtWidgets")
-    from recap.gui.window import RecapWindow
+    from iris.gui.window import IrisWindow
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     normal = app.font()
@@ -115,20 +115,20 @@ def test_window_fits_a_small_screen_whatever_the_text_size():
     big.setPointSizeF(normal.pointSizeF() * 1.5)
     app.setFont(big)
     try:
-        win = RecapWindow()
+        win = IrisWindow()
         assert win.minimumSizeHint().width() < 912
         assert 460 <= win._side_width <= 640
     finally:
         app.setFont(normal)
-    win = RecapWindow()  # at the usual text size the five step tabs fit the side panel, on every system
+    win = IrisWindow()  # at the usual text size the five step tabs fit the side panel, on every system
     assert win.tabs.tabBar().sizeHint().width() <= win._side_width <= 640
 
 
-@pytest.mark.skipif(not os.environ.get("RECAP_SLOW_TESTS"), reason="slow; run with RECAP_SLOW_TESTS=1")
+@pytest.mark.skipif(not os.environ.get("IRIS_SLOW_TESTS"), reason="slow; run with IRIS_SLOW_TESTS=1")
 def test_real_stardist_in_the_helper_matches_in_process(synth_dir):
     from conftest import make_synthetic
-    from recap.config import SegmentationConfig
-    from recap.segment import stardist_labels
+    from iris.config import SegmentationConfig
+    from iris.segment import stardist_labels
 
     img = make_synthetic(seed=3)[0].astype(np.float32)
     seg = SegmentationConfig(method="stardist")
@@ -143,7 +143,7 @@ def test_real_stardist_in_the_helper_matches_in_process(synth_dir):
 
 def test_nixos_driver_is_found_once(tmp_path, monkeypatch):
     """NixOS: the environment's OpenGL loader is pointed at /run/opengl-driver, by restarting once."""
-    from recap.gui import app
+    from iris.gui import app
 
     root = tmp_path / "opengl-driver"
     monkeypatch.setattr(app.sys, "platform", "linux")
@@ -153,31 +153,31 @@ def test_nixos_driver_is_found_once(tmp_path, monkeypatch):
     assert env == {
         "__EGL_VENDOR_LIBRARY_DIRS": str(root / "share" / "glvnd" / "egl_vendor.d"),
         "LD_LIBRARY_PATH": str(root / "lib") + os.pathsep + "/x",
-        "RECAP_SYSTEM_GL": "0",
+        "IRIS_SYSTEM_GL": "0",
     }
     assert app.system_gl_env({**env}, root) is None  # the restarted app does not restart again
     assert app.system_gl_env({"__EGL_VENDOR_LIBRARY_DIRS": "/mine"}, root) is None  # set by the user
-    assert app.system_gl_env({"RECAP_SYSTEM_GL": "0"}, root) is None  # turned off
+    assert app.system_gl_env({"IRIS_SYSTEM_GL": "0"}, root) is None  # turned off
     monkeypatch.setattr(app.sys, "platform", "win32")
     assert app.system_gl_env({}, root) is None
 
     monkeypatch.setattr(app.sys, "platform", "linux")
-    for k in ("__EGL_VENDOR_LIBRARY_DIRS", "RECAP_SYSTEM_GL"):
+    for k in ("__EGL_VENDOR_LIBRARY_DIRS", "IRIS_SYSTEM_GL"):
         monkeypatch.delenv(k, raising=False)
     real = app.system_gl_env
     monkeypatch.setattr(app, "system_gl_env", lambda: real(None, root))
     calls = []
     monkeypatch.setattr(app.os, "execve", lambda exe, argv, environ: calls.append((exe, argv, environ)))
-    monkeypatch.setattr(app.sys, "orig_argv", ["python", "-m", "recap", "gui", "my-ws"])
+    monkeypatch.setattr(app.sys, "orig_argv", ["python", "-m", "iris", "gui", "my-ws"])
     app.use_system_gl()
     ((exe, argv, environ),) = calls
-    assert exe == app.sys.executable and argv == ["python", "-m", "recap", "gui", "my-ws"]
-    assert environ["RECAP_SYSTEM_GL"] == "0" and environ["__EGL_VENDOR_LIBRARY_DIRS"].endswith("egl_vendor.d")
+    assert exe == app.sys.executable and argv == ["python", "-m", "iris", "gui", "my-ws"]
+    assert environ["IRIS_SYSTEM_GL"] == "0" and environ["__EGL_VENDOR_LIBRARY_DIRS"].endswith("egl_vendor.d")
 
 
 def test_no_opengl_gives_a_message_not_a_traceback(monkeypatch):
     pytest.importorskip("qtpy.QtWidgets")
-    from recap.gui import app
+    from iris.gui import app
 
     shown = []
     monkeypatch.setattr(app, "opengl_works", lambda: False)
@@ -199,7 +199,7 @@ def test_no_opengl_gives_a_message_not_a_traceback(monkeypatch):
 
 
 def test_another_environments_python_gets_its_own_folders_first(tmp_path, monkeypatch):
-    from recap import stardist_worker as sw
+    from iris import stardist_worker as sw
 
     monkeypatch.setattr(sw.sys, "platform", "win32")
     env = sw.environment_of(str(tmp_path / "envs" / "other" / "python.exe"), {"PATH": "default-bin"})
@@ -213,7 +213,7 @@ def test_the_wait_says_what_the_helper_is_doing(tmp_path):
     download's progress, the model loading, processor or graphics card, and the time so far."""
     import time
 
-    from recap import stardist_worker as sw
+    from iris import stardist_worker as sw
 
     assert sw.explain("2026-12-14 03:00:35,102 worker >>>> using CPU") == "loading its model for the processor"
     assert sw.explain("worker >>>> using GPU (CUDA)") == "loading its model for the graphics card"
@@ -222,10 +222,10 @@ def test_the_wait_says_what_the_helper_is_doing(tmp_path):
         "downloading its model (once), 34% of 1.15G, 00:12 left"
     )
     assert sw.explain('worker Downloading: "https://huggingface.co/x" to C:\\y').startswith("downloading its model")
-    assert sw.explain("recap-stage: segmenting a 300 x 200 image") == "segmenting a 300 x 200 image"
+    assert sw.explain("iris-stage: segmenting a 300 x 200 image") == "segmenting a 300 x 200 image"
     assert sw.explain("UserWarning: Sparse invariant checks are implicitly disabled.") is None
     w = sw.Worker("stardist", "python")
-    w.log_path = tmp_path / "recap_stardist_worker.log"
+    w.log_path = tmp_path / "iris_stardist_worker.log"
     w.log_path.write_text("an earlier request: >>>> loading model\n", encoding="utf-8")
     assert w.stage() is None  # (idle)
     w._busy = ("start:stardist", time.monotonic() - 75, w.log_path.stat().st_size)

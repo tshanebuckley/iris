@@ -8,7 +8,7 @@ pytest.importorskip("qtpy")
 from qtpy import QtWidgets  # noqa: E402
 from qtpy.QtCore import Qt  # noqa: E402
 
-from recap import plan, workflow  # noqa: E402
+from iris import plan, workflow  # noqa: E402
 from test_window import _open, win  # noqa: E402, F401  (the window on a synthetic workspace; img1 has been run)
 
 
@@ -17,7 +17,7 @@ def _tabs(w):
 
 
 def _row(w, name):
-    from recap.gui import common
+    from iris.gui import common
 
     return next(r for r in common.STATE.workspace.status() if r["name"] == name)
 
@@ -56,10 +56,10 @@ def test_the_steps_of_an_image_and_what_locks_them():
 
 
 def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeypatch):  # noqa: F811
-    from recap.errors import RecapError
-    from recap.gui import common, messages
-    from recap.gui.window import TABS
-    from recap.runner import run_workspace
+    from iris.errors import IrisError
+    from iris.gui import common, messages
+    from iris.gui.window import TABS
+    from iris.runner import run_workspace
 
     w = win
     ws = common.STATE.workspace
@@ -80,7 +80,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert w.current_tab() == "channels" and w.channels_ok_btn.text() == "Choose stains..."
     assert w.set_channels_btn.isHidden() and "?" in w.tabs.tabToolTip(1)  # (nothing is guessed: its stains are ?)
     assert {b.text() for b in w.raw.findChildren(QtWidgets.QCheckBox)} >= {"ch 0 ?", "ch 1 ?"}
-    with pytest.raises(RecapError, match="Nobody has said which channel holds which stain for: img2.tif"):
+    with pytest.raises(IrisError, match="Nobody has said which channel holds which stain for: img2.tif"):
         run_workspace(ws, [ws.image_path(sha)])  # (not counted before a person chose its channels)
     # step 2 is submitted by choosing each channel's stain (its dialog): Masks opens on the nuclei
     seen = []
@@ -284,7 +284,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
 
 
 def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  # noqa: F811
-    from recap.gui import common
+    from iris.gui import common
 
     w = win
     ws = common.STATE.workspace
@@ -304,7 +304,7 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
     assert not w.guided.previewing  # (the ICP8 call is made on the nuclei as they are: no preview, no run needed)
     w.settings_step.run_btn.click()
     assert w.current_tab() == "masks" and ws.image_settings(sha1)["measurement.icp8_min_mean"] == 0.5
-    assert ws.settings().measurement.icp8_min_mean != 0.5  # recap.yaml is not touched: nothing for the workspace
+    assert ws.settings().measurement.icp8_min_mean != 0.5  # iris.yaml is not touched: nothing for the workspace
     assert ws.level_settings("image", sha1) == {} and not w.settings_step.approved_btn.isVisible()
     rows = {r["name"]: r for r in ws.status()}
     assert rows["img1.tif"]["state"] == "up to date" and rows["img1.tif"]["own_settings"]
@@ -343,12 +343,12 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
 
 
 def test_home_lists_the_images_and_opens_one(win, real_channels):  # noqa: F811
-    from recap.gui import common
+    from iris.gui import common
 
     w = win
     home = w.show_home()
     panel = home.panel
-    assert panel is w.images and panel.parentWidget() is home and home.windowTitle().startswith("recap: ")
+    assert panel is w.images and panel.parentWidget() is home and home.windowTitle().startswith("IRIS: ")
     assert panel.COLUMNS == ["image", "staining", "batch", "nuclei", "ICP8+", "step", "date"]
     t = panel.table
     rows = {t.item(i, 0).text(): [t.item(i, c).text() for c in range(1, 6)] for i in range(t.rowCount())}
@@ -419,9 +419,9 @@ def test_nothing_floats_and_the_image_keeps_its_place(win):  # noqa: F811
 def test_saved_masks_keep_their_numbers_and_each_step_shows_the_counts(win):  # noqa: F811
     """A corrected mask's numbers are made when it is saved and do not change until it is saved
     again. Step 3 shows what the settings give; step 4 shows the masks as they are now beside that."""
-    from recap import stats
-    from recap.corrected import frozen_file, frozen_note
-    from recap.gui import common
+    from iris import stats
+    from iris.corrected import frozen_file, frozen_note
+    from iris.gui import common
 
     w = win
     ws = common.STATE.workspace
@@ -461,13 +461,13 @@ def test_saved_masks_keep_their_numbers_and_each_step_shows_the_counts(win):  # 
     ws.save_image_settings(sha, changed)
     after = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]
     assert after == before and after["icp8_pos"] > 0
-    # masks saved by an earlier recap (no table beside them) are measured once, then kept; a note
+    # masks saved by an earlier IRIS (no table beside them) are measured once, then kept; a note
     # says so when that differs from the counts recorded at their approval
     kept.unlink()
     ws.remember_counts(sha, {"nuclei": n - 1, "icp8_pos": 99, "vrc": 0})
     st = stats.image_statistics(ws, sha)
     again = {s["key"]: s["values"] for s in st["sources"]}["corrected"]
     assert kept.is_file() and f"icp8_pos 99 -> {again['icp8_pos']}" in frozen_note(mask["path"])
-    assert any("saved by an earlier recap" in note for note in st["notes"])
+    assert any("saved by an earlier IRIS" in note for note in st["notes"])
     once_more = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]
     assert once_more == again  # (measured once, and now kept)

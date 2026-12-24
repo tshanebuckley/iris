@@ -4,8 +4,8 @@ name: Offline bundles
 # that system as a test, and on a version tag (v4.3.0, v4.3.0-rc.1, ...) attaches it to the GitHub Release.
 # Bundles are about 1.4 GiB each: under the 2 GiB limit per release file, but far over the free
 # plan's 500 MB of Actions artifact storage, so they are kept as run artifacts only on request.
-# (recap's own chat, its built-in AI model and llama.cpp's GPU build were removed in 5.17: no ai-model
-# job and no llama files any more.) Each bundle's test also saves recap's plugin for Claude.
+# (IRIS's own chat, its built-in AI model and llama.cpp's GPU build were removed in 5.17: no ai-model
+# job and no llama files any more.) Each bundle's test also saves IRIS's plugin for Claude.
 
 on:
   push:
@@ -39,65 +39,65 @@ jobs:
           cache: false
 
       - name: Build the bundle
-        # (recap-fast, rust/recap-fast, is built here with the runner's Rust and put into the bundle;
+        # (iris-fast, rust/iris-fast, is built here with the runner's Rust and put into the bundle;
         # if that fails the bundle is made without it and the test below warns)
         run: pixi run bundle ${{ matrix.platform }}
 
-      - name: Install it and run recap (Linux, macOS)
+      - name: Install it and run IRIS (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
         env:
-          RECAP_NO_ICON: "1"
+          IRIS_NO_ICON: "1"
         run: |
-          cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE"/dist/recap-*-${{ matrix.platform }}.zip
-          ./recap-*-${{ matrix.platform }}/install.sh "$RUNNER_TEMP/recap" | tee install.log
-          "$RUNNER_TEMP/recap/recap" --version
+          cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE"/dist/iris-*-${{ matrix.platform }}.zip
+          ./iris-*-${{ matrix.platform }}/install.sh "$RUNNER_TEMP/iris" | tee install.log
+          "$RUNNER_TEMP/iris/iris" --version
           grep -q "^Done\." install.log
-          "$RUNNER_TEMP/recap/recap" mcp --plugin --to "$RUNNER_TEMP/recap.plugin"  # recap's plugin for Claude
-          unzip -l "$RUNNER_TEMP/recap.plugin" | grep -q ".mcp.json"
-          mkdir ws && "$RUNNER_TEMP/recap/recap" init ws && "$RUNNER_TEMP/recap/recap" status ws
-          start=$("$RUNNER_TEMP/recap/recap" --log-level INFO status ws 2>&1 || true)  # (its first line says which steps)
+          "$RUNNER_TEMP/iris/iris" mcp --plugin --to "$RUNNER_TEMP/iris.plugin"  # IRIS's plugin for Claude
+          unzip -l "$RUNNER_TEMP/iris.plugin" | grep -q ".mcp.json"
+          mkdir ws && "$RUNNER_TEMP/iris/iris" init ws && "$RUNNER_TEMP/iris/iris" status ws
+          start=$("$RUNNER_TEMP/iris/iris" --log-level INFO status ws 2>&1 || true)  # (its first line says which steps)
           case "$start" in
-            *"compiled steps"*) echo "recap-fast is installed" ;;
-            *) echo "::warning::recap-fast (the compiled steps) is not in the ${{ matrix.platform }} bundle: recap works, slower" ;;
+            *"compiled steps"*) echo "iris-fast is installed" ;;
+            *) echo "::warning::iris-fast (the compiled steps) is not in the ${{ matrix.platform }} bundle: IRIS works, slower" ;;
           esac
-          "$RUNNER_TEMP/recap/recap" uninstall --yes
-          for i in $(seq 150); do [ -e "$RUNNER_TEMP/recap" ] || break; sleep 2; done  # (up to 5 minutes)
-          if [ -e "$RUNNER_TEMP/recap" ]; then echo "uninstall left $RUNNER_TEMP/recap"; exit 1; fi
+          "$RUNNER_TEMP/iris/iris" uninstall --yes
+          for i in $(seq 150); do [ -e "$RUNNER_TEMP/iris" ] || break; sleep 2; done  # (up to 5 minutes)
+          if [ -e "$RUNNER_TEMP/iris" ]; then echo "uninstall left $RUNNER_TEMP/iris"; exit 1; fi
           test -d ws  # (a workspace is never touched)
 
-      - name: Install it and run recap (Windows)
+      - name: Install it and run IRIS (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          RECAP_NO_ICON: "1"
+          IRIS_NO_ICON: "1"
         run: |
-          $zip = Get-ChildItem dist -Filter "recap-*-win-64.zip" | Select-Object -First 1
+          $zip = Get-ChildItem dist -Filter "iris-*-win-64.zip" | Select-Object -First 1
           Expand-Archive $zip.FullName -DestinationPath $env:RUNNER_TEMP
-          $dir = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "recap-*-win-64" | Select-Object -First 1
-          $exe = Get-Item (Join-Path $dir.FullName "Install recap.exe")
+          $dir = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "iris-*-win-64" | Select-Object -First 1
+          $exe = Get-Item (Join-Path $dir.FullName "Install IRIS.exe")
           if ($exe.VersionInfo.CompanyName -ne "Shane Buckley") { throw "installer publisher: $($exe.VersionInfo.CompanyName)" }
-          & (Join-Path $dir.FullName "install.ps1") "$env:RUNNER_TEMP\recap"
-          & "$env:RUNNER_TEMP\recap\recap.bat" --version
-          & "$env:RUNNER_TEMP\recap\recap.bat" mcp --plugin --to "$env:RUNNER_TEMP\recap.plugin"  # recap's plugin for Claude
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\recap.plugin")) { throw "the plugin was not saved" }
+          & (Join-Path $dir.FullName "install.ps1") "$env:RUNNER_TEMP\iris"
+          & "$env:RUNNER_TEMP\iris\iris.bat" --version
+          & "$env:RUNNER_TEMP\iris\iris.bat" mcp --plugin --to "$env:RUNNER_TEMP\iris.plugin"  # IRIS's plugin for Claude
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\iris.plugin")) { throw "the plugin was not saved" }
           New-Item -ItemType Directory ws | Out-Null
-          & "$env:RUNNER_TEMP\recap\recap.bat" init ws
+          & "$env:RUNNER_TEMP\iris\iris.bat" init ws
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP\recap\recap.bat" status ws
-          $start = (& "$env:RUNNER_TEMP\recap\recap.bat" --log-level INFO status ws 2>&1 | Out-String)
-          if ($start -notmatch "compiled steps") { Write-Host "::warning::recap-fast (the compiled steps) is not in the win-64 bundle: recap works, slower" }
-          & "$env:RUNNER_TEMP\recap\recap.bat" uninstall --yes
+          & "$env:RUNNER_TEMP\iris\iris.bat" status ws
+          $start = (& "$env:RUNNER_TEMP\iris\iris.bat" --log-level INFO status ws 2>&1 | Out-String)
+          if ($start -notmatch "compiled steps") { Write-Host "::warning::iris-fast (the compiled steps) is not in the win-64 bundle: IRIS works, slower" }
+          & "$env:RUNNER_TEMP\iris\iris.bat" uninstall --yes
           # (deleting thousands of files takes a while on Windows: up to 5 minutes)
           $t0 = Get-Date
-          foreach ($i in 1..150) { if (-not (Test-Path "$env:RUNNER_TEMP\recap")) { break }; Start-Sleep 2 }
-          Write-Host "Uninstall took $([int]((Get-Date) - $t0).TotalSeconds) s after recap closed."
-          Get-ChildItem $env:TEMP -Filter "recap-uninstall-*.log" | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName }
-          if (Test-Path "$env:RUNNER_TEMP\recap") {
-              $left = @(Get-ChildItem "$env:RUNNER_TEMP\recap" -Recurse -File -ErrorAction SilentlyContinue)
+          foreach ($i in 1..150) { if (-not (Test-Path "$env:RUNNER_TEMP\iris")) { break }; Start-Sleep 2 }
+          Write-Host "Uninstall took $([int]((Get-Date) - $t0).TotalSeconds) s after IRIS closed."
+          Get-ChildItem $env:TEMP -Filter "iris-uninstall-*.log" | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName }
+          if (Test-Path "$env:RUNNER_TEMP\iris") {
+              $left = @(Get-ChildItem "$env:RUNNER_TEMP\iris" -Recurse -File -ErrorAction SilentlyContinue)
               Write-Host "$($left.Count) file(s) left, for example:"; $left | Select-Object -First 15 | ForEach-Object { Write-Host "  $($_.FullName)" }
-              Get-Process | Where-Object { $_.Path -like "$env:RUNNER_TEMP\recap\*" } | ForEach-Object { Write-Host "still running: $($_.Name) ($($_.Id)) $($_.Path)" }
-              throw "uninstall left $env:RUNNER_TEMP\recap"
+              Get-Process | Where-Object { $_.Path -like "$env:RUNNER_TEMP\iris\*" } | ForEach-Object { Write-Host "still running: $($_.Name) ($($_.Id)) $($_.Path)" }
+              throw "uninstall left $env:RUNNER_TEMP\iris"
           }
           if (-not (Test-Path ws)) { throw "the workspace was removed" }
 
@@ -105,33 +105,33 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/recap-*-${{ matrix.platform }}.zip
+          files: dist/iris-*-${{ matrix.platform }}.zip
 
       - name: Keep as a run artifact
         if: inputs.keep_artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: recap-${{ matrix.platform }}
+          name: IRIS-${{ matrix.platform }}
           path: |
-            dist/recap-*-${{ matrix.platform }}.zip
+            dist/iris-*-${{ matrix.platform }}.zip
           compression-level: 0 # already compressed
           retention-days: 3
 
   setup:
-    # recap Setup (packaging/setup): the installer app for each system; it downloads this release's
+    # IRIS Setup (packaging/setup): the installer app for each system; it downloads this release's
     # files into a kit next to itself and installs from it offline.
     # It is built and tested whatever the other jobs do, but attached to the release only when they
     # attached theirs: a release with Setup and no bundles (v5.7.0) leaves Setup with nothing to
-    # install, and it stops with "has no recap-<version>-<system>.zip".
+    # install, and it stops with "has no iris-<version>-<system>.zip".
     needs: [bundle]
     if: always()
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, file: recap-setup-windows.exe }
-          - { os: macos-latest, file: recap-setup-macos.zip }
-          - { os: ubuntu-latest, file: recap-setup-linux }
+          - { os: windows-latest, file: iris-setup-windows.exe }
+          - { os: macos-latest, file: iris-setup-macos.zip }
+          - { os: ubuntu-latest, file: iris-setup-linux }
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write # to attach files to the release
@@ -140,7 +140,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Build recap Setup
+      - name: Build IRIS Setup
         run: |
           python -m pip install pyinstaller pillow
           python packaging/setup/build.py ${{ github.repository }}
@@ -149,7 +149,7 @@ jobs:
         run: |
           case "${{ matrix.file }}" in
             *.zip) cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE/dist/${{ matrix.file }}" && \
-                   "./recap Setup.app/Contents/MacOS/recap Setup" --version ;;
+                   "./iris Setup.app/Contents/MacOS/iris Setup" --version ;;
             *) chmod +x "dist/${{ matrix.file }}"; "dist/${{ matrix.file }}" --version && \
                "dist/${{ matrix.file }}" --list --kit "$RUNNER_TEMP/kit" ;;
           esac

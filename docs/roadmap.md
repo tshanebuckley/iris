@@ -3,9 +3,9 @@
 What is planned and in which order, and why. Decided on 2026-12-23; change this page when the plan
 changes.
 
-## What recap is
+## What IRIS is
 
-The counting uses known methods. What recap worked out is the **review workflow**: how a person, an
+The counting uses known methods. What IRIS worked out is the **review workflow**: how a person, an
 algorithm and an AI assistant share one piece of work without losing track of what is trusted.
 
 | Rule | Meaning |
@@ -24,22 +24,22 @@ These rules do not depend on nuclei, ICP8 or two dimensions. New work keeps them
 
 | When | What | Why this order |
 |---|---|---|
-| **First** | Finish 2D: run this version on lab images, validate the stage and cell-type calls against a person's, tune the cut-offs of the regions to check | It is what makes recap's numbers trustworthy for its job; it needs lab time, not features |
-| **Now** | Rust with PyO3, for measured hot spots | Speed where Python loops are the limit, without changing what recap is |
+| **First** | Finish 2D: run this version on lab images, validate the stage and cell-type calls against a person's, tune the cut-offs of the regions to check | It is what makes IRIS's numbers trustworthy for its job; it needs lab time, not features |
+| **Now** | Rust with PyO3, for measured hot spots | Speed where Python loops are the limit, without changing what IRIS is |
 | **Later** | 3D | It reaches into the code 2D depends on; it waits until 2D is stable and the review workflow has been used for real |
 
 ## Rust (PyO3): now
 
-**Not a rewrite.** recap stands on Python-only pieces (napari, StarDist, marimo, modules that people
+**Not a rewrite.** IRIS stands on Python-only pieces (napari, StarDist, marimo, modules that people
 and assistants write in Python), and most heavy work already runs in compiled code (NumPy, SciPy,
 scikit-image, TensorFlow). Rust cannot speed up StarDist.
 
-**How it is built in** (`rust/recap-fast`, `src/recap/fast.py`): an optional package, `recap-fast`.
-Each compiled step has a plain twin and gives exactly what it gives, value for value; recap uses
+**How it is built in** (`rust/iris-fast`, `src/iris/fast.py`): an optional package, `iris-fast`.
+Each compiled step has a plain twin and gives exactly what it gives, value for value; IRIS uses
 the compiled one when the package is installed and the plain one when it is not (or with
-`RECAP_FAST=0`). recap itself stays a pure Python package, installed as before.
+`IRIS_FAST=0`). IRIS itself stays a pure Python package, installed as before.
 
-**The profile** (2026-12-23; `recap run` on one 2048 px image with 250 nuclei, classical
+**The profile** (2026-12-23; `iris run` on one 2048 px image with 250 nuclei, classical
 segmentation, 15 s in all; not yet on a lab image, and not with StarDist, whose own time Rust cannot
 change):
 
@@ -50,7 +50,7 @@ change):
 | Distance transform of the classical segmentation | 0.6 s | **Done**: 0.16 s, bit for bit the same |
 | Rest of the classical segmentation (watershed, smoothing, closing) | 1.2 s | Already compiled code |
 | QC picture (PNG encoding 0.85 s) | 1.8 s | No. Done in Python: compression level 3, the same pixels, 0.7 s less |
-| Measuring the nuclei: `object_features`, puncta, VRCs | 0.8 s (1.2 s after an edit in the app) | No: profiled, and the time is Gaussian filters in compiled library code, not the loop over nuclei. Those that depend on the image alone are now kept between edits (`recap.memo`): 0.8 s to 0.45 s after an edit |
+| Measuring the nuclei: `object_features`, puncta, VRCs | 0.8 s (1.2 s after an edit in the app) | No: profiled, and the time is Gaussian filters in compiled library code, not the loop over nuclei. Those that depend on the image alone are now kept between edits (`iris.memo`): 0.8 s to 0.45 s after an edit |
 | Editing tools (draw, erase, split, merge, move) | 15 to 150 ms each | No: fast enough, and the time is in compiled library code |
 
 | Step | State |
@@ -59,7 +59,7 @@ change):
 | 2. `h_maxima` | Done: the whole run above 11.6 s to 9.1 s; table and label image byte for byte the same |
 | 3. The distance transform | Done (0.2.0): 0.6 s to 0.16 s per call, used by the segmentation, the measurements, the notebooks' outlines and the editing tools |
 | 4. Profile on a lab image with StarDist | Next. On the example image nothing else is a Python loop worth compiling |
-| 5. Put the wheel into the offline bundles and recap Setup, so lab computers get it | Done in the bundle build (it warns and goes on without the wheel if it cannot be built). Not yet seen on GitHub's runners: the next release candidate is its first test |
+| 5. Put the wheel into the offline bundles and IRIS Setup, so lab computers get it | Done in the bundle build (it warns and goes on without the wheel if it cannot be built). Not yet seen on GitHub's runners: the next release candidate is its first test |
 
 Rules: profile before writing; a compiled step must give the same values as its plain twin (a test
 compares them), and the plain one stays; no step is compiled whose arithmetic cannot be matched
@@ -69,8 +69,8 @@ exactly (smoothing filters, for one).
 
 | Part | Where it belongs |
 |---|---|
-| 3D fluorescence (Z-stacks, then 3D segmentation) | Inside recap. A large change: masks, drawing tools, measurements and pictures all assume a flat image today |
-| Alignment of 3D stainings to dMRI, and analyses in dMRI space | At arm's length: a separate app, or a recap module that wraps an existing registration tool (ANTs, elastix). Open. Either way it reuses the review workflow (a person checks the alignment) |
+| 3D fluorescence (Z-stacks, then 3D segmentation) | Inside IRIS. A large change: masks, drawing tools, measurements and pictures all assume a flat image today |
+| Alignment of 3D stainings to dMRI, and analyses in dMRI space | At arm's length: a separate app, or an IRIS module that wraps an existing registration tool (ANTs, elastix). Open. Either way it reuses the review workflow (a person checks the alignment) |
 
 A staged path: Z-stacks (view, segment per slice or in 3D); then registration as a module with a
 review step; then analyses in dMRI space. Each stage is useful by itself.

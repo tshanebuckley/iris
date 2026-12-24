@@ -1,4 +1,4 @@
-# recap (Reconstruction of Cellular Architecture and Phenotypes) configuration
+# IRIS (Image Reasoning and Interpretation System) configuration
 input:
   dapi_channel: 0         # 0-based channel indices
   vrc_channel: 1          # ICP8 / ICP4 / click-labelled viral DNA
@@ -22,7 +22,7 @@ segmentation:
   merge: true             # set false for stardist
   fragment_merge: "off"   # "off" | shape | shape_vrc : rejoin pieces of split nuclei
   merge_ratio: 0.8        # higher = fewer merges
-  stardist_model: 2D_versatile_fluo   # or a trained version: recap-data/models/stardist/v2
+  stardist_model: 2D_versatile_fluo   # or a trained version: iris-data/models/stardist/v2
   stardist_scale: 1.0     # <1 if nuclei are larger than ~25 px across
   prob_thresh: null       # null = model default
   nms_thresh: null        # null = model default
@@ -87,13 +87,13 @@ output:
   save_labels: true
   save_qc: true
 
-# Settings of counting methods from other modules (recap modules list), by module, e.g.
+# Settings of counting methods from other modules (iris modules list), by module, e.g.
 #   modules:
 #     otsu-count: {min_area: 60}
 # A staining batch or an image can change them too, like the sections above.
 modules: {}
 
-# Facts about the images that recap does not compute with (any field names), e.g.
+# Facts about the images that IRIS does not compute with (any field names), e.g.
 #   metadata: {viral_strain: KOS, moi: 1, organoid_age_days: 79}
 # A staining batch or an image can add its own or replace these. Shown with every image and saved analysis.
 metadata: {}

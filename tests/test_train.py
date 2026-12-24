@@ -5,8 +5,8 @@ import pytest
 import tifffile
 
 from helpers import img, make_ws, run_cli
-from recap.evaluate import Score
-from recap.workspace import Workspace
+from iris.evaluate import Score
+from iris.workspace import Workspace
 
 
 def _edited_workspace(synth_dir, extra=""):
@@ -37,12 +37,12 @@ def test_score_counts_matches():
 def test_train_stardist_versions_and_compare(synth_dir):
     pytest.importorskip("stardist")
     ws = _edited_workspace(synth_dir, "segmentation: {method: stardist, merge: false, diameter: 30}\n")
-    from recap.train import compare_models, train
+    from iris.train import compare_models, train
 
     r1 = train(ws, epochs=1, steps_per_epoch=2)
     r2 = train(ws, start="v1", epochs=1, steps_per_epoch=2, note="from v1")
     assert (r1.version, r2.version) == (1, 2) and r1.path.exists() and r2.path.exists()  # v1 kept
-    assert (r1.path / "recap-model.yaml").is_file() and (r1.path / "thresholds.json").is_file()
+    assert (r1.path / "iris-model.yaml").is_file() and (r1.path / "thresholds.json").is_file()
     assert {"new", "start"} <= set(r1.metrics) and ws.models("stardist")[1]["parent"].endswith("v1")
     rows = compare_models(ws)
     assert [r["model"] for r in rows] == ["settings: 2D_versatile_fluo", "v1", "v2"]

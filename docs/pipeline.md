@@ -1,21 +1,21 @@
-# How recap counts: the pipeline
+# How IRIS counts: the pipeline
 
 [Guide](guide/README.md) · [Guided settings](guide/3-one-image.md) · [Output columns](output_columns.md)
 
-This page explains what recap does to one image, from the file to the counts, and why. It is
+This page explains what IRIS does to one image, from the file to the counts, and why. It is
 for lab members who want to know what a setting really changes, and for developers who need to
 find the code. The **recovery** step gets the most space, because it is the step that is
 specific to HSV-1 and the one most likely to need attention for each staining batch.
 
-The same code runs everywhere: `recap run`, the app's **Run** buttons, the **Settings** tab's
-live preview and training's scoring all call `recap.pipeline`.
+The same code runs everywhere: `iris run`, the app's **Run** buttons, the **Settings** tab's
+live preview and training's scoring all call `iris.pipeline`.
 
-This pipeline is the built-in module **hsv1-nuclei** (`src/recap/modules/builtin/hsv1-nuclei/`,
-which calls `recap.pipeline`): recap's own counting method. Modules can add other methods
+This pipeline is the built-in module **hsv1-nuclei** (`src/iris/modules/builtin/hsv1-nuclei/`,
+which calls `iris.pipeline`): IRIS's own counting method. Modules can add other methods
 ([modules](modules.md#a-pipeline-a-counting-method)); an image can be counted by several, each
-keeping its own results, and `recap run --method NAME` chooses one (default: the active method).
+keeping its own results, and `iris run --method NAME` chooses one (default: the active method).
 The lock file in each run folder, and `method_module` in its run log, record which method and
-version counted the images. `recap run --jobs N` counts N images at once in worker processes.
+version counted the images. `iris run --jobs N` counts N images at once in worker processes.
 
 ```mermaid
 flowchart TD
@@ -37,7 +37,7 @@ changing the recovery or segmentation settings shows *Segmenting...* while chang
 the infection call updates almost at once
 (`pipeline.MODEL_STAGE_SETTINGS` lists the settings that need the slow stage again).
 
-Every image uses its own **resolved settings**: the workspace's (`recap.yaml`), then its staining
+Every image uses its own **resolved settings**: the workspace's (`iris.yaml`), then its staining
 batch's, then its own, the most specific winning
 ([levels](guide/3-one-image.md)).
 
@@ -58,7 +58,7 @@ batch's, then its own, the most specific winning
 
 ## 1. Recovery
 
-`segment.combine` · the app: step 3 A Nuclei, *More settings* · `normalization:` in recap.yaml
+`segment.combine` · the app: step 3 A Nuclei, *More settings* · `normalization:` in iris.yaml
 
 ### Why this step exists
 
@@ -76,7 +76,7 @@ before segmentation.
 ![Recovery on the day-79 example image](images/recovery.png)
 
 The picture is a region of the lab's day-79 example with the example workspace's settings.
-recap's own outlines found the circled nuclei. Their DAPI is dim, because the chromatin is pushed
+IRIS's own outlines found the circled nuclei. Their DAPI is dim, because the chromatin is pushed
 aside, but their ICP8 is bright, so they are clear in the combined image. Nuclei with good DAPI
 look the same in the first and last panels.
 
@@ -132,7 +132,7 @@ batch.*
   brightest pixels. An image with few or no infected cells is then stretched until its
   background noise looks like ICP8, which recovers false nuclei and, because the infection call
   uses the same scaled ICP8 (step 6), calls false ICP8+ nuclei. A fixed range makes "ICP8+" mean
-  the same in every image of a session. recap flags images run without one
+  the same in every image of a session. IRIS flags images run without one
   (`vrc_range_not_fixed`).
 - Images stained or imaged on different days usually need different ranges: save the range
   for the **staining batch**, not the whole workspace.
@@ -156,7 +156,7 @@ batch.*
 - Then compare the magenta (ICP8+) and cyan (ICP8−) outlines of the preview with what you see: a
   missed or broken infected nucleus usually means the weight is too low or the range minimum
   too high.
-- To try other combinations, `recap threshold IMG -c 2 -c 1 --weight-channel 1 --weight 1.3`
+- To try other combinations, `iris threshold IMG -c 2 -c 1 --weight-channel 1 --weight 1.3`
   merges any channels the same way (each scaled 0 to 1, one weighted, the brightest kept) and
   thresholds the result with Otsu's method and watershed. Its ICP8 is
   scaled by its own percentiles, not `vrc_range`, so it is a guide, not the exact combined image.
@@ -166,8 +166,8 @@ batch.*
 From a terminal, the same settings:
 
 ```
-recap settings set --batch "stain 2026-11-03" normalization.vrc_range=[3,25]
-recap settings set --batch "stain 2026-11-03" normalization.vrc_weight=1.3
+iris settings set --batch "stain 2026-11-03" normalization.vrc_range=[3,25]
+iris settings set --batch "stain 2026-11-03" normalization.vrc_weight=1.3
 ```
 
 ## 2. Segmentation
@@ -177,8 +177,8 @@ recap settings set --batch "stain 2026-11-03" normalization.vrc_weight=1.3
 Finds the outline of every nucleus in the combined image. `segmentation.method`:
 
 - **`stardist`** (the lab's choice): a model that predicts star-convex shapes. `stardist_model` is
-  a pretrained name (`2D_versatile_fluo`) or a model the lab trained (`recap train`, under
-  `recap-data/models/stardist/`). `stardist_scale` resizes the image first (below 1 for large
+  a pretrained name (`2D_versatile_fluo`) or a model the lab trained (`iris train`, under
+  `iris-data/models/stardist/`). `stardist_scale` resizes the image first (below 1 for large
   nuclei; the example uses 0.75). `prob_thresh` (how sure the model must be; lower finds more)
   and `nms_thresh` (how much two nuclei may overlap; raise for crowded tissue) default to the
   model's own values. In the app, StarDist runs in a separate helper process; the result is the
@@ -259,10 +259,10 @@ call they were made with until the image is run or its masks are saved again.
 `measure.count_puncta`, `measure.find_vrcs`, `measure.stage_of` · `measurement:`
 
 ICP8 is the virus's single-strand DNA binding protein. Where it sits in the nucleus changes as
-infection goes on, and recap reads the stage of each nucleus from it. Everything is measured
+infection goes on, and IRIS reads the stage of each nucleus from it. Everything is measured
 inside the nucleus mask; only nuclei and VRCs have masks, puncta are counted.
 
-| Stage | What ICP8 looks like | What it means | How recap calls it |
+| Stage | What ICP8 looks like | What it means | How IRIS calls it |
 | --- | --- | --- | --- |
 | **ICP8 free** (ICP8−) | none | no infection seen | not ICP8+ |
 | **Early** (prereplicative) | many small puncta | infected, not yet replicating: the replication proteins assemble, before DNA synthesis | ICP8+ and no VRC |
@@ -305,19 +305,19 @@ few per nucleus at 6 hours after infection
 ([Tomer 2019](https://doi.org/10.1096/fj.201900032R)). Late compartments fill the nucleus and
 press host chromatin to its edge
 ([Simpson-Holley 2004](https://doi.org/10.1128/jvi.78.11.5591-5600.2004) (not read in full)).
-None of these papers gives the numeric cut-offs recap uses; those are recap's own. McNamee 2000
+None of these papers gives the numeric cut-offs IRIS uses; those are IRIS's own. McNamee 2000
 and Tomer 2019 were read through an automatic account of their full text, so check an exact
 number against the paper before reusing it.
 
 ### Overlapping nuclei
 
-`recap.overlap` · `segmentation.allow_overlap` · the app: step 3 A Nuclei, *may overlap*
+`iris.overlap` · `segmentation.allow_overlap` · the app: step 3 A Nuclei, *may overlap*
 
 A mask is a label image (one nucleus per pixel: the one on top) plus, where nuclei overlap, the
 labels hidden beneath it (`<name>_under.tif`). A nucleus is one mask: all pixels of its label, on
 top or under. Overlaps come from drawing in the app (step 3) and, with `segmentation.allow_overlap`, from
 StarDist, whose predicted shapes may overlap. A widefield image is a projection: where k nuclei
-lie over each other a pixel holds the sum of all of them. recap gives each nucleus 1/k of a shared
+lie over each other a pixel holds the sum of all of them. IRIS gives each nucleus 1/k of a shared
 pixel's DAPI and ICP8 (`dapi_*`, `icp8_*`, the ICP8+ call, the puncta) and keeps the undivided
 values in the `*_raw` columns; `overlap_area` is the shared part of a nucleus. An equal share is
 an assumption: the nuclei need not be equally bright. Compare the two sets of columns where it

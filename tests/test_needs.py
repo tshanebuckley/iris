@@ -1,6 +1,6 @@
-"""What an analysis needs first (recap.modules.api: needs): recap checks each image before running,
+"""What an analysis needs first (iris.modules.api: needs): IRIS checks each image before running,
 skips the images that are not ready with the reason and what to do, and modules that need other
-modules bring recap's own along."""
+modules bring IRIS's own along."""
 
 import shutil
 
@@ -9,10 +9,10 @@ import pytest
 import tifffile
 
 from helpers import img, make_ws, run_cli
-from recap import notebook_data as nd
-from recap.errors import RecapError
-from recap.modules.api import Module, check_need
-from recap.modules.manager import ModuleManager
+from iris import notebook_data as nd
+from iris.errors import IrisError
+from iris.modules.api import Module, check_need
+from iris.modules.manager import ModuleManager
 
 
 def _shas(ws):
@@ -24,10 +24,10 @@ def test_need_declarations_are_checked():
         assert check_need(ok) == ok
     assert check_need("channel:vimentin")  # (any stain name)
     for bad in ("counts", "channel:Two Words", "analysis:quantify", "channel:{Bad}"):
-        with pytest.raises(RecapError, match="needs:"):
+        with pytest.raises(IrisError, match="needs:"):
             check_need(bad)
     m = Module()
-    with pytest.raises(RecapError, match="needs:"):
+    with pytest.raises(IrisError, match="needs:"):
         m.analysis(needs=["nuclie"])(lambda ctx: {})
 
 
@@ -63,7 +63,7 @@ def test_images_that_are_not_ready_are_skipped_with_the_reason(synth_dir):
     new = synth_dir / "img7.tif"  # an image added after the run: not counted
     data = tifffile.imread(img(synth_dir, "img1.tif"))
     tifffile.imwrite(new, (data + np.ones_like(data)).astype(data.dtype))
-    assert run_cli("status", synth_dir).exit_code == 0  # (recap finds it)
+    assert run_cli("status", synth_dir).exit_code == 0  # (IRIS finds it)
     res = run_cli("modules", "run", "quantify", "icp8_signal", "-w", synth_dir)  # (every image with results)
     assert res.exit_code == 0 and "skipped" not in res.output
     ws = nd.find_workspace(str(synth_dir))
@@ -77,7 +77,7 @@ def test_images_that_are_not_ready_are_skipped_with_the_reason(synth_dir):
 
 
 NEEDER = """
-from recap.modules.api import Module
+from iris.modules.api import Module
 
 MODULE = Module()
 
@@ -91,7 +91,7 @@ def doubled(ctx):
 def _module(root, name, requires):
     d = root / "modules" / name
     (d / "tests").mkdir(parents=True)
-    (d / "recap-module.yaml").write_text(
+    (d / "iris-module.yaml").write_text(
         f"name: {name}\nversion: 1.0.0\ntitle: {name}\napi: 1\nentry: module.py\nrequires: {requires}\n",
         encoding="utf-8",
     )
@@ -104,9 +104,9 @@ def test_modules_that_need_others(synth_dir):
     assert run_cli("run", synth_dir).exit_code == 0
     mm = ModuleManager(synth_dir)
     _module(synth_dir, "needer", "{npc-neurons: '>=1.0'}")
-    name, _ = mm.add("modules/needer")  # recap's own requirement comes along
+    name, _ = mm.add("modules/needer")  # IRIS's own requirement comes along
     assert name == "needer" and {"needer", "npc-neurons"} <= set(mm.spec().modules)
-    with pytest.raises(RecapError, match="needer need.* npc-neurons: remove needer first"):
+    with pytest.raises(IrisError, match="needer need.* npc-neurons: remove needer first"):
         mm.remove("npc-neurons")
     rows = {r["name"]: r for r in mm.status()}
     assert rows["needer"]["requires"] == {"npc-neurons": ">=1.0"} and rows["npc-neurons"]["needed_by"] == ["needer"]
@@ -114,7 +114,7 @@ def test_modules_that_need_others(synth_dir):
     mm.remove("npc-neurons")
     shutil.rmtree(synth_dir / "modules" / "needer")
     _module(synth_dir, "lonely", "{someone-elses: '>=2'}")
-    with pytest.raises(RecapError, match="needs module someone-elses .* add someone-elses first"):
+    with pytest.raises(IrisError, match="needs module someone-elses .* add someone-elses first"):
         mm.add("modules/lonely")
     assert "lonely" not in mm.spec().modules
     # an analysis that needs another analysis's saved results
@@ -128,10 +128,10 @@ def test_modules_that_need_others(synth_dir):
     assert mm.readiness(ws, "needer2", "doubled", one)[0].ready
 
 
-def test_a_workspace_with_only_recaps_modules_locks_itself(synth_dir):
-    """(The example workspace in a fresh clone: recap-modules.yaml lists npc-neurons, and the lock
+def test_a_workspace_with_only_iriss_modules_locks_itself(synth_dir):
+    """(The example workspace in a fresh clone: iris-modules.yaml lists npc-neurons, and the lock
     is not in git.)"""
-    from recap.modules.spec import LOCK
+    from iris.modules.spec import LOCK
 
     make_ws(synth_dir)
     ModuleManager(synth_dir).add("builtin:npc-neurons")

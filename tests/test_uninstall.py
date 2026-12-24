@@ -8,26 +8,26 @@ from pathlib import Path
 import pytest
 
 from helpers import run_cli
-from recap import uninstall as u
-from recap.errors import RecapError
+from iris import uninstall as u
+from iris.errors import IrisError
 
 
 def _fake_install(root, version):
-    d = root / "recap" / version
+    d = root / "iris" / version
     (d / "env").mkdir(parents=True)
     (d / "activate.sh").write_text("", encoding="utf-8")
-    (d / "recap").write_text("#!/bin/sh\n", encoding="utf-8")
+    (d / "iris").write_text("#!/bin/sh\n", encoding="utf-8")
     return d
 
 
 @pytest.fixture
 def installed(tmp_path, monkeypatch):
     new, old = _fake_install(tmp_path, "5.5.0"), _fake_install(tmp_path, "5.4.0")
-    monkeypatch.setenv("RECAP_LAUNCHER", str(new / "recap"))
-    icon = tmp_path / "Desktop" / "recap.desktop"
+    monkeypatch.setenv("IRIS_LAUNCHER", str(new / "iris"))
+    icon = tmp_path / "Desktop" / "iris.desktop"
     icon.parent.mkdir()
     icon.write_text("[Desktop Entry]\nX-Recap-Desktop-Icon=true\n", encoding="utf-8")
-    from recap.desktop import _record
+    from iris.desktop import _record
 
     _record([icon])
     return new, old, icon
@@ -39,45 +39,45 @@ def test_plan_finds_the_install_its_older_versions_and_icons(installed, tmp_path
     assert p.install == new.resolve() and p.other_versions == [] and p.icons == [icon]
     assert u.plan(all_versions=True).other_versions == [old]
     text = "\n".join(u.plan(all_versions=True, settings=True).lines())
-    assert str(new.resolve()) in text and "older version" in text and "your recap settings" in text
+    assert str(new.resolve()) in text and "older version" in text and "your iris settings" in text
     workspace = tmp_path / "my-experiment"  # never part of a plan
     workspace.mkdir()
     assert str(workspace) not in text
 
 
 def test_source_checkout_is_not_deleted(tmp_path, monkeypatch):
-    monkeypatch.delenv("RECAP_LAUNCHER", raising=False)
+    monkeypatch.delenv("IRIS_LAUNCHER", raising=False)
     p = u.plan()
     assert p.install is None
-    with pytest.raises(RecapError, match="source folder"):
+    with pytest.raises(IrisError, match="source folder"):
         u.check_not_source(p)
     src = tmp_path / "checkout"
     (src / "env").mkdir(parents=True)
-    (src / "recap").write_text("", encoding="utf-8")
+    (src / "iris").write_text("", encoding="utf-8")
     (src / "pixi.toml").write_text("", encoding="utf-8")
-    assert u.install_folder({"RECAP_LAUNCHER": str(src / "recap")}) is None  # a repository, not an install
+    assert u.install_folder({"IRIS_LAUNCHER": str(src / "iris")}) is None  # a repository, not an install
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the waiting script is a shell script here (cmd: below)")
-def test_uninstall_removes_icons_now_and_the_folders_after_recap_exits(installed, tmp_path):
+def test_uninstall_removes_icons_now_and_the_folders_after_iris_exits(installed, tmp_path):
     new, old, icon = installed
-    recap_process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5)"])
-    done = u.uninstall(u.plan(all_versions=True), wait_for_pid=recap_process.pid)
-    assert not icon.exists() and any("deleted as soon as recap has closed" in d for d in done)
+    iris_process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5)"])
+    done = u.uninstall(u.plan(all_versions=True), wait_for_pid=iris_process.pid)
+    assert not icon.exists() and any("deleted as soon as IRIS has closed" in d for d in done)
     assert new.exists()  # still running: still there
-    recap_process.wait()
+    iris_process.wait()
     for _ in range(120):  # (the script removes the folders, then their empty parent)
-        if not new.exists() and not old.exists() and not (tmp_path / "recap").exists():
+        if not new.exists() and not old.exists() and not (tmp_path / "iris").exists():
             break
         time.sleep(0.25)
-    assert not new.exists() and not old.exists() and not (tmp_path / "recap").exists()  # (the empty parent too)
+    assert not new.exists() and not old.exists() and not (tmp_path / "iris").exists()  # (the empty parent too)
 
 
 def test_windows_script_and_settings_apps_entry(tmp_path, monkeypatch):
     monkeypatch.setattr(u.sys, "platform", "win32")
-    script = u.delete_later([tmp_path / "recap" / "5.5.0"], 1234, launch=False)
+    script = u.delete_later([tmp_path / "iris" / "5.5.0"], 1234, launch=False)
     text = script.read_bytes().decode("ascii")
-    assert f'rmdir /s /q "{tmp_path / "recap" / "5.5.0"}"' in text
+    assert f'rmdir /s /q "{tmp_path / "iris" / "5.5.0"}"' in text
     assert text.endswith('del "%~f0"\r\n') and "\r\r\n" not in text
     log = script.with_suffix(".log")
     assert f'set "LOG={log}"' in text and "rmdir /s /q" in text and "NOT deleted, still in use" in text
@@ -85,24 +85,24 @@ def test_windows_script_and_settings_apps_entry(tmp_path, monkeypatch):
     # which fails in a script without a console (5.6.0's first Windows CI runs)
     assert "Get-Process -Id 1234" in text and "WaitForExit()" in text and "tasklist" not in text
     assert "timeout" not in text and "ping -n 3 127.0.0.1" in text
-    v = u.apps_entry_values(tmp_path / "recap.bat", tmp_path / "recap.ico", "5.5.0")
-    assert v["Publisher"] == "Shane Buckley" and v["UninstallString"].endswith('recap.bat" uninstall')
+    v = u.apps_entry_values(tmp_path / "iris.bat", tmp_path / "iris.ico", "5.5.0")
+    assert v["Publisher"] == "Shane Buckley" and v["UninstallString"].endswith('iris.bat" uninstall')
 
 
-def test_on_windows_recap_stays_until_the_script_holds_its_process(tmp_path, monkeypatch):
+def test_on_windows_iris_stays_until_the_script_holds_its_process(tmp_path, monkeypatch):
     import os
     import threading
 
     monkeypatch.setattr(u.sys, "platform", "win32")
     monkeypatch.setattr(u.tempfile, "gettempdir", lambda: str(tmp_path))
-    ready = tmp_path / f"recap-uninstall-{os.getpid()}.ready"
+    ready = tmp_path / f"iris-uninstall-{os.getpid()}.ready"
 
-    def popen(cmd, **kw):  # (the script: PowerShell opens recap's process, then says so)
+    def popen(cmd, **kw):  # (the script: PowerShell opens IRIS's process, then says so)
         threading.Timer(0.5, ready.write_text, args=("ok",)).start()
 
     monkeypatch.setattr(u.subprocess, "Popen", popen)
     t0 = time.monotonic()
-    u.delete_later([tmp_path / "recap" / "5.6.0"], os.getpid())
+    u.delete_later([tmp_path / "iris" / "5.6.0"], os.getpid())
     assert ready.exists() and 0.4 < time.monotonic() - t0 < 10
 
 
@@ -120,13 +120,13 @@ def test_uninstall_command(installed, monkeypatch):
 def test_removing_settings_also_forgets_sign_ins_and_downloaded_modules(tmp_path, monkeypatch):
     import os
 
-    from recap.secrets import get_secret, set_secret
+    from iris.secrets import get_secret, set_secret
 
-    monkeypatch.delenv("RECAP_LAUNCHER", raising=False)
-    cache = Path(os.environ["RECAP_MODULE_CACHE"])
+    monkeypatch.delenv("IRIS_LAUNCHER", raising=False)
+    cache = Path(os.environ["IRIS_MODULE_CACHE"])
     (cache / "x").mkdir(parents=True)
-    set_secret("ai-claude-key", "sk-test")  # (as recap's own chat, removed in 5.17, saved a key)
-    set_secret("github-token", "ghp-test")  # (as `recap modules github-login` saves it)
+    set_secret("ai-claude-key", "sk-test")  # (as IRIS's own chat, removed in 5.17, saved a key)
+    set_secret("github-token", "ghp-test")  # (as `iris modules github-login` saves it)
     assert not u.plan().secrets and u.plan().module_cache is None  # only with settings
     p = u.plan(settings=True)
     assert p.secrets and p.module_cache == cache and "saved sign-ins" in "\n".join(p.lines())
@@ -136,16 +136,16 @@ def test_removing_settings_also_forgets_sign_ins_and_downloaded_modules(tmp_path
 
 
 def test_removing_the_models_also_removes_the_built_in_ais_files(tmp_path, monkeypatch):
-    """recap before 5.17 had a chat of its own, with a 3 GB model and llama.cpp's GPU build in recap's
-    data folder: installing a newer recap says they are still there, uninstalling with the models
+    """IRIS before 5.17 had a chat of its own, with a 3 GB model and llama.cpp's GPU build in IRIS's
+    data folder: installing a newer IRIS says they are still there, uninstalling with the models
     removes them."""
     monkeypatch.setattr(u, "STARDIST_MODEL", tmp_path / "no-stardist")
-    monkeypatch.setenv("RECAP_AI_MODELS", str(tmp_path / "data" / "ai-models"))
+    monkeypatch.setenv("IRIS_AI_MODELS", str(tmp_path / "data" / "ai-models"))
     models, gpu = tmp_path / "data" / "ai-models", tmp_path / "data" / "llama-gpu"
     models.mkdir(parents=True)
     (models / "Qwen_Qwen3.5-4B-Q4_K_M.gguf").write_bytes(b"GGUF")
     (gpu / "llama-b1").mkdir(parents=True)
-    monkeypatch.setenv("RECAP_LAUNCHER", str(tmp_path / "nowhere" / "recap"))
+    monkeypatch.setenv("IRIS_LAUNCHER", str(tmp_path / "nowhere" / "iris"))
     said = "\n".join(u.remove_older(tmp_path / "data" / "5.17.0"))
     assert "no longer has a chat of its own" in said and str(models) in said and models.is_dir()
     assert u.plan().ai_gpu is None  # (only with model)
@@ -156,8 +156,8 @@ def test_removing_the_models_also_removes_the_built_in_ais_files(tmp_path, monke
 
 
 def test_installing_removes_older_versions_and_the_cellpose_add_on(installed, monkeypatch):
-    """The installers run `recap remove-older` after installing: older versions next to this one go,
-    and what recap before 5.14 left inside an install; the new install and the icon stay."""
+    """The installers run `iris remove-older` after installing: older versions next to this one go,
+    and what IRIS before 5.14 left inside an install; the new install and the icon stay."""
     from helpers import run_cli
 
     new, old, icon = installed
@@ -166,9 +166,9 @@ def test_installing_removes_older_versions_and_the_cellpose_add_on(installed, mo
     res = run_cli("remove-older")
     assert res.exit_code == 0 and "removed the older" in res.output
     assert not old.exists() and not (new / "cellpose").exists() and new.is_dir() and icon.exists()
-    assert u.remove_older() == ["no older version of recap to remove."]
-    monkeypatch.delenv("RECAP_LAUNCHER", raising=False)
+    assert u.remove_older() == ["no older version of IRIS to remove."]
+    monkeypatch.delenv("IRIS_LAUNCHER", raising=False)
     assert "source folder" in u.remove_older()[0]
     for script in ("install.sh", "install.ps1"):
         text = (Path(__file__).parents[1] / "packaging" / script).read_text(encoding="utf-8")
-        assert "remove-older" in text and "RECAP_KEEP_OLDER" in text and "Replacing the recap that is in" in text
+        assert "remove-older" in text and "IRIS_KEEP_OLDER" in text and "Replacing the IRIS that is in" in text

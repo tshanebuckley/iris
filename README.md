@@ -1,10 +1,10 @@
-# recap 7.0.0
+# IRIS 7.0.0
 
-**recap: Reconstruction of Cellular Architecture and Phenotypes.** Counts nuclei and scores HSV-1
+**IRIS: Image Reasoning and Interpretation System.** Counts nuclei and scores HSV-1
 infection (ICP8+) in fluorescence images, with a person checking every mask.
 
 > [!WARNING]
-> **Under development.** recap is research software: its results were checked by eye on a few
+> **Under development.** IRIS is research software: its results were checked by eye on a few
 > images, and commands and file formats may still change. Check its masks yourself before relying
 > on its numbers, and keep copies of your images. It is provided "as is" ([MIT license](LICENSE)).
 
@@ -27,9 +27,9 @@ infection (ICP8+) in fluorescence images, with a person checking every mask.
 
 | | |
 |---|---|
-| **Install** | Lab computers: [guide page 1](docs/guide/1-install.md). From source: `pixi install`, then `pixi run recap gui` ([every way](docs/install.md)) |
+| **Install** | Lab computers: [guide page 1](docs/guide/1-install.md). From source: `pixi install`, then `pixi run iris gui` ([every way](docs/install.md)) |
 | **Use the app** | [The user guide](docs/guide/README.md): six short pages with pictures |
-| **Use a terminal** | `recap init FOLDER`, `recap channels IMAGE dapi=2 icp8=1`, `recap run` ([commands](docs/command-line.md)) |
+| **Use a terminal** | `iris init FOLDER`, `iris channels IMAGE dapi=2 icp8=1`, `iris run` ([commands](docs/command-line.md)) |
 
 ## The four steps
 
@@ -43,7 +43,7 @@ infection (ICP8+) in fluorescence images, with a person checking every mask.
 | Page | What it is |
 |---|---|
 | [User guide](docs/guide/README.md) | The app, step by step |
-| [How recap counts](docs/pipeline.md) | Every number, from the pixels |
+| [How IRIS counts](docs/pipeline.md) | Every number, from the pixels |
 | [Output columns](docs/output_columns.md) | Every column of every table |
 | [Modules](docs/modules.md) | Writing counting methods and analyses |
 | [Command line](docs/command-line.md), [install](docs/install.md) | Reference |
@@ -59,23 +59,23 @@ infection (ICP8+) in fluorescence images, with a person checking every mask.
   infection 5%), which were set by eye on that image.
 - "ICP8+" means detectable replication compartments, not all infected cells.
 - The VRC mask's rule (5.11) was set on one image and has not been judged by the lab.
-- Adding recap to Claude (the plugin file; the older extension and settings-file ways) and to
+- Adding IRIS to Claude (the plugin file; the older extension and settings-file ways) and to
   OpenCode was tested on the files and with an MCP client, not with the apps themselves.
 - Windows and macOS are covered by the test suite in CI, not by a real-image run; the app and
   desktop icons were checked on Linux.
 - 8-bit RGB exports limit intensity measurements; raw 16-bit channels are preferable.
 - AIs make mistakes: check their numbers, and review modules whose results matter.
 - Publishing modules to GitHub was tested against a local repository; creating a GitHub
-  repository (`recap modules publish` the first time) has not been run against github.com.
+  repository (`iris modules publish` the first time) has not been run against github.com.
 
 ## Acknowledgements
 
 Thanks to Leonardo D'Aiuto for the test images, manual counts and biological guidance used to
-develop and validate recap.
+develop and validate IRIS.
 
 ## License
 
-recap (Reconstruction of Cellular Architecture and Phenotypes) is © 2026 Shane Buckley and
+IRIS (Image Reasoning and Interpretation System) is © 2026 Shane Buckley and
 released under the MIT license (see `LICENSE`): provided "as is", without warranty; see the
-development status at the top of this file. To cite recap, use `CITATION.cff` (GitHub: "Cite
+development status at the top of this file. To cite IRIS, use `CITATION.cff` (GitHub: "Cite
 this repository").

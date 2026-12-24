@@ -1,5 +1,5 @@
-"""The phone link: metadata sent from a phone app after it scans recap's QR code (recap.phone_link,
-recap.gui.phone). The Bluetooth side is lablink's; here a phone in memory stands in for it."""
+"""The phone link: metadata sent from a phone app after it scans IRIS's QR code (iris.phone_link,
+iris.gui.phone). The Bluetooth side is lablink's; here a phone in memory stands in for it."""
 
 import threading
 
@@ -8,15 +8,15 @@ import pytest
 lablink = pytest.importorskip("lablink")
 
 from helpers import make_ws, run_cli  # noqa: E402
-from recap import notebook_data as nd  # noqa: E402
-from recap import phone_link  # noqa: E402
-from recap.errors import RecapError  # noqa: E402
+from iris import notebook_data as nd  # noqa: E402
+from iris import phone_link  # noqa: E402
+from iris.errors import IrisError  # noqa: E402
 
 
 def message(**over):
     fields = {"Viral-Strain": "KOS", "moi": 1, "organoid_age_days": 79, "treatment": None}
     docs = {"Viral-Strain": "Virus strain the culture was infected with.", "moi": "Multiplicity of\ninfection."}
-    kind, fields = over.pop("kind", "recap.metadata"), over.pop("fields", fields)
+    kind, fields = over.pop("kind", "iris.metadata"), over.pop("fields", fields)
     return lablink.compose(kind, fields, docs=docs, sent_by="LabelForge 0.3",
                            description="Slide metadata scanned at the microscope.")  # fmt: skip
 
@@ -61,7 +61,7 @@ def test_a_message_is_checked_before_anything_is_offered():
     odd = phone_link.read(message(fields={"a" * 41: 1, "moi": 2, "MOI": 3, "note": "x" * 501}))
     assert odd.values == {"moi": 2} and len(odd.problems) == 3
     for bad in ("not: a message", message(kind="labelforge.print"), message(fields={"a" * 41: 1})):
-        with pytest.raises(RecapError):
+        with pytest.raises(IrisError):
             phone_link.read(bad)
 
 
@@ -78,7 +78,7 @@ def test_the_link_asks_before_applying_and_tells_the_phone(synth_dir):
 
     link = phone_link.Link(states.append, on_message, lambda why: (closed.append(why), done.set()),
                            receive=phone(message(), replies))  # fmt: skip
-    assert link.qr_text.startswith("LABLINK1:") and "kinds=recap.metadata" in link.qr_text
+    assert link.qr_text.startswith("LABLINK1:") and "kinds=iris.metadata" in link.qr_text
     assert link.qr_png()[:4] == b"\x89PNG"
     link.start()
     assert done.wait(10) and closed == ["done"]
@@ -86,13 +86,13 @@ def test_the_link_asks_before_applying_and_tells_the_phone(synth_dir):
     assert replies[0].accepted and "viral_strain = KOS" in replies[0].note
     assert any("Connected to the mobile device" in s for s in states)
 
-    # a message recap cannot use is refused without asking anyone
+    # a message IRIS cannot use is refused without asking anyone
     replies2, asked, done2 = [], [], threading.Event()
     link = phone_link.Link(lambda s: None, lambda r, a: asked.append(r), lambda why: done2.set(),
                            receive=phone(message(kind="labelforge.print"), replies2))  # fmt: skip
     link.start()
     assert done2.wait(10) and not asked
-    assert not replies2[0].accepted and "recap.metadata" in replies2[0].note
+    assert not replies2[0].accepted and "iris.metadata" in replies2[0].note
 
     # closing here ends a link that is still waiting
     async def never(session, on_message=None, tick=0.5):
@@ -189,11 +189,11 @@ class FakeBleak:
 
 
 def test_the_bluetooth_side_reports_each_step_until_connected():
-    """recap looks for the mobile device, says when it is found, when the Bluetooth connection is made
+    """IRIS looks for the mobile device, says when it is found, when the Bluetooth connection is made
     and when the code's key is checked (Connected); a connection that fails is tried again."""
     import asyncio
 
-    session = lablink.Session.receiver("recap", ["recap.metadata"], 300)
+    session = lablink.Session.receiver("iris", ["iris.metadata"], 300)
     fake = FakeBleak(session, message(), fail_first=1)
     stages, events = [], []
 
@@ -219,7 +219,7 @@ def test_a_mobile_device_that_never_advertises_is_said_with_what_to_check():
     import asyncio
 
     clock = [1000.0]
-    session = lablink.Session.receiver("recap", ["recap.metadata"], 30, clock=lambda: clock[0])
+    session = lablink.Session.receiver("iris", ["iris.metadata"], 30, clock=lambda: clock[0])
     fake = FakeBleak(session, advertises=False)
     stages, ended = [], []
 
@@ -247,7 +247,7 @@ def test_a_mobile_device_that_never_advertises_is_said_with_what_to_check():
 
 
 def test_this_computers_bluetooth_is_checked_first():
-    session = lablink.Session.receiver("recap", ["recap.metadata"], 300)
+    session = lablink.Session.receiver("iris", ["iris.metadata"], 300)
     assert phone_link.bluetooth_problem(FakeBleak(session), timeout=0.01) is None
     off = phone_link.bluetooth_problem(FakeBleak(session, off="Bluetooth device is turned off"), timeout=0.01)
     assert off.startswith("Bluetooth is switched off on this computer")
@@ -261,8 +261,8 @@ def test_the_window_shows_no_code_without_bluetooth_and_says_when_it_is_connecte
     QtWidgets = pytest.importorskip("qtpy.QtWidgets")
     import time
 
-    from recap.gui import phone as gui_phone
-    from recap.workspace import Workspace
+    from iris.gui import phone as gui_phone
+    from iris.workspace import Workspace
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     make_ws(synth_dir)

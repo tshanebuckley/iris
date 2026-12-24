@@ -2,14 +2,14 @@
 
 [← 4. Results and notebooks](4-results-and-notebooks.md) · [Guide](README.md) · [6. Models and modules →](6-models-and-modules.md)
 
-recap has no chat of its own. You ask an AI app you already use, and that app uses recap's tools:
+IRIS has no chat of its own. You ask an AI app you already use, and that app uses IRIS's tools:
 
 ```mermaid
 flowchart LR
-    A["Claude Desktop, OpenCode,<br/>Copilot (VS Code), Claude Code"] -- "starts recap, uses its tools" --> R["recap<br/>(recap mcp)"]
+    A["Claude Desktop, OpenCode,<br/>Copilot (VS Code), Claude Code"] -- "starts IRIS, uses its tools" --> R["IRIS<br/>(iris mcp)"]
 ```
 
-recap is a program the AI app starts on this computer. It does not listen on the network.
+IRIS is a program the AI app starts on this computer. It does not listen on the network.
 
 | What an assistant can do | What only you do |
 |---|---|
@@ -17,35 +17,35 @@ recap is a program the AI app starts on this computer. It does not listen on the
 
 What the assistant reads goes to the AI provider of the app you chose.
 
-## AI setup: add recap to your assistant
+## AI setup: add IRIS to your assistant
 
-Home > **AI setup** (or **Menu > AI setup...**). Choose the app, press **Add recap to ...**, then
+Home > **AI setup** (or **Menu > AI setup...**). Choose the app, press **Add IRIS to ...**, then
 quit that app completely and start it again.
 
 ![AI setup, Claude](../images/ai_setup.png)
 
-| App | What recap does | Then |
+| App | What IRIS does | Then |
 |---|---|---|
-| **Claude Desktop** | Finds its settings file, keeps a copy, takes old recap entries out, writes its own | Quit Claude (Windows: its tray icon > Quit; Mac: Cmd+Q) and start it again |
-| **OpenCode** (many models, free ones too) | The same in `~/.config/opencode/opencode.json`, with recap's skills folder | Quit OpenCode and start it again |
+| **Claude Desktop** | Finds its settings file, keeps a copy, takes old IRIS entries out, writes its own | Quit Claude (Windows: its tray icon > Quit; Mac: Cmd+Q) and start it again |
+| **OpenCode** (many models, free ones too) | The same in `~/.config/opencode/opencode.json`, with IRIS's skills folder | Quit OpenCode and start it again |
 | **GitHub Copilot (VS Code)** | The same in `~/.copilot/mcp-config.json` | In VS Code: **Developer: Reload Window**; use Copilot Chat in *Agent* mode |
 | **Claude Code** | Runs `claude mcp add` for you | Nothing |
 
-Then ask, in a new chat: *"What is open in recap?"*. The **Assistant** button (Home, Menu) opens
-the app you chose; it works on the workspace open in recap.
+Then ask, in a new chat: *"What is open in IRIS?"*. The **Assistant** button (Home, Menu) opens
+the app you chose; it works on the workspace open in IRIS.
 
 | | |
 |---|---|
-| *Only look* | Leaves out recap's tools that change things |
-| With two Claude installs | *Add recap to this Claude* names both; the one last used first |
-| Copies of the settings file | `<name>.before-recap` (once) and dated backups (the newest 5), beside the file |
-| recap is missing in the app | It was not quit completely; or Claude: Settings > Developer shows recap with its error |
-| A settings file with comments | recap leaves it alone and shows the entry to paste |
-| Updating recap | Needs none of this again |
-| By hand | *Show the other ways* in AI setup; `recap mcp --config` prints every app's entry |
+| *Only look* | Leaves out IRIS's tools that change things |
+| With two Claude installs | *Add IRIS to this Claude* names both; the one last used first |
+| Copies of the settings file | `<name>.before-iris` (once) and dated backups (the newest 5), beside the file |
+| IRIS is missing in the app | It was not quit completely; or Claude: Settings > Developer shows IRIS with its error |
+| A settings file with comments | IRIS leaves it alone and shows the entry to paste |
+| Updating IRIS | Needs none of this again |
+| By hand | *Show the other ways* in AI setup; `iris mcp --config` prints every app's entry |
 
-Terminal: `recap mcp --connect claude-desktop` (or `opencode`, `copilot`, `claude-code`),
-`recap mcp --disconnect APP`.
+Terminal: `iris mcp --connect claude-desktop` (or `opencode`, `copilot`, `claude-code`),
+`iris mcp --disconnect APP`.
 
 ### OpenCode
 
@@ -53,9 +53,9 @@ Terminal: `recap mcp --connect claude-desktop` (or `opencode`, `copilot`, `claud
 
 | | Claude Desktop | OpenCode 2 (desktop app or terminal) |
 |---|---|---|
-| recap's tools, skills, ready-worded requests | yes | yes (requests are slash commands: `/recap:masks`, `/recap:notebook`...) |
+| IRIS's tools, skills, ready-worded requests | yes | yes (requests are slash commands: `/iris:masks`, `/iris:notebook`...) |
 | The Assistant button | opens Claude | opens the desktop app on the workspace (else the terminal one) |
-| Pictures in the chat | drawn by recap's view | OpenCode shows no picture a tool returns; it draws recap's view with its experimental setting `mcp_apps` (OpenCode 2.5 or newer), which recap switches on (*Draw recap's pictures in OpenCode's chat*; untick it to leave it out). An older OpenCode 2 ignores the setting. The PNG files are kept either way |
+| Pictures in the chat | drawn by IRIS's view | OpenCode shows no picture a tool returns; it draws IRIS's view with its experimental setting `mcp_apps` (OpenCode 2.5 or newer), which IRIS switches on (*Draw IRIS's pictures in OpenCode's chat*; untick it to leave it out). An older OpenCode 2 ignores the setting. The PNG files are kept either way |
 | Looking at masks | yes | with a model that takes pictures; others can still count, run analyses and write notebooks |
 
 ## Ask with one click
@@ -69,7 +69,7 @@ requests ready worded.
 | Claude Code | A terminal where it starts on the request |
 | OpenCode, Copilot | The app; the request is copied: paste it, or type *go* |
 
-recap cannot press Enter in another app. The request is always copied too.
+IRIS cannot press Enter in another app. The request is always copied too.
 
 ![Ask the assistant](../images/ask_menu.png)
 
@@ -111,7 +111,7 @@ draft saved under its name with "(AI)".
 
 An assistant in a chat works only while its turn runs. After it hands a step over it waits for
 your answer once (under a minute), then ends its turn instead of asking again and again. When you
-accept a step, send one back or send it a region after that, recap brings its chat to the front:
+accept a step, send one back or send it a region after that, IRIS brings its chat to the front:
 **type `go` there** (what to go on with is copied too). If the chat stays silent, **Open the
 assistant** on the bar opens a new chat with the request written in its box. An agent that went
 away for good leaves the image locked until you press **Stop the agent**.
@@ -128,14 +128,14 @@ off, speeds up every turn that is left.
 ### Regions to check
 
 As soon as the agent has made a step's masks (and again when it hands the step over, or is
-stopped), recap lists the low-confidence places of those masks as small pictures above the steps. The same pictures go to the assistant's chat and are kept as PNG
+stopped), IRIS lists the low-confidence places of those masks as small pictures above the steps. The same pictures go to the assistant's chat and are kept as PNG
 files in the workspace's `snapshots/regions/` folder.
 
 ![Regions to check](../images/regions_strip.png)
 
 | Listed by | What |
 |---|---|
-| **recap's checks** | A nucleus much larger or smaller than the others, an outline with deep dents; in step B, a mean ICP8 within 15% of the threshold |
+| **IRIS's checks** | A nucleus much larger or smaller than the others, an outline with deep dents; in step B, a mean ICP8 within 15% of the threshold |
 | **the assistant** | The places it says it guessed, with its reason |
 | **you** | **Ask the assistant > Flag a region to correct...** |
 
@@ -160,32 +160,32 @@ Accepting a step while regions are still listed asks once; yes clears them.
 Ask for a picture (*"show me the ICP8 channel with the nuclei outlined"*) and the assistant takes a
 snapshot: any channels and masks the app has boxes for, a region, the nuclei's numbers. It is a PNG
 file in the workspace's `snapshots` folder (**Menu > Snapshots folder**) and is drawn in the chat
-where the app draws recap's view.
+where the app draws IRIS's view.
 
 ![A snapshot](../images/snapshot.png)
 
 ## Skills
 
-recap comes with skills: short instructions for one kind of task (make masks, write a module,
+IRIS comes with skills: short instructions for one kind of task (make masks, write a module,
 write a notebook, how a workspace is organised). The assistant reads the one it needs through
-recap, so there is nothing to install; OpenCode lists them by itself.
+IRIS, so there is nothing to install; OpenCode lists them by itself.
 
 | Optional | How |
 |---|---|
 | Give Claude the skills before the first word | **AI setup > Save its skills files**, then in Claude: Settings > Capabilities > Skills > Upload skill |
-| General science skills (statistics, plots, experimental design, writing; 17 come with recap, from [Scientific Agent Skills](https://github.com/K-Dense-AI/scientific-agent-skills) by K-Dense, MIT) | The assistant reads them when you ask for statistics, a figure or a text. All 177: **AI setup > Get all science skills** |
+| General science skills (statistics, plots, experimental design, writing; 17 come with IRIS, from [Scientific Agent Skills](https://github.com/K-Dense-AI/scientific-agent-skills) by K-Dense, MIT) | The assistant reads them when you ask for statistics, a figure or a text. All 177: **AI setup > Get all science skills** |
 
 ## Notebooks
 
 An assistant can read the workspace's notebooks and the data dictionary, and write a new version.
-recap runs what it wrote before saving it, keeps the version it replaces, and asks you before each
+IRIS runs what it wrote before saving it, keeps the version it replaces, and asks you before each
 write. Ask, for example: *"add a plot of % active replication by batch to the analysis notebook"*.
 
-The assistant **opens a notebook the way recap does**: in a window of its own, as a report with the
+The assistant **opens a notebook the way IRIS does**: in a window of its own, as a report with the
 code hidden. It opens one for editing only when you ask for the code.
 
 ## Not tried yet
 
-The assistants' tools are tested by calling them directly and through recap's MCP server, not with
-every real AI app on every system. If an app does not show recap, tell the developers what it
+The assistants' tools are tested by calling them directly and through IRIS's MCP server, not with
+every real AI app on every system. If an app does not show IRIS, tell the developers what it
 says.

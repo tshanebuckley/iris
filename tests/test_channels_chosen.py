@@ -1,5 +1,5 @@
-"""An image's stains are chosen by a person, never guessed (recap 7): not from the file's name, not
-from what the file calls its channels, not from recap.yaml. Until then the image is not counted."""
+"""An image's stains are chosen by a person, never guessed (IRIS 7): not from the file's name, not
+from what the file calls its channels, not from iris.yaml. Until then the image is not counted."""
 
 import numpy as np
 import pytest
@@ -7,9 +7,9 @@ import tifffile
 
 from conftest import make_synthetic
 from helpers import make_ws, run_cli
-from recap.errors import RecapError
-from recap.runner import run_workspace
-from recap.workspace import Workspace
+from iris.errors import IrisError
+from iris.runner import run_workspace
+from iris.workspace import Workspace
 
 pytestmark = pytest.mark.real_channels
 
@@ -25,10 +25,10 @@ def test_an_image_is_counted_only_once_a_person_chose_its_channels(synth_dir):
     ws, sha = _ws(synth_dir)
     assert set(ws.channels_chosen(list(sha.values())).values()) == {False}
     assert all(r["stains"] is None and not r["channels_ok"] for r in ws.status())
-    with pytest.raises(RecapError, match="Nobody has said which channel holds which stain for: img1.tif, img2.tif"):
+    with pytest.raises(IrisError, match="Nobody has said which channel holds which stain for: img1.tif, img2.tif"):
         run_workspace(ws)
     r = run_cli("run", synth_dir)
-    assert r.exit_code != 0 and "recap channels IMAGE dapi=N icp8=M" in r.output
+    assert r.exit_code != 0 and "iris channels IMAGE dapi=N icp8=M" in r.output
     # chosen for two of them: those are counted, the others are named and left
     said = ws.set_stains([sha["img1.tif"], sha["img2.tif"]], {"DAPI": 0, "icp8": 1}, by="ana")
     assert said[0].startswith("img1.tif: DAPI 0, ICP8 1") and ws.unchosen(list(sha.values())) == [
@@ -41,14 +41,14 @@ def test_an_image_is_counted_only_once_a_person_chose_its_channels(synth_dir):
         and rows["img3.tif"]["state"] == "not run"
     )
     assert rows["img1.tif"]["stains"] == "dapi, icp8" and rows["img3.tif"]["stains"] is None
-    with pytest.raises(RecapError, match="img3.tif"):  # (asked for by name: refused, not skipped)
+    with pytest.raises(IrisError, match="img3.tif"):  # (asked for by name: refused, not skipped)
         run_workspace(ws, [ws.image_path(sha["img3.tif"])])
-    # an image counted before (recap 6 and earlier) keeps the channels it was counted with
+    # an image counted before (IRIS 6 and earlier) keeps the channels it was counted with
     assert ws.channels_chosen([sha["img1.tif"]]) == {sha["img1.tif"]: True}
 
 
 def test_what_the_file_calls_its_channels_is_not_its_stains(synth_dir):
-    from recap import stains
+    from iris import stains
 
     named = synth_dir / "data" / "DAPI_ICP8_vimentin.tif"  # (its name says nothing either)
     tifffile.imwrite(named, make_synthetic(seed=9), imagej=True, metadata={"axes": "CYX", "Labels": ["ICP8", "DAPI"]})
@@ -59,7 +59,7 @@ def test_what_the_file_calls_its_channels_is_not_its_stains(synth_dir):
     assert ws.unchosen([row["sha256"]]) == [named.name]
 
 
-def test_recap_channels_on_the_command_line(synth_dir):
+def test_iris_channels_on_the_command_line(synth_dir):
     ws, sha = _ws(synth_dir)
     one, two = ws.image_path(sha["img1.tif"]), ws.image_path(sha["img2.tif"])
     r = run_cli("channels", one)
@@ -81,9 +81,9 @@ def test_stain_names_are_registered_when_saved_and_offered_next_time(synth_dir):
     tifffile.imwrite(three, [a[0], a[1], a[1]])
     ws, sha = _ws(synth_dir)
     assert ws.markers() == ["dapi", "icp8"]
-    with pytest.raises(RecapError, match="lower-case"):
+    with pytest.raises(IrisError, match="lower-case"):
         ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "two words": 2})
-    with pytest.raises(RecapError, match="one of the other stains"):
+    with pytest.raises(IrisError, match="one of the other stains"):
         ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "map2": 2}, marker="vimentin")
     assert ws.markers() == ["dapi", "icp8"]  # (nothing is registered by a choice that was not saved)
     ws.set_stains([sha["three.tif"]], {"dapi": 0, "icp8": 1, "Vimentin": 2}, marker="vimentin", by="ana")
@@ -101,7 +101,7 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     pytest.importorskip("qtpy")
     from qtpy.QtWidgets import QApplication, QDialogButtonBox
 
-    from recap.gui import common, dialogs
+    from iris.gui import common, dialogs
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
     three = synth_dir / "data" / "three.tif"
@@ -161,18 +161,18 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     assert d.by == "ana"
 
     def locked(*a, **k):
-        raise PermissionError(13, "Permission denied: recap.yaml")
+        raise PermissionError(13, "Permission denied: iris.yaml")
 
     real = type(ws).set_stains
     monkeypatch.setattr(type(ws), "set_stains", locked)
-    save.click()  # (a real click on Save, with a failure recap does not expect)
-    assert not d.result() and d.note.text().startswith("Not saved: PermissionError") and "recap.log" in d.note.text()
+    save.click()  # (a real click on Save, with a failure IRIS does not expect)
+    assert not d.result() and d.note.text().startswith("Not saved: PermissionError") and "iris.log" in d.note.text()
     monkeypatch.setattr(type(ws), "set_stains", real)
     monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: pytest.fail("Save asked for the name"))
     save.click()
     assert d.result() and "vimentin" in ws.markers()
     with ws.session() as s:
-        from recap.db import ReviewRow
+        from iris.db import ReviewRow
 
         assert s.get(ReviewRow, (sha["three.tif"], ws.CHANNELS)).approved_by == "ana"
     assert ws.channels_confirmed([sha["three.tif"]]) == {sha["three.tif"]: True}

@@ -4,14 +4,14 @@
 
 ## Checklist
 
-- [ ] `pixi run lint` and `pixi run test` pass (and `RECAP_SLOW_TESTS=1 pixi run test` if training changed)
+- [ ] `pixi run lint` and `pixi run test` pass (and `IRIS_SLOW_TESTS=1 pixi run test` if training changed)
 - [ ] New or changed behaviour has a test (`tests/`; the app: `tests/test_panels.py`)
 - [ ] A line in `CHANGELOG.md`
 - [ ] User-facing change: the matching section of `docs/guide/` (and `docs/gui.md` for a new button) is updated
 - [ ] New feature: library function first, then the command, then the button (CONTRIBUTING.md)
 - [ ] Counts may change (segmentation, filters, measurement): example workspace before / after: ___ / ___ (expect 472 / 248)
 - [ ] Database table changed: migration added (`pixi run db-revision`) and checked
-- [ ] No images, counts, results, `raw/`, `processed/` or `recap-data/` committed
+- [ ] No images, counts, results, `raw/`, `processed/` or `iris-data/` committed
 
 ## Tested on
 

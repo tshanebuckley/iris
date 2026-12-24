@@ -1,13 +1,13 @@
 """Notifications: toasts for what needs no answer (kept in the history), and the notebook's window
-and server closing with recap."""
+and server closing with IRIS."""
 
 import subprocess
 import sys
 
 from qtpy import QtWidgets
 
-from recap import notebook
-from recap.gui import common, notify
+from iris import notebook
+from iris.gui import common, notify
 
 
 def test_the_kind_of_a_message_is_guessed_from_its_words():
@@ -15,7 +15,7 @@ def test_the_kind_of_a_message_is_guessed_from_its_words():
     assert notify.kind_of("Run stopped: disk full") == "error"
     assert notify.kind_of("Select images first.") == "warning"
     assert notify.kind_of("Saved for 3 image(s). See the Results notebook.") == "success"
-    assert notify.kind_of("Running recap on 6 image(s)...") == "info"
+    assert notify.kind_of("Running IRIS on 6 image(s)...") == "info"
 
 
 def test_toasts_stack_in_their_window_and_are_kept_in_the_history(monkeypatch):
@@ -54,7 +54,7 @@ def test_toasts_stack_in_their_window_and_are_kept_in_the_history(monkeypatch):
     app.processEvents()
 
 
-def test_closing_recap_closes_the_notebook_window_and_its_server_with_their_children(tmp_path, monkeypatch):
+def test_closing_iris_closes_the_notebook_window_and_its_server_with_their_children(tmp_path, monkeypatch):
     child_pid = tmp_path / "child.pid"
     code = (
         "import subprocess, sys, time, pathlib\n"
@@ -86,7 +86,7 @@ def test_closing_recap_closes_the_notebook_window_and_its_server_with_their_chil
     else:
         if sys.platform != "win32":
             raise AssertionError("the server's child process is still running")
-    # the window is recap's own browser process (its own profile), so it can be closed
+    # the window is IRIS's own browser process (its own profile), so it can be closed
     monkeypatch.setattr(notebook.Path, "is_file", lambda self: True)
     monkeypatch.setattr(notebook.shutil, "which", lambda name: "/usr/bin/chromium")
     argv = notebook.app_window_command("http://127.0.0.1:1/")

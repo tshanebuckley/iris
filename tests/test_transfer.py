@@ -6,7 +6,7 @@ import zipfile
 import yaml
 
 from helpers import img, make_ws, run_cli
-from recap.workspace import Workspace
+from iris.workspace import Workspace
 
 
 def test_settings_export_and_import(synth_dir, tmp_path_factory):
@@ -19,7 +19,7 @@ def test_settings_export_and_import(synth_dir, tmp_path_factory):
     res = run_cli("settings", "export", out, "-w", synth_dir)
     assert res.exit_code == 0 and "1 single image" in res.output
     text = out.read_text(encoding="utf-8")
-    assert text.startswith("# recap settings exported from the workspace") and "# tuned on stain A" in text
+    assert text.startswith("# iris settings exported from the workspace") and "# tuned on stain A" in text
     doc = yaml.safe_load(text)
     assert doc["filters"]["min_focus"] == 0.55 and "filters" not in doc["batches"]["stain A"]
     assert "images" not in doc
@@ -35,19 +35,19 @@ def test_settings_export_and_import(synth_dir, tmp_path_factory):
     ws2.assign_batch([ws2.sha_of(other / "raw" / "unbatched" / "a.tif")], "theirs", note="mine")
     res = run_cli("settings", "import", out, "-w", other)
     assert res.exit_code == 0 and "saved as" in res.output
-    doc2 = yaml.safe_load((other / "recap.yaml").read_text(encoding="utf-8"))
+    doc2 = yaml.safe_load((other / "iris.yaml").read_text(encoding="utf-8"))
     assert doc2["filters"]["min_focus"] == 0.55 and list(doc2["batches"]) == ["theirs"]
-    assert "images" not in doc2 and "# tuned on stain A" in (other / "recap.yaml").read_text(encoding="utf-8")
-    (backup,) = (other / "recap-data" / "settings_backups").iterdir()
+    assert "images" not in doc2 and "# tuned on stain A" in (other / "iris.yaml").read_text(encoding="utf-8")
+    (backup,) = (other / "iris-data" / "settings_backups").iterdir()
     assert yaml.safe_load(backup.read_text(encoding="utf-8"))["filters"]["min_focus"] == 0.9
     res = run_cli("settings", "import", out, "-w", other, "--with-batches", "--with-images")
     assert res.exit_code == 0 and "no such image in this workspace" in res.output
-    doc2 = yaml.safe_load((other / "recap.yaml").read_text(encoding="utf-8"))
+    doc2 = yaml.safe_load((other / "iris.yaml").read_text(encoding="utf-8"))
     assert sorted(doc2["batches"]) == ["stain A", "theirs"] and "images" not in doc2
     bad = out.with_name("bad.yaml")
     bad.write_text("filters: {min_focus: -3}\n", encoding="utf-8")
     assert run_cli("settings", "import", bad, "-w", other).exit_code == 1
-    assert yaml.safe_load((other / "recap.yaml").read_text(encoding="utf-8"))["filters"]["min_focus"] == 0.55
+    assert yaml.safe_load((other / "iris.yaml").read_text(encoding="utf-8"))["filters"]["min_focus"] == 0.55
 
 
 def _fake_stardist(folder):
@@ -73,7 +73,7 @@ def test_stardist_models_export_and_import(synth_dir, tmp_path_factory):
     assert res.exit_code == 0
     with zipfile.ZipFile(shared / "v1.zip") as z:
         names = z.namelist()
-        manifest = yaml.safe_load(z.read("recap_model.yaml"))
+        manifest = yaml.safe_load(z.read("iris_model.yaml"))
     assert "v1/weights_best.h5" in names and not any("logs" in n for n in names)
     assert manifest["metrics"] == {"f1": 0.91} and manifest["n_train_images"] == 2
 
@@ -88,7 +88,7 @@ def test_stardist_models_export_and_import(synth_dir, tmp_path_factory):
     (m,) = ws2.models("stardist")
     assert m["metrics"] == {"f1": 0.91} and "imported from v1.zip" in m["note"] and m["parent"] == "2D_versatile_fluo"
     assert (
-        ws2.settings().segmentation.stardist_model == "recap-data/models/stardist/v1"
+        ws2.settings().segmentation.stardist_model == "iris-data/models/stardist/v1"
         and ws2.model_in_use("stardist") == 1
     )
     # a plain StarDist folder from elsewhere
@@ -97,7 +97,7 @@ def test_stardist_models_export_and_import(synth_dir, tmp_path_factory):
     assert (
         res.exit_code == 0
         and "v2" in res.output
-        and (other / "recap-data" / "models" / "stardist" / "v2" / "config.json").is_file()
+        and (other / "iris-data" / "models" / "stardist" / "v2" / "config.json").is_file()
     )
     not_a_model = shared / "nothing"
     not_a_model.mkdir()
@@ -122,25 +122,25 @@ def test_settings_with_their_model_in_one_zip(synth_dir, tmp_path_factory):
     ws2.register_model("stardist", 1, mine, parent="2D_versatile_fluo")
     res = run_cli("settings", "import", shared / "both.zip", "-w", other)
     assert res.exit_code == 0 and "added as StarDist v2 and is in use" in res.output
-    assert "model in use changed: classical -> recap-data/models/stardist/v2" in res.output
+    assert "model in use changed: classical -> iris-data/models/stardist/v2" in res.output
     cfg = Workspace(other).settings()
-    assert cfg.filters.min_focus == 0.61 and cfg.segmentation.stardist_model == "recap-data/models/stardist/v2"
+    assert cfg.filters.min_focus == 0.61 and cfg.segmentation.stardist_model == "iris-data/models/stardist/v2"
     assert Workspace(other).model_in_use("stardist") == 2
     assert {m["version"] for m in Workspace(other).models("stardist")} == {1, 2}
 
 
 def test_trained_model_paths_are_found_from_any_folder(synth_dir, tmp_path_factory, monkeypatch):
-    """recap.yaml names a trained version relative to the workspace: found wherever recap was started,
+    """iris.yaml names a trained version relative to the workspace: found wherever IRIS was started,
     and two workspaces' v1 are two different models."""
-    from recap.modelpath import model_path, use_model_root
+    from iris.modelpath import model_path, use_model_root
 
     a, b = tmp_path_factory.mktemp("a"), tmp_path_factory.mktemp("b")
     for root in (a, b):
         make_ws(root)
-        _fake_stardist(root / "recap-data" / "models" / "stardist" / "v1")
+        _fake_stardist(root / "iris-data" / "models" / "stardist" / "v1")
     monkeypatch.chdir(tmp_path_factory.mktemp("elsewhere"))
     Workspace(a)
-    assert model_path("recap-data/models/stardist/v1") == (a / "recap-data/models/stardist/v1").resolve()
+    assert model_path("iris-data/models/stardist/v1") == (a / "iris-data/models/stardist/v1").resolve()
     use_model_root(b)  # e.g. running workspace b
-    assert model_path("recap-data/models/stardist/v1") == (b / "recap-data/models/stardist/v1").resolve()
+    assert model_path("iris-data/models/stardist/v1") == (b / "iris-data/models/stardist/v1").resolve()
     assert model_path("2D_versatile_fluo") is None  # a standard model's name

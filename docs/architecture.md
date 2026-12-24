@@ -1,6 +1,6 @@
 # Architecture
 
-recap (Reconstruction of Cellular Architecture and Phenotypes) is a library with a thin command line on top. Everything the CLI does can be done from
+IRIS (Image Reasoning and Interpretation System) is a library with a thin command line on top. Everything the CLI does can be done from
 Python without printing, which is how a GUI (napari, Qt, web) should use it.
 
 What each step of the pipeline does to an image, and why: [pipeline.md](pipeline.md).
@@ -18,7 +18,7 @@ gui ─┤         │                                     │  └──► mea
      │        └──► workspace ──► db (SQLModel, Alembic), levels, settingsfile, usersettings
      ├──► compare ──► io
      ├──► modules (manager) ──► loader, spec, store, vcs, github ──► secrets
-     │        └──► runner, pipeline (count_image: the run's counting method, a module's or recap's own)
+     │        └──► runner, pipeline (count_image: the run's counting method, a module's or IRIS's own)
      ├──► corrected (a corrected mask's table and ICP8 marks; mask_and_table for analyses, Masks tab, training)
      ├──► ai (agent) ──► tools ──► workspace, runner, modules, ai.drafts
      │        └──► providers, auth, copilot, config ──► secrets
@@ -37,53 +37,53 @@ errors: used everywhere
 | `measure` | Per-nucleus intensities, infection call, focus and clipping features. | Via `pipeline`. |
 | `filters` | Final filters and the kept/excluded split. | Via `pipeline`. |
 | `qc` | Per-image warnings and count ranges. | Via `pipeline`. |
-| `pipeline` | `process_image` / `process_file` (one image, pure), split into `segment_stage` (slow) and `finish_stage` (fast); `count_image` (the run's counting method: a module's `ModuleCounter`, set by `use_pipeline`, else recap's own); `run_batch` (writes outputs; `jobs` > 1: images counted in worker processes, written in order). | **Main entry point.** |
+| `pipeline` | `process_image` / `process_file` (one image, pure), split into `segment_stage` (slow) and `finish_stage` (fast); `count_image` (the run's counting method: a module's `ModuleCounter`, set by `use_pipeline`, else IRIS's own); `run_batch` (writes outputs; `jobs` > 1: images counted in worker processes, written in order). | **Main entry point.** |
 | `compare` | Cross-run and cross-method summaries. | Yes. |
-| `workspace` | A folder of images with one settings file (`recap.yaml`: every level of the settings), an optional `.recapignore` and one database (`recap-data/recap.db`): images, runs (and whether each image is up to date), corrected masks and their approval, batch membership, model versions (and which is used). `open_workspace`, `init_workspace`; moves settings older versions kept in the database into `recap.yaml` when it opens a workspace. | Yes: the app's data model. The CLI and the app call the same methods. |
-| `settingsfile` | Edit `recap.yaml` keeping its comments (ruamel.yaml): the workspace's own sections and the `batches:` / `images:` entries. | Via `workspace`. |
-| `ignore` | `.recapignore`: which images a workspace leaves out (gitignore-like lines). | Via `workspace`. |
-| `transfer` | Export and import whole settings files (with a backup of recap.yaml; optionally with their trained model in one `.zip`) and StarDist model versions (`.zip` with `recap_model.yaml`; any StarDist model folder or zip can be imported). | Via the CLI and the app. |
-| `stardist_worker` | StarDist in a helper process (`python -m recap.stardist_worker`): the app turns it on so its own process never loads TensorFlow; `segment.stardist_labels` and the app's training use it. | Via `segment`, the app. |
-| `modelpath` | Finds a model named in the settings: trained versions are relative to the workspace folder, whatever folder recap was started in. | Via `segment`, `workspace`. |
-| `layout` | Where a workspace keeps its files: `raw/` and `processed/`, mirrored, by batch; `Organizer` moves images and outputs to match batches (and reorganizes older workspaces once), updating the database, recap.yaml's `images:` entries and run logs; `recap-data/moves.csv`. Never moves files from outside the workspace. | Via `workspace`. |
+| `workspace` | A folder of images with one settings file (`iris.yaml`: every level of the settings), an optional `.irisignore` and one database (`iris-data/iris.db`): images, runs (and whether each image is up to date), corrected masks and their approval, batch membership, model versions (and which is used). `open_workspace`, `init_workspace`; moves settings older versions kept in the database into `iris.yaml` when it opens a workspace. | Yes: the app's data model. The CLI and the app call the same methods. |
+| `settingsfile` | Edit `iris.yaml` keeping its comments (ruamel.yaml): the workspace's own sections and the `batches:` / `images:` entries. | Via `workspace`. |
+| `ignore` | `.irisignore`: which images a workspace leaves out (gitignore-like lines). | Via `workspace`. |
+| `transfer` | Export and import whole settings files (with a backup of iris.yaml; optionally with their trained model in one `.zip`) and StarDist model versions (`.zip` with `iris_model.yaml`; any StarDist model folder or zip can be imported). | Via the CLI and the app. |
+| `stardist_worker` | StarDist in a helper process (`python -m iris.stardist_worker`): the app turns it on so its own process never loads TensorFlow; `segment.stardist_labels` and the app's training use it. | Via `segment`, the app. |
+| `modelpath` | Finds a model named in the settings: trained versions are relative to the workspace folder, whatever folder IRIS was started in. | Via `segment`, `workspace`. |
+| `layout` | Where a workspace keeps its files: `raw/` and `processed/`, mirrored, by batch; `Organizer` moves images and outputs to match batches (and reorganizes older workspaces once), updating the database, iris.yaml's `images:` entries and run logs; `iris-data/moves.csv`. Never moves files from outside the workspace. | Via `workspace`. |
 | `db`, `migrations` | SQLModel tables; version check, backup and Alembic upgrade when a workspace is opened. | Via `workspace`. |
 | `evaluate` | Score a segmentation against edited masks (F1, precision, recall, count error); `mask_references` (the images training and model comparison use). | Yes. |
-| `logs` | Logging: structlog renders recap's messages in the terminal and `logs/recap.log`; Logfire's SDK sends them, with spans, to an OpenTelemetry server only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. | `recap.logs.configure()` in scripts. |
+| `logs` | Logging: structlog renders IRIS's messages in the terminal and `logs/iris.log`; Logfire's SDK sends them, with spans, to an OpenTelemetry server only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. | `iris.logs.configure()` in scripts. |
 | `uninstall` | Remove an installed copy (its folder after the process exits), its icons and its Settings > Apps entry; never workspaces. | Via the CLI and Windows' Settings > Apps. |
 | `train` | Fine-tune StarDist on edited masks; versioned models; comparison. | Yes (Training panel). |
-| `explore` | Looking at raw channels: `merge` (scaled channels, one weighted, the brightest kept), `threshold` (recap's classical method, Otsu and watershed, on any channel), `classify` (the ICP8+ call for any mask). | Yes (`recap threshold`, the channel views). |
-| `levels` | Settings per staining batch and image on top of the workspace's: allowed keys, merge, diff, `nest` / `flatten` (recap.yaml's layout), `settings_hash` (the out-of-date check). Stored in recap.yaml by `workspace`. | Yes: the run, tuning, training and guided mode use it. |
-| `gui` (package) | `recap gui`: Home (the image list, `gui/home.py`, `gui/main_panel.py`) and the image window with its four steps (`gui/window.py`, `gui/steps.py`: Image, Channels, Masks, Results; `workflow` says which are open); the analysis's window and opening notebooks (`gui/results.py`); every dialog through `gui/messages.py`; Training in its own window; `gui/connect.py`: connecting AI apps and the assistant's MCP servers; one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. `gui/home.py`: the main menu (workspace, contexts = images by stain combination, `Workspace.contexts`); `gui/method_window.py`: a method's own window (About, Settings, Training); `results.AnalysisWindow`: one analysis in its own window; `gui/lightview.py`: the tray of open images, `picture` (an image as RGB with outlines) and the Compare window, recap's own drawing (napari stays the one active view). |
-| `desktop` | `recap desktop-icon`: per-OS shortcut that runs `recap gui`; replaces recap's old icons. | Only for the icon command. |
-| `runner` | `run_workspace`: the whole `recap run` and the app's Run buttons (batch, run log, recorded in the workspace); `run_pipeline(path)` the same for a workspace given as a path; `settings_file=` for comparison runs. Every run is a workspace run. | Yes, for runs. |
+| `explore` | Looking at raw channels: `merge` (scaled channels, one weighted, the brightest kept), `threshold` (IRIS's classical method, Otsu and watershed, on any channel), `classify` (the ICP8+ call for any mask). | Yes (`iris threshold`, the channel views). |
+| `levels` | Settings per staining batch and image on top of the workspace's: allowed keys, merge, diff, `nest` / `flatten` (iris.yaml's layout), `settings_hash` (the out-of-date check). Stored in iris.yaml by `workspace`. | Yes: the run, tuning, training and guided mode use it. |
+| `gui` (package) | `iris gui`: Home (the image list, `gui/home.py`, `gui/main_panel.py`) and the image window with its four steps (`gui/window.py`, `gui/steps.py`: Image, Channels, Masks, Results; `workflow` says which are open); the analysis's window and opening notebooks (`gui/results.py`); every dialog through `gui/messages.py`; Training in its own window; `gui/connect.py`: connecting AI apps and the assistant's MCP servers; one app per user; the OpenGL check and NixOS driver setup. See `docs/gui.md` for the command behind every button. | It is the GUI. `gui/home.py`: the main menu (workspace, contexts = images by stain combination, `Workspace.contexts`); `gui/method_window.py`: a method's own window (About, Settings, Training); `results.AnalysisWindow`: one analysis in its own window; `gui/lightview.py`: the tray of open images, `picture` (an image as RGB with outlines) and the Compare window, IRIS's own drawing (napari stays the one active view). |
+| `desktop` | `iris desktop-icon`: per-OS shortcut that runs `iris gui`; replaces IRIS's old icons. | Only for the icon command. |
+| `runner` | `run_workspace`: the whole `iris run` and the app's Run buttons (batch, run log, recorded in the workspace); `run_pipeline(path)` the same for a workspace given as a path; `settings_file=` for comparison runs. Every run is a workspace run. | Yes, for runs. |
 | `runlog` | Log file setup, config diffs, package versions. | Indirectly. |
-| `modules` (package) | Modules: `api` (what module code uses: `Module`, `ImageContext`, `make_result`, `measure_objects`; the module API version, `API_VERSION`), `spec` (the manifest, `recap-modules.yaml`, `recap-modules.lock`), `manager` (`ModuleManager`: add, lock, sync, run analyses, counting methods (`Method`: a pipeline with its settings, preview, tuning and training; `ModuleCounter`, picklable for worker processes), the active method, `preview`, new; tests, release, publish), `loader` (importing a module's code, compatibility: module API, recap version, Python packages), `store` (the per-computer cache by content hash, `.recapmod` files), `vcs` (git with dulwich), `github`, `testing` (made-up images for module tests), `pins` (what made each run and saved analysis: module, required modules, counting run or corrected mask, analyses used; why a saved result is out of date), `builtin/hsv1-nuclei` (recap's counting as a module) and `template`. See [modules.md](modules.md). | Yes (the Modules window). |
-| `ai` (package) | recap for AI apps: `tools` (what an AI may call: plain functions taking a context with the workspace; those that change something are in `NEEDS_APPROVAL`; given to AI apps by `mcp_server`), `config` (the data policy; which app the Assistant button opens), `launch` (adding recap to Claude, OpenCode or Claude Code, and opening it), `drafts` (modules an AI wrote: reviewed and enabled by a person, or automatically when the person chose that for the draft), `skills/` (how-tos the AI reads). recap's own chat (Pydantic AI, the built-in model, its MCP clients) was removed in 5.17. | `tools`, `drafts`. |
+| `modules` (package) | Modules: `api` (what module code uses: `Module`, `ImageContext`, `make_result`, `measure_objects`; the module API version, `API_VERSION`), `spec` (the manifest, `iris-modules.yaml`, `iris-modules.lock`), `manager` (`ModuleManager`: add, lock, sync, run analyses, counting methods (`Method`: a pipeline with its settings, preview, tuning and training; `ModuleCounter`, picklable for worker processes), the active method, `preview`, new; tests, release, publish), `loader` (importing a module's code, compatibility: module API, IRIS version, Python packages), `store` (the per-computer cache by content hash, `.irismod` files), `vcs` (git with dulwich), `github`, `testing` (made-up images for module tests), `pins` (what made each run and saved analysis: module, required modules, counting run or corrected mask, analyses used; why a saved result is out of date), `builtin/hsv1-nuclei` (IRIS's counting as a module) and `template`. See [modules.md](modules.md). | Yes (the Modules window). |
+| `ai` (package) | IRIS for AI apps: `tools` (what an AI may call: plain functions taking a context with the workspace; those that change something are in `NEEDS_APPROVAL`; given to AI apps by `mcp_server`), `config` (the data policy; which app the Assistant button opens), `launch` (adding IRIS to Claude, OpenCode or Claude Code, and opening it), `drafts` (modules an AI wrote: reviewed and enabled by a person, or automatically when the person chose that for the draft), `skills/` (how-tos the AI reads). IRIS's own chat (Pydantic AI, the built-in model, its MCP clients) was removed in 5.17. | `tools`, `drafts`. |
 | `quantify` | Measurements on arrays, no files: `regions` (nucleus, cell, cytoplasm), `background`, `detect_spots` (LoG, median + k·MAD) and `count_spots`, `pixel_colocalization` (Pearson, Spearman, Manders with Costes / Otsu thresholds, overlap, Li's ICQ, Costes randomization), `segment_objects` and `object_colocalization` (overlap or nearest-neighbour distance, random-placement expected value), `localization` (N/C), `radial_profile`, `spot_positions`. The standard module `modules/builtin/quantify` offers them as analyses. | Yes, and in notebooks and scripts. |
-| `steps` | The steps of an image's masks as components, without Qt: `Step` (name, title, module, after / before, needs, make), recap's four (`BUILT_IN`), the ones modules declare with `@MODULE.step` (`module_steps`), their order for an image (`for_image`, `ordered`), labels and states, and a module step's mask (`load_mask`, `save_mask`, `make`). The Masks tab and `agentwork` walk the same list. | Yes: `steps.for_image(ws, sha)`. |
-| `safewrite` | Files that two programs use (the app, the assistant's connection, a terminal): `write_text` / `write_json` put a file in place in one step (tried again on Windows while a reader has it open), `read_json`, and `one_at_a_time(marker)`: one process at a time for a read-change-write or an upgrade (a marker file made in one step, kept fresh, re-entrant). Used for an image's agent record, regions, plan and locks, `recap.yaml`, the user settings, the modules' lock, the database upgrade and the scan. | No. |
+| `steps` | The steps of an image's masks as components, without Qt: `Step` (name, title, module, after / before, needs, make), IRIS's four (`BUILT_IN`), the ones modules declare with `@MODULE.step` (`module_steps`), their order for an image (`for_image`, `ordered`), labels and states, and a module step's mask (`load_mask`, `save_mask`, `make`). The Masks tab and `agentwork` walk the same list. | Yes: `steps.for_image(ws, sha)`. |
+| `safewrite` | Files that two programs use (the app, the assistant's connection, a terminal): `write_text` / `write_json` put a file in place in one step (tried again on Windows while a reader has it open), `read_json`, and `one_at_a_time(marker)`: one process at a time for a read-change-write or an upgrade (a marker file made in one step, kept fresh, re-entrant). Used for an image's agent record, regions, plan and locks, `iris.yaml`, the user settings, the modules' lock, the database upgrade and the scan. | No. |
 | `yamlio` | `load(text)`: `yaml.safe_load` with libyaml's reader when it is there (settings and module files are read many times per action). | No. |
 | `graph` | What can be done with an image, as a dependency graph, without Qt: stains → methods (counting, a marker mask per other stain, methods made of others: a module's `needs`) → analyses (shown once a ticked method has run; `ready`, `waiting`, `done`). `of(ws, sha)`; `Graph.methods`, `analyses`, `pull` (what something needs comes with it), `dependents` (what goes when it is unticked), `any_ready` (Results opens); `diagram(ws, sha)`: the graph as columns of boxes and edges, for the picture `gui/graphview.py` draws (Menu > Graph of this image...). | Yes: `graph.of(ws, sha).methods()`. |
 | `plan` | What to run on an image, without Qt: the methods and analyses a person ticked among those `graph` offers (`options`, `get`, `set`; `plan.json` in the image's folder; a marker mask is the image's marker in its settings), and doing it (`by_method`, `run_analyses` in dependency order, `run`). An image's stains are chosen by a person (`Workspace.set_stains`, `channels_chosen`, `markers`): nothing is guessed, and `run_workspace` counts no image before. | Yes: `plan.set(ws, sha, analyses=["quantify/icp8_signal"])`, `plan.run(ws, [sha])`. |
-| `ai.prompts` | The requests a person makes of the assistant with one click, in words (`PROMPTS`, `text`): the app's Ask the assistant menu and the prompts of `recap mcp`. | Yes: `prompts.text("analysis", ws, sha, "counts ...")`. |
-| `agentwork` | An AI agent's work on one image's masks, without Qt: the record `recap-data/agent/<sha>.json` (`begin`, `check`, `submit`, `review`; the person's `answer`, `stop`), the masks as the editor opens them (`load_edit`, `save_edit`: always a draft, its own latest draft written over), `edit_masks` (operations on `gui.editing.OutlineEdit`), `segment`, `set_threshold`, `summary`, `picture`; pictures with every switch of the app (`view_options`, `render`) and `snapshot` (a PNG in the workspace's `snapshots/`, shown in the chat through the MCP App view `mcp_server.SNAPSHOT_VIEW`). | Yes: `agentwork.edit_masks(ws, sha, ops, by)`. |
-| `mcp_server` | `recap mcp`: an MCP server (the `mcp` SDK, stdio) offering `ai.tools`' functions to AI apps, each marked read-only, writes-results or changes (`ToolAnnotations`); `--read-only` leaves out the changing ones; previews follow the AI policy; recap's and modules' skill files as `recap://skills/...` resources; `client_config`, `client_text` for `--config`; `add_to_claude_desktop` writes a Claude Desktop extension (`write_extension`: an `.mcpb` with a manifest naming this recap's launcher; the workspace and only-look are its settings) and opens it; `connect` / `disconnect` write recap into Claude Desktop's or OpenCode's own settings file (`client_files`: where each keeps it). With no workspace named, a `Session` serves the folder it was started in if that is a workspace, else follows the workspace open in recap's app (`app_workspace`). stdio only: no HTTP, recap never listens on the network. | No (it is for AI apps). |
-| `notebook`, `notebook_data`, `notebooks/` | `recap notebook` and the app's Results button / Tools menu: copies a marimo notebook (`analysis`, `measure`, `starter`) into the workspace's `notebooks/` and starts `marimo run` or `edit` (`--mcp`: marimo's own MCP server); from the app, one server per workspace on its notebooks/ folder (`serve`), shown in an app window (`show`). `notebook_data`: what the notebooks read (images with counts, saved analyses as tables, one image's context, running an analysis live, overlays). | `notebook.launch`. |
+| `ai.prompts` | The requests a person makes of the assistant with one click, in words (`PROMPTS`, `text`): the app's Ask the assistant menu and the prompts of `iris mcp`. | Yes: `prompts.text("analysis", ws, sha, "counts ...")`. |
+| `agentwork` | An AI agent's work on one image's masks, without Qt: the record `iris-data/agent/<sha>.json` (`begin`, `check`, `submit`, `review`; the person's `answer`, `stop`), the masks as the editor opens them (`load_edit`, `save_edit`: always a draft, its own latest draft written over), `edit_masks` (operations on `gui.editing.OutlineEdit`), `segment`, `set_threshold`, `summary`, `picture`; pictures with every switch of the app (`view_options`, `render`) and `snapshot` (a PNG in the workspace's `snapshots/`, shown in the chat through the MCP App view `mcp_server.SNAPSHOT_VIEW`). | Yes: `agentwork.edit_masks(ws, sha, ops, by)`. |
+| `mcp_server` | `iris mcp`: an MCP server (the `mcp` SDK, stdio) offering `ai.tools`' functions to AI apps, each marked read-only, writes-results or changes (`ToolAnnotations`); `--read-only` leaves out the changing ones; previews follow the AI policy; IRIS's and modules' skill files as `iris://skills/...` resources; `client_config`, `client_text` for `--config`; `add_to_claude_desktop` writes a Claude Desktop extension (`write_extension`: an `.mcpb` with a manifest naming this IRIS's launcher; the workspace and only-look are its settings) and opens it; `connect` / `disconnect` write IRIS into Claude Desktop's or OpenCode's own settings file (`client_files`: where each keeps it). With no workspace named, a `Session` serves the folder it was started in if that is a workspace, else follows the workspace open in IRIS's app (`app_workspace`). stdio only: no HTTP, IRIS never listens on the network. | No (it is for AI apps). |
+| `notebook`, `notebook_data`, `notebooks/` | `iris notebook` and the app's Results button / Tools menu: copies a marimo notebook (`analysis`, `measure`, `starter`) into the workspace's `notebooks/` and starts `marimo run` or `edit` (`--mcp`: marimo's own MCP server); from the app, one server per workspace on its notebooks/ folder (`serve`), shown in an app window (`show`). `notebook_data`: what the notebooks read (images with counts, saved analyses as tables, one image's context, running an analysis live, overlays). | `notebook.launch`. |
 | `notebook_authoring`, `widgets` | Notebooks an AI writes (`write`: checked with `marimo check` and a run on the workspace before they replace anything; the old version kept in notebooks/.kept/); `widgets.image_view`: an anywidget of the image with clickable nuclei for notebooks. | Via the assistant, MCP and notebooks. |
-| `corrected` | Corrected masks' ICP8 marks and their tables (`measure_mask`: recap's measurements, the person's mark or else recap's call); `mask_and_table`: an image's mask with the table that belongs to it (corrected, else the method's run). | Yes (the Masks step). |
+| `corrected` | Corrected masks' ICP8 marks and their tables (`measure_mask`: IRIS's measurements, the person's mark or else IRIS's call); `mask_and_table`: an image's mask with the table that belongs to it (corrected, else the method's run). | Yes (the Masks step). |
 | `secrets` | Keys and tokens in the system's password store (keyring), or a private file where there is none. | Via `ai`, `modules`. |
-| `cli` | Typer commands (`cli_modules`: `recap modules`; `cli_ai`: `recap ai`): argument parsing, messages, exit codes. Nothing else. | No. |
+| `cli` | Typer commands (`cli_modules`: `iris modules`; `cli_ai`: `iris ai`): argument parsing, messages, exit codes. Nothing else. | No. |
 | `usersettings` | This person's settings on this computer (their name, recent workspaces, the assistant's choices): one YAML file in the user settings folder. | Yes. |
 | `workflow` | The four steps of one image (image, channels, masks, results) and the sub-steps of Masks (A nuclei, B ICP8+, C VRC, D marker): which are done, which is next, which are locked. | Yes. |
-| `errors` | `RecapError`, `ConfigError`, `Cancelled`. | Catch these. |
+| `errors` | `IrisError`, `ConfigError`, `Cancelled`. | Catch these. |
 
 ## Public interface
 
-Names importable from `recap` directly (lazily, so `import recap` is fast):
+Names importable from `iris` directly (lazily, so `import iris` is fast):
 
 ```python
-from recap import load_config, process_image, process_file, run_batch, run_pipeline
-from recap import PipelineConfig, Result, RunResult, RecapError, ConfigError, Cancelled
+from iris import load_config, process_image, process_file, run_batch, run_pipeline
+from iris import PipelineConfig, Result, RunResult, IrisError, ConfigError, Cancelled
 ```
 
 These are the stable interface: changing their signatures or return types is a major version
@@ -93,27 +93,27 @@ it to the public list and add a test.
 ### A workspace
 
 ```python
-from recap.workspace import open_workspace, init_workspace
+from iris.workspace import open_workspace, init_workspace
 
 ws = open_workspace(Path("experiment"))  # or init_workspace(folder, settings_from=None)
-ws.settings()  # recap.yaml as a PipelineConfig
+ws.settings()  # iris.yaml as a PipelineConfig
 rows = ws.status()  # per image: batch, counts, state (up to date / out of date / not run), ...
 r = ws.resolve(sha)  # an image's settings: r.cfg, r.sources, r.batch, r.reason
 ws.save_effective("batch", sha, edited_cfg, keys)  # store edited values at a level (only the differences)
-ws.update_level("image", sha, {"filters.min_focus": 0.6}, reason="dim")  # = recap settings set
+ws.update_level("image", sha, {"filters.min_focus": 0.6}, reason="dim")  # = iris settings set
 ws.use_model("stardist", 2)
 ws.report()
 ws.import_count(image, xml_file)
 ws.ignore([image_or_folder])
 ws.unignore([...])
-ws.delete_images([sha])  # files and records to recap-data/deleted/<stamp>/ (deleted.json)
+ws.delete_images([sha])  # files and records to iris-data/deleted/<stamp>/ (deleted.json)
 ws.set_channels([sha], "image", dapi=2, vrc=1, reason="...")  # or "batch", "workspace"
-ws.images()  # .recapignore; images() leaves ignored ones out
+ws.images()  # .irisignore; images() leaves ignored ones out
 ws.image_folder(sha)
 ws.run_dir(stamp)
 ws.organize()  # processed/.../<image>/, processed/runs/<stamp>/
 ws.current_path(old_path)
-ws.sha_of(path)  # follow recap's moves (recap-data/moves.csv)
+ws.sha_of(path)  # follow IRIS's moves (iris-data/moves.csv)
 ws.keep_previous_outputs(sha)  # before a run: current -> previous/, previous -> zip
 ```
 
@@ -141,7 +141,7 @@ StarDist) and `pipeline.finish_stage` for each change of the fast settings
 ### A batch
 
 ```python
-from recap.runner import run_workspace
+from iris.runner import run_workspace
 
 result = run_workspace(
     ws,
@@ -155,7 +155,7 @@ result.files  # paths of image_summary, all_nuclei, run log, final config, ...
 
 Run it in a worker thread; `progress` is called from that thread. On cancel, outputs of the
 images already finished are still written. Errors: `ConfigError` (invalid settings or files),
-`Cancelled` (the cancel callback said stop). Logging goes to the `recap` logger;
+`Cancelled` (the cancel callback said stop). Logging goes to the `iris` logger;
 attach your own handler to show it in the GUI.
 
 ### Settings forms
@@ -168,35 +168,35 @@ schema = PipelineConfig.model_json_schema()  # JSON Schema: types, defaults, min
 cfg = PipelineConfig.model_validate(form_values)  # the same validation as the YAML file
 ```
 
-Saving `cfg.model_dump(mode="json")` as YAML gives a file `recap run` accepts. To change a
-workspace's recap.yaml without losing its comments, use `settingsfile.set_values` (or
+Saving `cfg.model_dump(mode="json")` as YAML gives a file `iris run` accepts. To change a
+workspace's iris.yaml without losing its comments, use `settingsfile.set_values` (or
 `Workspace.update_level("workspace", "", values)`).
 
 ### Modules and AI apps
 
 ```python
-from recap.modules.manager import ModuleManager
+from iris.modules.manager import ModuleManager
 
-mm = ModuleManager(ws.root)  # reads recap-modules.yaml / .lock
+mm = ModuleManager(ws.root)  # reads iris-modules.yaml / .lock
 mm.status()  # name, version, source, state, what each offers
 mm.add("github:OWNER/REPO", version=">=1,<2")
 rows = mm.run_analysis(ws, "hsv1-nuclei", "infection_summary", [img["sha256"]])
 
 from types import SimpleNamespace
 
-from recap.ai import tools
+from iris.ai import tools
 
 ctx = SimpleNamespace(deps=tools.Deps(ws=ws), tool_call_approved=True)
 print(tools.image_summary(ctx, "img1.tif"))  # the same function an AI app calls
 ```
 
-AI apps reach these tools through MCP (`recap.mcp_server.build_server(root, read_only=True)`); the
+AI apps reach these tools through MCP (`iris.mcp_server.build_server(root, read_only=True)`); the
 AI app asks the person for approval (from each tool's annotations). `mcp_server.write_plugin()`
-saves the plugin file for Claude; `desktop.stable_launcher()` is the script AI apps start recap
+saves the plugin file for Claude; `desktop.stable_launcher()` is the script AI apps start IRIS
 with, rewritten by each version's installer.
 
 ```python
-from recap import notebook_data as nd, quantify as q
+from iris import notebook_data as nd, quantify as q
 
 ctx = nd.image_context(ws, "img1.tif")  # an image's channels, mask and table
 t = q.pixel_colocalization(ctx.channel("icp8"), ctx.channel("marker"), ctx.require_labels(), randomizations=100)
@@ -206,34 +206,34 @@ numbers, table = nd.load_analysis(ws, "quantify", "spots")  # saved results of e
 
 ## Processes, locks and health
 
-recap has no daemon. Several processes can work on one workspace at once, and each says what it
+IRIS has no daemon. Several processes can work on one workspace at once, and each says what it
 is doing in small files that the others read.
 
 ```mermaid
 flowchart LR
-    W["recap gui<br/>(the watcher)"] -->|starts, waits| A["the app"]
-    C["an AI app<br/>(Claude, OpenCode)"] -->|starts| M["recap mcp"]
-    T["a terminal"] --> R["recap run ..."]
-    A & M & R -->|locks, heartbeats| F[("recap-data/locks<br/>settings folder: run/, logs/")]
+    W["iris gui<br/>(the watcher)"] -->|starts, waits| A["the app"]
+    C["an AI app<br/>(Claude, OpenCode)"] -->|starts| M["iris mcp"]
+    T["a terminal"] --> R["iris run ..."]
+    A & M & R -->|locks, heartbeats| F[("iris-data/locks<br/>settings folder: run/, logs/")]
 ```
 
 | Part | Module | What it does |
 |---|---|---|
-| The watcher | `supervise.py` | `recap gui` starts the app as a process of its own and stays. An app that ends without its goodbye is a crash: the watcher writes how it ended and what it printed last into that start's log, and starts it again once, with a notice |
+| The watcher | `supervise.py` | `iris gui` starts the app as a process of its own and stays. An app that ends without its goodbye is a crash: the watcher writes how it ended and what it printed last into that start's log, and starts it again once, with a notice |
 | Locks | `busy.py` | Taken where a change is made (`runner.run_workspace`, `agentwork.set_values`), by whoever makes it: the app locks an open image for that long and shows it again afterwards. Two-way: the app marks the image a person has open, and one with unsaved corrections is not changed from outside. An agent that takes an image waits until the app has locked it |
 | Agent records | `agentwork.py` | One file per image an agent works on: status, step, the person's answer; a second file says that the agent is waiting (`listening`), so the app knows when to open the assistant again |
-| Heartbeats | `health.py` | The app and `recap mcp` each keep `run/<kind>-<pid>.json` in the settings folder: alive, on which workspace, which version. `report()` (`recap health`, Menu > Health check...) puts them together with the locks, the agent records, the database and the logs |
+| Heartbeats | `health.py` | The app and `iris mcp` each keep `run/<kind>-<pid>.json` in the settings folder: alive, on which workspace, which version. `report()` (`iris health`, Menu > Health check...) puts them together with the locks, the agent records, the database and the logs |
 | Logs | `logs.py` | One file per start of the app, a run, a training and an AI app's connection, named by its start time; crashes below Python (faulthandler), errors nobody caught and Qt's own complaints go into it. Pruned at each start by `logs.max_age_days` and `logs.max_total_mb` of the user settings |
 
 Every such file names the process that wrote it and is touched every few seconds. One whose
 process is gone, or that was not touched for 15 to 20 seconds, counts for nothing and is removed:
-a crash never leaves an image locked. What recap cannot see is a program that writes into the
-workspace without recap (an assistant's own script): the instructions tell assistants not to.
+a crash never leaves an image locked. What IRIS cannot see is a program that writes into the
+workspace without IRIS (an assistant's own script): the instructions tell assistants not to.
 
 
 ## Conventions
 
-- Library code never prints and never exits: it logs, returns results and raises `RecapError`s.
+- Library code never prints and never exits: it logs, returns results and raises `IrisError`s.
 - A function that changes an image's results or settings holds the image while it does
   (`busy.hold`); a button's handler that can fail says so (an error nobody caught is shown and
   logged, not fatal: `gui/app.report_errors`).

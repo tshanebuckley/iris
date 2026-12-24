@@ -6,10 +6,10 @@ import json
 import pandas as pd
 
 from helpers import img, make_ws, run_cli, runs
-from recap import dictionary as D
-from recap import notebook_data as nd
-from recap.modules.api import Col, Module
-from recap.modules.manager import ModuleManager
+from iris import dictionary as D
+from iris import notebook_data as nd
+from iris.modules.api import Col, Module
+from iris.modules.manager import ModuleManager
 
 
 def test_an_analysis_describes_its_columns_and_numbers():
@@ -24,7 +24,7 @@ def test_an_analysis_describes_its_columns_and_numbers():
     d = {(e["table"], e["column"]): e for e in m.analyses["sizes"].dictionary(
         ["label", "area_px", "pct_big", "extra", "mystery"], ["n", "nuclei"])}  # fmt: skip
     assert d[("table", "area_px")]["unit"] == "px2" and d[("table", "pct_big")]["label"] == "share"
-    assert d[("table", "label")]["meaning"].startswith("The nucleus's number")  # (recap describes the common ones)
+    assert d[("table", "label")]["meaning"].startswith("The nucleus's number")  # (IRIS describes the common ones)
     assert d[("numbers", "n")]["meaning"] == "How many." and d[("numbers", "nuclei")]["unit"] == "count"
     assert d[("table", "extra")]["meaning"] == "Added later." and d[("table", "mystery")]["meaning"] == ""
 

@@ -1,7 +1,7 @@
 """The main menu, contexts (images by what they are stained with), the tray of open images, comparing
 images side by side, and methods and analyses in windows of their own."""
 
-from recap.modules.manager import ModuleManager
+from iris.modules.manager import ModuleManager
 from test_window import _open, _visible, win  # noqa: F401  (the main window on a synthetic workspace)
 
 
@@ -13,7 +13,7 @@ def _two_contexts(ws):
 
 
 def test_contexts_group_images_by_stains(win):  # noqa: F811
-    from recap.gui import common
+    from iris.gui import common
 
     ws = common.STATE.workspace
     one = ws.contexts()
@@ -31,7 +31,7 @@ def test_contexts_group_images_by_stains(win):  # noqa: F811
 
 
 def test_methods_and_analyses_open_in_their_own_windows(win, monkeypatch):  # noqa: F811
-    from recap.gui import common
+    from iris.gui import common
 
     w, ws = win, common.STATE.workspace
     ModuleManager(ws.root).add("builtin:npc-neurons")
@@ -43,12 +43,12 @@ def test_methods_and_analyses_open_in_their_own_windows(win, monkeypatch):  # no
     assert "window of its own" in acts["hsv1-nuclei   (shown)"].toolTip()
     # the method's window: about, its settings for the open image, and its training
     mw = w.show_method("hsv1-nuclei")
-    assert mw is w.show_method() and mw.windowTitle() == "recap method: hsv1-nuclei"
+    assert mw is w.show_method() and mw.windowTitle() == "IRIS method: hsv1-nuclei"
     assert [mw.tabs.tabText(i) for i in range(mw.tabs.count())] == ["About", "Settings", "Training"]
     assert "The image window shows this method" in mw.head.text() and not mw.use_btn.isEnabled()
     about = mw.about.text()
     assert "6 of 6 image(s) have its stains" in about and "1 run, 5 not run yet" in about
-    assert "dapi, icp8" in about and "recap itself" in about
+    assert "dapi, icp8" in about and "IRIS itself" in about
     keys = {mw.settings_table.item(i, 0).text(): i for i in range(mw.settings_table.rowCount())}
     assert "filters.min_focus" in keys and mw.settings_table.item(keys["filters.min_focus"], 2).text() == "this image"
     sha = common.STATE.sha
@@ -62,13 +62,13 @@ def test_methods_and_analyses_open_in_their_own_windows(win, monkeypatch):  # no
     assert mw.training.method_id == "hsv1-nuclei" and not hasattr(mw, "tuning")
     mw.edit_settings()
     assert w.current_tab() == "masks" and w.masks_step.sub == "nuclei"  # (the settings of sub-step A)
-    # analyses: one notebook each (marimo), opened from the menu; recap has no analysis window of its own
+    # analyses: one notebook each (marimo), opened from the menu; IRIS has no analysis window of its own
     w.fill_analyses_menu()
     acts = {a.text(): a for a in w.analyses_menu.actions() if a.text()}
     assert {"quantify", "icp8 signal", "vrc per nucleus", "npc neurons"} <= set(acts)
     assert not acts["icp8 signal"].font().italic() and acts["npc neurons"].font().italic()  # (no vimentin here)
     assert "needs vimentin" in acts["npc neurons"].toolTip() and "notebook" in acts["icp8 signal"].toolTip()
-    from recap import notebook
+    from iris import notebook
 
     served, shown = [], []
     monkeypatch.setattr(notebook, "serve", lambda root, name=None, **k: served.append(name) or f"http://x/{name}")
@@ -77,7 +77,7 @@ def test_methods_and_analyses_open_in_their_own_windows(win, monkeypatch):  # no
     assert served == ["quantify-icp8_signal"] and shown == ["http://x/quantify-icp8_signal"]
     made = ws.root / "notebooks" / "quantify-icp8_signal.py"
     text = made.read_text(encoding="utf-8")
-    assert "MODULE, ANALYSIS = 'quantify', 'icp8_signal'" in text and text.startswith("# recap notebook: the analysis")
+    assert "MODULE, ANALYSIS = 'quantify', 'icp8_signal'" in text and text.startswith("# iris notebook: the analysis")
     assert notebook.available(ws.root)["quantify-icp8_signal"] == "the analysis quantify / icp8_signal"
     assert w.show_analysis("quantify", "spots") is None and served[-1] == "quantify-spots"
     assert not hasattr(w, "analysis_windows") and not any(n.startswith("measure: ") for n in _visible(w))
@@ -86,8 +86,8 @@ def test_methods_and_analyses_open_in_their_own_windows(win, monkeypatch):  # no
 
 
 def test_metadata_table_paste_save_and_yaml(win, tmp_path, monkeypatch):  # noqa: F811
-    from recap import metadata_io
-    from recap.gui import common, dialogs, messages
+    from iris import metadata_io
+    from iris.gui import common, dialogs, messages
 
     ws = common.STATE.workspace
     shas = {r["name"]: r["sha256"] for r in ws.status()}
@@ -128,11 +128,11 @@ def test_metadata_table_paste_save_and_yaml(win, tmp_path, monkeypatch):  # noqa
     assert doc["workspace"] == {"viral_strain": "KOS"} and "batches" not in doc  # (6.0: no batch level)
     assert len(doc["images"]) == 6 and doc["images"]["img3.tif"] == {"treatment": "mock"}
     out.write_text(
-        "recap_metadata: 1\nworkspace: {passage: 4}\nbatches: {stain A: {moi: 5}, nope: {moi: 1}}\n"
+        "iris_metadata: 1\nworkspace: {passage: 4}\nbatches: {stain A: {moi: 5}, nope: {moi: 1}}\n"
         "images:\n  img5.tif: {treatment: mock}\n  'img[12].tif': {hours_post_infection: 24}\n"
         "  img3.tif: {treatment: null}\n  ghost.tif: {moi: 2}\n", encoding="utf-8")  # fmt: skip
     asked = []
-    monkeypatch.setattr(messages, "ask", lambda parent, text, title="recap": asked.append(text) or True)
+    monkeypatch.setattr(messages, "ask", lambda parent, text, title="iris": asked.append(text) or True)
     g.import_file(out)
     assert "Metadata for 4 image(s), 1 batch(es), the workspace" in asked[0]
     assert "no batch 'nope'" in asked[0] and "no image named 'ghost.tif'" in asked[0]
@@ -140,8 +140,8 @@ def test_metadata_table_paste_save_and_yaml(win, tmp_path, monkeypatch):  # noqa
     assert meta[shas["img1.tif"]] == {"viral_strain": "KOS", "passage": 4, "moi": 5, "hours_post_infection": 24}
     assert meta[shas["img5.tif"]]["treatment"] == "mock" and "treatment" not in meta[shas["img3.tif"]]
     assert {r["state"] for r in ws.status()} == {"up to date", "not run"}  # (as before: nothing out of date)
-    for bad, why in (("moi: 1", "recap_metadata: 1"), ("recap_metadata: 9", "not a version"),
-                     ("recap_metadata: 1\nrows: {}", "unknown section")):  # fmt: skip
+    for bad, why in (("moi: 1", "iris_metadata: 1"), ("iris_metadata: 9", "not a version"),
+                     ("iris_metadata: 1\nrows: {}", "unknown section")):  # fmt: skip
         out.write_text(bad, encoding="utf-8")
         g.import_file(out)
         assert why in g.note.text()

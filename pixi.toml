@@ -1,14 +1,14 @@
 [workspace]
-name = "recap"
+name = "iris"
 version = "5.6.0"
-description = "recap (Reconstruction of Cellular Architecture and Phenotypes): nuclear segmentation and HSV-1 infection scoring (DAPI + ICP8)"
+description = "IRIS (Image Reasoning and Interpretation System): nuclear segmentation and HSV-1 infection scoring (DAPI + ICP8)"
 channels = ["conda-forge"]
 # linux-64 also covers WSL2 on Intel/AMD Windows PCs. osx-arm64 is Apple silicon; Intel Macs are
 # not supported (no TensorFlow 2.21 build for them). win-64 is native Windows 10/11.
 platforms = ["linux-64", "osx-arm64", "win-64"]
 
 # The oldest macOS the Mac environment is solved for. pixi assumes 13.0 otherwise, and current
-# conda-forge builds recap needs (libpq and krb5, via Qt) require 13.3, so
+# conda-forge builds IRIS needs (libpq and krb5, via Qt) require 13.3, so
 # the Mac environment would not solve at all. With 13.3 it gets Qt 6.8 (LTS); 14.0 would allow
 # Qt 6.12. pixi.lock then names the platform osx-arm64-macos-13-3. pixi 0.84 and 0.85 call this
 # table deprecated in favour of a `macos` key on the platform, but spell that key differently
@@ -28,36 +28,36 @@ imagecodecs = ">=2024.6"     # LZW-compressed TIFFs (microscope exports)
 pyyaml = ">=6.0.2"
 pydantic = ">=2.6"
 sqlmodel = ">=0.0.50,<0.0.51"   # workspace database; pre-1.0 releases can break: upgrade on purpose
-alembic = ">=1.13,<2"           # database migrations (src/recap/migrations)
+alembic = ">=1.13,<2"           # database migrations (src/iris/migrations)
 typer = ">=0.12"
 matplotlib = ">=3.8"
 pytest = ">=8"
 ruff = ">=0.6"
-"ruamel.yaml" = ">=0.18,<0.19"   # edits recap.yaml keeping its comments
-structlog = ">=25"               # logs: structured, readable in the terminal (src/recap/logs.py)
+"ruamel.yaml" = ">=0.18,<0.19"   # edits iris.yaml keeping its comments
+structlog = ">=25"               # logs: structured, readable in the terminal (src/iris/logs.py)
 logfire = ">=5,<6"               # logs and timings as OpenTelemetry; sent only to a server you name (OTEL_EXPORTER_OTLP_ENDPOINT)
-packaging = ">=24"               # versions of recap and of modules
+packaging = ">=24"               # versions of IRIS and of modules
 dulwich = ">=1.2,<2"             # modules: version control (git, pure Python: no git install needed)
 httpx = ">=0.28"                 # modules: GitHub; assistant: Microsoft 365 Copilot
 keyring = ">=25"                 # the GitHub token for sharing modules, in the system's password store
-mcp = ">=2.3,<3"                 # `recap mcp`: lets Claude Desktop, OpenCode, Claude Code or VS Code use recap (src/recap/mcp_server.py)
-marimo = ">=0.26,<0.27"          # `recap notebook`: analysis notebooks (src/recap/notebooks; pre-1.0: upgrade on purpose)
-anywidget = ">=0.9.9"            # notebook widgets: the image linked to results (src/recap/widgets.py)
+mcp = ">=2.3,<3"                 # `iris mcp`: lets Claude Desktop, OpenCode, Claude Code or VS Code use IRIS (src/iris/mcp_server.py)
+marimo = ">=0.26,<0.27"          # `iris notebook`: analysis notebooks (src/iris/notebooks; pre-1.0: upgrade on purpose)
+anywidget = ">=0.9.9"            # notebook widgets: the image linked to results (src/iris/widgets.py)
 
-# recap itself, installed in editable mode: the `recap` command is on PATH in every
+# IRIS itself, installed in editable mode: the `iris` command is on PATH in every
 # environment, and code changes take effect without reinstalling.
 [pypi-dependencies]
-recap = { path = ".", editable = true }
-# Nikon ND2 images (recap.io). From PyPI, not conda-forge: conda-forge's nd2 pulls in the whole
+iris = { path = ".", editable = true }
+# Nikon ND2 images (iris.io). From PyPI, not conda-forge: conda-forge's nd2 pulls in the whole
 # dask metapackage (distributed, bokeh and more, about 100 MB in every bundle), the wheel only
 # dask's core.
 nd2 = ">=0.10"
-# The phone link (recap.phone_link): a phone app sends an image's metadata over Bluetooth after
-# scanning a QR code recap shows. bleak is the desktop's Bluetooth, segno draws the QR code.
+# The phone link (iris.phone_link): a phone app sends an image's metadata over Bluetooth after
+# scanning a QR code IRIS shows. bleak is the desktop's Bluetooth, segno draws the QR code.
 bleak = ">=3,<4"               # the desktop's Bluetooth (major versions change its API: upgrade on purpose)
 segno = ">=1.6"
-# MCP client: `recap mcp` passes an AI app's calls on to marimo's own MCP server (notebook_live_tools,
-# notebook_live_call in src/recap/mcp_server.py). Major 4 is the one built on the MCP SDK v2 above.
+# MCP client: `iris mcp` passes an AI app's calls on to marimo's own MCP server (notebook_live_tools,
+# notebook_live_call in src/iris/mcp_server.py). Major 4 is the one built on the MCP SDK v2 above.
 fastmcp-slim = { version = ">=4,<5", extras = ["client"] }
 
 # lablink is the link itself (https://github.com/tshanebuckley/lablink): its wheels are on its
@@ -85,7 +85,7 @@ stardist = "==0.9.*"
 tensorflow = ">=2.15"        # CPU build; GPU TensorFlow on native Windows ended at 2.10
 
 [feature.gui.dependencies]
-napari = ">=0.10,<0.11"      # desktop app (`recap gui`); napari changes between minor versions: upgrade on purpose
+napari = ">=0.10,<0.11"      # desktop app (`iris gui`); napari changes between minor versions: upgrade on purpose
 pyqt6 = ">=6.7"              # Qt 6 backend for napari
 
 # ---------------------------------------------------------------- environments
@@ -93,11 +93,11 @@ pyqt6 = ">=6.7"              # Qt 6 backend for napari
 default = ["stardist", "gui"]
 
 # ---------------------------------------------------------------- tasks
-# The `recap` command itself needs no task: `pixi run recap run examples`, or `pixi shell`
-# and then `recap run examples`.
+# The `iris` command itself needs no task: `pixi run iris run examples`, or `pixi shell`
+# and then `iris run examples`.
 [tasks]
 test = "pytest -q"
 lint = "ruff check src tests packaging && ruff format --check src tests packaging"
 format = "ruff format src tests packaging && ruff check --fix src tests packaging"
 bundle = "python packaging/build_bundle.py"         # pixi run bundle win-64 | osx-arm64 | linux-64
-db-revision = "python -m recap.migrations"   # pixi run db-revision "what changed": new migration from db.py
+db-revision = "python -m iris.migrations"   # pixi run db-revision "what changed": new migration from db.py

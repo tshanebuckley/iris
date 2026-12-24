@@ -1,4 +1,4 @@
-"""docs/output_columns.md must list exactly the columns recap writes."""
+"""docs/output_columns.md must list exactly the columns IRIS writes."""
 
 import re
 from pathlib import Path
@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 
 from helpers import run_cli, runs
-from recap import segment
-from recap.config import FragmentConfig
+from iris import segment
+from iris.config import FragmentConfig
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "output_columns.md"
 
@@ -44,7 +44,7 @@ def outputs(tmp_path_factory):
     for i in range(2):
         tifffile.imwrite(d / "data" / f"img{i}.tif", make_synthetic(seed=i))
     base = "input: {}\nnormalization: {vrc_range: [150, 3000]}\n"
-    settings = d / "recap.yaml"  # one workspace; its settings change between the runs
+    settings = d / "iris.yaml"  # one workspace; its settings change between the runs
     settings.write_text(base + "filters: {min_circularity: 0.8}\n", encoding="utf-8")
     # (a module's fixture: set up before the tests' own "every image's channels are chosen"; so they are chosen here)
     assert run_cli("channels", *sorted((d / "data").glob("*.tif")), "dapi=0", "icp8=1", "--workspace", d).exit_code == 0

@@ -15,7 +15,7 @@ box and where it stands:
 | **✓ done** | A current result is saved for this image |
 
 Tick the ones to perform; an analysis that builds on another ticks that one too. One that waits
-is not run, in the app or by `recap run` in a terminal: both say what to accept first. The results are
+is not run, in the app or by `iris run` in a terminal: both say what to accept first. The results are
 notebooks ([marimo](https://marimo.io)), each in a window of its own.
 
 ![Step 4](../images/step4_results.png)
@@ -24,7 +24,7 @@ notebooks ([marimo](https://marimo.io)), each in a window of its own.
 |---|---|
 | **Run ticked analyses** | Performs them on this image, in the order they build on each other |
 | **Open** | The notebook of the analysis selected in the list |
-| **Open the report** | The image's report: the first ticked analysis, else its counting method's own. For recap's nuclei / ICP8 counting: *infection summary* (counts, % ICP8+, sizes, ICP8+ fractions, a table of every nucleus, the image with its outlines). It opens by itself when you accept the image's last mask |
+| **Open the report** | The image's report: the first ticked analysis, else its counting method's own. For IRIS's nuclei / ICP8 counting: *infection summary* (counts, % ICP8+, sizes, ICP8+ fractions, a table of every nucleus, the image with its outlines). It opens by itself when you accept the image's last mask |
 | **All images...** | The workspace's results: every image, by batch, with plots and CSV downloads |
 
 ![The report](../images/notebook_report.png)
@@ -55,14 +55,14 @@ is described in [output columns](../output_columns.md).
 
 | To | Do |
 |---|---|
-| Start one, or change one | **Menu > Notebooks > Edit or write a notebook...** (a new name starts from a template); `recap notebook NAME --edit` |
+| Start one, or change one | **Menu > Notebooks > Edit or write a notebook...** (a new name starts from a template); `iris notebook NAME --edit` |
 | Have an assistant write one | [Page 5](5-assistants.md#notebooks) |
 
-recap's own notebooks are replaced when a new recap brings a new version (yours is kept in
+IRIS's own notebooks are replaced when a new IRIS brings a new version (yours is kept in
 `notebooks/.kept/`). Notebooks you made are never replaced.
 
-Terminal: `recap notebook analysis`, `recap notebook --analysis quantify spots`,
-`recap modules run MODULE ANALYSIS`.
+Terminal: `iris notebook analysis`, `iris notebook --analysis quantify spots`,
+`iris modules run MODULE ANALYSIS`.
 
 ## Compare images
 

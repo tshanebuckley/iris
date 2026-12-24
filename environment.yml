@@ -1,5 +1,5 @@
-# conda env create -f environment.yml && conda activate recap && pip install -e ".[gui]"
-name: recap
+# conda env create -f environment.yml && conda activate iris && pip install -e ".[gui]"
+name: iris
 channels:
   - conda-forge
 dependencies:

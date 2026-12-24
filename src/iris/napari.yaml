@@ -1,0 +1,15 @@
+name: iris
+display_name: IRIS
+contributions:
+  commands:
+    - id: iris.main
+      python_name: iris.gui.panels:IrisPanel
+      title: IRIS
+    - id: iris.training
+      python_name: iris.gui.panels:TrainingPanel
+      title: IRIS training
+  widgets:
+    - command: iris.main
+      display_name: IRIS
+    - command: iris.training
+      display_name: Training

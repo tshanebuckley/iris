@@ -1,7 +1,7 @@
 """Nikon ND2 images: read like TIFFs, as (channel, y, x), a Z stack projected; a file with several
 time points or positions, and a missing `nd2` package, say what to do.
 
-The `nd2` package reads real ND2 files (recap installs it); ND2 files cannot be written, so these
+The `nd2` package reads real ND2 files (IRIS installs it); ND2 files cannot be written, so these
 tests use a stand-in for it, and real ones are checked by hand (test plan: US-57).
 """
 
@@ -11,12 +11,12 @@ import types
 import numpy as np
 import pytest
 
-from recap.errors import RecapError
-from recap.io import load_channels, nd2_channels, nd2_info
+from iris.errors import IrisError
+from iris.io import load_channels, nd2_channels, nd2_info
 
 
 def fake_nd2(monkeypatch, array, sizes, channels=(), um=None):
-    """A stand-in for the nd2 package: one file, with what recap asks it for."""
+    """A stand-in for the nd2 package: one file, with what IRIS asks it for."""
 
     class File:
         def __init__(self, path):
@@ -67,11 +67,11 @@ def test_nd2_axes_become_channel_y_x():
     assert nd2_channels(np.zeros((4, 3, 40, 50)), {"Z": 4, "C": 3, "Y": 40, "X": 50}).shape == (3, 40, 50)
     assert nd2_channels(np.zeros((40, 50)), {"Y": 40, "X": 50}).shape == (1, 40, 50)  # one channel
     assert nd2_channels(np.zeros((40, 50)), {"T": 1, "C": 1, "Y": 40, "X": 50}).shape == (1, 40, 50)
-    with pytest.raises(RecapError, match="3 time points.*Export them as separate images"):
+    with pytest.raises(IrisError, match="3 time points.*Export them as separate images"):
         nd2_channels(np.zeros((3, 2, 40, 50)), {"T": 3, "C": 2, "Y": 40, "X": 50}, "t.nd2")
-    with pytest.raises(RecapError, match="4 stage positions"):
+    with pytest.raises(IrisError, match="4 stage positions"):
         nd2_channels(np.zeros((4, 2, 40, 50)), {"P": 4, "C": 2, "Y": 40, "X": 50}, "p.nd2")
-    with pytest.raises(RecapError, match="without Y and X"):
+    with pytest.raises(IrisError, match="without Y and X"):
         nd2_channels(np.zeros((4, 2)), {"C": 4, "Z": 2}, "x.nd2")
 
 
@@ -79,15 +79,15 @@ def test_without_the_nd2_package_the_message_says_what_to_do(tmp_path, monkeypat
     f = tmp_path / "day79.nd2"
     f.write_bytes(b"ND2")
     monkeypatch.setitem(sys.modules, "nd2", None)  # (an import of it raises)
-    with pytest.raises(RecapError, match="needs the `nd2` package"):
+    with pytest.raises(IrisError, match="needs the `nd2` package"):
         load_channels(f)
     assert nd2_info(f) == {}  # (the names are a nicety: no package, no error)
 
 
 def test_nd2_files_are_images_of_a_workspace(tmp_path_factory, monkeypatch, synth_dir):
     """The whole way in: Add images, a rescan and the file dialog's filter all take .nd2 files."""
-    from recap.gui.dialogs import file_channel_names
-    from recap.workspace import IMAGE_SUFFIXES, Workspace, image_files_in
+    from iris.gui.dialogs import file_channel_names
+    from iris.workspace import IMAGE_SUFFIXES, Workspace, image_files_in
 
     assert ".nd2" in IMAGE_SUFFIXES
     a = np.zeros((2, 16, 16), np.uint16)

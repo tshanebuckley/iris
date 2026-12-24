@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "iris-fast"
+version = "0.2.0"
+description = "Compiled versions of IRIS's slowest steps (optional: IRIS gives the same results without it)"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.26"]
+
+[tool.maturin]
+module-name = "iris_fast"
+features = ["pyo3/extension-module"]

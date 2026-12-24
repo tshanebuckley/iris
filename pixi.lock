@@ -13947,7 +13947,7 @@ packages:
   size: 368181
   timestamp: 1795494307922
 - pypi: ./
-  name: recap
+  name: iris
   requires_dist:
   - alembic>=1.13,<2
   - anywidget>=0.9.9

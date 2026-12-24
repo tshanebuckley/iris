@@ -12,14 +12,14 @@ import pytest
 pytest.importorskip("qtpy")
 from qtpy.QtCore import Qt  # noqa: E402
 
-from recap import plan  # noqa: E402
+from iris import plan  # noqa: E402
 from test_window import _open, win  # noqa: E402, F401
 
 ASSISTANT = """
 import json, sys
 from types import SimpleNamespace
-from recap.ai import tools
-from recap.workspace import Workspace
+from iris.ai import tools
+from iris.workspace import Workspace
 ws = Workspace(sys.argv[1])
 c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
 for name, kwargs in json.loads(sys.argv[2]):
@@ -36,7 +36,7 @@ def assistant(root, *calls):
 
 
 def test_what_the_assistant_does_is_shown_without_asking(win, synth_dir):  # noqa: F811
-    from recap.gui import common
+    from iris.gui import common
 
     w = win
     sha = _open(w, "img1.tif")
@@ -90,16 +90,16 @@ def test_what_the_assistant_does_is_shown_without_asking(win, synth_dir):  # noq
 
 
 def test_a_terminal_and_mask_work_from_outside_are_followed_too(win, synth_dir):  # noqa: F811
-    """`recap plan` and `recap run` typed in a terminal, and an assistant making masks from its own
+    """`iris plan` and `iris run` typed in a terminal, and an assistant making masks from its own
     process: the app locks the open image, shows the masks as they change, and unlocks for review."""
-    from recap.gui import common
+    from iris.gui import common
 
     w = win
     sha = _open(w, "img1.tif")
     ws = common.STATE.workspace
     w.agent.tick()
     w.show_tab("masks")
-    cli = [sys.executable, "-m", "recap"]
+    cli = [sys.executable, "-m", "iris"]
     rel = ws.rel(ws.image_path(sha))
     done = subprocess.run([*cli, "plan", rel, "-a", "quantify/spots"], cwd=synth_dir, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-800:]
@@ -113,7 +113,7 @@ def test_a_terminal_and_mask_work_from_outside_are_followed_too(win, synth_dir):
     tb = w.images.table
     names = [tb.item(k, 0).text() for k in range(tb.rowCount())]
     assert (
-        "A terminal ran `recap ignore`: shown as it is now." in w.msg.text()
+        "A terminal ran `iris ignore`: shown as it is now." in w.msg.text()
         and "img2.tif" not in names
         and "img1.tif" in names
     )

@@ -1,45 +1,46 @@
-"""recap (Reconstruction of Cellular Architecture and Phenotypes).
-
-Nuclear segmentation, counting and HSV-1 infection scoring (DAPI + ICP8).
-
-Library use (no printing; see docs/architecture.md):
-
-    from recap.workspace import open_workspace
-    from recap.runner import run_workspace
-    ws = open_workspace(Path("experiment"))             # recap.yaml + recap-data/recap.db
-    run = run_workspace(ws)                             # what `recap run` and the app's Run all do
-    result = process_file(ws.resolve(sha).cfg, path)    # one image with its own settings
+"""recap is now IRIS. This small package only keeps older code running: a notebook or a module
+written before IRIS 7 that says `import recap`, `from recap import ...` or
+`from recap.modules.api import ...` gets the same thing from `iris`. New code imports `iris`.
+(See iris.renamed for everything else that is taken over from recap.)
 """
 
-import os as _os
+import importlib
+import importlib.abc
+import importlib.util
+import sys
 
-# pydantic loads every plugin installed beside it when its first model is made. Logfire (recap's
-# OpenTelemetry client, used only when an OTLP endpoint is set) installs one that recap does not
-# use, and loading it costs each command about 0.3 s. Named here so that pydantic leaves it out;
-# a value already set (also an empty one) is kept as it is.
-_os.environ.setdefault("PYDANTIC_DISABLE_PLUGINS", "logfire-plugin")
+import iris
 
-__version__ = "7.0.0"
-
-_API = {
-    "load_config": "recap.config",
-    "PipelineConfig": "recap.config",
-    "process_image": "recap.pipeline",
-    "process_file": "recap.pipeline",
-    "run_batch": "recap.pipeline",
-    "Result": "recap.pipeline",
-    "run_pipeline": "recap.runner",
-    "RunResult": "recap.runner",
-    "RecapError": "recap.errors",
-    "ConfigError": "recap.errors",
-    "Cancelled": "recap.errors",
-}
-__all__ = ["__version__", *_API]
+_OLD, _NEW = "recap", "iris"
 
 
-def __getattr__(name):  # lazy: `recap --version` does not import numpy & co.
-    if name in _API:
-        import importlib
+class _PassOn(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """`recap.x.y` is the module `iris.x.y` itself (one module, two names), not a copy of it."""
 
-        return getattr(importlib.import_module(_API[name]), name)
-    raise AttributeError(f"module 'recap' has no attribute {name!r}")
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith(_OLD + "."):
+            return importlib.util.spec_from_loader(name, self)
+        return None
+
+    def create_module(self, spec):
+        module = importlib.import_module(_NEW + spec.name[len(_OLD) :])
+        self._own_spec = module.__spec__
+        return module
+
+    def exec_module(self, module):
+        module.__spec__ = self._own_spec  # (Python has just put recap's name on it: it stays iris's module)
+
+
+if not any(isinstance(f, _PassOn) for f in sys.meta_path):
+    sys.meta_path.insert(0, _PassOn())
+
+__version__ = iris.__version__
+__path__ = []  # (a package, so `recap.x` is looked for: by the finder above)
+
+
+def __getattr__(name):
+    return getattr(iris, name)
+
+
+def __dir__():
+    return sorted(set(dir(iris)))

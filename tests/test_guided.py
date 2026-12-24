@@ -3,9 +3,9 @@
 import numpy as np
 
 from helpers import BASE
-from recap.config import load_config
-from recap.gui.preview import PreviewSession, split_labels
-from recap.io import load_channels
+from iris.config import load_config
+from iris.gui.preview import PreviewSession, split_labels
+from iris.io import load_channels
 
 
 def _session(write_config, synth_dir):

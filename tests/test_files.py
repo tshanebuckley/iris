@@ -1,4 +1,4 @@
-"""Where a workspace's files are (recap.fileindex, `recap files`, the image_files tool): answered from
+"""Where a workspace's files are (iris.fileindex, `iris files`, the image_files tool): answered from
 the workspace database, kept up to date from the folders, so nothing searches the file system."""
 
 import json
@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap import exports, fileindex
-from recap.ai import tools
-from recap.db import FileRow
-from recap.errors import RecapError
-from recap.runner import run_workspace
-from recap.workspace import Workspace
+from iris import exports, fileindex
+from iris.ai import tools
+from iris.db import FileRow
+from iris.errors import IrisError
+from iris.runner import run_workspace
+from iris.workspace import Workspace
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def test_an_images_files_come_from_the_database_and_follow_the_folders(ws):
     extra.unlink()
     assert str(extra) not in [r["path"] for r in fileindex.find(ws, "img1.tif")]
     # a picture taken of the image, and a corrected mask, are its files too
-    from recap import agentwork
+    from iris import agentwork
 
     shot = agentwork.snapshot(ws, ws.sha_of(img(ws.root, "img1.tif")))
     edit, _, _ = agentwork.load_edit(ws, ws.sha_of(img(ws.root, "img1.tif")))
@@ -79,13 +79,13 @@ def test_an_images_files_come_from_the_database_and_follow_the_folders(ws):
     everything = fileindex.find(ws)
     assert {r["image"] for r in everything} >= {"img1.tif", "img2.tif", None}
     assert len(fileindex.find(ws, kind="image")) == 6
-    with pytest.raises(RecapError, match="no image of this workspace"):
+    with pytest.raises(IrisError, match="no image of this workspace"):
         fileindex.find(ws, "nothing.tif")
-    with pytest.raises(RecapError, match="No kind of file named 'tables'. Kinds: image, nuclei_table"):
+    with pytest.raises(IrisError, match="No kind of file named 'tables'. Kinds: image, nuclei_table"):
         fileindex.find(ws, kind="tables")
 
 
-def test_recap_files_and_the_assistants_tool_answer_from_it(ws):
+def test_iris_files_and_the_assistants_tool_answer_from_it(ws):
     out = run_cli("files", str(ws.root), "-i", "img1.tif")
     assert out.exit_code == 0 and "nuclei_table" in out.output and "img1_nuclei.csv" in out.output
     rows = json.loads(run_cli("files", str(ws.root), "-k", "nuclei_table", "--json").output)
@@ -96,8 +96,8 @@ def test_recap_files_and_the_assistants_tool_answer_from_it(ws):
     assert "No such file is recorded" in run_cli("files", str(ws.root), "-i", "img2.tif", "-k", "labels").output
     bad = run_cli("files", str(ws.root), "-i", "nope.tif")
     assert bad.exit_code != 0 and "no image of this workspace" in bad.output
-    assert run_cli("files", str(ws.root), "--refresh", "--find", "recap.yaml").output.count("recap.yaml") >= 1
-    # the tool an AI assistant has (recap mcp): full paths, the kinds explained, no folder search needed
+    assert run_cli("files", str(ws.root), "--refresh", "--find", "iris.yaml").output.count("iris.yaml") >= 1
+    # the tool an AI assistant has (iris mcp): full paths, the kinds explained, no folder search needed
     c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
     got = tools.image_files(c, "img1.tif")
     assert got["workspace"] == str(ws.root) and "nuclei_table" in got["kinds"]
@@ -105,19 +105,19 @@ def test_recap_files_and_the_assistants_tool_answer_from_it(ws):
     assert Path(table["path"]).is_file() and table["image"] == "img1.tif"
     assert [f["kind"] for f in tools.image_files(c, "", "image")["files"]] == ["image"] * 6
     assert {f["kind"] for f in tools.image_files(c, "workspace")["files"]} >= {"settings", "database"}
-    from recap import mcp_server
+    from iris import mcp_server
 
     assert mcp_server.TOOLS["image_files"] == mcp_server.READ
     assert "image_files" in mcp_server.INSTRUCTIONS and "never run a script" in mcp_server.INSTRUCTIONS
     assert "no Cellpose" in mcp_server.INSTRUCTIONS
 
 
-def test_nothing_recap_tells_an_assistant_offers_cellpose():
+def test_nothing_iris_tells_an_assistant_offers_cellpose():
     """Cellpose was removed in 5.14; a skill still named it as a way to segment, and an assistant
     believed it. What assistants read names the two models there are, and says there is no Cellpose."""
-    import recap
+    import iris
 
-    root = Path(recap.__file__).parent
+    root = Path(iris.__file__).parent
     for f in [*root.glob("ai/skills/*/SKILL.md"), *root.glob("modules/builtin/*/skills/*/SKILL.md")]:
         for line in f.read_text(encoding="utf-8").splitlines():
             assert "cellpose" not in line.lower() or "no cellpose" in line.lower(), f"{f}: {line}"
@@ -135,5 +135,5 @@ def test_a_mask_is_saved_alone_as_it_is_now(ws, tmp_path):
     import tifffile
 
     assert f.name == "mine.tif" and np.array_equal(tifffile.imread(f), nuclei)
-    with pytest.raises(RecapError, match="no mask named 'cells'"):
+    with pytest.raises(IrisError, match="no mask named 'cells'"):
         exports.mask(ws, sha, "cells")

@@ -41,11 +41,11 @@ def _name(w: QWidget) -> str:
 
 
 def missing(root: QWidget) -> list[str]:
-    """Controls under root on which a person would see no tooltip (after recap.gui.tips filled in
+    """Controls under root on which a person would see no tooltip (after iris.gui.tips filled in
     its own): buttons, checkboxes, comboboxes, number and text fields, menu entries and tabs. A
     control inside a row or box that has a tooltip shows that one. Not counted: the inner parts of
     a combobox or number field, napari's own widgets, and a dialog's standard OK / Cancel buttons."""
-    from recap.gui import tips
+    from iris.gui import tips
 
     tips.apply(root)
     out = []

@@ -1,14 +1,14 @@
-name: recap-fast
+name: iris-fast
 
-# Builds the optional compiled package (rust/recap-fast) on the lab's three systems and checks that it
-# gives what the plain library gives, value for value. recap itself needs none of this: CI (ci.yml)
-# tests recap without the package; the offline bundles build and install it (packaging/build_bundle.py).
+# Builds the optional compiled package (rust/iris-fast) on the lab's three systems and checks that it
+# gives what the plain library gives, value for value. IRIS itself needs none of this: CI (ci.yml)
+# tests IRIS without the package; the offline bundles build and install it (packaging/build_bundle.py).
 on:
   push:
     branches: [main]
-    paths: ["rust/**", "src/recap/fast.py", "tests/test_fast.py", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "src/iris/fast.py", "tests/test_fast.py", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", "src/recap/fast.py", "tests/test_fast.py", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "src/iris/fast.py", "tests/test_fast.py", ".github/workflows/rust.yml"]
 
 jobs:
   build:
@@ -27,13 +27,13 @@ jobs:
       - name: Build the wheel (one per system, for every Python from 3.11)
         run: |
           python -m pip install "maturin>=1.7,<2"
-          maturin build --release --manifest-path rust/recap-fast/Cargo.toml --out dist
+          maturin build --release --manifest-path rust/iris-fast/Cargo.toml --out dist
       - name: Install it
         shell: bash
         run: python -m pip install dist/*.whl numpy scipy scikit-image pytest
       - name: The same results as the plain library
-        run: python -m pytest rust/recap-fast/tests -q
+        run: python -m pytest rust/iris-fast/tests -q
       - uses: actions/upload-artifact@v7
         with:
-          name: recap-fast-${{ matrix.os }}
+          name: iris-fast-${{ matrix.os }}
           path: dist/*.whl

@@ -5,17 +5,17 @@ from pathlib import Path
 import pandas as pd
 from typer.testing import CliRunner
 
-from recap import cli
+from iris import cli
 
 runner = CliRunner()
 BASE = "input: {images: [data/img1.tif]}\nnormalization: {vrc_range: [150, 3000]}\n"
-# a workspace's recap.yaml for the synthetic images (input.images: [] = all six)
+# a workspace's iris.yaml for the synthetic images (input.images: [] = all six)
 WS = "input: {images: []}\nnormalization: {vrc_range: [150, 3000]}\noutput: {directory: out, save_labels: true}\n"
 
 
 def make_ws(folder: Path, extra: str = "") -> Path:
     """Make a folder a workspace with the synthetic images' settings (plus extra YAML lines)."""
-    (folder / "recap.yaml").write_text(WS + extra, encoding="utf-8")
+    (folder / "iris.yaml").write_text(WS + extra, encoding="utf-8")
     return folder
 
 
@@ -46,7 +46,7 @@ def summary(folder: Path, k: int = -1) -> pd.DataFrame:
 def img(root: Path, name: str) -> Path:
     """Where an image of a workspace is now (raw/batches/..., raw/unbatched/, or where it was left)."""
     hits = [p for p in sorted(root.rglob(name))
-            if not {"processed", "recap-data"} & set(p.relative_to(root).parts)]  # fmt: skip
+            if not {"processed", "iris-data"} & set(p.relative_to(root).parts)]  # fmt: skip
     assert len(hits) == 1, hits
     return hits[0]
 

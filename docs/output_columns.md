@@ -1,18 +1,18 @@
 # Output columns
 
-Every CSV that recap (Reconstruction of Cellular Architecture and Phenotypes) writes, column by column. `tests/test_docs.py` fails if a file gains or
+Every CSV that IRIS (Image Reasoning and Interpretation System) writes, column by column. `tests/test_docs.py` fails if a file gains or
 loses a column without this page being updated.
 
 Where the files are (in a workspace; see the README's *Workspaces*): per image in
 `processed/batches/<batch>/<image>/` (or `processed/unbatched/<image>/`): `<image>_nuclei.csv`,
 `<image>_excluded.csv`, `<image>_merges.csv`; per run in `processed/runs/<date>/`:
-`all_nuclei_<stamp>.csv`, `image_summary_<stamp>.csv`; `recap compare` where `--out` says. A comparison run (`recap run --settings`) writes all of its files into
+`all_nuclei_<stamp>.csv`, `image_summary_<stamp>.csv`; `iris compare` where `--out` says. A comparison run (`iris run --settings`) writes all of its files into
 `processed/comparisons/<name>/`.
 
-Counting methods (see [modules.md](modules.md)): recap's own (`hsv1-nuclei`) writes the per-image
+Counting methods (see [modules.md](modules.md)): IRIS's own (`hsv1-nuclei`) writes the per-image
 files above into the image's folder; another method writes them into the image's
 `methods/<method>/` folder (`:` in a method's name becomes `+`), with the columns its module gives.
-Its runs' summaries are in `processed/runs/<date>/` like recap's, with `counting_method` saying
+Its runs' summaries are in `processed/runs/<date>/` like IRIS's, with `counting_method` saying
 which method made them. A module's analyses write `<analysis>.json` (and `<analysis>.csv` if it
 returns a table) into the image's `modules/<module>/<corrected or method>/`; those columns are the
 module's own.
@@ -21,7 +21,7 @@ Conventions
 
 - **infected = ICP8+**: a nucleus whose mean ICP8 reaches one threshold (`measurement.icp8_min_mean`,
   on the normalised 0 to 1 scale), or that a person set to ICP8+, or that holds a VRC. It does not capture
-  immediate-early or latent infection. Files written before 5.10 call it `infected` or `vrc_pos`; recap reads them under the new name.
+  immediate-early or latent infection. Files written before 5.10 call it `infected` or `vrc_pos`; IRIS reads them under the new name.
 - Coordinates and areas are in **pixels**; `y` runs down from the top edge, `x` to the right.
 - Intensities called *raw* are in the units of the image file; *normalised* values are 0–1 after
   the `normalization` settings.
@@ -31,7 +31,7 @@ Conventions
 
 ## `<image>_nuclei.csv`
 
-One row per counted nucleus (kept by all filters). Written by `recap run`.
+One row per counted nucleus (kept by all filters). Written by `iris run`.
 
 | column | meaning |
 |---|---|
@@ -112,12 +112,12 @@ Written only when `segmentation.fragment_merge` joined pieces. Labels refer to t
 
 ## `image_summary_<stamp>.csv`
 
-One row per image. Written by `recap run`.
+One row per image. Written by `iris run`.
 
 | column | meaning |
 |---|---|
 | `image` | Image path as given in the settings. |
-| `counting_method` | The method that counted it: `hsv1-nuclei` (recap's own) or a module's pipeline (`module` or `module:pipeline`). |
+| `counting_method` | The method that counted it: `hsv1-nuclei` (IRIS's own) or a module's pipeline (`module` or `module:pipeline`). |
 | `n_nuclei` | Counted nuclei. |
 | `n_icp8_pos` | ICP8+ nuclei. |
 | `n_icp8_neg` | ICP8− nuclei. |
@@ -162,11 +162,11 @@ One row per image. Written by `recap run`.
 | `saturated_vrc_fraction` | Same for VRC. |
 | `vrc_background` | Median normalised ICP8 outside nuclei. |
 | `median_edge_sharpness` | Median `focus_edge` over all nuclei (kept and excluded); compared across the batch for `blurry_vs_batch`. |
-| `settings` | Where the image's settings came from: `workspace` (its recap.yaml), plus `batch:<name>` and `image` for each level that changed something; `settings file` only when `run_batch` is called from Python without a workspace. |
+| `settings` | Where the image's settings came from: `workspace` (its iris.yaml), plus `batch:<name>` and `image` for each level that changed something; `settings file` only when `run_batch` is called from Python without a workspace. |
 | `overridden` | Settings changed for this image's batch or for the image itself (`;`-separated); empty if none. |
 | `settings_reason` | Why the image has its own settings (required when they are saved). |
 
-## `comparison.csv` (`recap compare`)
+## `comparison.csv` (`iris compare`)
 
 `<A>` and `<B>` are the `--names` given (default `A`, `B`).
 
@@ -185,11 +185,11 @@ One row per image. Written by `recap run`.
 | `mean_iou_matched` | Mean overlap of matched nuclei (1 = identical outlines). |
 | `infection_agreement` | Fraction of matched nuclei with the same ICP8+ call. |
 
-## Files recap no longer writes
+## Files IRIS no longer writes
 
-Up to 5.10 recap also wrote `manual_counts*.csv`, `spot_check_<stamp>.csv` and the `recap report`
+Up to 5.10 IRIS also wrote `manual_counts*.csv`, `spot_check_<stamp>.csv` and the `iris report`
 files (`program_counts.csv`, `vs_manual.csv`, `method_agreement.csv`, `inter_rater.csv`,
 `summary.csv`), and `image_summary` had a `manual_counts` column. Counting by hand was removed in
 5.11: masks are corrected and approved in the app instead, and the approved mask's own table
 (`<image>_corrected_<n>_nuclei.csv`, the columns of `<image>_nuclei.csv`) is the reference. Files
-of those kinds in an older workspace stay where they are; recap does not read them.
+of those kinds in an older workspace stay where they are; IRIS does not read them.

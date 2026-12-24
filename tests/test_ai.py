@@ -1,5 +1,5 @@
-"""recap's tools for AI apps (recap.ai.tools), called as recap.mcp_server calls them, and the
-drafts workflow. (recap's own chat was removed in 5.17: these tests drove the tools through it.)"""
+"""IRIS's tools for AI apps (iris.ai.tools), called as iris.mcp_server calls them, and the
+drafts workflow. (IRIS's own chat was removed in 5.17: these tests drove the tools through it.)"""
 
 from types import SimpleNamespace
 
@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap.ai import drafts, tools
-from recap.ai.tools import ApprovalRequired, Deps, describe_request
-from recap.errors import RecapError
-from recap.workspace import Workspace
+from iris.ai import drafts, tools
+from iris.ai.tools import ApprovalRequired, Deps, describe_request
+from iris.errors import IrisError
+from iris.workspace import Workspace
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def test_tools_answer_about_the_workspace(ws):
     )
     summary = tools.image_summary(ctx(ws), "img1.tif")
     assert summary["results"][-1]["n_nuclei"] == 4 and summary["state"] == "up to date"
-    with pytest.raises(RecapError, match="no image"):
+    with pytest.raises(IrisError, match="no image"):
         tools.image_summary(ctx(ws), "nothing.tif")
 
 
@@ -55,7 +55,7 @@ def test_tools_that_change_something_are_marked_and_work(ws):
 
 
 def test_pictures_of_an_image_and_its_masks(ws):
-    """show_image gives a PNG of the stains, the masks or both, whole or a region (recap's data
+    """show_image gives a PNG of the stains, the masks or both, whole or a region (IRIS's data
     policy, which could refuse it, was removed in 5.20)."""
     import io
 
@@ -71,14 +71,14 @@ def test_pictures_of_an_image_and_its_masks(ws):
     plain = tools.show_image(ctx(ws), "img1.tif", "image", None, ["dapi"], 256, False)
     rgb = np.asarray(PILImage.open(io.BytesIO(plain.data)).convert("RGB")).astype(int)
     assert rgb[..., 2].max() > 200 and rgb[..., 1].max() < rgb[..., 2].max()  # (DAPI alone: blue)
-    with pytest.raises(RecapError, match="region"):
+    with pytest.raises(IrisError, match="region"):
         tools.show_image(ctx(ws), "img1.tif", "both", [5, 5, 5, 5])
     assert isinstance(tools.image_preview(ctx(ws), "img1.tif"), tools.Image)
     stats = tools.image_statistics(ctx(ws), "img1.tif")
     assert [s["role"] for s in stats] == ["DAPI", "ICP8"] and stats[0]["max"] > stats[0]["p50"]
 
 
-MODULE_PY = """from recap.modules.api import ImageContext, Module
+MODULE_PY = """from iris.modules.api import ImageContext, Module
 
 MODULE = Module()
 
@@ -87,7 +87,7 @@ MODULE = Module()
 def largest(ctx: ImageContext) -> dict:
     return {"largest_area_px": int(ctx.require_table().area.max())}
 """
-TEST_PY = """from recap.modules.testing import load_module_under_test, synthetic_context
+TEST_PY = """from iris.modules.testing import load_module_under_test, synthetic_context
 
 
 def test_largest():
@@ -99,7 +99,7 @@ def test_largest():
 @pytest.fixture
 def ask_first():
     """This person chose to review modules an assistant writes before they are enabled."""
-    from recap.ai import config
+    from iris.ai import config
 
     s = config.load()
     s.ask_before_enabling = True
@@ -111,13 +111,13 @@ def test_an_ai_writes_a_module_draft_and_a_person_enables_it(ws, ask_first):
     tools.create_module_draft(c, "largest-nucleus", "Largest nucleus", "Biggest area")
     tools.write_draft_file(c, "largest-nucleus", "module.py", MODULE_PY)
     tools.write_draft_file(c, "largest-nucleus", "tests/test_module.py", TEST_PY)
-    with pytest.raises(RecapError, match="only files inside the draft"):  # escape refused
-        tools.write_draft_file(c, "largest-nucleus", "../../recap.yaml", "x")
+    with pytest.raises(IrisError, match="only files inside the draft"):  # escape refused
+        tools.write_draft_file(c, "largest-nucleus", "../../iris.yaml", "x")
     assert "runs code the assistant wrote" in describe_request("test_draft", {"name": "largest-nucleus"})
     result = tools.test_draft(c, "largest-nucleus")
     assert result["passed"] and "enabled" not in result, result["output"]
     assert not hasattr(tools, "enable_draft")  # people enable
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     assert "largest-nucleus" not in ModuleManager(ws.root).spec().modules  # inert until enabled
     drafts.enable(ws.root, "largest-nucleus", "1.0.0", who="ana")
@@ -129,8 +129,8 @@ def test_an_ai_writes_a_module_draft_and_a_person_enables_it(ws, ask_first):
 def test_ai_commands(ws):
     assert run_cli("ai", "policy").exit_code != 0  # (removed in 5.20)
     out = run_cli("ai", "assistant").output
-    assert "claude-desktop" in out and "opencode" in out and "recap's own chat" not in out
-    assert run_cli("ai", "assistant", "recap").exit_code != 0  # (recap's own chat: removed in 5.17)
+    assert "claude-desktop" in out and "opencode" in out and "IRIS's own chat" not in out
+    assert run_cli("ai", "assistant", "iris").exit_code != 0  # (IRIS's own chat: removed in 5.17)
     for gone in ("chat", "model", "gpu", "login", "setup", "providers", "mcp"):
         assert run_cli("ai", gone).exit_code != 0
     assert "No drafts" in run_cli("ai", "drafts", "list", "-w", ws.root).output
@@ -156,7 +156,7 @@ MODULE_V2 = MODULE_PY.replace("Largest nucleus area (px)", "Largest and smallest
 def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_later(ws, ask_first):
     """The person chose, when the draft was started, to enable it automatically: no code review,
     no second question; its tests run, and it is enabled (0.1.0); a later change becomes 0.2.0."""
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     asked = []
     c = ctx(ws, approved=False, decide=lambda *a: asked.append(a) or True)
@@ -169,7 +169,7 @@ def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_lat
     assert "0.1.0 is now one of the workspace's modules" in result["enabled"]
     mm = ModuleManager(ws.root)
     assert mm.lock_file().modules["largest-nucleus"].version == "0.1.0" and drafts.list_drafts(ws.root) == []
-    log = (ws.root / "recap-data" / "ai" / "enabled.jsonl").read_text(encoding="utf-8")
+    log = (ws.root / "iris-data" / "ai" / "enabled.jsonl").read_text(encoding="utf-8")
     assert '"how": "automatically, when its tests passed"' in log
     # a change to it, asked again, also automatic: the next minor version replaces it
     asked.clear()
@@ -181,7 +181,7 @@ def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_lat
     sha = ws.sha_of(img(ws.root, "img1.tif"))
     # (6.1) an assistant's change is a variant: an image starts with the default (0.1.0) and is pinned to
     # it; it uses 0.2.0 once it is moved to it, and new images do once a person promotes it
-    from recap import steps
+    from iris import steps
 
     (res,) = ModuleManager(ws.root).run_analysis(ws, "largest-nucleus", "largest", [sha])
     assert res["version"] == "0.1.0" and "smallest_area_px" not in res["numbers"]
@@ -193,13 +193,13 @@ def test_asked_upfront_the_module_is_enabled_when_its_tests_pass_and_changed_lat
     assert (
         steps.promote(ws, "largest-nucleus") == "0.2.0" and steps.default(ws, "largest-nucleus")["version"] == "0.2.0"
     )
-    from recap.modules import vcs
+    from iris.modules import vcs
 
     assert vcs.tags(ws.root / "modules" / "largest-nucleus") == ["v0.1.0", "v0.2.0"]  # (history kept)
 
 
 def test_a_change_that_breaks_the_tests_leaves_the_module_as_it_was(ws):
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     drafts.create(ws.root, "largest-nucleus", "Largest", "x")
     drafts.write_file(ws.root, "largest-nucleus", "module.py", MODULE_PY)
@@ -208,7 +208,7 @@ def test_a_change_that_breaks_the_tests_leaves_the_module_as_it_was(ws):
     drafts.revise(ws.root, "largest-nucleus")
     drafts.set_choice(ws.root, "largest-nucleus", True, "ana", revises="largest-nucleus")
     drafts.write_file(ws.root, "largest-nucleus", "module.py", "raise SystemExit('broken')\n")
-    with pytest.raises(RecapError, match="tests fail"):
+    with pytest.raises(IrisError, match="tests fail"):
         drafts.enable(ws.root, "largest-nucleus", automatic=True)
     assert ModuleManager(ws.root).lock_file().modules["largest-nucleus"].version == "0.1.0"
     assert "largest" in (ws.root / "modules" / "largest-nucleus" / "module.py").read_text(encoding="utf-8")
@@ -226,35 +226,33 @@ def test_draft_choices_in_the_terminal(ws):
 # ---- the built-in model -----------------------------------------------------------------------------------
 
 
-def test_an_ai_runs_recap_commands(ws):
-    from recap.ai.tools import _command_kind, recap_command
+def test_an_ai_runs_iris_commands(ws):
+    from iris.ai.tools import _command_kind, iris_command
 
     assert _command_kind(["status"]) == "look" and _command_kind(["modules", "list"]) == "look"
     assert _command_kind(["run", "--help"]) == "look" and _command_kind(["modules", "lock", "--update", "quantify"])
     assert _command_kind(["uninstall", "--yes"]) == "refused" and _command_kind(["ai", "assistant"]) == "refused"
     assert _command_kind(["run", "--out-of-date"]) == "change"
     c = ctx(ws, approved=False)
-    out = recap_command(c, ["status"])
+    out = iris_command(c, ["status"])
     assert out["exit_code"] == 0 and "img1.tif" in out["output"]
     with pytest.raises(ApprovalRequired):  # (changes: the person is asked first)
-        recap_command(c, ["modules", "lock", "--update", "quantify"])
+        iris_command(c, ["modules", "lock", "--update", "quantify"])
     c.tool_call_approved = True
-    out = recap_command(c, ["recap", "modules", "lock", "--update", "quantify"])
-    assert out["exit_code"] == 0 and out["command"] == "recap modules lock --update quantify"
-    with pytest.raises(RecapError, match="not available to the assistant"):
-        recap_command(c, ["gui"])
-    assert "run `recap run --out-of-date`" in tools.describe_request(
-        "recap_command", {"args": ["run", "--out-of-date"]}
-    )
+    out = iris_command(c, ["iris", "modules", "lock", "--update", "quantify"])
+    assert out["exit_code"] == 0 and out["command"] == "iris modules lock --update quantify"
+    with pytest.raises(IrisError, match="not available to the assistant"):
+        iris_command(c, ["gui"])
+    assert "run `iris run --out-of-date`" in tools.describe_request("iris_command", {"args": ["run", "--out-of-date"]})
 
 
-def test_recap_needs_no_ai_packages():
-    """recap's own chat brought Pydantic AI, the providers' SDKs and llama.cpp: none is imported now."""
+def test_iris_needs_no_ai_packages():
+    """IRIS's own chat brought Pydantic AI, the providers' SDKs and llama.cpp: none is imported now."""
     import subprocess
     import sys
 
     code = (
-        "import sys, recap.mcp_server, recap.ai.tools, recap.ai.launch, recap.cli; "
+        "import sys, iris.mcp_server, iris.ai.tools, iris.ai.launch, iris.cli; "
         "bad = [m for m in ('pydantic_ai', 'anthropic', 'openai', 'msal') if m in sys.modules]; "
         "print(bad); sys.exit(1 if bad else 0)"
     )
@@ -263,10 +261,10 @@ def test_recap_needs_no_ai_packages():
 
 
 def test_a_module_an_assistant_writes_is_enabled_by_default_when_its_tests_pass(ws):
-    """The default: no question and no review; `recap ai drafts ask-first yes` (or AI setup's box)
+    """The default: no question and no review; `iris ai drafts ask-first yes` (or AI setup's box)
     makes drafts wait for the person again."""
-    from recap.ai import config
-    from recap.modules.manager import ModuleManager
+    from iris.ai import config
+    from iris.modules.manager import ModuleManager
 
     asked = []
     c = ctx(ws, approved=False, decide=lambda *a: asked.append(a) or False)

@@ -14,11 +14,11 @@ def test_every_control_of_the_main_window_has_a_tooltip(win):  # noqa: F811
 
 
 def test_every_control_of_the_other_windows_has_a_tooltip(win):  # noqa: F811
-    from recap.gui import dialogs
+    from iris.gui import dialogs
 
     w = win
     sha = _open(w, "img1.tif")
-    from recap.gui import common
+    from iris.gui import common
 
     found = {}
     for name, make in (
@@ -48,7 +48,7 @@ def test_a_tables_corner_button_has_a_tooltip_too():
     to look a tooltip up by, and on a Mac it counts as a control of the window."""
     from qtpy import QtWidgets
 
-    from recap.gui import tips
+    from iris.gui import tips
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     box = QtWidgets.QWidget()

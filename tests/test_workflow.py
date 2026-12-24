@@ -7,9 +7,9 @@ import pytest
 import tifffile
 
 from helpers import make_ws, run_cli
-from recap import notebook_data as nd
-from recap import stats, workflow
-from recap.modules.manager import ModuleManager, image_context
+from iris import notebook_data as nd
+from iris import stats, workflow
+from iris.modules.manager import ModuleManager, image_context
 from test_window import _open, win  # noqa: F401  (the main window on a synthetic workspace)
 
 
@@ -110,11 +110,11 @@ def test_statistics_compare_every_source(synth_dir):
 
 def test_vrcs_one_per_nucleus_found_saved_and_drawn(synth_dir):
     """A VRC is the dominant connected piece of ICP8+ pixels in a nucleus; a person's VRC mask decides outright."""
-    from recap.config import MeasurementConfig
-    from recap.corrected import vrc_mask
-    from recap.io import load_channels
-    from recap.levels import settings_hash
-    from recap.measure import find_vrcs, vrc_columns, vrc_piece
+    from iris.config import MeasurementConfig
+    from iris.corrected import vrc_mask
+    from iris.io import load_channels
+    from iris.levels import settings_hash
+    from iris.measure import find_vrcs, vrc_columns, vrc_piece
 
     meas = MeasurementConfig()
     nucleus = np.ones((30, 30), bool)
@@ -165,7 +165,7 @@ def test_vrcs_one_per_nucleus_found_saved_and_drawn(synth_dir):
     assert int(ctx.table.has_vrc.sum()) == len(set(np.unique(auto)) - {0})
     summary = pd.read_csv(sorted(synth_dir.rglob("image_summary_*.csv"))[-1])
     assert {"n_vrc", "pct_vrc"} <= set(summary.columns) and summary.n_vrc.iloc[0] == int(ctx.table.has_vrc.sum())
-    run_vrc.unlink()  # (as after a run by an older recap, or a module's method: found when needed)
+    run_vrc.unlink()  # (as after a run by an older IRIS, or a module's method: found when needed)
     assert (vrc_mask(ws, sha, channels, cfg) == auto).all()
     # a person's VRC mask, saved with a corrected mask, decides: here every nucleus but the first has one
     labs = [int(v) for v in np.unique(ctx.labels) if v]
@@ -187,9 +187,9 @@ def test_stages_of_a_nucleus_from_puncta_and_vrcs():
     that fills the nucleus. Mid and late are active replication. ICP8+ is one threshold on the
     nucleus's mean ICP8 (5.18): a nucleus with only small puncta has a low mean, so the threshold
     decides whether it is early or ICP8 free."""
-    from recap import stats
-    from recap.config import MeasurementConfig
-    from recap.measure import EARLY, FREE, LATE, MID, find_vrcs, measure_nuclei, vrc_columns, with_stage
+    from iris import stats
+    from iris.config import MeasurementConfig
+    from iris.measure import EARLY, FREE, LATE, MID, find_vrcs, measure_nuclei, vrc_columns, with_stage
 
     meas = MeasurementConfig(icp8_min_mean=0.05)
     labels = np.zeros((40, 160), np.int32)
@@ -208,7 +208,7 @@ def test_stages_of_a_nucleus_from_puncta_and_vrcs():
     assert 0.05 < t.icp8_mean_norm.iloc[1] < 0.12 < t.icp8_mean_norm.iloc[2]  # (twelve puncta: a low mean)
     strict = measure_nuclei(labels, dapi, icp8 * 1000, icp8, MeasurementConfig())  # (the default, 0.12)
     assert strict.icp8_pos.tolist() == [False, False, True, True] and strict.icp8_puncta.iloc[1] == 12
-    from recap.measure import call_icp8
+    from iris.measure import call_icp8
 
     assert call_icp8(strict, meas).icp8_pos.tolist() == [False, True, True, True]  # (the call made again)
     assert t.icp8_mean.iloc[0] < 1e-6 and t.icp8_mean.iloc[3] > t.icp8_mean.iloc[2] > t.icp8_mean.iloc[1] > 0

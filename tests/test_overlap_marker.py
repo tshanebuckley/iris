@@ -28,8 +28,8 @@ def marker_dir(tmp_path):
 
 
 def test_marker_mask_names_cell_types_and_stages_are_counted_per_type(marker_dir):
-    from recap.config import MeasurementConfig
-    from recap.measure import cell_type_columns, find_marker_mask
+    from iris.config import MeasurementConfig
+    from iris.measure import cell_type_columns, find_marker_mask
 
     meas = MeasurementConfig()
     marker = np.zeros((60, 60))
@@ -63,9 +63,9 @@ def test_marker_mask_names_cell_types_and_stages_are_counted_per_type(marker_dir
 
 
 def test_stardist_shapes_that_overlap_keep_their_hidden_parts():
-    from recap import overlap
-    from recap.config import SegmentationConfig
-    from recap.segment import stardist_under
+    from iris import overlap
+    from iris.config import SegmentationConfig
+    from iris.segment import stardist_under
 
     assert SegmentationConfig().allow_overlap is False
     lab = np.zeros((40, 60), np.int32)
@@ -82,12 +82,12 @@ def test_the_app_saves_overlapping_nuclei_and_the_marker_mask(marker_dir, monkey
     pytest.importorskip("qtpy")
     from qtpy import QtWidgets
 
-    from recap import overlap
-    from recap.corrected import marker_file, mask_and_table
-    from recap.gui import common, messages
-    from recap.gui.app import MARKER_LAYER, UNDER_PREFIX
-    from recap.gui.window import RecapWindow
-    from recap.io import load_channels
+    from iris import overlap
+    from iris.corrected import marker_file, mask_and_table
+    from iris.gui import common, messages
+    from iris.gui.app import MARKER_LAYER, UNDER_PREFIX
+    from iris.gui.window import IrisWindow
+    from iris.io import load_channels
 
     assert run_cli("run", marker_dir).exit_code == 0
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -95,7 +95,7 @@ def test_the_app_saves_overlapping_nuclei_and_the_marker_mask(marker_dir, monkey
     monkeypatch.setattr(common, "run_in_background", lambda fn, done, err, bridge=None: done(fn()))
     monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: "ana")
     monkeypatch.setattr(messages, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
-    w = RecapWindow()
+    w = IrisWindow()
     w.app = app  # (a QApplication freed with this frame would take the window with it)
     try:
         w.images.open_folder(marker_dir)
@@ -158,7 +158,7 @@ def test_the_app_saves_overlapping_nuclei_and_the_marker_mask(marker_dir, monkey
         assert len(table) == n0 + 1 and t.overlap_area[inner] > 100 and t.overlap_area[lab] == t.overlap_area[inner]
         assert t.area[lab] == o.edit.full(lab).sum() and t.dapi_mean_raw[lab] > t.dapi_mean[lab]
         assert set(t.cell_type[[lab, inner]]) == {"NPC"}
-        from recap import stats
+        from iris import stats
 
         vals = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}
         assert vals["corrected"]["overlapping"] == 2 and vals["corrected"]["marker_pos"] >= 3

@@ -1,5 +1,5 @@
-"""Starting recap while it is running: the person is asked whether the running one should close
-for the new one (recap.gui.app.take_over), or to cancel. A running app that hears the request
+"""Starting IRIS while it is running: the person is asked whether the running one should close
+for the new one (iris.gui.app.take_over), or to cancel. A running app that hears the request
 closes as on its own; one that does not answer is ended by its process id."""
 
 import os
@@ -16,7 +16,7 @@ pytest.importorskip("napari")
 RUNNING = """
 import sys
 from qtpy.QtCore import QCoreApplication, QTimer
-from recap.gui.single_instance import SingleInstance
+from iris.gui.single_instance import SingleInstance
 app = QCoreApplication([])
 g = SingleInstance({key!r}, on_quit=app.quit)
 assert g.acquire(notify=False)
@@ -38,23 +38,23 @@ def _running(key: str, listens: bool):
 
 @pytest.fixture
 def guard(tmp_path, monkeypatch):
-    from recap.gui.single_instance import SingleInstance
+    from iris.gui.single_instance import SingleInstance
 
-    monkeypatch.setenv("RECAP_CONFIG_DIR", str(tmp_path / "settings"))
-    g = SingleInstance(f"recap-takeover-{os.getpid()}-{time.monotonic_ns()}")
+    monkeypatch.setenv("IRIS_CONFIG_DIR", str(tmp_path / "settings"))
+    g = SingleInstance(f"iris-takeover-{os.getpid()}-{time.monotonic_ns()}")
     yield g
     g.release()
 
 
 def test_cancel_leaves_the_running_app_alone(guard):
-    from recap.gui.app import take_over
+    from iris.gui.app import take_over
 
     other = _running(guard.key, listens=True)
     try:
         asked = []
         assert not guard.acquire(notify=False) and guard.running_pid() == other.pid
         assert take_over(guard, ask=lambda text: asked.append(text) or False) is False
-        assert "recap is already running" in asked[0] and "kept as a draft" in asked[0]
+        assert "IRIS is already running" in asked[0] and "kept as a draft" in asked[0]
         assert other.poll() is None and not guard.acquire(notify=False)  # (still running, still the app)
     finally:
         other.kill()
@@ -62,7 +62,7 @@ def test_cancel_leaves_the_running_app_alone(guard):
 
 
 def test_the_running_app_closes_when_asked_and_this_one_takes_its_place(guard):
-    from recap.gui.app import take_over
+    from iris.gui.app import take_over
 
     other = _running(guard.key, listens=True)
     try:
@@ -75,7 +75,7 @@ def test_the_running_app_closes_when_asked_and_this_one_takes_its_place(guard):
 
 
 def test_an_app_that_does_not_answer_is_ended(guard):
-    from recap.gui.app import take_over
+    from iris.gui.app import take_over
 
     other = _running(guard.key, listens=False)  # (holds the lock, hears nothing: as a hung app)
     try:
@@ -88,7 +88,7 @@ def test_an_app_that_does_not_answer_is_ended(guard):
         # are found by what the app last wrote of itself, and ended (else the watcher starts it again)
         import json
 
-        from recap import health
+        from iris import health
 
         watcher = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         f = health.run_dir() / f"app-{other.pid}.json"
@@ -98,7 +98,7 @@ def test_an_app_that_does_not_answer_is_ended(guard):
         os.utime(f, (time.time() - 3600, time.time() - 3600))
         assert health.record("app", other.pid)["watcher"] == watcher.pid and health.running("app") == []
         assert f.is_file()  # (a look at who is running leaves a hung app's record where it is)
-        app = next(c for c in health.report() if c["check"] == "recap's app")
+        app = next(c for c in health.report() if c["check"] == "IRIS's app")
         assert app["ok"] is False and "hangs or is suspended" in app["text"] and "Close it and start here" in app["do"]
         asked = []
         assert take_over(guard, ask=lambda text: asked.append(text) or True, wait_ms=1500) is True
@@ -110,8 +110,8 @@ def test_an_app_that_does_not_answer_is_ended(guard):
 
 
 def test_closing_for_another_keeps_a_draft_first(monkeypatch):
-    from recap import notebook
-    from recap.gui import app as gui_app
+    from iris import notebook
+    from iris.gui import app as gui_app
 
     done = []
 

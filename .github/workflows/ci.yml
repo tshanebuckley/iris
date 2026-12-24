@@ -37,4 +37,4 @@ jobs:
         # five minutes prints where every thread is, so a hang names itself in the log
         run: pixi run test -rs -o faulthandler_timeout=300
       - name: Command works
-        run: pixi run recap --version
+        run: pixi run iris --version

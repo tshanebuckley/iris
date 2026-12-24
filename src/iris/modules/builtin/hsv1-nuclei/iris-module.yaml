@@ -1,0 +1,16 @@
+name: hsv1-nuclei
+version: 2.0.0
+title: HSV-1 nuclei counting (DAPI + ICP8)
+description: >-
+  IRIS's own counting: recovers fragmented nuclei by combining DAPI with ICP8, segments them
+  (StarDist or the classical method), filters debris and calls each nucleus ICP8+ or ICP8- from
+  its mean ICP8 against one threshold. Installed with IRIS and used by every workspace by default.
+api: 2
+iris: ">=5.9.0"
+entry: module.py
+stains: [dapi, icp8]
+python: []
+skills: skills
+tests: tests
+authors: [Shane Buckley]
+license: MIT

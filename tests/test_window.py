@@ -1,4 +1,4 @@
-"""recap's own window: the editing logic (no Qt), then the window with Qt off-screen and no canvas."""
+"""IRIS's own window: the editing logic (no Qt), then the window with Qt off-screen and no canvas."""
 
 import os
 from pathlib import Path
@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap.gui.editing import OutlineEdit
+from iris.gui.editing import OutlineEdit
 
 
 def camera(viewer):
-    from recap.gui.window import camera as cam
+    from iris.gui.window import camera as cam
 
     return cam(viewer)
 
@@ -50,15 +50,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("qtpy.QtWidgets")
 from qtpy import QtCore  # noqa: E402
 
-from recap.gui import messages  # noqa: E402
+from iris.gui import messages  # noqa: E402
 
 
 @pytest.fixture
 def win(synth_dir, monkeypatch):
     from qtpy.QtGui import QDesktopServices
 
-    from recap.gui import common
-    from recap.gui.window import RecapWindow
+    from iris.gui import common
+    from iris.gui.window import IrisWindow
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     make_ws(synth_dir)
@@ -69,7 +69,7 @@ def win(synth_dir, monkeypatch):
     yes = QtWidgets.QMessageBox.StandardButton.Yes
     monkeypatch.setattr(messages, "question", lambda *a, **k: yes)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda *a: True)
-    w = RecapWindow()  # a napari ViewerModel, no canvas (no OpenGL in tests)
+    w = IrisWindow()  # a napari ViewerModel, no canvas (no OpenGL in tests)
     w.app = app  # (a QApplication freed with the fixture's frame would take the window with it)
     w.images.open_folder(synth_dir)
     return w
@@ -79,7 +79,7 @@ TABS = ("image", "channels", "settings", "masks", "results")
 
 
 def _open(w, name):
-    from recap.gui import common
+    from iris.gui import common
 
     sha = next(r["sha256"] for r in common.STATE.workspace.status() if r["name"] == name)
     w.images.open_image(sha)
@@ -109,7 +109,7 @@ def _mouse(w, events):
 def test_settings_and_model_export_import_in_the_app(win, tmp_path_factory, monkeypatch):
     import yaml
 
-    from recap.gui import common
+    from iris.gui import common
     from test_transfer import _fake_stardist
 
     ws, panel = common.STATE.workspace, win.images
@@ -156,10 +156,10 @@ def _select(panel, names):
             )
 
 
-def test_the_app_does_not_uninstall_recap(win):
-    """Uninstalling is the installed program's own job (`recap uninstall`, Windows' Settings > Apps):
+def test_the_app_does_not_uninstall_iris(win):
+    """Uninstalling is the installed program's own job (`iris uninstall`, Windows' Settings > Apps):
     the app has no menu item, dialog or method for it."""
-    from recap.gui import dialogs
+    from iris.gui import dialogs
 
     labels = [a.text() for m in win.findChildren(QtWidgets.QMenu) for a in m.actions()]
     labels += [b.text() for b in win.findChildren(QtWidgets.QAbstractButton)]
@@ -168,8 +168,8 @@ def test_the_app_does_not_uninstall_recap(win):
 
 
 def test_modules_window_analysis_and_drafts(win, monkeypatch):
-    from recap.ai import drafts
-    from recap.gui import common, modules_window
+    from iris.ai import drafts
+    from iris.gui import common, modules_window
 
     w = win
     ws = common.STATE.workspace
@@ -182,7 +182,7 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     m.refresh()
     assert m.table.item(0, 0).text() == "★ hsv1-nuclei"  # (the workspace's order, not sorted by name)
     # an analysis opens as a notebook of its own (marimo); the window runs none itself
-    from recap import notebook
+    from iris import notebook
 
     served = []
     monkeypatch.setattr(notebook, "serve", lambda root, name=None, **k: served.append(name) or "http://x")
@@ -193,11 +193,11 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
     m.open_btn.click()
     assert served == ["hsv1-nuclei-infection_summary"]
     assert (ws.root / "notebooks" / "hsv1-nuclei-infection_summary.py").is_file()
-    # Add > Comes with recap: the optional built-in modules not in the workspace yet
+    # Add > Comes with IRIS: the optional built-in modules not in the workspace yet
     m._fill_built_in()
     assert any(a.text().startswith("npc-neurons: NPCs and neurons") for a in m._built_in_menu.actions())
     m.add_built_in("npc-neurons")
-    from recap.modules.manager import ModuleManager
+    from iris.modules.manager import ModuleManager
 
     assert "npc-neurons" in ModuleManager(ws.root).spec().modules
     m._fill_built_in()
@@ -218,7 +218,7 @@ def test_modules_window_analysis_and_drafts(win, monkeypatch):
 
 
 def common_ws():
-    from recap.gui import common
+    from iris.gui import common
 
     return common.STATE.workspace
 
@@ -243,7 +243,7 @@ def test_dialogs_block_only_their_own_window(win, monkeypatch):
 
 def test_a_file_dialog_that_never_opened_is_asked_again_with_qts_own(win, tmp_path, monkeypatch):
     """On Windows the system's file dialog sometimes never opens and Qt comes straight back with
-    nothing chosen, so Add images looked dead (reported on 5.6.0). recap asks again with Qt's own."""
+    nothing chosen, so Add images looked dead (reported on 5.6.0). IRIS asks again with Qt's own."""
     from qtpy.QtWidgets import QFileDialog
 
     f = tmp_path / "picked.tif"
@@ -265,7 +265,7 @@ def test_a_file_dialog_that_never_opened_is_asked_again_with_qts_own(win, tmp_pa
     monkeypatch.setattr(messages, "TOO_FAST_S", 0)  # a person who cancels is not asked again
     assert messages.open_file(win.images, "A file") is None and native == [True]
     native.clear()
-    monkeypatch.setenv("RECAP_QT_FILE_DIALOGS", "1")  # Qt's own from the start
+    monkeypatch.setenv("IRIS_QT_FILE_DIALOGS", "1")  # Qt's own from the start
     assert messages.open_file(win.images, "A file") == f and native == [False]
 
 
@@ -286,12 +286,12 @@ def test_settings_choose_the_segmentation_model(win):
     assert not w.guided.unsaved()
 
 
-def test_the_app_shows_recaps_logo(win):
-    from recap.gui.app import set_identity
+def test_the_app_shows_iriss_logo(win):
+    from iris.gui.app import set_identity
 
     app = QtWidgets.QApplication.instance()
     set_identity(app)
-    assert app.applicationName() == "recap" and not app.windowIcon().isNull()
+    assert app.applicationName() == "iris" and not app.windowIcon().isNull()
     assert app.windowIcon().cacheKey() == win.windowIcon().cacheKey() or not win.windowIcon().isNull()
 
 
@@ -300,8 +300,8 @@ def test_metadata_from_a_phone(win, monkeypatch):
     lablink = pytest.importorskip("lablink")
     import time
 
-    from recap.gui import common
-    from recap.gui.phone import PhoneLinkDialog
+    from iris.gui import common
+    from iris.gui.phone import PhoneLinkDialog
     from test_phone_link import message, phone
 
     w, panel = win, win.images
@@ -349,23 +349,23 @@ def test_metadata_from_a_phone(win, monkeypatch):
 
 
 def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypatch):
-    """Claude by default: until recap is added to it, the button leads to AI setup; afterwards it opens
-    the app. OpenCode and Claude Code open in a terminal in the workspace's folder. recap's own chat
+    """Claude by default: until IRIS is added to it, the button leads to AI setup; afterwards it opens
+    the app. OpenCode and Claude Code open in a terminal in the workspace's folder. IRIS's own chat
     (removed in 5.17), if it was the choice, counts as Claude."""
-    from recap.ai import config, launch
-    from recap.gui import connect
+    from iris.ai import config, launch
+    from iris.gui import connect
 
     w = win
     started = []
     monkeypatch.setattr(launch.subprocess, "Popen", lambda argv, cwd=None, **k: started.append((argv, cwd)))
     assert launch.chosen() == "claude-desktop"
     d = w.show_assistant()  # (not added yet)
-    assert isinstance(d, connect.ConnectDialog) and "Add recap to Claude first" in d.apps.state.text()
+    assert isinstance(d, connect.ConnectDialog) and "Add IRIS to Claude first" in d.apps.state.text()
     assert started == []
     launch.mark_added("claude-desktop")
     monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["open", "-a", "Claude"])
     assert w.show_assistant() is None and started == [(["open", "-a", "Claude"], None)]
-    monkeypatch.setattr(launch, "claude_desktop_command", lambda: None)  # (recap cannot find it)
+    monkeypatch.setattr(launch, "claude_desktop_command", lambda: None)  # (IRIS cannot find it)
     d = w.show_assistant()
     assert isinstance(d, connect.ConnectDialog) and "Open it yourself" in d.apps.state.text()
     # one AI setup window: asked for again (the menu, Home, the Assistant button), the same one comes forward
@@ -385,17 +385,17 @@ def test_the_assistant_button_opens_the_assistant_the_person_chose(win, monkeypa
     launch.choose("claude-code")
     launch.mark_added("claude-code")
     assert w.show_assistant() is None and started[-1][0][-1] == "claude"
-    s = config.load()  # (a settings file from before 5.17, with recap's own chat chosen and its AI's settings)
-    s.assistant = "recap"
+    s = config.load()  # (a settings file from before 5.17, with IRIS's own chat chosen and its AI's settings)
+    s.assistant = "iris"
     config.save(s)
-    from recap.usersettings import load_settings, save_settings
+    from iris.usersettings import load_settings, save_settings
 
     saved = load_settings()
     saved["ai"].update(provider="claude", model="x", mcp_servers={"files": {"command": "npx"}})
     save_settings(saved)
     assert launch.chosen() == "claude-desktop" and not hasattr(w, "show_chat")
     with pytest.raises(Exception, match="unknown assistant"):
-        launch.choose("recap")
+        launch.choose("iris")
 
 
 def test_merging_makes_one_nucleus_shaped_of_its_pieces():
@@ -405,7 +405,7 @@ def test_merging_makes_one_nucleus_shaped_of_its_pieces():
     from scipy import ndimage as ndi
     from skimage import draw, measure
 
-    from recap.gui.editing import OutlineEdit
+    from iris.gui.editing import OutlineEdit
 
     def disk(lab, centre, radius, value):
         rr, cc = draw.disk(centre, radius, shape=lab.shape)
@@ -506,7 +506,7 @@ def test_lasso_merge_and_split_and_several_vrcs_in_a_nucleus():
 def test_masks_lie_over_the_image_the_lasso_shows_and_arrow_keys_move_it(win):
     from qtpy.QtCore import Qt
 
-    from recap.gui.window import DRAW_LAYER, VRC_LAYER, camera
+    from iris.gui.window import DRAW_LAYER, VRC_LAYER, camera
 
     w = win
     _open(w, "img1.tif")
@@ -567,9 +567,9 @@ def test_masks_lie_over_the_image_the_lasso_shows_and_arrow_keys_move_it(win):
 def test_nuclei_may_overlap_each_one_whole_and_the_overlap_is_shared():
     """A nucleus can be drawn inside or across another. Each stays one whole mask; in the overlap
     the signal is divided by the number of nuclei there, and the undivided values are kept."""
-    from recap import overlap
-    from recap.config import MeasurementConfig
-    from recap.measure import measure_nuclei
+    from iris import overlap
+    from iris.config import MeasurementConfig
+    from iris.measure import measure_nuclei
 
     box = lambda y0, x0, y1, x1: np.array([(y0, x0), (y0, x1), (y1, x1), (y1, x0)], float)  # noqa: E731
     lab = np.zeros((60, 80), np.int32)
@@ -624,7 +624,7 @@ def test_drawing_goes_on_after_the_first_shape(win):
     shape a drag moved the image instead of drawing. The tool in use now decides again at once."""
     import numpy as np
 
-    from recap.gui.window import camera
+    from iris.gui.window import camera
 
     w = win
     _open(w, "img1.tif")
@@ -654,8 +654,8 @@ def test_shapes_wand_erase_and_select_as_in_fiji(win):
     import numpy as np
     from qtpy.QtCore import Qt
 
-    from recap.gui import editing as E
-    from recap.gui.window import HANDLE_LAYER, SELECT_LAYER
+    from iris.gui import editing as E
+    from iris.gui.window import HANDLE_LAYER, SELECT_LAYER
 
     w = win
     _open(w, "img1.tif")
@@ -747,7 +747,7 @@ def test_editing_regions_grow_erase_reshape_move():
     """The edits behind the new tools, without Qt."""
     import numpy as np
 
-    from recap.gui import editing as E
+    from iris.gui import editing as E
 
     lab = np.zeros((80, 100), np.int32)
     lab[20:40, 20:40] = 1
@@ -792,7 +792,7 @@ def test_each_tool_has_its_shapes_and_merge_split_delete_work_with_them(win):
     several. Only a tool's own shapes are offered."""
     import numpy as np
 
-    from recap.gui import editing as E
+    from iris.gui import editing as E
 
     w = win
     _open(w, "img1.tif")
@@ -863,7 +863,7 @@ def test_lock_button_and_keys_that_zoom_and_nudge(win):
     import numpy as np
     from qtpy.QtCore import Qt
 
-    from recap.gui.window import camera
+    from iris.gui.window import camera
 
     w = win
     _open(w, "img1.tif")
@@ -913,10 +913,10 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     goes on) or send back with a note; Stop gives the image back; what it did can be read."""
     from types import SimpleNamespace
 
-    from recap import agentwork
-    from recap.ai import tools
-    from recap.errors import RecapError
-    from recap.gui import common
+    from iris import agentwork
+    from iris.ai import tools
+    from iris.errors import IrisError
+    from iris.gui import common
 
     def ctx(ws):
         return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
@@ -931,7 +931,7 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     c, o, bar = ctx(ws), w.outlines, w.agent
     assert bar.isHidden() and not bar.locked and bar.reviewing is None
     # (every save "within the same second", as on a fast computer: the agent's edits must still show)
-    import recap.workspace as workspace_module
+    import iris.workspace as workspace_module
 
     monkeypatch.setattr(workspace_module, "now", lambda: "2026-12-19T09:00:00")
     # what the person had not saved is kept as a draft when the agent takes the image
@@ -978,7 +978,7 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     assert any("sent A Nuclei back: That one is debris." in t for t in log) and any(
         "accepted A Nuclei" in t for t in log
     )
-    with pytest.raises(RecapError, match="stopped"):
+    with pytest.raises(IrisError, match="stopped"):
         tools.set_icp8_threshold(c, "img1.tif", 0.2)
     bar.dismiss()
     assert bar.isHidden() and agentwork.state(ws, sha) is None
@@ -986,15 +986,15 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
 
 def test_ask_the_assistant_from_an_image(win, monkeypatch):
     """Masks > Ask the assistant: the request for this image is recorded for the agent (it sees it in
-    workspace_overview), copied for pasting, and the chosen assistant opens. recap does not type into
+    workspace_overview), copied for pasting, and the chosen assistant opens. IRIS does not type into
     another app. Once an agent starts on the image the request is done with."""
     from types import SimpleNamespace
 
     from qtpy.QtWidgets import QApplication
 
-    from recap import agentwork
-    from recap.ai import launch, tools
-    from recap.gui import common
+    from iris import agentwork
+    from iris.ai import launch, tools
+    from iris.gui import common
 
     w = win
     ws = common.STATE.workspace
@@ -1007,8 +1007,8 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     monkeypatch.setattr(
         w, "show_connect", lambda: shown.append(1) or SimpleNamespace(apps=SimpleNamespace(refresh=shown.append))
     )
-    w.ask_assistant()  # (recap is not added to the assistant yet: AI setup first)
-    assert shown[0] == 1 and "Add recap to Claude first" in shown[1] and agentwork.request(ws) is None
+    w.ask_assistant()  # (IRIS is not added to the assistant yet: AI setup first)
+    assert shown[0] == 1 and "Add IRIS to Claude first" in shown[1] and agentwork.request(ws) is None
     launch.mark_added("claude-desktop")
     started = []
     monkeypatch.setattr(launch, "claude_desktop_command", lambda: ["claude-app"])
@@ -1024,11 +1024,11 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     monkeypatch.setattr(launch, "terminal_command", lambda program, folder: ["term", program])
     started.clear()
     w.ask_assistant(starter=lambda argv, cwd: started.append(argv))
-    assert started[0][1].startswith('claude "Use recap to make the masks of the image img1.tif')
+    assert started[0][1].startswith('claude "Use IRIS to make the masks of the image img1.tif')
     # the other requests, ready worded: one menu (Masks, Results, the main menu), each a sentence for the assistant
     from qtpy.QtWidgets import QInputDialog
 
-    from recap.ai import prompts
+    from iris.ai import prompts
 
     assert w.masks_step.ask_btn.menu() is w.ask_menu and w.results.ask_btn.menu() is w.ask_menu
     assert w.ask_menu in [a.menu() for a in w.tools_menu.actions()]
@@ -1044,9 +1044,9 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
     )
     started.clear()
     entries["analysis"].trigger()
-    assert asked == [("recap: An analysis that...", asked[0][1])] and "What should the analysis measure?" in asked[0][1]
+    assert asked == [("IRIS: An analysis that...", asked[0][1])] and "What should the analysis measure?" in asked[0][1]
     said = started[0][1]
-    assert said.startswith("claude \"Use recap to give me an analysis that counts 'bright' ICP8 spots per nucleus,")
+    assert said.startswith("claude \"Use IRIS to give me an analysis that counts 'bright' ICP8 spots per nucleus,")
     assert "on the image img1.tif" in said and "write-a-module" in said and said.count('"') == 2
     assert agentwork.request(ws)["prompt"] in said  # (recorded: the assistant finds it with workspace_overview)
     monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *a: ("", False))  # (cancelled: nothing is asked)
@@ -1065,14 +1065,14 @@ def test_ask_the_assistant_from_an_image(win, monkeypatch):
 
 
 def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
-    """A module's step (recap.steps) has its button among the Masks steps, at its place, with the
+    """A module's step (iris.steps) has its button among the Masks steps, at its place, with the
     letters following the order. Its page makes the mask with the module's function, shows it, and
     Accept takes it; the image's masks are approved only when it is accepted too."""
     from types import SimpleNamespace
 
-    from recap import steps
-    from recap.ai import tools
-    from recap.gui import common
+    from iris import steps
+    from iris.ai import tools
+    from iris.gui import common
     from test_agent import STEP_MODULE, STEP_TEST
 
     w = win
@@ -1157,7 +1157,7 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
         assert steps.pins(ws, sha)["bright-cores"]["first"]["version"] == "0.1.0"
     finally:
         steps.current = real
-    m.show_sub("vrc")  # (back on recap's own masks: the tools are theirs again)
+    m.show_sub("vrc")  # (back on IRIS's own masks: the tools are theirs again)
     assert o.step_mask is None and m.step_form.isHidden()
     assert o.step_title == "" and not o.buttons["wand_marker"].isHidden()
     # the others accepted: only then are the image's masks approved
@@ -1170,7 +1170,7 @@ def test_a_step_a_module_adds_is_one_of_the_masks_steps_in_the_app(win):
 
 def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_channels):
     """The image list's stain box holds the stain combinations of the loaded images: known when a
-    person chose the channels (or the image was counted before recap 7); else Unknown, whatever the
+    person chose the channels (or the image was counted before IRIS 7); else Unknown, whatever the
     file calls its channels. With a combination chosen the list is in two halves, To do and Analyzed, newest first,
     and the methods and analyses that fit those stains are named."""
     import os
@@ -1178,9 +1178,9 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_c
     import tifffile
 
     from conftest import make_synthetic
-    from recap import stains
-    from recap.errors import RecapError
-    from recap.gui import common
+    from iris import stains
+    from iris.errors import IrisError
+    from iris.gui import common
 
     w = win
     ws = common.STATE.workspace
@@ -1231,11 +1231,11 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_c
     ws.set_stains([rows["named.tif"]["sha256"]], {"icp8": 0, "DAPI": 1}, by="ana")
     p.refresh()
     assert [box.itemText(i) for i in range(box.count())][1] == "dapi, icp8 (3)"
-    with pytest.raises(RecapError, match="needs both"):
+    with pytest.raises(IrisError, match="needs both"):
         ws.set_stains([rows["img3.tif"]["sha256"]], {"dapi": 0, "vimentin": 1})
-    with pytest.raises(RecapError, match="own channel"):
+    with pytest.raises(IrisError, match="own channel"):
         ws.set_stains([rows["img3.tif"]["sha256"]], {"dapi": 0, "icp8": 0})
-    with pytest.raises(RecapError, match="has 2 channel"):
+    with pytest.raises(IrisError, match="has 2 channel"):
         ws.set_stains([rows["img3.tif"]["sha256"]], {"dapi": 0, "icp8": 1, "map2": 2})
     three = rows["img3.tif"]["sha256"]
     assert ws.markers() == ["dapi", "icp8"] and ws.channels_chosen([three]) == {three: False}
@@ -1247,9 +1247,9 @@ def test_home_groups_images_by_their_stains_in_two_halves(win, synth_dir, real_c
 def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three_answers(win, monkeypatch):
     from types import SimpleNamespace
 
-    from recap import agentwork, regions
-    from recap.ai import tools
-    from recap.gui import common
+    from iris import agentwork, regions
+    from iris.ai import tools
+    from iris.gui import common
 
     def ctx(ws):
         return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
@@ -1285,7 +1285,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     assert "How many nuclei are here?" in d.note.toolTip()
     # Go to Section: the main view shows it
     d.goto_btn.click()
-    from recap.gui.window import camera
+    from iris.gui.window import camera
 
     cam = camera(w.viewer)
     x0, y0, x1, y1 = first["box"]
@@ -1332,15 +1332,15 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     # accepting the step with regions still listed asks first; yes clears them
     left = len(regions.listing(ws, sha, "nuclei"))
     asked = []
-    monkeypatch.setattr(messages, "ask", lambda parent, text, title="recap": asked.append(text) or False)
+    monkeypatch.setattr(messages, "ask", lambda parent, text, title="iris": asked.append(text) or False)
     w.masks_step.accept()
     assert f"{left} regions to check are still listed" in asked[0] and ws.substeps(sha) == {}
-    monkeypatch.setattr(messages, "ask", lambda parent, text, title="recap": True)
+    monkeypatch.setattr(messages, "ask", lambda parent, text, title="iris": True)
     w.masks_step.accept()
     assert "nuclei" in ws.substeps(sha) and regions.listing(ws, sha, "nuclei") == []
     # Correct with AI when no assistant is waiting (the step is accepted, its work is over): the image
     # locks at once, the request is copied and the assistant opens; Stop gives the image back
-    from recap.ai import launch
+    from iris.ai import launch
 
     w.agent.tick()
     w.agent.stop()  # (it had gone on with the next step: the person takes the image)
@@ -1366,7 +1366,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     # in its chat: the bar's button opens the assistant with what to go on with written in its box
     assert not w.agent.wake_btn.isHidden() and not agentwork.listening(ws, sha, within=0.0)
     w.agent.wake_btn.click()
-    assert len(handed) == 2 and handed[1].startswith("Go on with the image img1.tif in recap: I sent you region")
+    assert len(handed) == 2 and handed[1].startswith("Go on with the image img1.tif in IRIS: I sent you region")
     assert "wait_for_review" in handed[1]
     w.agent.stop()
     assert not w.agent.locked and w.tabs.widget(2).isEnabled() and w.agent.wake_btn.isHidden()
@@ -1408,7 +1408,7 @@ def test_a_mask_and_a_picture_of_the_view_are_saved_from_the_menu(win, tmp_path,
 
     import tifffile
 
-    from recap.gui import common
+    from iris.gui import common
 
     w = win
     ws = common.STATE.workspace
@@ -1490,15 +1490,15 @@ def test_the_recovered_image_is_made_when_ticked_and_excluded_is_greyed_out_when
     assert w.viewer.layers["excluded nuclei"].visible
 
 
-def test_the_app_locks_an_image_another_recap_is_changing_and_shows_it_again_afterwards(win, monkeypatch):
+def test_the_app_locks_an_image_another_iris_is_changing_and_shows_it_again_afterwards(win, monkeypatch):
     """A run or a settings change started outside the window (the assistant's run_images, a command,
-    a terminal) used to change the open image without a word. recap.busy: the app sees who is at
+    a terminal) used to change the open image without a word. iris.busy: the app sees who is at
     it, locks the image for that long, and shows it as it is when that is over."""
     import json
     import os
 
-    from recap import busy
-    from recap.gui import common
+    from iris import busy
+    from iris.gui import common
 
     w = win
     ws = common.STATE.workspace
@@ -1568,24 +1568,24 @@ def test_an_error_in_the_app_is_shown_and_the_app_goes_on_and_a_restart_after_a_
     import sys
     import threading
 
-    from recap import logs, supervise
-    from recap.gui import app as gui_app
+    from iris import logs, supervise
+    from iris.gui import app as gui_app
 
     w = win
     before, before_t = sys.excepthook, threading.excepthook
     shown = []
     monkeypatch.setattr(messages, "warning", lambda parent, title, text, *a, **k: shown.append((title, text)))
     try:
-        logs.catch_crashes(Path(os.environ["RECAP_CONFIG_DIR"]) / "start.log")
+        logs.catch_crashes(Path(os.environ["IRIS_CONFIG_DIR"]) / "start.log")
         gui_app._told.clear()
         gui_app.report_errors()
         # a button whose handler fails: Qt would have ended the program
         b = QtWidgets.QPushButton("x", w)
         b.clicked.connect(lambda: {}["missing"])
         b.click()
-        assert len(shown) == 1 and shown[0][0] == "recap: something went wrong"
+        assert len(shown) == 1 and shown[0][0] == "IRIS: something went wrong"
         assert (
-            "KeyError: 'missing'" in shown[0][1] and "recap goes on" in shown[0][1] and "test_window.py" in shown[0][1]
+            "KeyError: 'missing'" in shown[0][1] and "IRIS goes on" in shown[0][1] and "test_window.py" in shown[0][1]
         )
         b.click()
         assert len(shown) == 1  # (the same error again at once: said once)
@@ -1602,20 +1602,20 @@ def test_an_error_in_the_app_is_shown_and_the_app_goes_on_and_a_restart_after_a_
             logs._state["fault"].close()
             logs._state["fault"] = None
     # started again by the watcher after a crash: said once, with the log
-    record = Path(os.environ["RECAP_CONFIG_DIR"]) / "last_crash.json"
-    record.write_text('{"at": "2026-12-23T15:04:05", "how": "ended by SIGSEGV", "log": "/logs/recap-gui-1.log"}')
+    record = Path(os.environ["IRIS_CONFIG_DIR"]) / "last_crash.json"
+    record.write_text('{"at": "2026-12-23T15:04:05", "how": "ended by SIGSEGV", "log": "/logs/iris-gui-1.log"}')
     monkeypatch.setenv(supervise.CRASH_ENV, str(record))
     gui_app.after_crash(w)
-    assert shown[-1][0] == "recap: started again" and "closed unexpectedly at 15:04 (ended by SIGSEGV)" in shown[-1][1]
-    assert "/logs/recap-gui-1.log" in shown[-1][1] and "What was saved is intact" in shown[-1][1]
+    assert shown[-1][0] == "IRIS: started again" and "closed unexpectedly at 15:04 (ended by SIGSEGV)" in shown[-1][1]
+    assert "/logs/iris-gui-1.log" in shown[-1][1] and "What was saved is intact" in shown[-1][1]
     n = len(shown)
     gui_app.after_crash(w)
     assert len(shown) == n
     # Menu > Health check...: the report as a window
-    from recap.gui import dialogs
+    from iris.gui import dialogs
 
     texts = []
     monkeypatch.setattr(dialogs, "text_dialog", lambda parent, title, text: texts.append((title, text)))
     assert "Health check..." in [a.text() for a in w.tools_menu.actions()]
     w.show_health()
-    assert texts[0][0] == "recap: health check" and "recap's app:" in texts[0][1] and "logs:" in texts[0][1]
+    assert texts[0][0] == "IRIS: health check" and "IRIS's app:" in texts[0][1] and "logs:" in texts[0][1]

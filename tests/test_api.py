@@ -4,10 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import recap
+import iris
 from helpers import BASE
-from recap import load_config, process_file, run_pipeline
-from recap.errors import ConfigError
+from iris import load_config, process_file, run_pipeline
+from iris.errors import ConfigError
 
 
 def test_process_file(write_config, synth_dir):
@@ -38,22 +38,22 @@ def test_run_pipeline_progress_and_cancel(write_config, synth_dir, capsys):
 
 def test_run_pipeline_needs_a_workspace(write_config, tmp_path):
     lone = write_config("input: {dapi_channel: 0}\n", "my_settings.yaml")  # a settings file, not a workspace
-    with pytest.raises(ConfigError, match="recap init FOLDER --from"):
+    with pytest.raises(ConfigError, match="iris init FOLDER --from"):
         run_pipeline(lone)
     empty = tmp_path / "empty"
     empty.mkdir()
-    (empty / "recap.yaml").write_text("input: {}\n", encoding="utf-8")
+    (empty / "iris.yaml").write_text("input: {}\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="No images"):
         run_pipeline(empty)
 
 
 def test_lazy_api_names():
-    assert recap.__version__ and callable(recap.process_image) and recap.RunResult
+    assert iris.__version__ and callable(iris.process_image) and iris.RunResult
     assert np.__name__
 
 
 def test_settings_schema_for_gui_forms(write_config):
-    from recap import PipelineConfig
+    from iris import PipelineConfig
 
     schema = PipelineConfig.model_json_schema()
     seg = schema["$defs"]["SegmentationConfig"]["properties"]

@@ -10,7 +10,7 @@ Expected: 4 nuclei, 1 ICP8+.
 
 import os
 
-os.environ["RECAP_LOG_FILE"] = "0"  # no log file in the user settings folder during tests
+os.environ["IRIS_LOG_FILE"] = "0"  # no log file in the user settings folder during tests
 
 import sys
 from pathlib import Path
@@ -20,7 +20,7 @@ import pytest
 import tifffile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))  # lets the tests run from a checkout even if recap is not installed
+sys.path.insert(0, str(ROOT / "src"))  # lets the tests run from a checkout even if IRIS is not installed
 
 
 def make_synthetic(seed: int = 0) -> np.ndarray:
@@ -49,28 +49,28 @@ def make_synthetic(seed: int = 0) -> np.ndarray:
 
 @pytest.fixture(autouse=True)
 def _own_user_settings(tmp_path, monkeypatch):
-    """Every test gets its own recap user settings (Fiji, counter name, recent workspaces)."""
-    monkeypatch.setenv("RECAP_CONFIG_DIR", str(tmp_path / "user-settings"))
-    monkeypatch.setenv("RECAP_MODULE_CACHE", str(tmp_path / "module-cache"))
-    monkeypatch.setenv("RECAP_SECRETS_FILE", str(tmp_path / "user-settings" / "secrets.json"))
-    monkeypatch.setenv("RECAP_AI_MODELS", str(tmp_path / "ai-models"))  # (never the real 3 GB model)
-    monkeypatch.delenv("RECAP_AI_MODEL", raising=False)
-    monkeypatch.delenv("RECAP_AI_DEVICE", raising=False)
+    """Every test gets its own IRIS user settings (Fiji, counter name, recent workspaces)."""
+    monkeypatch.setenv("IRIS_CONFIG_DIR", str(tmp_path / "user-settings"))
+    monkeypatch.setenv("IRIS_MODULE_CACHE", str(tmp_path / "module-cache"))
+    monkeypatch.setenv("IRIS_SECRETS_FILE", str(tmp_path / "user-settings" / "secrets.json"))
+    monkeypatch.setenv("IRIS_AI_MODELS", str(tmp_path / "ai-models"))  # (never the real 3 GB model)
+    monkeypatch.delenv("IRIS_AI_MODEL", raising=False)
+    monkeypatch.delenv("IRIS_AI_DEVICE", raising=False)
 
 
-from recap.workspace import Workspace as _Workspace  # noqa: E402
+from iris.workspace import Workspace as _Workspace  # noqa: E402
 
 _REAL_CHANNELS_CHOSEN = _Workspace.channels_chosen
 
 
 @pytest.fixture(autouse=True)
 def _channels_chosen(request, monkeypatch):
-    """recap 7 counts an image only once a person chose its channels. Most tests are about something
+    """IRIS 7 counts an image only once a person chose its channels. Most tests are about something
     else, so for them every image counts as chosen, with the channels of the synthetic image (DAPI 0,
-    ICP8 1: recap.yaml's). A test marked `real_channels` gets the rule as it is."""
+    ICP8 1: iris.yaml's). A test marked `real_channels` gets the rule as it is."""
     if request.node.get_closest_marker("real_channels"):
         return
-    from recap.workspace import Workspace
+    from iris.workspace import Workspace
 
     monkeypatch.setattr(Workspace, "channels_chosen", lambda self, shas: dict.fromkeys(shas, True))
 
@@ -80,7 +80,7 @@ def _no_report_opened_by_itself(monkeypatch):
     """The Results page opens the image's report (a marimo notebook, served by a process of its own)
     when it is first shown: not in tests, except the one that is about it."""
     try:
-        from recap.gui import steps
+        from iris.gui import steps
     except ImportError:  # (no Qt here)
         return
     monkeypatch.setattr(steps.ResultsPage, "AUTO_OPEN", False)
@@ -90,7 +90,7 @@ def _no_report_opened_by_itself(monkeypatch):
 def real_channels(monkeypatch):
     """The rule as it is, from here on in a test whose own fixtures counted images first (ask for it
     after them): only images a person chose the channels of, or that were counted, are chosen."""
-    from recap.workspace import Workspace
+    from iris.workspace import Workspace
 
     monkeypatch.setattr(Workspace, "channels_chosen", _REAL_CHANNELS_CHOSEN)
 
@@ -107,7 +107,7 @@ def synth_dir(tmp_path):
 
 @pytest.fixture
 def write_config(synth_dir):
-    def _write(text: str, name: str = "recap.yaml") -> Path:
+    def _write(text: str, name: str = "iris.yaml") -> Path:
         p = synth_dir / name
         p.write_text(text, encoding="utf-8")
         return p
@@ -118,9 +118,9 @@ def write_config(synth_dir):
 def pytest_collection_modifyitems(config, items):
     import os
 
-    if os.environ.get("RECAP_SLOW_TESTS") == "1":
+    if os.environ.get("IRIS_SLOW_TESTS") == "1":
         return
-    skip = pytest.mark.skip(reason="slow; run with RECAP_SLOW_TESTS=1")
+    skip = pytest.mark.skip(reason="slow; run with IRIS_SLOW_TESTS=1")
     for item in items:
         if "slow" in item.keywords:
             item.add_marker(skip)

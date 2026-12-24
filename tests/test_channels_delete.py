@@ -1,4 +1,4 @@
-"""recap 5.4: channels per image or batch, and deleting images (recoverably)."""
+"""IRIS 5.4: channels per image or batch, and deleting images (recoverably)."""
 
 import json
 
@@ -8,8 +8,8 @@ import tifffile
 
 from conftest import make_synthetic
 from helpers import img, make_ws, run_cli
-from recap.errors import RecapError
-from recap.workspace import open_workspace
+from iris.errors import IrisError
+from iris.workspace import open_workspace
 
 
 def _ws_with_swapped(synth_dir):
@@ -47,23 +47,23 @@ def test_channels_in_the_terminal_and_for_a_batch(synth_dir):
     assert res.exit_code == 0, res.output
     run_cli("batch", "assign", "odd export", img(synth_dir, "img2.tif"))
     sha2 = ws.sha_of(img(synth_dir, "img2.tif"))
-    with pytest.raises(RecapError, match="no batch level"):  # (6.0: settings belong to images)
+    with pytest.raises(IrisError, match="no batch level"):  # (6.0: settings belong to images)
         ws.update_level("batch", "odd export", {"input.dapi_channel": 1, "input.vrc_channel": 0})
     assert run_cli("settings", "set", "--batch", "odd export", "input.dapi_channel=1", "-w", synth_dir).exit_code == 1
     ws.update_level("image", sha2, {"input.dapi_channel": 1, "input.vrc_channel": 0}, reason="odd export")
     assert ws.resolve(sha2).cfg.input.dapi_channel == 1
-    assert "dapi_channel: 1" in (synth_dir / "recap.yaml").read_text(encoding="utf-8")
+    assert "dapi_channel: 1" in (synth_dir / "iris.yaml").read_text(encoding="utf-8")
 
 
 def test_two_stains_on_one_channel_or_a_missing_channel_is_refused(synth_dir):
-    from recap.pipeline import check_channels
+    from iris.pipeline import check_channels
 
     ws = _ws_with_swapped(synth_dir)
     sha = ws.sha_of(img(synth_dir, "swapped.tif"))
-    with pytest.raises(RecapError, match="clash"):  # ICP8 on channel 0, where the workspace has DAPI
+    with pytest.raises(IrisError, match="clash"):  # ICP8 on channel 0, where the workspace has DAPI
         ws.update_level("image", sha, {"input.vrc_channel": 0}, reason="x")
     ws.update_level("image", sha, {"input.neuron_channel": 5}, reason="x")  # valid settings...
-    with pytest.raises(RecapError, match=r"has 2 channel\(s\).*channel 5 for marker"):
+    with pytest.raises(IrisError, match=r"has 2 channel\(s\).*channel 5 for marker"):
         check_channels(ws.resolve(sha).cfg, 2, "swapped.tif")  # ...but the image has no channel 5
 
 
@@ -88,8 +88,8 @@ def test_delete_moves_everything_aside_and_forgets_the_image(synth_dir):
     assert entry["sha256"] == sha
     assert entry["settings"] == {"filters.min_area": 30} and entry["masks"] and entry["results"]
     assert len(ws.status()) == n_before - 1 and sha not in {r["sha256"] for r in ws.status()}
-    assert "img3.tif" not in (synth_dir / "recap.yaml").read_text(encoding="utf-8")
-    ws.scan()  # a rescan (run logs, recap-data/) does not bring it back
+    assert "img3.tif" not in (synth_dir / "iris.yaml").read_text(encoding="utf-8")
+    ws.scan()  # a rescan (run logs, iris-data/) does not bring it back
     assert sha not in {r["sha256"] for r in ws.status()}
     assert "deleted" in (ws.data / "moves.csv").read_text(encoding="utf-8")
 
@@ -101,7 +101,7 @@ def test_delete_from_the_terminal(synth_dir):
     assert res.exit_code == 1 and path.exists()  # said no
     res = run_cli("delete", path, "--yes")
     assert res.exit_code == 0, res.output
-    assert not path.exists() and "recap-data" in res.output
+    assert not path.exists() and "iris-data" in res.output
 
 
 def test_set_channels_for_a_batch_or_every_image_names_the_exceptions(synth_dir):
@@ -111,15 +111,15 @@ def test_set_channels_for_a_batch_or_every_image_names_the_exceptions(synth_dir)
     assert said == ["swapped.tif: DAPI 1, ICP8 0, marker none"]
     run_cli("batch", "assign", "b1", img(synth_dir, "img1.tif"), img(synth_dir, "img2.tif"))
     sha1 = ws.sha_of(img(synth_dir, "img1.tif"))
-    with pytest.raises(RecapError, match="no batch level"):
+    with pytest.raises(IrisError, match="no batch level"):
         ws.set_channels([sha1], "batch", 0, 1, marker=None)
     assert ws.level_settings("batch", "b1") == {}
     said = ws.set_channels([sha1], "workspace", 0, 1, marker=None)
     assert said[-1].endswith(": swapped.tif")  # its own settings still swap them
-    with pytest.raises(RecapError, match="different channels"):
+    with pytest.raises(IrisError, match="different channels"):
         ws.set_channels([sha1], "image", 0, 0, reason="x")
     sha3 = ws.sha_of(img(synth_dir, "img3.tif"))
-    with pytest.raises(RecapError, match="no batch level"):
+    with pytest.raises(IrisError, match="no batch level"):
         ws.set_channels([sha3], "batch", 1, 0)
 
 

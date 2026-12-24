@@ -10,9 +10,9 @@ import pytest
 import tifffile
 
 from helpers import img, make_ws, run_cli
-from recap.errors import RecapError
-from recap.modules.manager import ModuleManager
-from recap.workspace import Workspace
+from iris.errors import IrisError
+from iris.modules.manager import ModuleManager
+from iris.workspace import Workspace
 
 # A method with everything a module can offer: options, preview, tuning, training, two pipelines.
 METHOD_MODULE = """
@@ -24,7 +24,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 from skimage.filters import threshold_otsu
 from skimage.measure import label
-from recap.modules.api import Module, make_result, measure_objects
+from iris.modules.api import Module, make_result, measure_objects
 
 
 class Options(BaseModel):
@@ -90,7 +90,7 @@ def _ws_with_method(synth_dir) -> tuple[Workspace, ModuleManager]:
     ws = Workspace(synth_dir)
     folder = synth_dir / "modules" / "otsu-plus"
     (folder / "tests").mkdir(parents=True)
-    (folder / "recap-module.yaml").write_text("name: otsu-plus\nversion: 1.0.0\n", encoding="utf-8")
+    (folder / "iris-module.yaml").write_text("name: otsu-plus\nversion: 1.0.0\n", encoding="utf-8")
     (folder / "module.py").write_text(METHOD_MODULE, encoding="utf-8")
     mm = ModuleManager(ws.root)
     mm.add(str(folder))
@@ -100,7 +100,7 @@ def _ws_with_method(synth_dir) -> tuple[Workspace, ModuleManager]:
 def test_every_pipeline_is_a_method_and_each_keeps_its_own_results(synth_dir):
     ws, mm = _ws_with_method(synth_dir)
     assert [m.id for m in mm.methods()] == ["hsv1-nuclei", "otsu-plus:otsu", "otsu-plus:bright"]
-    with pytest.raises(RecapError, match="several pipelines; name one"):
+    with pytest.raises(IrisError, match="several pipelines; name one"):
         mm.method("otsu-plus")
     assert run_cli("run", synth_dir, "--method", "all").exit_code == 0  # one run per method
     own, otsu = ws.status(), ws.status("otsu-plus:otsu")
@@ -114,9 +114,9 @@ def test_every_pipeline_is_a_method_and_each_keeps_its_own_results(synth_dir):
     assert {r["state"] for r in ws.status()} == {"up to date"}
     assert {r["state"] for r in ws.status("otsu-plus:otsu")} == {"up to date"}  # (5.14: results keep their settings)
     assert {r["state"] for r in ws.status("otsu-plus:bright")} == {"up to date"}
-    with pytest.raises(RecapError, match="no setting nope"):
+    with pytest.raises(IrisError, match="no setting nope"):
         ws.update_level("workspace", "", {"modules.otsu-plus.nope": 1})
-    with pytest.raises(RecapError, match="invalid setting"):
+    with pytest.raises(IrisError, match="invalid setting"):
         ws.update_level("workspace", "", {"modules.otsu-plus.min_area": -1})
     # the active method is what the app shows; switching keeps every method's results
     mm.use_pipeline("otsu-plus:otsu")
@@ -149,13 +149,13 @@ def test_parallel_runs_give_the_same_results(synth_dir, tmp_path_factory):
     run = sorted((other / "processed" / "runs").iterdir())[-1]
     log = (run / next(p.name for p in run.iterdir() if p.name.startswith("run_log"))).read_text(encoding="utf-8")
     assert "method_module: otsu-plus:otsu" in log and "jobs: 2" in log
-    # recap's own method in two worker processes too
+    # IRIS's own method in two worker processes too
     assert run_cli("run", other, "--jobs", "2").exit_code == 0
     assert {r["state"] for r in ws_b.status()} == {"up to date"}
 
 
 def test_training_a_modules_method(synth_dir):
-    from recap.train import compare_method_models, method_model_in_use, train_method, use_method_model
+    from iris.train import compare_method_models, method_model_in_use, train_method, use_method_model
 
     ws, mm = _ws_with_method(synth_dir)
     # training: corrected masks with their ICP8 calls, a version, scored, chosen
@@ -171,14 +171,14 @@ def test_training_a_modules_method(synth_dir):
     assert {s["state"] for s in ws.status("otsu-plus:otsu")} == {"not run"}  # (never run with it yet)
     rows = compare_method_models(ws, "otsu-plus:otsu")
     assert [x["model"] for x in rows] == ["without a trained version", "v1"]
-    with pytest.raises(RecapError, match="trains StarDist"):
+    with pytest.raises(IrisError, match="trains StarDist"):
         train_method(ws, "hsv1-nuclei")
     res = run_cli("models", "list", synth_dir)
     assert "module-otsu-plus v1  [in use]" in res.output
 
 
 def test_a_methods_preview_uses_its_settings(synth_dir):
-    from recap.modules.manager import preview
+    from iris.modules.manager import preview
 
     ws, mm = _ws_with_method(synth_dir)
     sha = ws.status()[0]["sha256"]
@@ -189,13 +189,13 @@ def test_a_methods_preview_uses_its_settings(synth_dir):
 
     pkg = importlib.import_module(mm.method("otsu-plus:otsu").module.package)
     assert pkg.PREVIEWS[-1] == 7  # the preview function, with the unsaved value
-    with pytest.raises(RecapError, match="recap's own method"):
+    with pytest.raises(IrisError, match="IRIS's own method"):
         preview(ws, sha, "hsv1-nuclei", {})
 
 
 def test_a_corrected_mask_has_vrc_marks_and_a_table_that_matches_it(synth_dir):
-    from recap.corrected import counts, measure_mask
-    from recap.modules.manager import image_context
+    from iris.corrected import counts, measure_mask
+    from iris.modules.manager import image_context
 
     make_ws(synth_dir)
     ModuleManager(synth_dir).ensure_files()
@@ -226,17 +226,17 @@ def test_a_corrected_mask_has_vrc_marks_and_a_table_that_matches_it(synth_dir):
 
 
 def test_an_image_is_counted_with_its_own_version_of_the_method(synth_dir):
-    """Pinning by image (recap.steps): an image that was run with a module's counting method keeps
+    """Pinning by image (iris.steps): an image that was run with a module's counting method keeps
     that version of the module; a later version of the module counts only images started after it."""
-    from recap import steps
-    from recap.modules.manager import release
+    from iris import steps
+    from iris.modules.manager import release
 
     make_ws(synth_dir)
     ModuleManager(synth_dir).ensure_files()
     ws = Workspace(synth_dir)
     folder = synth_dir / "modules" / "otsu-plus"
     (folder / "tests").mkdir(parents=True)
-    (folder / "recap-module.yaml").write_text("name: otsu-plus\nversion: 0.0.1\n", encoding="utf-8")
+    (folder / "iris-module.yaml").write_text("name: otsu-plus\nversion: 0.0.1\n", encoding="utf-8")
     (folder / "module.py").write_text(METHOD_MODULE, encoding="utf-8")
     (folder / "tests" / "test_module.py").write_text("def test_it():\n    assert True\n", encoding="utf-8")
     release(folder, "1.0.0", "ana")

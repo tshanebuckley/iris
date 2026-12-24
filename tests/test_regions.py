@@ -1,5 +1,5 @@
-"""Regions to check (recap.regions): the low-confidence places of an image's masks, listed when an
-assistant hands a step over (recap's own checks, what the assistant says it is unsure of) or by a
+"""Regions to check (iris.regions): the low-confidence places of an image's masks, listed when an
+assistant hands a step over (IRIS's own checks, what the assistant says it is unsure of) or by a
 person; each with a picture; cleared, shown, or sent to the assistant from the app."""
 
 from pathlib import Path
@@ -8,10 +8,10 @@ import pandas as pd
 import pytest
 
 from helpers import make_ws
-from recap import agentwork, regions
-from recap.ai import tools
-from recap.errors import RecapError
-from recap.workspace import Workspace
+from iris import agentwork, regions
+from iris.ai import tools
+from iris.errors import IrisError
+from iris.workspace import Workspace
 
 
 @pytest.fixture
@@ -25,7 +25,7 @@ def ctx(ws):
     return SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
 
 
-def test_recaps_own_checks_find_odd_sizes_dented_outlines_and_means_close_to_the_threshold():
+def test_iriss_own_checks_find_odd_sizes_dented_outlines_and_means_close_to_the_threshold():
     t = pd.DataFrame({
         "label": range(1, 9),
         "area": [400, 410, 390, 405, 395, 1100, 90, 400],
@@ -55,10 +55,10 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif", "all")["nuclei"]]
     assert regions.listing(ws, sha) == [] and tools.regions_to_check(c, "img1.tif")["regions_to_check"] == []
     # a wrong `unsure` is refused and nothing is submitted
-    with pytest.raises(RecapError, match="each entry of unsure"):
+    with pytest.raises(IrisError, match="each entry of unsure"):
         tools.submit_step(c, "img1.tif", "done", unsure=[{"reason": "?"}])
     for bad in ("nucleus 3", [{"nuclei": ["three"], "reason": "?"}]):
-        with pytest.raises(RecapError, match="each entry of unsure"):
+        with pytest.raises(IrisError, match="each entry of unsure"):
             tools.submit_step(c, "img1.tif", "done", unsure=bad)
     assert agentwork.state(ws, sha)["status"] == "working"
     # the assistant says where it guessed: regions with pictures, sent back to it and kept as PNG files
@@ -93,7 +93,7 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     assert agentwork.render(ws, sha, None, None, box, 512, True, scene=sc) == plain and not measured
     monkeypatch.setattr(agentwork, "table", real)
     # through MCP: the answer as text, then each picture
-    from recap import mcp_server
+    from iris import mcp_server
 
     sent = mcp_server._image(out)
     assert isinstance(sent[0], str) and '"regions_to_check"' in sent[0] and len(sent) == len(out)
@@ -107,7 +107,7 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     assert back["status"] == "sent back" and back["note"].startswith(f"Correct region {one} of img1.tif")
     assert "these are 'two' nuclei" in back["note"] and "ask the person one short question" in back["note"]
     assert "How many nuclei are here?" in back["note"]
-    with pytest.raises(RecapError, match="working on this image now"):
+    with pytest.raises(IrisError, match="working on this image now"):
         regions.send(ws, sha, one, "", "ana")
     # it corrects and hands over again: its region is back, marked corrected; the cleared one stays cleared
     out = tools.submit_step(
@@ -122,9 +122,9 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     # a person flags a place themselves; it survives the assistant's next hand-over
     r = regions.flag(ws, sha, [10, 10, 80, 70], None, "a nucleus is missing here", by="ana", step="nuclei")
     assert r["source"] == "person" and r["kind"] == "flagged" and (ws.root / r["picture"]).is_file()
-    with pytest.raises(RecapError, match="outside the image"):
+    with pytest.raises(IrisError, match="outside the image"):
         regions.flag(ws, sha, [900, 900, 950, 950], None, "x")
-    with pytest.raises(RecapError, match="no nucleus"):
+    with pytest.raises(IrisError, match="no nucleus"):
         regions.flag(ws, sha, None, [999], "x")
     assert tools.regions_to_check(c, "img1.tif")[0]["regions_to_check"][-1]["listed_by"] == "person"
     # no assistant waiting (the person took over): the request is one to hand over, with where to start
@@ -162,7 +162,7 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     # a region of a step whose earlier steps nobody accepted cannot be sent: nothing is locked for it
     agentwork.stop(ws, sha, "ana")
     late = regions.flag(ws, sha, [10, 10, 80, 70], None, "call?", by="ana", step="icp8")
-    with pytest.raises(RecapError, match="accepted first"):
+    with pytest.raises(IrisError, match="accepted first"):
         regions.send(ws, sha, late["id"], "", "ana")
     assert not agentwork.locked(ws, sha) and regions.get(ws, sha, late["id"])["status"] == "open"
     # a region of another step than the one in review: the assistant is told where to start
@@ -185,18 +185,18 @@ def test_a_step_without_masks_is_handed_over_with_nothing_listed(ws, monkeypatch
     sha = tools._sha(ws, "img1.tif")
 
     def none(*a, **k):
-        raise RecapError("no masks yet")
+        raise IrisError("no masks yet")
 
     monkeypatch.setattr(agentwork, "load_edit", none)
     assert regions.refresh(ws, sha, "nuclei") == [] and regions.stamp(ws, sha) == 0
-    with pytest.raises(RecapError, match="no masks yet"):
+    with pytest.raises(IrisError, match="no masks yet"):
         regions.refresh(ws, sha, "nuclei", [{"nuclei": [1], "reason": "?"}])
 
 
-def test_recap_lists_its_doubts_as_soon_as_the_assistant_made_the_masks(ws, monkeypatch):
+def test_iris_lists_its_doubts_as_soon_as_the_assistant_made_the_masks(ws, monkeypatch):
     """The regions to check used to be listed only when the assistant handed a step over
     (submit_step). An assistant that made the masks and stopped there left the person with none.
-    recap's own checks now run when the assistant segments the image, sets the threshold, and when
+    IRIS's own checks now run when the assistant segments the image, sets the threshold, and when
     it is stopped; the assistant's and the person's own regions stay as they are."""
     c = ctx(ws)
     sha = next(r["sha256"] for r in ws.status() if r["name"] == "img1.tif")
@@ -211,22 +211,22 @@ def test_recap_lists_its_doubts_as_soon_as_the_assistant_made_the_masks(ws, monk
     monkeypatch.setattr(regions, "found_in", found)
     tools.start_mask_work(c, "img1.tif", "Claude")
     out = tools.segment_nuclei(c, "img1.tif")
-    assert seen == ["nuclei"] and "recap lists 1 low-confidence region" in out["regions_to_check"]
+    assert seen == ["nuclei"] and "IRIS lists 1 low-confidence region" in out["regions_to_check"]
     listed = regions.listing(ws, sha)
-    assert [(r["source"], r["kind"], r["step"]) for r in listed] == [("recap", "large", "nuclei")]
+    assert [(r["source"], r["kind"], r["step"]) for r in listed] == [("iris", "large", "nuclei")]
     assert (Path(ws.root) / listed[0]["picture"]).is_file()
-    # the person's own region and the assistant's stay when recap looks again
+    # the person's own region and the assistant's stay when IRIS looks again
     mine = regions.flag(ws, sha, [5, 5, 60, 60], reason="look here", by="ana", step="nuclei")
     tools.submit_step(c, "img1.tif", "done", unsure=[{"region": [10, 10, 80, 80], "reason": "blurred"}])
-    assert {r["source"] for r in regions.listing(ws, sha)} == {"recap", "person", "assistant"}
+    assert {r["source"] for r in regions.listing(ws, sha)} == {"iris", "person", "assistant"}
     agentwork.answer(ws, sha, False, "again", "ana")
     assert regions.recheck(ws, sha, "nuclei") == 3
-    assert {r["source"] for r in regions.listing(ws, sha)} == {"recap", "person", "assistant"}
+    assert {r["source"] for r in regions.listing(ws, sha)} == {"iris", "person", "assistant"}
     assert mine["id"] in [r["id"] for r in regions.listing(ws, sha)]
-    # stopped: its masks as it left them are checked once more; nothing recap cannot do stops the work
+    # stopped: its masks as it left them are checked once more; nothing IRIS cannot do stops the work
     seen.clear()
     agentwork.stop(ws, sha, "ana")
     assert seen == ["nuclei"]
     monkeypatch.setattr(regions, "found_in", real)
-    monkeypatch.setattr(regions, "refresh", lambda *a, **k: (_ for _ in ()).throw(RecapError("no masks")))
+    monkeypatch.setattr(regions, "refresh", lambda *a, **k: (_ for _ in ()).throw(IrisError("no masks")))
     assert regions.recheck(ws, sha, "nuclei") == 0

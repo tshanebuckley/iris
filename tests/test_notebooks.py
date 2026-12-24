@@ -1,5 +1,5 @@
-"""recap's marimo notebooks: what they read (recap.notebook_data), how they are opened
-(recap.notebook, `recap notebook`), and the notebooks themselves, run from top to bottom."""
+"""IRIS's marimo notebooks: what they read (iris.notebook_data), how they are opened
+(iris.notebook, `iris notebook`), and the notebooks themselves, run from top to bottom."""
 
 import importlib.util
 import sys
@@ -9,16 +9,16 @@ import pandas as pd
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap import notebook
-from recap import notebook_data as nd
-from recap.errors import RecapError
+from iris import notebook
+from iris import notebook_data as nd
+from iris.errors import IrisError
 
 pytest.importorskip("marimo")
 
 
 @pytest.fixture
 def ws(synth_dir):
-    from recap.workspace import Workspace
+    from iris.workspace import Workspace
 
     make_ws(synth_dir)
     assert run_cli("run", synth_dir).exit_code == 0
@@ -65,9 +65,9 @@ def test_one_image_live_and_overlays(ws):
     lay = nd.overlay(ctx, "object_colocalization", {"channel_a": "icp8", "channel_b": "dapi", "objects": "otsu"})
     assert [n for n, _ in lay["masks"]] == ["nuclei", "cell", "objects A", "objects B"]
     assert nd.overlay(ctx, "spots", {"channel": "dapi"})["points"] is not None
-    with pytest.raises(RecapError, match="no image"):
+    with pytest.raises(IrisError, match="no image"):
         nd.image_context(ws, "nope.tif")
-    with pytest.raises(RecapError, match="no analysis"):
+    with pytest.raises(IrisError, match="no analysis"):
         nd.run_live(ctx, "quantify", "nothing", ws=ws)
 
 
@@ -88,16 +88,14 @@ def test_each_notebook_runs_top_to_bottom(ws, name, monkeypatch):
 
 @pytest.mark.parametrize(("module", "analysis"), [("quantify", "spots"), ("hsv1-nuclei", "infection_summary")])
 def test_every_analysis_has_a_notebook_of_its_own(ws, module, analysis, monkeypatch):
-    """An analysis opens as a marimo notebook (recap has no analysis window): recap's template with the
+    """An analysis opens as a marimo notebook (IRIS has no analysis window): IRIS's template with the
     module and the analysis written in, made in the workspace's notebooks/ folder. It runs the analysis
     on an image with its parameters as controls, and shows what is saved for every image."""
     monkeypatch.setenv("MPLBACKEND", "Agg")
     path = notebook.prepare_analysis(ws.root, module, analysis)
     assert path == ws.root / "notebooks" / f"{module}-{analysis}.py"
     text = path.read_text(encoding="utf-8")
-    assert (
-        f"MODULE, ANALYSIS = {module!r}, {analysis!r}" in text and f'app_title="recap: {module} / {analysis}"' in text
-    )
+    assert f"MODULE, ANALYSIS = {module!r}, {analysis!r}" in text and f'app_title="IRIS: {module} / {analysis}"' in text
     assert notebook.available(ws.root)[path.stem] == f"the analysis {module} / {analysis}"
     monkeypatch.setattr(sys, "argv", [path.name, "--workspace", str(ws.root)])
     spec = importlib.util.spec_from_file_location("nb_" + path.stem.replace("-", "_"), path)
@@ -106,11 +104,11 @@ def test_every_analysis_has_a_notebook_of_its_own(ws, module, analysis, monkeypa
     _, defs = mod.app.run()  # (a cell that fails raises here)
     assert defs["ws"].root == ws.root and defs["result"].numbers and defs["error"] is None
     assert defs["chosen"]["module"] == module and defs["image"].value in set(defs["ready"].name)
-    # the one notebook of the analysis, for every image; as recap made it, it is kept for reference
+    # the one notebook of the analysis, for every image; as IRIS made it, it is kept for reference
     original = ws.root / "notebooks" / ".original" / path.name
     assert original.read_text(encoding="utf-8") == text and notebook.prepare_analysis(ws.root, module, analysis) == path
-    # untouched, it follows a newer recap (the one before goes to .kept/)
-    older = text.replace("# recap notebook", "# recap notebook (older)", 1)
+    # untouched, it follows a newer IRIS (the one before goes to .kept/)
+    older = text.replace("# iris notebook", "# iris notebook (older)", 1)
     path.write_text(older, encoding="utf-8")
     original.write_text(older, encoding="utf-8")
     assert notebook.prepare_analysis(ws.root, module, analysis).read_text(encoding="utf-8") == text
@@ -122,7 +120,7 @@ def test_every_analysis_has_a_notebook_of_its_own(ws, module, analysis, monkeypa
     again = notebook.prepare_analysis(ws.root, module, analysis)
     assert "# mine" in again.read_text(encoding="utf-8") and original.read_text(encoding="utf-8") == older
     assert len(list((ws.root / "notebooks" / ".kept").glob(f"{path.stem}.*.py"))) == 1
-    with pytest.raises(RecapError, match="not a notebook name"):
+    with pytest.raises(IrisError, match="not a notebook name"):
         notebook.prepare_analysis(ws.root, "bad name", "x")
 
 
@@ -140,11 +138,11 @@ def test_opening_notebooks(ws, monkeypatch):
     mine = notebook.prepare(root, "my-analysis")
     assert "My analysis" in mine.read_text(encoding="utf-8") and "my-analysis" in notebook.available(root)
     for bad in ("../x", "a.b", "-x", ""):
-        with pytest.raises(RecapError, match="not a notebook name"):
+        with pytest.raises(IrisError, match="not a notebook name"):
             notebook.prepare(root, bad)
     argv = notebook.command(mine, root, edit=True, mcp=True, port=2719, browser=False)
     assert argv[2:4] == ["marimo", "edit"] and "--mcp" in argv and argv[-2:] == ["--workspace", str(root)]
-    with pytest.raises(RecapError, match="--edit"):
+    with pytest.raises(IrisError, match="--edit"):
         notebook.command(mine, root, mcp=True)
     started = []
     monkeypatch.setattr(notebook.subprocess, "Popen", lambda argv, cwd: started.append(argv) or type("P", (), {
@@ -156,7 +154,7 @@ def test_opening_notebooks(ws, monkeypatch):
 
 
 def test_quantify_runs_on_raw_arrays_from_a_notebook(ws):
-    from recap import quantify as q
+    from iris import quantify as q
 
     ctx = nd.image_context(ws, img(ws.root, "img2.tif").name)
     t = q.pixel_colocalization(ctx.channel("dapi"), ctx.channel("icp8"), ctx.require_labels())
@@ -179,7 +177,7 @@ def test_the_app_reuses_one_notebook_server(ws, monkeypatch):
         assert shown == [url]
         # A notebook made after the server started (an analysis opened for the first time, one an
         # assistant wrote): that server answers "File not found" for it, which showed as an empty
-        # window. recap starts a server that has it; the one before stays for its open windows.
+        # window. IRIS starts a server that has it; the one before stays for its open windows.
         first = notebook._OPEN[(str(ws.root.resolve()), "*", False)][0]
         name = notebook.prepare_analysis(ws.root, "hsv1-nuclei", "infection_summary").stem
         later = notebook.serve(ws.root, name)
@@ -197,8 +195,8 @@ def test_the_app_reuses_one_notebook_server(ws, monkeypatch):
 
 
 def test_image_widget_links_a_click_to_the_nucleus(ws):
-    from recap import quantify as q
-    from recap import widgets
+    from iris import quantify as q
+    from iris import widgets
 
     ctx = nd.image_context(ws, "img1.tif")
     labels = ctx.require_labels()
@@ -216,7 +214,7 @@ def test_image_widget_links_a_click_to_the_nucleus(ws):
 
 
 def test_an_ai_written_notebook_is_checked_before_it_is_saved(ws):
-    from recap import notebook_authoring as na
+    from iris import notebook_authoring as na
 
     good = notebook.template("starter").read_text(encoding="utf-8")
     out = na.write(ws.root, "icp8-by-batch", good)
@@ -232,9 +230,9 @@ def test_an_ai_written_notebook_is_checked_before_it_is_saved(ws):
     better = good.replace("My analysis", "ICP8 by batch")
     out = na.write(ws.root, "icp8-by-batch", better)
     assert out["passed"] and out["kept_previous"] and "ICP8 by batch" in na.read(ws.root, "icp8-by-batch")
-    with pytest.raises(RecapError, match="not a marimo notebook"):
+    with pytest.raises(IrisError, match="not a marimo notebook"):
         na.write(ws.root, "x", "print(1)")
-    with pytest.raises(RecapError, match="not a notebook name"):
+    with pytest.raises(IrisError, match="not a notebook name"):
         na.write(ws.root, "../x", good)
     assert set(notebook.available(ws.root)) == {"analysis", "measure", "icp8-by-batch"}  # (no drafts, no kept)
 
@@ -246,11 +244,11 @@ def test_notebooks_explain_their_columns_and_assistants_get_the_dictionary(synth
     import pandas as pd
 
     from helpers import make_ws, run_cli
-    from recap import notebook
-    from recap import notebook_data as nd
-    from recap.ai import tools
-    from recap.mcp_server import CHANGING, TOOLS
-    from recap.workspace import Workspace
+    from iris import notebook
+    from iris import notebook_data as nd
+    from iris.ai import tools
+    from iris.mcp_server import CHANGING, TOOLS
+    from iris.workspace import Workspace
 
     make_ws(synth_dir)
     assert run_cli("run", synth_dir).exit_code == 0
@@ -280,10 +278,10 @@ def test_notebooks_explain_their_columns_and_assistants_get_the_dictionary(synth
     assert "rules" in tomllib.loads(f.read_text(encoding="utf-8"))["ai"]
     f.write_text("# mine\n", encoding="utf-8")
     assert notebook.marimo_config(synth_dir) is None and f.read_text(encoding="utf-8") == "# mine\n"
-    # recap's own notebooks are replaced when recap's version of them changes (the old one is kept)
+    # IRIS's own notebooks are replaced when IRIS's version of them changes (the old one is kept)
     dest = notebook.prepare(synth_dir, "analysis")
-    assert dest.read_text(encoding="utf-8").startswith("# recap notebook") and "nd.table(" in dest.read_text("utf-8")
-    dest.write_text("# recap notebook 5.0 (older)\nimport marimo\n", encoding="utf-8")
+    assert dest.read_text(encoding="utf-8").startswith("# iris notebook") and "nd.table(" in dest.read_text("utf-8")
+    dest.write_text("# iris notebook 5.0 (older)\nimport marimo\n", encoding="utf-8")
     assert "nd.table(" in notebook.prepare(synth_dir, "analysis").read_text("utf-8")
     assert len(list((synth_dir / "notebooks" / ".kept").glob("analysis.*.py"))) == 1
     mine = notebook.prepare(synth_dir, "my-own")
@@ -295,24 +293,24 @@ def test_notebooks_explain_their_columns_and_assistants_get_the_dictionary(synth
 
 def test_a_module_ships_the_notebook_of_its_analysis(synth_dir, monkeypatch):
     """A module that has notebooks/<analysis>.py says what its analysis shows: that file becomes the
-    workspace's notebook of the analysis (else recap's template is used)."""
+    workspace's notebook of the analysis (else IRIS's template is used)."""
     from types import SimpleNamespace
 
-    from recap import notebook
+    from iris import notebook
 
     root = make_ws(synth_dir)
     folder = synth_dir / "a-module"
     (folder / "notebooks").mkdir(parents=True)
     (folder / "notebooks" / "largest.py").write_text("import marimo\n\napp = marimo.App()\n", encoding="utf-8")
-    from recap.modules import manager
+    from iris.modules import manager
 
     monkeypatch.setattr(manager.ModuleManager, "sync", lambda self: [SimpleNamespace(name="mine", folder=folder)])
     assert notebook.module_notebook(root, "mine", "largest") == folder / "notebooks" / "largest.py"
     assert notebook.module_notebook(root, "mine", "other") is None
     path = notebook.prepare_analysis(root, "mine", "largest")
     text = path.read_text(encoding="utf-8")
-    assert text.startswith("# recap notebook: the analysis mine / largest; from the module\nimport marimo")
+    assert text.startswith("# iris notebook: the analysis mine / largest; from the module\nimport marimo")
     assert (root / "notebooks" / ".original" / "mine-largest.py").read_text(encoding="utf-8") == text
     assert notebook.available(root)["mine-largest"] == "the analysis mine / largest"
-    other = notebook.prepare_analysis(root, "mine", "other")  # (no notebook of its own: recap's template)
+    other = notebook.prepare_analysis(root, "mine", "other")  # (no notebook of its own: IRIS's template)
     assert "MODULE, ANALYSIS = 'mine', 'other'" in other.read_text(encoding="utf-8")

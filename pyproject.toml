@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 license = "MIT"
-name = "recap"
+name = "iris"
 authors = [{ name = "Shane Buckley" }]
 dynamic = ["version"]
-description = "recap (Reconstruction of Cellular Architecture and Phenotypes): nuclear segmentation, counting and HSV-1 infection scoring (DAPI + ICP8)"
+description = "IRIS (Image Reasoning and Interpretation System): nuclear segmentation, counting and HSV-1 infection scoring (DAPI + ICP8)"
 readme = "README.md"
 requires-python = ">=3.11"
 classifiers = [
@@ -36,48 +36,48 @@ dependencies = [
     "dulwich>=1.2,<2",
     "httpx>=0.28",
     "keyring>=25",
-    "mcp>=2.3,<3",                   # `recap mcp` (src/recap/mcp_server.py)
-    "fastmcp-slim[client]>=4,<5",    # `recap mcp` reaches marimo's own MCP server (notebook_live_*)
-    "marimo>=0.26,<0.27",            # `recap notebook` (src/recap/notebooks)
-    "anywidget>=0.9.9",              # notebook widgets (src/recap/widgets.py)
+    "mcp>=2.3,<3",                   # `iris mcp` (src/iris/mcp_server.py)
+    "fastmcp-slim[client]>=4,<5",    # `iris mcp` reaches marimo's own MCP server (notebook_live_*)
+    "marimo>=0.26,<0.27",            # `iris notebook` (src/iris/notebooks)
+    "anywidget>=0.9.9",              # notebook widgets (src/iris/widgets.py)
 ]
 
 [project.optional-dependencies]
 stardist = ["stardist>=0.9", "tensorflow>=2.15"]
-gui = ["napari[pyqt6]>=0.10,<0.11"]  # recap gui (desktop app)
+gui = ["napari[pyqt6]>=0.10,<0.11"]  # iris gui (desktop app)
 test = ["pytest>=8"]
-# metadata from a phone (recap.phone_link); lablink itself comes from its GitHub release (see pixi.toml)
+# metadata from a phone (iris.phone_link); lablink itself comes from its GitHub release (see pixi.toml)
 phone = ["bleak>=3,<4", "segno>=1.6"]
 
 [project.scripts]
-recap = "recap.cli:app"
+iris = "iris.cli:app"
 
-# recap's panels as a napari plugin (Plugins menu in any napari; docked by `recap gui`)
+# IRIS's panels as a napari plugin (Plugins menu in any napari; docked by `iris gui`)
 [project.entry-points."napari.manifest"]
-recap = "recap:napari.yaml"
+iris = "iris:napari.yaml"
 
 [tool.hatch.version]
-path = "src/recap/__init__.py"
+path = "src/iris/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/recap"]
+packages = ["src/iris", "src/recap"]  # (recap: IRIS's old name, a few lines that pass old imports on to iris)
 
 [tool.ruff]
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
-extend-exclude = ["src/recap/ai/science_skills"]  # (other people's skills, carried unchanged: NOTICE.md there)
+extend-exclude = ["src/iris/ai/science_skills"]  # (other people's skills, carried unchanged: NOTICE.md there)
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP"]
-per-file-ignores = { "src/recap/notebooks/*.py" = ["B018"] }  # (marimo shows a cell's last expression)
+per-file-ignores = { "src/iris/notebooks/*.py" = ["B018"] }  # (marimo shows a cell's last expression)
 ignore = [
     "B905",   # zip() without strict=: lengths are equal by construction throughout
     "E741",   # single-letter names such as l are used for labels in image code
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["recap"]
+known-first-party = ["iris"]
 
 [tool.ruff.format]
 quote-style = "double"

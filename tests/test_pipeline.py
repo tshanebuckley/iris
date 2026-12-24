@@ -41,17 +41,17 @@ def test_run_log_is_closed_after_a_run(write_config, synth_dir):
     """Windows cannot move or delete an open file: the run log must be released."""
     import logging
 
-    from recap import run_pipeline
+    from iris import run_pipeline
 
     run_pipeline(write_config(BASE))
-    assert not [h for h in logging.getLogger("recap").handlers if isinstance(h, logging.FileHandler)]
+    assert not [h for h in logging.getLogger("iris").handlers if isinstance(h, logging.FileHandler)]
     import shutil
 
     shutil.rmtree(synth_dir / "processed" / "runs")
 
 
 def test_pretrained_stardist_model_is_copied_where_windows_refuses_the_link(tmp_path, monkeypatch):
-    from recap import segment
+    from iris import segment
 
     ext = tmp_path / "models" / "StarDist2D" / "2D_versatile_fluo" / "2D_versatile_fluo_extracted"
     ext.mkdir(parents=True)

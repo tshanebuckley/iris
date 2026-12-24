@@ -1,7 +1,7 @@
-"""recap's parts know of each other and leave a trace: locks taken where a change is made, with
-heartbeats (recap.busy); the processes' own heartbeats and the health report (recap.health); a log
-file per start with crashes in it, pruned by the settings (recap.logs); the process that watches
-the app (recap.supervise)."""
+"""IRIS's parts know of each other and leave a trace: locks taken where a change is made, with
+heartbeats (iris.busy); the processes' own heartbeats and the health report (iris.health); a log
+file per start with crashes in it, pruned by the settings (iris.logs); the process that watches
+the app (iris.supervise)."""
 
 import json
 import logging
@@ -15,11 +15,11 @@ from types import SimpleNamespace
 import pytest
 
 from helpers import img, make_ws, run_cli
-from recap import agentwork, busy, health, logs, supervise
-from recap.ai import tools
-from recap.errors import RecapError
-from recap.runner import run_workspace
-from recap.workspace import Workspace
+from iris import agentwork, busy, health, logs, supervise
+from iris.ai import tools
+from iris.errors import IrisError
+from iris.runner import run_workspace
+from iris.workspace import Workspace
 
 
 @pytest.fixture
@@ -61,9 +61,9 @@ def test_a_change_holds_the_image_for_as_long_as_it_takes_and_frees_it_whatever_
             _other_process(f)
         f.write_text(json.dumps(busy._me({"what": "counting it again"}) | {"pid": os.getppid()}), encoding="utf-8")
         assert not busy.mine(busy.holder(ws, sha))
-        with pytest.raises(RecapError, match="img1.tif is busy: The assistant is counting it again"):
+        with pytest.raises(IrisError, match="img1.tif is busy: The assistant is counting it again"):
             busy.may_change(ws, sha)
-        with pytest.raises(RecapError, match="is busy"), busy.hold(ws, [sha], "x"):
+        with pytest.raises(IrisError, match="is busy"), busy.hold(ws, [sha], "x"):
             pass
         # a lock whose process is gone, or that was not touched for a while, counts for nothing
         f.write_text(json.dumps(busy._me({"what": "x"}) | {"pid": 2**22 + 12345}), encoding="utf-8")
@@ -73,7 +73,7 @@ def test_a_change_holds_the_image_for_as_long_as_it_takes_and_frees_it_whatever_
         assert busy.holder(ws, sha) is None and not f.exists()
         busy.may_change(ws, sha)
     finally:
-        busy.set_actor("a recap command")
+        busy.set_actor("an IRIS command")
 
 
 def test_an_image_open_in_the_app_with_unsaved_corrections_is_not_changed_from_outside(ws):
@@ -84,12 +84,12 @@ def test_an_image_open_in_the_app_with_unsaved_corrections_is_not_changed_from_o
     assert busy.open_by(ws, sha)["who"] == "ana"
     busy.may_change(ws, sha)  # (this very process is the app: its own run and settings go through)
     _other_process(f)
-    with pytest.raises(RecapError, match="ana has img1.tif open in recap's app with corrections that are not saved"):
+    with pytest.raises(IrisError, match="ana has img1.tif open in IRIS's app with corrections that are not saved"):
         run_workspace(ws, [img(ws.root, "img1.tif")])
     c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
-    with pytest.raises(RecapError, match="not saved"):
+    with pytest.raises(IrisError, match="not saved"):
         tools.run_images(c, ["img1.tif"])
-    with pytest.raises(RecapError, match="not saved"):
+    with pytest.raises(IrisError, match="not saved"):
         tools.change_settings(c, "img1.tif", {"filters.min_area": 30})
     assert ws.resolve(sha).cfg.filters.min_area != 30
     # saved (or nothing to save): it is changed, the app is told when it is over
@@ -117,11 +117,11 @@ def test_an_image_open_in_the_app_with_unsaved_corrections_is_not_changed_from_o
     assert busy.wait_until_seen(ws, sha, 6.0, timeout=0.3) is False and time.monotonic() - began < 2
 
 
-def test_the_assistant_cannot_choose_stains_or_delete_images_through_recaps_commands(ws):
+def test_the_assistant_cannot_choose_stains_or_delete_images_through_iriss_commands(ws):
     c = SimpleNamespace(deps=tools.Deps(ws=ws, who="ana"), tool_call_approved=True)
-    for args in (["channels", "img1.tif", "dapi=0", "icp8=1"], ["delete", "img1.tif"], ["recap", "channels", "x"]):
-        with pytest.raises(RecapError, match="is not available to the assistant: ask the person"):
-            tools.recap_command(c, args)
+    for args in (["channels", "img1.tif", "dapi=0", "icp8=1"], ["delete", "img1.tif"], ["iris", "channels", "x"]):
+        with pytest.raises(IrisError, match="is not available to the assistant: ask the person"):
+            tools.iris_command(c, args)
     assert tools._command_kind(["status"]) == "look" and tools._command_kind(["run", "-i", "img1.tif"]) == "change"
 
 
@@ -129,10 +129,10 @@ def test_the_assistant_cannot_choose_stains_or_delete_images_through_recaps_comm
 def test_health_says_what_runs_where_and_what_needs_attention(ws, monkeypatch):
     assert health.running("mcp") == [] and health.running("app") == []
     checks = {c["check"]: c for c in health.report(ws)}
-    assert checks["recap's app"]["text"] == "not running" and checks["the assistant"]["ok"] is False
-    assert "no AI app has recap's connection open" in checks["the assistant's connection"]["text"]
+    assert checks["IRIS's app"]["text"] == "not running" and checks["the assistant"]["ok"] is False
+    assert "no AI app has IRIS's connection open" in checks["the assistant's connection"]["text"]
     assert checks["agent work"]["ok"] is True and checks["changes in progress"]["text"] == "none"
-    assert checks["the workspace database"]["ok"] is True and "0009" in checks["the workspace database"]["text"]
+    assert checks["the workspace database"]["ok"] is True and "0010" in checks["the workspace database"]["text"]
     assert (
         checks["the last crash"]["text"] == "none recorded" and "kept 7 days, at most 10 MB" in checks["logs"]["text"]
     )
@@ -142,17 +142,17 @@ def test_health_says_what_runs_where_and_what_needs_attention(ws, monkeypatch):
     try:
         assert f.is_file() and [a["pid"] for a in health.running("app")] == [os.getpid()]
         checks = {c["check"]: c for c in health.report(ws)}
-        assert checks["recap's app"]["ok"] is True and str(ws.root) in checks["recap's app"]["text"]
+        assert checks["IRIS's app"]["ok"] is True and str(ws.root) in checks["IRIS's app"]["text"]
         assert checks["the assistant's connection"]["ok"] is True
-        # the connection is on another workspace, or is an older recap: said, with what to do
+        # the connection is on another workspace, or is an older IRIS: said, with what to do
         g.write_text(json.dumps(json.loads(g.read_text()) | {"workspace": "/somewhere/else"}), encoding="utf-8")
         c = next(c for c in health.report(ws) if c["check"] == "the assistant's connection")
         assert c["ok"] is False and "another workspace" in c["text"] and "open_workspace" in c["do"]
-        g.write_text(json.dumps(json.loads(g.read_text()) | {"workspace": str(ws.root), "recap": "6.1.0"}))
+        g.write_text(json.dumps(json.loads(g.read_text()) | {"workspace": str(ws.root), "iris": "6.1.0"}))
         c = next(c for c in health.report(ws) if c["check"] == "the assistant's connection")
         assert c["ok"] is False and "another version" in c["text"] and "start it again" in c["do"]
         # a heartbeat that stopped: not running. While its process is there (hung, suspended) its
-        # file stays, for what must find it (recap.gui.app.take_over); once it is gone, cleared away
+        # file stays, for what must find it (iris.gui.app.take_over); once it is gone, cleared away
         os.utime(g, (time.time() - health.STALE_S - 5,) * 2)
         assert health.running("mcp") == [] and g.exists() and health.record("mcp", os.getpid())["pid"] == os.getpid()
         gone = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -175,7 +175,7 @@ def test_health_says_what_runs_where_and_what_needs_attention(ws, monkeypatch):
     out = run_cli("health", str(ws.root))
     assert out.exit_code == 1 and "!!  agent work" in out.output and "ok  the workspace database" in out.output
     rows = json.loads(run_cli("health", str(ws.root), "--json").output)
-    assert {r["check"] for r in rows} >= {"recap's app", "agent work", "logs", "compiled steps"}
+    assert {r["check"] for r in rows} >= {"IRIS's app", "agent work", "logs", "compiled steps"}
 
 
 # ---- logs ---------------------------------------------------------------------------------------------------
@@ -184,10 +184,10 @@ def test_log_files_are_named_by_their_start_and_pruned_by_the_settings(tmp_path,
     folder.mkdir(parents=True)
     assert logs.limits() == (7.0, 10.0)
     f = logs.session_file("gui")
-    assert f.parent == folder and f.name.startswith("recap-gui-20") and f.name.endswith(f"-{os.getpid()}.log")
-    assert logs._file_for("status", True) == (folder / "recap.log", False)
-    assert logs._file_for("gui", "shared") == (folder / "recap.log", False)
-    assert logs._file_for("mcp", True)[1] is True and logs._file_for("run", True)[0].name.startswith("recap-run-")
+    assert f.parent == folder and f.name.startswith("iris-gui-20") and f.name.endswith(f"-{os.getpid()}.log")
+    assert logs._file_for("status", True) == (folder / "iris.log", False)
+    assert logs._file_for("gui", "shared") == (folder / "iris.log", False)
+    assert logs._file_for("mcp", True)[1] is True and logs._file_for("run", True)[0].name.startswith("iris-run-")
     monkeypatch.setenv(logs.SESSION_ENV, str(folder / "handed.log"))  # (a process started by the app's watcher)
     assert logs._file_for("gui", True) == (folder / "handed.log", True)
     monkeypatch.delenv(logs.SESSION_ENV)
@@ -199,16 +199,16 @@ def test_log_files_are_named_by_their_start_and_pruned_by_the_settings(tmp_path,
         os.utime(p, (now - days_old * 86400,) * 2)
         return p
 
-    old = make("recap-gui-old.log", 10, 8)
+    old = make("iris-gui-old.log", 10, 8)
     a, b, c = make("a.log", 4000, 3), make("b.log", 4000, 2), make("c.log", 4000, 1)
-    keep = make("recap-gui-now.log", 100, 0)
+    keep = make("iris-gui-now.log", 100, 0)
     gone = logs.prune(keep=(keep,))
     assert old in gone and a in gone and not a.exists()  # (too old; then the oldest until 10 MB fit)
     assert b.exists() and c.exists() and keep.exists() and len(gone) == 2
-    assert [p.name for p in logs.log_files()] == ["recap-gui-now.log", "c.log", "b.log"]
+    assert [p.name for p in logs.log_files()] == ["iris-gui-now.log", "c.log", "b.log"]
     # the limits are in the user settings file, and are set from the command line
     assert logs.set_limits(30, 100) == (30.0, 100.0)
-    from recap.usersettings import load_settings
+    from iris.usersettings import load_settings
 
     assert load_settings()["logs"] == {"max_age_days": 30, "max_total_mb": 100}
     out = run_cli("logs", "--max-total-mb", "5", "--prune")
@@ -217,7 +217,7 @@ def test_log_files_are_named_by_their_start_and_pruned_by_the_settings(tmp_path,
     assert run_cli("logs", "--max-age-days", "0").exit_code != 0
     with pytest.raises(ValueError):
         logs.set_limits(max_total_mb=-1)
-    from recap.usersettings import save_settings
+    from iris.usersettings import save_settings
 
     save_settings({"logs": {"max_age_days": "soon", "max_total_mb": 0}})
     assert logs.limits() == (7.0, 10.0)  # (values that are no positive numbers: the defaults)
@@ -234,14 +234,14 @@ def test_an_error_nobody_caught_is_in_the_log_and_told_instead_of_ending_the_app
         assert faulthandler.is_enabled() and sys.excepthook is not before
         told = []
         logs.on_error(lambda kind, value, trace: told.append(f"{kind.__name__}: {value}"))
-        with caplog.at_level(logging.CRITICAL, logger="recap.error"):
+        with caplog.at_level(logging.CRITICAL, logger="iris.error"):
             try:
                 raise KeyError("no such nucleus")
             except KeyError:
                 sys.excepthook(*sys.exc_info())
         assert told == ["KeyError: 'no such nucleus'"]
         assert "an error nobody caught: KeyError" in caplog.text and "Traceback" in caplog.text
-        with caplog.at_level(logging.CRITICAL, logger="recap.error"):
+        with caplog.at_level(logging.CRITICAL, logger="iris.error"):
             t = threading.Thread(target=lambda: 1 / 0, name="worker-7")
             t.start()
             t.join()
@@ -272,13 +272,13 @@ class _Proc:
 
 
 def test_the_watcher_records_a_crash_and_starts_the_app_again_once(tmp_path, monkeypatch, caplog):
-    session = tmp_path / "logs" / "recap-gui-20261223-150000-1.log"
+    session = tmp_path / "logs" / "iris-gui-20261223-150000-1.log"
     session.parent.mkdir()
     monkeypatch.setattr(logs, "current_file", lambda: session)
     monkeypatch.delenv(supervise.APP_ENV, raising=False)
-    monkeypatch.setenv("RECAP_NO_SUPERVISOR", "1")
+    monkeypatch.setenv("IRIS_NO_SUPERVISOR", "1")
     assert not supervise.wanted()
-    monkeypatch.delenv("RECAP_NO_SUPERVISOR")
+    monkeypatch.delenv("IRIS_NO_SUPERVISOR")
     assert supervise.wanted()
     clock = iter(range(0, 100000, 100))  # (each start "lives" 100 s)
     runs = []
@@ -293,11 +293,11 @@ def test_the_watcher_records_a_crash_and_starts_the_app_again_once(tmp_path, mon
         # started again: told about the crash; then closed by the person
         return _Proc(0, lambda: Path(env[supervise.MARKER_ENV]).write_text("bye"))
 
-    with caplog.at_level(logging.INFO, logger="recap.supervise"):
+    with caplog.at_level(logging.INFO, logger="iris.supervise"):
         code = supervise.watch(tmp_path / "ws", start, lambda: next(clock))
     assert code == 0 and len(runs) == 2
     argv, env = runs[0]
-    assert argv[:5] == [sys.executable, "-X", "faulthandler", "-m", "recap"] and argv[-1] == "--foreground"
+    assert argv[:5] == [sys.executable, "-X", "faulthandler", "-m", "iris"] and argv[-1] == "--foreground"
     assert env[supervise.APP_ENV] == "1" and supervise.CRASH_ENV not in env
     record = json.loads(Path(runs[1][1][supervise.CRASH_ENV]).read_text())
     assert record["log"] == str(session) and record["lived_s"] == 100
@@ -329,9 +329,9 @@ def test_the_watcher_records_a_crash_and_starts_the_app_again_once(tmp_path, mon
 
 RACER = """
 import sys, time
-from recap import busy
-from recap.errors import RecapError
-from recap.workspace import Workspace
+from iris import busy
+from iris.errors import IrisError
+from iris.workspace import Workspace
 ws = Workspace(sys.argv[1])
 while time.time() < float(sys.argv[3]):  # (all start at the same moment)
     pass
@@ -339,7 +339,7 @@ try:
     with busy.hold(ws, [sys.argv[2]], "racing"):
         time.sleep(1.5)
     print("held")
-except RecapError as e:
+except IrisError as e:
     print("refused", str(e)[:60])
 """
 
@@ -352,8 +352,8 @@ def test_two_processes_cannot_both_take_an_image(synth_dir):
     import time
 
     from helpers import make_ws
-    from recap import busy
-    from recap.workspace import Workspace
+    from iris import busy
+    from iris.workspace import Workspace
 
     make_ws(synth_dir)
     ws = Workspace(synth_dir)
@@ -373,12 +373,12 @@ def test_two_processes_cannot_both_take_an_image(synth_dir):
 
 
 def test_a_file_two_programs_use_is_put_in_place_in_one_step(tmp_path, monkeypatch):
-    """recap.safewrite: a reader never sees half a file; on Windows, where putting a file in place
+    """iris.safewrite: a reader never sees half a file; on Windows, where putting a file in place
     fails while a reader has it open, that is tried again, and an error is raised if it never works
     (the content used to be dropped without a word)."""
     import os
 
-    from recap import safewrite
+    from iris import safewrite
 
     f = tmp_path / "state" / "x.json"
     safewrite.write_json(f, {"a": 1})
@@ -410,7 +410,7 @@ def test_user_settings_saved_by_one_program_keep_what_another_saved_meanwhile():
     it is at that moment."""
     import yaml
 
-    from recap import usersettings as u
+    from iris import usersettings as u
 
     d = u.load_settings()
     d.update({"counter_name": "ana", "ai": {"assistant": "claude-desktop"}})

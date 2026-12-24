@@ -9,7 +9,7 @@ __pycache__/
 .ruff_cache/
 dist/
 
-# Lab data and everything recap makes from it: never commit images, counts or results.
+# Lab data and everything IRIS makes from it: never commit images, counts or results.
 # (Tests make their own synthetic images in temporary folders.)
 *.tif
 *.tiff
@@ -17,10 +17,10 @@ dist/
 *.lif
 *.nd2
 *.h5
-recap-data/
+iris-data/
 raw/
 processed/
-.recapignore
+.irisignore
 results*/
 report/
 compare/
@@ -34,10 +34,10 @@ Thumbs.db
 .idea/
 # made when the app opens the example workspace
 examples/notebooks/
-examples/recap-modules.lock
+examples/iris-modules.lock
 
 # marimo session caches (outputs of a run: may hold lab data)
 __marimo__/
 
-# Rust build output (rust/recap-fast)
+# Rust build output (rust/iris-fast)
 rust/**/target/
