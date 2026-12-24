@@ -63,13 +63,35 @@ def read_json(path: Path) -> Any:
     return None
 
 
+_inside: dict[str, list] = {}  # marker -> [a lock for this process's threads, how deep this thread is in]
+_inside_guard = threading.Lock()
+
+
 @contextlib.contextmanager
 def one_at_a_time(marker: Path, wait_s: float = 60.0, stale_s: float = 180.0):
     """Something only one process should do at a time (bring a workspace's files up to date after
-    recap was updated: the app and the assistant's connection often start in the same moment). A
-    marker file made in one step; another process waits until it is gone (at most wait_s; a marker
-    older than stale_s was left by a process that died), then looks at things again."""
+    recap was updated: the app and the assistant's connection often start in the same moment; read
+    a file, change it and write it back). A marker file made in one step; another process waits
+    until it is gone (at most wait_s; a marker older than stale_s was left by a process that
+    died), then looks at things again. Inside itself (the same thread asks again for the same
+    marker) it is one hold; another thread of this process waits its turn."""
     marker = Path(marker)
+    with _inside_guard:
+        mine_here = _inside.setdefault(str(marker), [threading.RLock(), 0])
+    with mine_here[0]:
+        mine_here[1] += 1
+        try:
+            if mine_here[1] > 1:
+                yield
+                return
+            with _marked(marker, wait_s, stale_s):
+                yield
+        finally:
+            mine_here[1] -= 1
+
+
+@contextlib.contextmanager
+def _marked(marker: Path, wait_s: float, stale_s: float):
     end = time.monotonic() + wait_s
     mine = False
     while not mine:
@@ -88,7 +110,7 @@ def one_at_a_time(marker: Path, wait_s: float = 60.0, stale_s: float = 180.0):
                 with contextlib.suppress(OSError):
                     marker.unlink()
                 continue
-            time.sleep(0.1)
+            time.sleep(0.05)
         except OSError:
             break  # (the folder cannot be written to: without a marker)
     stop = threading.Event()

@@ -28,7 +28,10 @@ def settings_path() -> Path:
     return Path(base) / "settings.yaml"
 
 
-def load_settings() -> dict[str, Any]:
+_read_as: dict[str, Any] = {}  # the file as this process last read it (what a save is compared with)
+
+
+def _read() -> dict[str, Any]:
     p = settings_path()
     if not p.exists():
         return {}
@@ -39,18 +42,41 @@ def load_settings() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def load_settings() -> dict[str, Any]:
+    import copy
+
+    data = _read()
+    _read_as.clear()
+    _read_as.update(copy.deepcopy(data))
+    return data
+
+
 def save_settings(d: dict[str, Any]) -> Path:
-    p = settings_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
+    """Save the settings. Only what this process changed since it last read them is put into the
+    file as it is now: the app, the assistant's connection and a terminal each read the file,
+    change one thing and save it, and whichever saved last used to undo what the others had
+    saved meanwhile (your name, a recent workspace, the assistant's setup)."""
+    import copy
+
     from recap import safewrite
 
-    # (in one step: the app, the assistant's connection and a terminal all read and write it; a
-    # reader that met half a file took it for empty, and what it then saved lost everything else)
-    safewrite.write_text(
-        p,
-        "# recap user settings (written by recap: your name, recent workspaces, the assistant)\n"
-        + yaml.safe_dump(d, sort_keys=False),
-    )
+    p = settings_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with safewrite.one_at_a_time(p.with_name(p.name + ".writing"), wait_s=20.0, stale_s=20.0):
+        now = _read()
+        for k in set(d) | set(_read_as):
+            if k not in d:
+                now.pop(k, None)  # (removed here)
+            elif k not in _read_as or d[k] != _read_as[k]:
+                now[k] = d[k]  # (set or changed here)
+        # (in one step: a reader that met half a file took it for empty)
+        safewrite.write_text(
+            p,
+            "# recap user settings (written by recap: your name, recent workspaces, the assistant)\n"
+            + yaml.safe_dump(now, sort_keys=False),
+        )
+        _read_as.clear()
+        _read_as.update(copy.deepcopy(now))
     return p
 
 

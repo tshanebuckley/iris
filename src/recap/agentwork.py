@@ -72,6 +72,28 @@ def _write(ws, sha: str, d: dict) -> dict:
     return d
 
 
+def _changing(ws, sha: str):
+    """For as long as the block runs, nobody else changes the image's agent record: the app (the
+    person stops the agent, answers it, sends it a region) and the assistant's process (its notes,
+    its hand-over) both read it, change it and write it back. Done at the same moment, the one that
+    wrote last undid the other: a Stop pressed while the assistant noted an edit was lost (4 times
+    in 12, in a test), the image stayed locked and the assistant went on. Read inside the block."""
+    from recap import safewrite
+
+    return safewrite.one_at_a_time(_file(ws, sha).with_name(_file(ws, sha).name + ".changing"), 30.0, 30.0)
+
+
+def _record(ws, sha: str, text: str, change=None) -> dict:
+    """The agent notes what it did: the record as it is now (not as it was when the work began; the
+    person may have stopped it meanwhile, which check() then says), with the note and `change(d)`."""
+    with _changing(ws, sha):
+        d = check(ws, sha)
+        if change is not None:
+            change(d)
+        _log(d, text)
+        return _write(ws, sha, d)
+
+
 def stamp(ws, sha: str) -> float:
     """When the image's agent file last changed (0: there is none). The app watches this."""
     try:
@@ -180,6 +202,20 @@ def ops_for(ws, sha: str, step: str) -> tuple[str, ...]:
 
 
 def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume_after_stop: bool = False) -> dict:
+    """Start (or go on with) an agent's work on an image: see _begin. The record is read, decided on
+    and written as one step (the person may be stopping the agent, or sending it a region, now)."""
+    with _changing(ws, sha):
+        out = _begin(ws, sha, agent, step, resume_after_stop)
+    from recap import busy
+
+    # The app looks once a second. Wait until the one that has this image open has locked it and
+    # kept what the person had not saved (a draft), so that nothing the agent does next can meet a
+    # stroke the person is still drawing.
+    busy.wait_until_seen(ws, sha, stamp(ws, sha))
+    return out
+
+
+def _begin(ws, sha: str, agent: str, step: str | None, resume_after_stop: bool) -> dict:
     """The agent starts (or goes on with) an image: it is locked in the app from now. step: where to
     start (default: the first sub-step no person has accepted). A person stopped the agent on this
     image: refused unless resume_after_stop (the person asked for it)."""
@@ -228,14 +264,7 @@ def begin(ws, sha: str, agent: str = "AI agent", step: str | None = None, resume
             _steps.pin(ws, sha, s.module)
     _log(new, f"{agent} started on {lab(new)}.")
     _taken(ws, sha)
-    out = _write(ws, sha, new)
-    from recap import busy
-
-    # The app looks once a second. Wait until the one that has this image open has locked it and
-    # kept what the person had not saved (a draft), so that nothing the agent does next can meet a
-    # stroke the person is still drawing.
-    busy.wait_until_seen(ws, sha, stamp(ws, sha))
-    return out
+    return _write(ws, sha, new)
 
 
 def reserve(ws, sha: str, step: str, region: int, by: str | None = None, agent: str | None = None) -> dict:
@@ -259,8 +288,10 @@ def reserve(ws, sha: str, step: str, region: int, by: str | None = None, agent: 
         "region": int(region),
         "pending": True,
     }
-    _log(new, f"{by or 'The person'} sent region {region} of {lab(new)} to the assistant. The image is locked.")
-    return _write(ws, sha, new)
+    with _changing(ws, sha):
+        new["log"] = (state(ws, sha) or {}).get("log", new["log"])  # (as it is now)
+        _log(new, f"{by or 'The person'} sent region {region} of {lab(new)} to the assistant. The image is locked.")
+        return _write(ws, sha, new)
 
 
 def check(ws, sha: str, working: bool = True) -> dict:
@@ -279,17 +310,21 @@ def check(ws, sha: str, working: bool = True) -> dict:
             "until they accept it or send it back."
         )
     if working and d.get("pending"):  # (a region a person sent while no agent was on the image: it has started)
-        d.pop("pending")
-        d = _write(ws, sha, d)
+        with _changing(ws, sha):
+            d = state(ws, sha) or d
+            if d.get("pending") and d["status"] == "working":
+                d.pop("pending")
+                d = _write(ws, sha, d)
     return d
 
 
 def note(ws, sha: str, text: str) -> None:
     """Record what the agent did (the app shows it)."""
-    d = state(ws, sha)
-    if d:
-        _log(d, text)
-        _write(ws, sha, d)
+    with _changing(ws, sha):
+        d = state(ws, sha)
+        if d:
+            _log(d, text)
+            _write(ws, sha, d)
 
 
 def submit(ws, sha: str, message: str = "", unsure: list[dict] | None = None) -> dict:
@@ -300,12 +335,14 @@ def submit(ws, sha: str, message: str = "", unsure: list[dict] | None = None) ->
 
     d = check(ws, sha)
     listed = regions.refresh(ws, sha, d["step"], unsure, d.get("agent"))  # (a wrong `unsure` is refused here)
-    d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
-    d.pop("region", None)
-    d.pop("pending", None)
-    _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else ".")
-         + (f" {len(listed)} region(s) to check." if listed else ""))  # fmt: skip
-    out = _write(ws, sha, d)
+    with _changing(ws, sha):
+        d = check(ws, sha)  # (as it is now: the person may have stopped it while the regions were drawn)
+        d["status"], d["note"], d["answer"] = "review", str(message)[:1000], None
+        d.pop("region", None)
+        d.pop("pending", None)
+        _log(d, f"Submitted {lab(d)} for review" + (f": {message}" if message else ".")
+             + (f" {len(listed)} region(s) to check." if listed else ""))  # fmt: skip
+        out = _write(ws, sha, d)
     from recap import stats
 
     stats.record_quietly(ws, sha)  # (what the assistant made, kept as a row of the image's results)
@@ -401,6 +438,11 @@ def listening(ws, sha: str, within: float = 10.0) -> bool:
 def answer(ws, sha: str, accepted: bool, note_text: str = "", by: str | None = None) -> dict | None:
     """The person's answer to the step in review. Accepted: the agent goes on with the next sub-step
     no person has accepted (none left: done). Sent back: the agent works on the same step again."""
+    with _changing(ws, sha):
+        return _answer(ws, sha, accepted, note_text, by)
+
+
+def _answer(ws, sha: str, accepted: bool, note_text: str, by: str | None) -> dict | None:
     d = state(ws, sha)
     if d is None or d["status"] != "review":
         return d
@@ -422,14 +464,15 @@ def answer(ws, sha: str, accepted: bool, note_text: str = "", by: str | None = N
 
 def stop(ws, sha: str, by: str | None = None) -> dict | None:
     """The person stops the agent on an image: it is theirs again, with the agent's draft as it is."""
-    d = state(ws, sha)
-    if d is None or d["status"] not in ACTIVE:
-        return d
-    d["status"], d["stop"] = "stopped", {"by": by, "at": _now()}
-    d.pop("pending", None)
-    d.pop("region", None)
-    _log(d, f"{by or 'The person'} stopped the agent.")
-    out = _write(ws, sha, d)
+    with _changing(ws, sha):
+        d = state(ws, sha)
+        if d is None or d["status"] not in ACTIVE:
+            return d
+        d["status"], d["stop"] = "stopped", {"by": by, "at": _now()}
+        d.pop("pending", None)
+        d.pop("region", None)
+        _log(d, f"{by or 'The person'} stopped the agent.")
+        out = _write(ws, sha, d)
     from recap import regions
 
     try:
@@ -855,9 +898,8 @@ def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
             save_edit(ws, sha, edit, by)
         else:
             _steps.save_mask(ws, sha, d["step"], extra)
-        d = check(ws, sha)  # (the person may have stopped it meanwhile: said now, the draft is kept)
-        _log(d, f"{changed} edit(s) on {lab(d)}: " + "; ".join(r["result"] for r in results if r["ok"]))
-        _write(ws, sha, d)
+        # (the person may have stopped it meanwhile: said now, the draft is kept)
+        _record(ws, sha, f"{changed} edit(s) on {lab(d)}: " + "; ".join(r["result"] for r in results if r["ok"]))
     out = summary(ws, sha, edit, img, cfg, rows=False)
     boxes = _changed_boxes(before, edit, extra, ops) if changed else []
     return {"done": changed, "failed": len(ops) - changed, "results": results, "changed_boxes": boxes, **out}
@@ -967,12 +1009,14 @@ def use_current_module(ws, sha: str, module: str) -> dict:
     d = check(ws, sha)
     was = (_steps.pins(ws, sha).get(module) or {}).get("now", {}).get("version")
     p = _steps.use_current(ws, sha, module)
-    d["labels"] = _steps.labels(_steps.for_image(ws, sha))
-    if d["step"] not in d["labels"]:  # (the step it was on is gone in this version: the first open one)
-        st = _steps.states(_steps.for_image(ws, sha), ws.substeps(sha), ran=True)
-        d["step"] = next((k for k, v in st.items() if v == "todo"), d["step"])
-    _log(d, f"This image now uses {module} {p['now']['version']} (was {was or 'not pinned'}).")
-    _write(ws, sha, d)
+
+    def change(d: dict) -> None:
+        d["labels"] = _steps.labels(_steps.for_image(ws, sha))
+        if d["step"] not in d["labels"]:  # (the step it was on is gone in this version: the first open one)
+            st = _steps.states(_steps.for_image(ws, sha), ws.substeps(sha), ran=True)
+            d["step"] = next((k for k, v in st.items() if v == "todo"), d["step"])
+
+    d = _record(ws, sha, f"This image now uses {module} {p['now']['version']} (was {was or 'not pinned'}).", change)
     return {"module": module, "was": was, "now": p["now"]["version"], "first": p["first"]["version"],
             "steps": available_steps(ws, sha), "step": d["step"], "step_labels": d["labels"]}  # fmt: skip
 
@@ -1027,14 +1071,11 @@ def segment(ws, sha: str, values: dict[str, Any] | None, by: str) -> dict:
 
     if values:
         set_values(ws, sha, values, by)
-    _log(d, "Segmenting the image" + (f" with {values}" if values else "") + "...")
-    _write(ws, sha, d)
+    _record(ws, sha, "Segmenting the image" + (f" with {values}" if values else "") + "...")
     res = run_workspace(ws, images=[ws.image_path(sha)])
     edit, img, cfg = load_edit(ws, sha, source="run")
     save_edit(ws, sha, edit, by)
-    d = check(ws, sha)
-    _log(d, f"Segmented: {edit.n_nuclei} nuclei.")
-    _write(ws, sha, d)
+    _record(ws, sha, f"Segmented: {edit.n_nuclei} nuclei.")
     out = {"run": getattr(res, "status", "done"), **summary(ws, sha, edit, img, cfg, rows=False)}
     return _checked(ws, sha, "nuclei", out)
 
@@ -1062,8 +1103,7 @@ def set_threshold(ws, sha: str, value: float, by: str) -> dict:
     set_values(ws, sha, {"measurement.icp8_min_mean": float(value)}, by)
     edit, img, cfg = load_edit(ws, sha)
     save_edit(ws, sha, edit, by)  # (the draft's numbers are made again with it)
-    _log(d, f"ICP8+ threshold set to {float(value):g}.")
-    _write(ws, sha, d)
+    _record(ws, sha, f"ICP8+ threshold set to {float(value):g}.")
     return _checked(ws, sha, "icp8", summary(ws, sha, edit, img, cfg, rows=False))
 
 

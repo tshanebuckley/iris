@@ -402,3 +402,28 @@ def test_a_file_two_programs_use_is_put_in_place_in_one_step(tmp_path, monkeypat
     with pytest.raises(PermissionError):
         safewrite.write_json(f, {"a": 3})
     assert safewrite.read_json(f) == {"a": 2} and [p.name for p in f.parent.iterdir()] == ["x.json"]
+
+
+def test_user_settings_saved_by_one_program_keep_what_another_saved_meanwhile():
+    """Each program reads the user settings, changes one thing and saves them; the one that saved
+    last used to undo the others. A save now puts only what this program changed into the file as
+    it is at that moment."""
+    import yaml
+
+    from recap import usersettings as u
+
+    d = u.load_settings()
+    d.update({"counter_name": "ana", "ai": {"assistant": "claude-desktop"}})
+    u.save_settings(d)
+    p = u.settings_path()
+    other = yaml.safe_load(p.read_text(encoding="utf-8"))  # (another program, meanwhile)
+    other["recent"] = ["/data/plate1"]
+    p.write_text(yaml.safe_dump(other), encoding="utf-8")
+    d["ai"]["assistant"] = "opencode"  # (this one still has its old copy, and changes something in it)
+    u.save_settings(d)
+    assert u.load_settings() == {"counter_name": "ana", "ai": {"assistant": "opencode"}, "recent": ["/data/plate1"]}
+    d = u.load_settings()
+    d.pop("counter_name")
+    u.save_settings(d)
+    assert "counter_name" not in u.load_settings() and u.load_settings()["recent"] == ["/data/plate1"]
+    assert [f.name for f in p.parent.iterdir() if f.name.endswith((".tmp", ".writing"))] == []

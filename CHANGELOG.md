@@ -114,6 +114,14 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   notebook server's record are also written in one step now: a program that read one of them
   while it was being written could take half a file for the whole (for the user settings: for
   empty, and what it then saved lost your name, recent workspaces and the assistant's setup).
+- **Fixed: Stop could be undone by the assistant.** The app and the assistant's process both
+  read an image's agent record, change it and write it back. A **Stop the agent** pressed in
+  the instant between the assistant's reading and writing (it notes every edit) was overwritten:
+  the image stayed locked and the assistant went on (4 times in 12 in a test that makes it write
+  constantly). The record, and the image's list of regions, now change in one step: a Stop is
+  kept, and the assistant's next call is told it was stopped. Your user settings are saved the
+  same way: a save puts in only what that program changed, so it no longer undoes what another
+  saved meanwhile.
 - **Fixed: a hung app's watcher was not found** when the app had been silent for more than 20
   seconds: it started the app again after **Close it and start here**. It is now found by what
   the app last wrote of itself. `recap health` says *there but it has said nothing for N s: it

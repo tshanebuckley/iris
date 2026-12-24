@@ -62,6 +62,23 @@ def _write(ws, sha: str, d: dict) -> None:
     safewrite.write_json(f, d, indent=1)  # (the app and the assistant both read and write it)
 
 
+def _one_change(fn):
+    """The image's regions are read, changed and written back as one step: the app (the person
+    accepts a region, sends one) and the assistant's process (it lists the regions again after an
+    edit) both do it, and the one that wrote last undid the other."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapped(ws, sha, *args, **kwargs):
+        from recap import safewrite
+
+        f = _file(ws, sha)
+        with safewrite.one_at_a_time(f.with_name(f.name + ".changing"), 30.0, 30.0):
+            return fn(ws, sha, *args, **kwargs)
+
+    return wrapped
+
+
 def stamp(ws, sha: str) -> float:
     """When the image's regions last changed (0: it has none)."""
     try:
@@ -256,6 +273,7 @@ def _step_of(ws, sha: str, step: str | None) -> str:
     return step
 
 
+@_one_change
 def flag(ws, sha: str, box=None, nuclei=None, reason: str = "", question: str = "", by: str | None = None,
          source: str = PERSON, step: str | None = None) -> dict:  # fmt: skip
     """List a place to check: a box [x0, y0, x1, y1] in image pixels, or the nuclei with these ids.
@@ -284,6 +302,7 @@ def recheck(ws, sha: str, step: str) -> int:
         return 0
 
 
+@_one_change
 def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str | None = None,
             keep_assistant: bool = False) -> list[dict]:  # fmt: skip
     """The step's regions after the assistant handed it over: recap's checks on the masks as they
@@ -356,6 +375,7 @@ def refresh(ws, sha: str, step: str, unsure: list[dict] | None = None, by: str |
     return [r for r in d["regions"] if r["step"] == step and r["status"] == OPEN]
 
 
+@_one_change
 def resolve(ws, sha: str, rid: int, status: str = ACCEPTED, by: str | None = None) -> dict:
     """A person clears a region (accepted), or it goes to the assistant (sent). Returns the region."""
     if status not in (OPEN, ACCEPTED, SENT):
@@ -369,6 +389,7 @@ def resolve(ws, sha: str, rid: int, status: str = ACCEPTED, by: str | None = Non
     raise RecapError(f"this image has no region {rid} to check")
 
 
+@_one_change
 def give_back(ws, sha: str) -> list[int]:
     """The assistant will not correct what was sent to it (the person stopped it): those regions are
     the person's to check again. Returns their ids."""
@@ -449,10 +470,11 @@ def send(ws, sha: str, rid: int, note: str = "", by: str | None = None) -> dict:
         if d["step"] != r["step"]:  # (the region is of another step than the one in review: it goes there first)
             _may_start(ws, sha, r["step"])
             text = start + text
-        agentwork.answer(ws, sha, False, text, by)
-        now = agentwork.state(ws, sha)
-        now["region"] = r["id"]  # (the bar says which region it is on)
-        agentwork._write(ws, sha, now)
+        with agentwork._changing(ws, sha):  # (the answer and the region as one change of the record)
+            agentwork.answer(ws, sha, False, text, by)
+            now = agentwork.state(ws, sha)
+            now["region"] = r["id"]  # (the bar says which region it is on)
+            agentwork._write(ws, sha, now)
         resolve(ws, sha, rid, SENT, by)
         return {"how": "sent back", "prompt": text, "region": r["id"]}
     # no assistant is on the image: it is locked from now, until the assistant takes it up and hands the

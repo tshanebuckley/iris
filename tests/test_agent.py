@@ -556,3 +556,41 @@ def test_an_assistants_masks_a_person_approved_unchanged_are_two_rows_of_one_mas
     assert "approved as they are" in df.what[1] and "the assistant's, approved unchanged by ana" in df.what[2]
     assert list(df.nuclei) == [4, 3, 3] and df.approved_by[2] == "ana" and bool(df.in_use[2])
     assert stats.by_assistant("Claude (AI)") and not stats.by_assistant("ana") and not stats.by_assistant(None)
+
+
+STUBBORN = """
+import sys, time
+from recap import agentwork
+from recap.errors import RecapError
+from recap.workspace import Workspace
+ws = Workspace(sys.argv[1])
+end = time.time() + 3
+try:
+    while time.time() < end:
+        agentwork.check(ws, sys.argv[2])
+        agentwork.note(ws, sys.argv[2], "an edit")
+    print("never told")
+except RecapError as e:
+    print("told:", str(e)[:40])
+"""
+
+
+def test_a_stop_pressed_while_the_assistant_writes_is_not_lost(ws):
+    """The app and the assistant's process both read the image's agent record, change it and write it
+    back. A Stop that fell between the assistant's reading and writing was undone by it: the image
+    stayed locked and the assistant went on (4 times in 12). The record changes in one step now."""
+    import subprocess
+    import sys
+    import time
+
+    c, sha = ctx(ws), _sha(ws)
+    for i in range(8):
+        agentwork.clear(ws, sha)
+        tools.start_mask_work(c, "img1.tif", "Claude")
+        argv = [sys.executable, "-c", STUBBORN, str(ws.root), sha]
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        time.sleep(1.3 + 0.017 * i)
+        agentwork.stop(ws, sha, "ana")
+        said = p.communicate(timeout=60)[0].strip().splitlines()[-1]
+        assert agentwork.state(ws, sha)["status"] == "stopped" and said.startswith("told:"), (i, said)
+    assert not list((ws.root / "recap-data").rglob("*.changing"))
