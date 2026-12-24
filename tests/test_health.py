@@ -297,7 +297,7 @@ def test_the_watcher_records_a_crash_and_starts_the_app_again_once(tmp_path, mon
         code = supervise.watch(tmp_path / "ws", start, lambda: next(clock))
     assert code == 0 and len(runs) == 2
     argv, env = runs[0]
-    assert argv[:5] == [sys.executable, "-X", "faulthandler", "-m", "iris"] and argv[-1] == "--foreground"
+    assert argv[:6] == [sys.executable, "-P", "-X", "faulthandler", "-m", "iris"] and argv[-1] == "--foreground"
     assert env[supervise.APP_ENV] == "1" and supervise.CRASH_ENV not in env
     record = json.loads(Path(runs[1][1][supervise.CRASH_ENV]).read_text())
     assert record["log"] == str(session) and record["lived_s"] == 100

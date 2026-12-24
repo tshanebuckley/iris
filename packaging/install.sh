@@ -46,7 +46,7 @@ cat > "$TARGET/iris" <<EOS
 # IRIS launcher: activates the installed environment and runs IRIS.
 . "$TARGET/activate.sh"
 export IRIS_LAUNCHER="$TARGET/iris"
-exec python -m iris "\$@"
+exec python -P -m iris "\$@"
 EOS
 chmod +x "$TARGET/iris"
 "$TARGET/iris" --version

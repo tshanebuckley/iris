@@ -129,11 +129,26 @@ def available(root: Path) -> dict[str, str]:
     return out
 
 
+NOT_NOTEBOOK_NAMES = ("iris", "iris_fast", "marimo", "numpy", "pandas")
+
+
+def check_not_a_package(name: str) -> None:
+    """A notebook is a Python file in the workspace's notebooks folder, and Python looks there first
+    when a notebook imports something: one called iris.py would be loaded in place of IRIS by every
+    notebook of the workspace."""
+    if name.lower() in NOT_NOTEBOOK_NAMES:
+        raise IrisError(
+            f"A notebook cannot be called {name}: that is the name of a package the notebooks use, and Python "
+            f"would load the notebook in its place. Choose another name (for example {name}_analysis)."
+        )
+
+
 def prepare(root: Path, name: str, reset: bool = False) -> Path:
     """The workspace's copy of notebook `name` (made from IRIS's version, or from the starter for
     a new name)."""
     if not name or not _NAME.match(name):
         raise IrisError(f"{name!r} is not a notebook name (letters, digits, - and _)")
+    check_not_a_package(name)
     folder = Path(root) / "notebooks"
     folder.mkdir(exist_ok=True)
     dest = folder / f"{name}.py"

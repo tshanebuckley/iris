@@ -101,7 +101,7 @@ def _tail(path: Path, lines: int = TAIL_LINES) -> list[str]:
 
 
 def app_command(path: Path | None) -> list[str]:
-    argv = [sys.executable, "-X", "faulthandler", "-m", "iris", "gui"]
+    argv = [sys.executable, "-P", "-X", "faulthandler", "-m", "iris", "gui"]  # (-P: see iris.desktop.OWN)
     if path is not None:
         argv.append(str(Path(path).resolve()))
     return argv + ["--foreground"]

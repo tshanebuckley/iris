@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -82,3 +83,26 @@ def test_logging_start_up_message_level_and_log_file(tmp_path, monkeypatch, caps
     assert "starting" not in res.output
     with logs.span("nothing to time {x}", x=1):  # no server: a no-op
         pass
+
+
+def test_a_file_called_iris_in_the_folder_iris_is_started_in_is_not_run_in_its_place(tmp_path):
+    """`python -m iris` looks in the current folder first: an iris.py there (a common name for a
+    script) was run in IRIS's place. IRIS starts itself, and its installed launcher starts it, with
+    -P, which keeps that folder off Python's search path."""
+    import subprocess
+    import sys
+
+    from iris import desktop, supervise
+    from iris.errors import IrisError
+    from iris.notebook import prepare
+
+    (tmp_path / "iris.py").write_text('print("someone else\'s iris.py")\n', encoding="utf-8")
+    out = subprocess.run([sys.executable, *desktop.OWN, "--version"], cwd=tmp_path, capture_output=True, text=True)
+    assert out.stdout.startswith("IRIS ") and "someone" not in out.stdout
+    assert supervise.app_command(None)[1] == "-P" and desktop.launch_command().argv[1:4] == list(desktop.OWN)
+    for script in ("install.sh", "install.ps1"):  # (the launchers the installers write)
+        text = (Path(__file__).resolve().parents[1] / "packaging" / script).read_text(encoding="utf-8")
+        assert "-P -m iris" in text and " -m iris" not in text.replace("-P -m iris", "")
+    # and a notebook cannot take the name: every notebook of the workspace would import it as IRIS
+    with pytest.raises(IrisError, match="cannot be called iris"):
+        prepare(tmp_path, "iris")

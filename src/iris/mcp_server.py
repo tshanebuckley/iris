@@ -1193,14 +1193,13 @@ def add_to_claude_desktop(root: Path | None = None, read_only: bool = False, ope
 
 # ---- IRIS's entry in an AI app's settings file: found, backed up, old ones removed, written ------------
 def _is_iris(key: str, entry) -> bool:
-    """Whether a server entry of an AI app's settings is IRIS's: by its name (IRIS, iris-5.16,
-    iris_old, ...) or by what it starts (a program or script named iris, followed by `mcp`; or
-    `-m iris ... mcp`). An entry of an older IRIS version points at a folder that an update may have
+    """Whether a server entry of an AI app's settings is IRIS's: the one named `iris`, or any that
+    starts IRIS (a program or script named iris, followed by `mcp`; or `-m iris ... mcp`), whatever
+    it is called. An entry of an older IRIS version points at a folder that an update may have
     removed, and two IRIS entries give the app every tool twice: both are taken out before the
-    current entry is written."""
-    import re
-
-    if re.fullmatch(r"iris([ ._-].*)?", str(key).strip().lower()):
+    current entry is written. A name that only begins with iris (another program's `iris-db`) is
+    not IRIS's: iris is a common name, and that entry is someone else's."""
+    if str(key).strip().lower() == "iris":
         return True
     if not isinstance(entry, dict):
         return False
@@ -1321,7 +1320,8 @@ def claude_extension_folders() -> list[Path]:
     out = []
     for f in client_files("claude-desktop"):
         for ext in f.parent.glob("Claude Extensions*") if f.parent.is_dir() else []:
-            out += [p for p in ext.iterdir() if p.is_dir() and "iris" in p.name.lower()]
+            # (its folder is named for the publisher and the extension: local.mcpb.shane-buckley.iris)
+            out += [p for p in ext.iterdir() if p.is_dir() and p.name.lower().split(".")[-1] == "iris"]
     return out
 
 

@@ -5,6 +5,14 @@
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
+- **A file called `iris.py` in a workspace is not run in IRIS's place.** Python looks in the folder
+  a program is started in before anywhere else, and IRIS is started in workspace folders (by its
+  launcher, by the app when it starts itself again, by the assistant's commands). IRIS and the
+  launchers the installers write now start it with `-P`, which keeps that folder off the search
+  path, and a notebook cannot be named `iris` (every notebook of the workspace would import it).
+- **Adding IRIS to an AI app leaves other programs' entries alone.** An entry is IRIS's when it is
+  named `iris` or starts IRIS; one whose name only begins with iris (another program's `iris-db`)
+  is kept.
 - A window that had been closed but was still listed to hear of changes could end the app with an error the next time something changed (seen when ticking a marker mask); it is now dropped from the list and the other parts of the app still hear of the change.
 - **No stain is guessed.** Not from a file's name, not from what the file calls its channels
   (OME-TIFF, ImageJ, ND2), and iris.yaml gives no starting channels. A new image has every channel
@@ -533,7 +541,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   `iris mcp --connect claude-desktop` does the same (the extension is now `--how extension`); the
   plugin file is under *the other ways*.
 - **GitHub Copilot in VS Code** is a new assistant (free for verified students): `iris mcp
-  --connect copilot` or AI setup writes `~/.copilot/mcp-config.json` the same way, cleans an iris
+  --connect copilot` or AI setup writes `~/.copilot/mcp-config.json` the same way, cleans an IRIS
   entry out of VS Code's older `mcp.json`, and the Assistant button opens VS Code in the workspace's
   folder. OpenCode and Claude Code stay; OpenCode gets the same copies and clean-up.
 - **Lock and zoom.** The lock is a button, first in the row under the image, no longer in the View

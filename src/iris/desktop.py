@@ -31,6 +31,10 @@ from iris.usersettings import load_settings, save_settings, settings_path
 log = logging.getLogger(__name__)
 
 NAME = "IRIS"
+# How this Python is told to run IRIS: `-P` keeps the folder it is started in off Python's search
+# path. Without it, an `iris.py` in that folder (a common name for a script: the iris data set)
+# would be run in IRIS's place, and IRIS is started in workspace folders all the time.
+OWN = ("-P", "-m", "iris")
 MARKER = "X-IRIS-Desktop-Icon"  # in .desktop files and Info.plist; Windows shortcuts are recorded only
 DESCRIPTION = "IRIS: Image Reasoning and Interpretation System"
 PUBLISHER = "Shane Buckley"  # shown by Windows: Settings > Apps, the installer's properties (packaging/)
@@ -54,7 +58,7 @@ def launch_command() -> Launch:
         env = os.environ.get("PIXI_ENVIRONMENT_NAME", "default")
         argv = [pixi, "run", "--manifest-path", manifest, "--environment", env, "--frozen", "iris", "gui"]
         return Launch(argv, Path(manifest).parent)
-    return Launch([sys.executable, "-m", "iris", "gui"], Path.cwd())
+    return Launch([sys.executable, *OWN, "gui"], Path.cwd())
 
 
 def _windows() -> bool:

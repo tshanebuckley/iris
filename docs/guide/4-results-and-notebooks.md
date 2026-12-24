@@ -55,7 +55,7 @@ is described in [output columns](../output_columns.md).
 
 | To | Do |
 |---|---|
-| Start one, or change one | **Menu > Notebooks > Edit or write a notebook...** (a new name starts from a template); `iris notebook NAME --edit` |
+| Start one, or change one | **Menu > Notebooks > Edit or write a notebook...** (a new name starts from a template; not `iris`, which Python would load in place of IRIS); `iris notebook NAME --edit` |
 | Have an assistant write one | [Page 5](5-assistants.md#notebooks) |
 
 IRIS's own notebooks are replaced when a new IRIS brings a new version (yours is kept in

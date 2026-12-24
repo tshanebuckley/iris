@@ -30,6 +30,9 @@ def _name(name: str) -> str:
     name = name.strip().removesuffix(".py")
     if not _NAME.match(name):
         raise IrisError(f"{name!r} is not a notebook name: letters, digits, - and _ only, starting with a letter")
+    from iris.notebook import check_not_a_package
+
+    check_not_a_package(name)
     return name
 
 

@@ -149,7 +149,7 @@ jobs:
         run: |
           case "${{ matrix.file }}" in
             *.zip) cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE/dist/${{ matrix.file }}" && \
-                   "./iris Setup.app/Contents/MacOS/iris Setup" --version ;;
+                   "./IRIS Setup.app/Contents/MacOS/IRIS Setup" --version ;;
             *) chmod +x "dist/${{ matrix.file }}"; "dist/${{ matrix.file }}" --version && \
                "dist/${{ matrix.file }}" --list --kit "$RUNNER_TEMP/kit" ;;
           esac

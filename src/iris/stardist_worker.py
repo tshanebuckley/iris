@@ -107,7 +107,7 @@ class Worker:
         if Path(self.python).resolve() != Path(sys.executable).resolve():
             env = environment_of(self.python, env)
         self._proc = subprocess.Popen(
-            [self.python, "-m", "iris.stardist_worker"],
+            [self.python, "-P", "-m", "iris.stardist_worker"],  # (-P: a file named iris in this folder is not IRIS)
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=env, creationflags=flags,
         )  # fmt: skip
         err.close()

@@ -1131,7 +1131,7 @@ def iris_command(ctx: RunContext[Deps], args: list[str]) -> dict:
     env = {**os.environ, "COLUMNS": "120", "NO_COLOR": "1", "IRIS_LOG_LEVEL": "WARNING"}
     try:
         res = subprocess.run(
-            [sys.executable, "-m", "iris", *args],
+            [sys.executable, "-P", "-m", "iris", *args],  # (-P: an iris.py in the workspace is not IRIS)
             cwd=str(root),
             capture_output=True,
             text=True,

@@ -54,7 +54,7 @@ if exist "%~dp0activate.bat" (
     set "PATH=%~dp0env;%~dp0env\Library\mingw-w64\bin;%~dp0env\Library\usr\bin;%~dp0env\Library\bin;%~dp0env\Scripts;%PATH%"
 )
 set "IRIS_LAUNCHER=%~f0"
-"%~dp0env\python.exe" -m iris %*
+"%~dp0env\python.exe" -P -m iris %*
 '@ | Set-Content -Encoding ASCII $launcher
 & $launcher --version
 if ($LASTEXITCODE) { throw "IRIS does not start after unpacking (code $LASTEXITCODE)" }

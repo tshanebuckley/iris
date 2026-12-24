@@ -127,7 +127,7 @@ def test_launch_command_prefers_pixi(monkeypatch, tmp_path):
     assert launch.argv[:2] == ["/usr/bin/pixi", "run"] and launch.argv[-2:] == ["iris", "gui"]
     assert "cellpose" in launch.argv and "--frozen" in launch.argv and launch.cwd == tmp_path
     monkeypatch.delenv("PIXI_PROJECT_MANIFEST")
-    assert desktop.launch_command().argv == [sys.executable, "-m", "iris", "gui"]
+    assert desktop.launch_command().argv == [sys.executable, "-P", "-m", "iris", "gui"]
 
 
 def test_desktop_exec_quoting():
@@ -142,7 +142,7 @@ def test_linux_icon_replaces_old_and_spares_foreign(icon_home):
     removed, created = desktop.install_icon("linux")
     assert removed == [] and len(created) == 2  # applications menu + desktop
     entry = created[0].read_text(encoding="utf-8")
-    assert desktop.MARKER in entry and "-m iris gui" in entry and "Terminal=false" in entry
+    assert desktop.MARKER in entry and "-P -m iris gui" in entry and "Terminal=false" in entry
     assert (icon_home / "settings" / "iris.png").is_file()
     removed, created2 = desktop.install_icon("linux")  # again: old ones replaced, still exactly two
     assert sorted(removed) == sorted(created) and sorted(created2) == sorted(created)

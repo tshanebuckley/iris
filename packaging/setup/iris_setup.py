@@ -71,7 +71,7 @@ def app_folder() -> Path:
     """The folder that holds the app (and its kit): next to the .exe / the .app / the script."""
     exe = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve()
     for parent in exe.parents:
-        if parent.suffix == ".app":  # (Mac: IRIS Setup.app/Contents/MacOS/iris Setup)
+        if parent.suffix == ".app":  # (Mac: IRIS Setup.app/Contents/MacOS/IRIS Setup)
             return parent.parent
     return exe.parent
 

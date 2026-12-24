@@ -22,7 +22,7 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # (pixi may run commands in a job that e
 
 
 def detached_command(path: Path | None) -> list[str]:
-    argv = [sys.executable, "-m", "iris", "gui"]
+    argv = [sys.executable, "-P", "-m", "iris", "gui"]  # (-P: see iris.desktop.OWN)
     if path is not None:
         argv.append(str(Path(path).resolve()))
     return argv + ["--foreground"]
