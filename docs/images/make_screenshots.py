@@ -244,7 +244,7 @@ def capture(root: Path, out: Path) -> None:
     tools.start_mask_work(ctx, NAMES[0], "Claude")
     win.agent.tick()
     s.shoot("agent_working.png", win)
-    ids = [r["id"] for r in tools.list_nuclei(ctx, NAMES[0])["nuclei"]]
+    ids = [r["id"] for r in tools.list_nuclei(ctx, NAMES[0], "all")["nuclei"]]
     tools.submit_step(ctx, NAMES[0], "Segmented with diameter 40; split two merged pairs.", unsure=[
         {"nuclei": [ids[len(ids) // 3]], "reason": "may be two nuclei drawn as one",
          "question": "How many nuclei are here?"},

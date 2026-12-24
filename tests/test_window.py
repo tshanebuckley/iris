@@ -1309,7 +1309,11 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     d.note.setText("two nuclei")
     agentwork._hears(ws, sha)  # (the assistant is waiting, in wait_for_review: it hears)
     d.ai_btn.click()
-    assert tools.wait_for_review(c, "img1.tif", 0)["note"].startswith(f"Correct region {first['id']}")
+    got = tools.wait_for_review(c, "img1.tif", 0)
+    assert got["note"].startswith(f"Correct region {first['id']}")
+    # ... with a picture of that region only (not the whole image, not the other regions)
+    assert isinstance(got, tools.WithPicture) and len(got.images) == 1 and "the region sent to you" in got["picture"]
+    assert str([int(v) for v in first["box"]]) in got["picture"]
     assert w.agent.locked and "with the assistant" in w.msg.text() and not d.isVisible()
     assert f"is correcting region {first['id']}" in w.agent.text.text() and not w.tabs.widget(2).isEnabled()
     assert first["id"] not in [r["id"] for r in regions.listing(ws, sha)]

@@ -118,6 +118,11 @@ class Graph:
                 f"The mask of where {s} is positive (step D of Masks); nuclei that lie in it are {s}-positive.",
                 (f"stain:{s}",),
             )
+        if self.marker == MARKER:  # (a marker channel nobody named a stain for: images counted before 7.0)
+            self.nodes[f"method:{MARKER}:{MARKER}"] = Node(
+                f"method:{MARKER}:{MARKER}", "marker", "marker mask",
+                "The mask of the image's marker channel (step D of Masks).",
+            )  # fmt: skip
         for node in _manifest_nodes(self.mm):
             self.nodes[node.key] = node
         self.ticked = {f"method:{m}" for m in ticked_methods}

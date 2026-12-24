@@ -618,7 +618,7 @@ class MasksStep(QWidget):
             except (RecapError, OSError):
                 pass  # (it left the list meanwhile)
         win.regions.refresh(force=True)
-        win.agent.accepted(sub)  # (an agent waiting for this step goes on with the next one)
+        woke = win.agent.accepted(sub)  # (an agent waiting for this step goes on with the next one)
         needed = [k for k in was if k != sub]
         if all(k in now for k in needed) and not redo:
             done = o.save(approve=True) if o.unsaved() else approve_masks(win, o)
@@ -631,7 +631,8 @@ class MasksStep(QWidget):
         self.refresh()
         nxt = next((k for k in self.state if self.state.get(k) == "todo"), None)
         again = " The masks made from them are to check again." if redo else ""
-        win.say(f"{self.labels.get(sub, sub).split(' ', 1)[-1]} accepted.{again}")
+        go = ' The assistant goes on with the next step when you type "go" in its chat.' if woke else ""
+        win.say(f"{self.labels.get(sub, sub).split(' ', 1)[-1]} accepted.{again}{go}")
         if nxt:
             self.show_sub(nxt)
 

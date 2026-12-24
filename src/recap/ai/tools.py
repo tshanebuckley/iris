@@ -359,22 +359,29 @@ CROP = 1024  # ... of a picture of a region, at most
 MAX_CROPS = 6  # pictures of doubtful regions sent with one answer
 
 
-def _look(ws, sha: str, out: dict, region: list | None = None, look: bool = True):
-    """A tool's answer with a picture of the masks as they are now (the stains, the outlines, each
-    nucleus's id), so that no separate show_image call is needed (WithPicture). The answer alone
-    with look=False, or when no picture can be drawn."""
+def _look(ws, sha: str, out: dict, regions: list | None = None, look: bool = True, why: str = "where it changed"):
+    """A tool's answer with pictures of the masks as they are now (the stains, the outlines, each
+    nucleus's id), so that no separate show_image call is needed (WithPicture): one picture per
+    region ([[x0, y0, x1, y1], ...]), or the whole image, small. The answer alone with look=False,
+    or when no picture can be drawn."""
     if not look:
         return out
+    pictures = []
     try:
-        data = agentwork.picture(ws, sha, "both", region, None, CROP if region else OVERVIEW, True)
+        sc = agentwork.scene(ws, sha)  # (several crops of one image: read and measured once)
+        for box in regions or [None]:
+            size = min(CROP, OVERVIEW if len(regions or []) > 1 else CROP) if box else OVERVIEW
+            data = agentwork.render(ws, sha, None, None, box, size, True, scene=sc, fmt="jpeg")
+            pictures.append(Image(data, JPEG, note=f"region {[int(v) for v in box]}" if box else ""))
     except (RecapError, ValueError, OSError):
-        return out
-    where = (f"region {[int(v) for v in region]} (where it changed)" if region
+        if not pictures:
+            return out
+    where = (f"{len(pictures)} region(s) ({why}): {[[int(v) for v in b] for b in regions[: len(pictures)]]}" if regions
              else "the whole image, small (an overview: show_image with a region shows detail)")  # fmt: skip
     out["picture"] = (f"Follows: {where}, as the masks are now. Outlines: magenta ICP8+, cyan ICP8-, orange VRC, "
                       "yellow marker. No show_image call is needed unless you want another part.")  # fmt: skip
     out = WithPicture(out)
-    out.images.append(Image(data, JPEG))
+    out.images.extend(pictures)
     return out
 
 
@@ -641,12 +648,13 @@ def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any
              shape, {"op": "delete_piece", "at": [x, y]}
 
     The result is saved as your draft and shown in recap's app at once. The answer comes with the
-    new counts and a picture of where the masks changed ("changed_box"; look=False: without it), so
-    check it there: no show_image call is needed. Give every operation you have in one call."""
+    new counts and a picture of each place where the masks changed ("changed_boxes"; look=False:
+    without them), so check it there: no show_image call is needed. Give every operation you have
+    in one call."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
     out = agentwork.edit_masks(ws, sha, operations, _agent(ctx, ws, sha))
-    return _look(ws, sha, out, out.get("changed_box"), look and bool(out.get("done")))
+    return _look(ws, sha, out, out.get("changed_boxes") or None, look and bool(out.get("done")))
 
 
 @toolset_builder.tool(requires_approval=True)
@@ -751,6 +759,14 @@ def wait_for_review(ctx: RunContext[Deps], image: str, wait_seconds: float = 40)
         out.update({k: v for k, v in agentwork.nuclei(ws, sha).items() if k != "image"})
     except RecapError:
         return out
+    sent = (agentwork.state(ws, sha) or {}).get("region")
+    if out["status"] == "sent back" and sent:  # (one region the person sent: that place, nothing else)
+        from recap import regions
+
+        try:
+            return _look(ws, sha, out, [regions.get(ws, sha, int(sent))["box"]], why="the region sent to you")
+        except (RecapError, KeyError, ValueError, TypeError):
+            pass
     return _look_doubtful(ws, sha, out, step)
 
 

@@ -476,8 +476,8 @@ def headline(d: dict) -> str:
         )
     if d["status"] == "working":
         what = f"correcting region {d['region']} of {step}" if d.get("region") else f"working on {step}"
-        return (f"{agent} is {what} (last activity {ago(d) or '?'}). The image is locked. Nothing happening in "
-                "its chat? Open the assistant.")  # fmt: skip
+        return (f"{agent} is {what} (last activity {ago(d) or '?'}). The image is locked. If its chat is idle, "
+                "type go there; no answer? Open the assistant.")  # fmt: skip
     if d["status"] == "review":
         said = f' It says: "{d["note"]}"' if d.get("note") else ""
         return f"{agent} finished {step} and waits for you: look, correct if needed, then accept or send back.{said}"
@@ -865,16 +865,22 @@ def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
         _log(d, f"{changed} edit(s) on {lab(d)}: " + "; ".join(r["result"] for r in results if r["ok"]))
         _write(ws, sha, d)
     out = summary(ws, sha, edit, img, cfg, rows=False)
-    box = _changed_box(before, edit, extra, ops) if changed else None
-    return {"done": changed, "failed": len(ops) - changed, "results": results, "changed_box": box, **out}
+    boxes = _changed_boxes(before, edit, extra, ops) if changed else []
+    return {"done": changed, "failed": len(ops) - changed, "results": results, "changed_boxes": boxes, **out}
 
 
-def _changed_box(before, edit, extra, ops: list[dict], pad: int = 60, least: int = 256) -> list[int] | None:
-    """Where the masks changed in an edit, as [x0, y0, x1, y1] with room around it (at least `least`
-    pixels a side), for the picture that goes back with the answer. A call set without a change of
-    pixels: around those nuclei. None: nothing to point at (the whole image is shown)."""
+def _changed_boxes(before, edit, extra, ops: list[dict], pad: int = 60, least: int = 256, most: int = 4) -> list:
+    """Where the masks changed in an edit: boxes [x0, y0, x1, y1] with room around them (at least
+    `least` pixels a side), one per place (changes far apart get a box each, at most `most`; more
+    places than that: one box around all), for the pictures that go back with the answer. Compared
+    by what is outlined, not by the nuclei's ids (which can be renumbered). A call set without a
+    change of pixels: around those nuclei. []: nothing to point at."""
+    from scipy import ndimage as ndi
+    from skimage.segmentation import find_boundaries
+
     labels, vrc, marker, old_extra = before
-    diff = (labels != edit.labels) | (vrc != edit.vrc)
+    diff = ((labels > 0) != (edit.labels > 0)) | (vrc != edit.vrc)
+    diff |= find_boundaries(labels, mode="inner") != find_boundaries(edit.labels, mode="inner")
     if marker is not None and edit.marker is not None:
         diff |= marker != edit.marker
     if old_extra is not None and extra is not None and old_extra.shape == np.shape(extra):
@@ -885,15 +891,28 @@ def _changed_box(before, edit, extra, ops: list[dict], pad: int = 60, least: int
         ids = [int(i) for i in named if str(i).isdigit()]
         diff = np.isin(edit.labels, ids) if ids else diff
         if not diff.any():
-            return None
-    ys, xs = np.nonzero(diff.any(axis=1))[0], np.nonzero(diff.any(axis=0))[0]
+            return []
     h, w = diff.shape
-    x0, x1, y0, y1 = int(xs[0]) - pad, int(xs[-1]) + 1 + pad, int(ys[0]) - pad, int(ys[-1]) + 1 + pad
-    if x1 - x0 < least:
-        x0, x1 = (x0 + x1 - least) // 2, (x0 + x1 + least) // 2
-    if y1 - y0 < least:
-        y0, y1 = (y0 + y1 - least) // 2, (y0 + y1 + least) // 2
-    return [max(0, x0), max(0, y0), min(w, x1), min(h, y1)]
+    k = 16  # (places are told apart on a coarse grid: changes closer than about 2 * pad are one place)
+    coarse = np.zeros((-(-h // k), -(-w // k)), bool)
+    ys, xs = np.nonzero(diff)
+    coarse[ys // k, xs // k] = True
+    near = ndi.binary_dilation(coarse, iterations=max(1, 2 * pad // k))
+    found = ndi.find_objects(ndi.label(near)[0])
+    if len(found) > most:
+        found = [(slice(int(ys.min()) // k, int(ys.max()) // k + 1), slice(int(xs.min()) // k, int(xs.max()) // k + 1))]
+    boxes = []
+    for sy, sx in found:
+        part = coarse[sy, sx]
+        py, px = np.nonzero(part.any(axis=1))[0], np.nonzero(part.any(axis=0))[0]
+        y0, y1 = (sy.start + int(py[0])) * k - pad, (sy.start + int(py[-1]) + 1) * k + pad
+        x0, x1 = (sx.start + int(px[0])) * k - pad, (sx.start + int(px[-1]) + 1) * k + pad
+        if x1 - x0 < least:
+            x0, x1 = (x0 + x1 - least) // 2, (x0 + x1 + least) // 2
+        if y1 - y0 < least:
+            y0, y1 = (y0 + y1 - least) // 2, (y0 + y1 + least) // 2
+        boxes.append([max(0, x0), max(0, y0), min(w, x1), min(h, y1)])
+    return boxes
 
 
 def nuclei(ws, sha: str, which: str = "doubtful", ids: list[int] | None = None,

@@ -47,7 +47,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   one turn of the assistant, and those take the time.
   - **What changes the masks answers with a picture of them**, so no `show_image` call follows
     (`look=false`: without it): `segment_nuclei` (the whole image), `edit_masks` (where the masks
-    changed: `changed_box`), `set_icp8_threshold` (crops of the nuclei whose mean is close to the
+    changed, a crop per place: `changed_boxes`), `set_icp8_threshold` (crops of the nuclei whose mean is close to the
     threshold: the ones the choice turns on). `start_mask_work`, and `wait_for_review` when you
     accepted or sent a step back, answer with what the next step needs: its operations, the
     counts, the doubtful nuclei, pictures.

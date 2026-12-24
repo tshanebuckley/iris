@@ -85,7 +85,7 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     res = tools.edit_masks(c, "img1.tif", [{"op": "merge", "nuclei": [n["id"] for n in two]}])
     assert res["results"][0]["ok"] and res["counts"].startswith("3 nuclei") and len(ids) == 4
     # ... and comes with a picture of where the masks changed (the pair, with room around it)
-    x0, y0, x1, y1 = res["changed_box"]
+    ((x0, y0, x1, y1),) = res["changed_boxes"]
     assert isinstance(res, tools.WithPicture) and "where it changed" in res["picture"]
     assert x0 <= min(n["x"] for n in two) and x1 >= max(n["x"] for n in two) and y0 < 150 < y1
     assert x1 - x0 < 300 and res.image.data.startswith(b"\xff\xd8\xff")

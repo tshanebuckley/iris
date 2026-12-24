@@ -316,14 +316,17 @@ class AgentBar(QFrame):
         self.win.say("Sent back: the agent works on it again.")
         self.wake()
 
-    def accepted(self, sub: str) -> None:
-        """The person accepted a sub-step (MasksStep.accept): the answer to the agent, if it waits for it."""
+    def accepted(self, sub: str) -> bool:
+        """The person accepted a sub-step (MasksStep.accept): the answer to the agent, if it waits for
+        it. True when the agent has a next step and was not waiting: its chat was brought forward
+        for the person to write "go" (the caller says so after its own message)."""
         ws, sha = C.STATE.workspace, C.STATE.sha
         if ws is not None and sha is not None and self.reviewing == sub:
             agentwork.answer(ws, sha, True, "", _who())
             self.tick()
             if self.locked:  # (it has a next step to do)
-                self.wake()
+                return self.wake()
+        return False
 
     def wake(self, asked: bool = False, starter=None) -> bool:
         """The person answered (accepted a step, sent one back, sent a region) and the assistant has

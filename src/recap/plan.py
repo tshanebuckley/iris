@@ -81,7 +81,7 @@ def _marker_of(ws, sha: str) -> str | None:
     if inp.neuron_channel is None:
         return None
     by_channel = {ch: s for s, ch in inp.stains.items()}
-    return f"marker:{by_channel[inp.neuron_channel]}" if inp.neuron_channel in by_channel else None
+    return f"marker:{by_channel.get(inp.neuron_channel, 'marker')}"  # ("marker": a channel nobody named a stain for)
 
 
 def get(ws, sha: str, _fits: dict | None = None) -> dict[str, Any]:
