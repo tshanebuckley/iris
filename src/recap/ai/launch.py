@@ -237,7 +237,14 @@ def nudge(name: str, text: str, folder: Path | None, starter=None, copy=None) ->
         copy(text)
     label = ASSISTANTS[name]
     how = 'type "go" in its chat and press Enter (what to go on with is copied too: Ctrl+V, Mac Cmd+V)'
-    if name == "claude-desktop":
+    try:  # (an app with a window: opening it again brings the one that runs to the front; a terminal
+        # assistant would get a new terminal, a new session without the work in it: not opened)
+        window = name in ("claude-desktop", "copilot") or (
+            name == "opencode" and folder is not None and bool(opencode_desktop_command(Path(folder)))
+        )
+    except (RecapError, OSError):
+        window = False
+    if window:
         try:
             open_app(name, folder, starter)
             return f"{label} is in front: {how}."

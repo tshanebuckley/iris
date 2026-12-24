@@ -110,6 +110,21 @@ def test_methods_and_analyses_are_a_graph_of_what_they_need(synth_dir):
     shown = {a["key"]: a for a in graph.of(ws, three).analyses()}
     assert shown["npc-neurons/npc_neurons"]["ticked"] and shown["npc-neurons/npc_neurons"]["state"] == "waiting"
     assert "accept the" in shown["quantify/spots"]["why"] and not graph.of(ws, three).any_ready()
+    # a refused change leaves everything as it was: the methods, the image's marker, the analyses
+    was = plan.get(ws, three)
+    with pytest.raises(RecapError, match="No analysis .module/analysis. named quantify/nothing"):
+        plan.set(ws, three, ["hsv1-nuclei"], ["quantify/nothing"])
+    assert plan.get(ws, three) == was and ws.resolve(three).cfg.input.neuron_channel == 2
+    # what is counted by the marker mask waits for that mask too (step 3 D), not only for the VRCs
+    for step in ("nuclei", "icp8", "vrc"):
+        ws.accept_substep(three, step, "ana")
+    shown = {a["key"]: a for a in graph.of(ws, three).analyses()}
+    assert shown["npc-neurons/npc_neurons"]["why"] == "accept the marker mask first (step 3 D)"
+    assert shown["hsv1-nuclei/infection_summary"]["state"] == "ready" and graph.of(ws, three).any_ready()
+    (skipped,) = plan.run_analyses(ws, [three])
+    assert skipped["analysis"] == "npc-neurons/npc_neurons" and "marker mask" in skipped["skipped"]
+    ws.accept_substep(three, "marker", "ana")
+    assert {a["key"]: a for a in graph.of(ws, three).analyses()}["npc-neurons/npc_neurons"]["state"] == "ready"
     # the method made of others unticked: its module's analyses go with it
     got = plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin"])
     assert got["analyses"] == [] and "npc-neurons/npc_neurons" not in {a["key"] for a in graph.of(ws, three).analyses()}
@@ -245,6 +260,24 @@ def test_the_plan_box_offers_methods_as_what_they_need_is_ticked(synth_dir, monk
     box.item("marker:vimentin").setCheckState(Qt.CheckState.Unchecked)
     assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"] and box.item("npc-neurons") is None
     assert any("Also unticked, since it needs marker:vimentin: npc-neurons" in s for s in said)
+    # while an AI agent works on the image (or a run changes it) its methods stay as they are
+
+    class Images:
+        def locked_names(self, shas):
+            return ["three.tif"]
+
+    box.win.images = Images()
+    box.item("marker:vimentin").setCheckState(Qt.CheckState.Checked)
+    assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"] and ws.resolve(three).cfg.input.neuron_channel is None
+    assert box.item("marker:vimentin").checkState() == Qt.CheckState.Unchecked
+    # ... and from outside the app, not while another recap is changing the image
+    from recap import busy
+
+    monkeypatch.setattr(busy, "holder", lambda ws, sha: {"pid": -1, "who": "recap run", "what": "counting"})
+    monkeypatch.setattr(busy, "mine", lambda h: False)
+    with pytest.raises(RecapError, match="is busy: recap run is counting"):
+        plan.set(ws, three, ["hsv1-nuclei", "marker:vimentin"])
+    assert plan.get(ws, three)["methods"] == ["hsv1-nuclei"]
 
 
 def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):

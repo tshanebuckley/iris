@@ -126,6 +126,11 @@ class PlanBox(QGroupBox):
         ws = C.STATE.workspace
         if ws is None or not self.sha:
             return
+        images = getattr(self.win, "images", None)
+        if images is not None and images.locked_names([self.sha]):
+            # (an AI agent works on the image, or a run is changing it: its methods stay as they are;
+            # locked_names said why)
+            return self.refresh(self.win.open_row())
         wanted = self.ticked("methods")
         said = ""
         if item is not None and item.checkState() != Qt.CheckState.Checked:

@@ -46,6 +46,10 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     date, an analysis waiting (with the reason), ready or done; what is not in play is dashed. It
     follows what you do in the app. It shows; ticking stays on steps 2 and 4.
     (`recap.graph.diagram` has the data, `recap.gui.graphview` draws it.)
+  - What is counted by a marker mask (npc-neurons' analyses) also waits for that mask to be
+    accepted (step 3 D). A change that is refused (a name recap does not know, a busy image)
+    leaves the methods, the image's marker and the analyses as they were. Methods cannot be
+    ticked while an AI agent works on the image or another recap is changing it.
   - **An analysis runs once a person accepted the masks it needs**, the same everywhere: the
     app's **Run ticked analyses** and `recap run` skip one that waits and say why (`skipped:
     accept the VRCs first (step 3)`), as `recap plan` lists it. Before, `recap run` performed
@@ -78,6 +82,10 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   - **`list_nuclei` is short**: the counts, how areas and ICP8 means are spread, and only the
     doubtful nuclei, each with why (2,000 characters instead of 26,000 on that image).
     `which="all"`, `ids=[...]` or `region=[...]` give other rows.
+- **Fixed: the masks could be hidden after opening another image.** If a settings preview had
+  just been shown and you opened another image, its nuclei and VRCs were not drawn on the Masks
+  page until the next update; and a preview that finished late could be drawn over the image
+  opened meanwhile. (The cause of a test that failed now and then.)
 - **Starting recap while it is running asks what to do.** *recap is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
   running app to close (corrections that are not saved are kept as a draft first); one that does

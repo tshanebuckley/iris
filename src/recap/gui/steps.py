@@ -926,27 +926,26 @@ class ResultsPage(QWidget):
             return self.win.say("The analyses are running: wait for them.")
         if not self.ticked():
             return self.win.say("Tick the analyses to perform first.")
-        # what the list says is what is done: an analysis that waits (its masks are not accepted) is not run
-        state = {a["key"]: a for a in self.analyses()}
-        waits = [k for k in self.ticked() if state.get(k, {}).get("state") == "waiting"]
-        can = [k for k in self.ticked() if k not in waits]
-        held = "; ".join(f"{k} ({state[k]['why']})" for k in waits)
-        if not can:
-            return self.win.say(f"None of the ticked analyses can be run yet: {held}.")
+        # What the list says is what is done: recap.plan.run_analyses does not run an analysis that
+        # waits (its masks are not accepted), and says why; one that waits only for another ticked
+        # analysis is run after it, in the same go.
         self.running = True
         self._buttons()
-        self.win.say("Running the ticked analyses on this image..." + (f" Not yet: {held}." if held else ""))
+        self.win.say("Running the ticked analyses on this image...")
 
         def done(res: list[dict]) -> None:
             self.running = False
             ok = [a["analysis"] for a in res if not a.get("skipped")]
             skipped = [f"{a['analysis']} ({a['skipped']})" for a in res if a.get("skipped")]
-            said = f"Analyses done: {', '.join(ok)}." if ok else "No analysis was performed."
-            said += f" Waiting: {'; '.join(skipped)}" if skipped else ""
-            said += f" Not yet: {held}." if held else ""
+            if ok:
+                said = f"Analyses done: {', '.join(ok)}." + (f" Not yet: {'; '.join(skipped)}." if skipped else "")
+            else:
+                said = f"None of the ticked analyses can be run yet: {'; '.join(skipped)}."
             if C.STATE.sha == sha:
                 self.refresh()
                 self.win.refresh_graph()
+            else:
+                self._buttons()
             self.win.say(said)
 
         def failed(e: Exception) -> None:
@@ -954,7 +953,7 @@ class ResultsPage(QWidget):
             self._buttons()
             self.win.say(f"The analyses did not run: {e}")
 
-        C.run_in_background(lambda: plan.run_analyses(ws, [sha], only=can), done, failed)
+        C.run_in_background(lambda: plan.run_analyses(ws, [sha]), done, failed)
 
     def refresh(self) -> None:
         from recap import stats

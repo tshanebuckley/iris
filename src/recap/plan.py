@@ -116,14 +116,40 @@ def set(ws, sha: str, methods: list[str] | None = None, analyses: list[str] | No
     others that comes with recap adds its module to the workspace. Refused, with the reason, for
     an image whose stains nobody chose, a name recap does not know, or something the image's
     stains do not allow. Returns the plan."""
-    from recap import graph
     from recap.usersettings import default_counter_name
-    from recap.workspace import now
 
     name = ws.image(sha)["image"]["name"]
     if not ws.channels_chosen([sha]).get(sha):
         raise RecapError(f"{name}: choose its stains first (step 2, Channels; recap channels): what fits goes by them.")
     cur = get(ws, sha)
+    file = ws.image_folder(sha) / FILE
+    before = file.read_bytes() if file.is_file() else None
+    try:
+        return _set(ws, sha, name, cur, methods, analyses, by)
+    except RecapError:
+        # A refused change leaves everything as it was: the plan's file (the methods are written
+        # before the analyses are checked, since which analyses there are goes by them) and the
+        # image's marker.
+        if before is None:
+            file.unlink(missing_ok=True)
+        else:
+            file.write_bytes(before)
+        was = _marker_of(ws, sha)
+        want = next((m for m in cur["methods"] if m.startswith("marker:")), None)
+        if was != want:
+            inp = ws.resolve(sha).cfg.input
+            stains = {"dapi": inp.dapi_channel, "icp8": inp.vrc_channel, **inp.stains}
+            ws.set_stains([sha], stains, want.split(":", 1)[1] if want else None, reason="change refused",
+                          by=by or default_counter_name())  # fmt: skip
+        raise
+
+
+def _set(ws, sha: str, name: str, cur: dict, methods, analyses, by):
+    """set(), once the image is known to have its stains (set() puts things back if this refuses)."""
+    from recap import graph
+    from recap.usersettings import default_counter_name
+    from recap.workspace import now
+
     out = {"methods": list(cur["methods"]), "analyses": list(cur["analyses"])}
     g = graph.of(ws, sha)
     if methods is not None:
@@ -142,10 +168,16 @@ def set(ws, sha: str, methods: list[str] | None = None, analyses: list[str] | No
                 raise RecapError(f"{name}: {g.nodes[k].id} does not fit ({why}).")
         marker = next((g.nodes[k].id.split(":", 1)[1] for k in keys if g.nodes[k].kind == "marker"), None)
         if marker != g.marker:
+            from recap import busy
+
+            # (the image's settings change: not while another process changes the image, or a person
+            # has it open elsewhere with corrections that are not saved)
+            busy.may_change(ws, sha)
             inp = ws.resolve(sha).cfg.input
             stains = {"dapi": inp.dapi_channel, "icp8": inp.vrc_channel, **inp.stains}
-            ws.set_stains([sha], stains, marker, reason="marker mask chosen" if marker else "no marker mask",
-                          by=by or default_counter_name())  # fmt: skip
+            with busy.hold(ws, [sha], "choosing its marker mask"):
+                ws.set_stains([sha], stains, marker, reason="marker mask chosen" if marker else "no marker mask",
+                              by=by or default_counter_name())  # fmt: skip
         mm = _mm(ws)
         for k in keys:
             if g.nodes[k].adds:  # (a module that comes with recap: the workspace has it from now on)

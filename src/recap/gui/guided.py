@@ -369,6 +369,9 @@ class GuidedPage(QWidget):
         if self.session is None or self._source != source:  # keep the segmentation after a save
             self.session = PreviewSession.of(load_channels(path, inp.exclude_regions))
             self._source = source
+            # (another image: the preview layers of the one before went with it. Left set, the new
+            # image's masks stayed hidden on the Masks page until the next update.)
+            self.previewing = False
         last = len(self.session.img) - 1
         for key in ("input.dapi_channel", "input.vrc_channel", "input.neuron_channel"):
             self.rows[key].edit.setMaximum(last)  # (the image's own channels: 0 to last)
@@ -477,7 +480,16 @@ class GuidedPage(QWidget):
         self._waiting = wait if slow else None
         if slow:
             self._stage_timer().start()
-        C.run_in_background(lambda: self.session.update(cfg), self.shown, self.failed)
+        session = self.session
+
+        def shown(pv) -> None:
+            if self.session is not session:  # (another image was opened meanwhile: not drawn over it)
+                self.busy = False
+                self._stage_timer().stop()
+                return self.schedule()
+            self.shown(pv)
+
+        C.run_in_background(lambda: session.update(cfg), shown, self.failed)
 
     def _stage_timer(self):
         """While a segmentation runs: once a second, what the helper process is doing (a download's

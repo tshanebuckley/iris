@@ -231,8 +231,8 @@ class Graph:
         """The modules whose analyses belong to this image: the workspace's modules, without those
         that are a method made of others and not chosen."""
         made = {n.module: n for n in self.nodes.values() if n.kind == "made_of"}
-        return {name: lm for name, lm in self.mm.load_all().items()
-                if name not in made or made[name].key in self.ticked}  # fmt: skip
+        on = {name for name, n in made.items() if n.key in self.ticked and self.why_not(n) is None}
+        return {name: lm for name, lm in self.mm.load_all().items() if name not in made or name in on}
 
     def analyses(self) -> list[dict]:
         """The analyses shown for the image now (see the module's text), each with what it builds
@@ -248,6 +248,7 @@ class Graph:
             approved = False
         saved = {(r["module"], r["analysis"]): r for r in self.mm.saved_results(self.ws)
                  if r["sha256"] == self.sha}  # fmt: skip
+        marked = {n.module for n in self.nodes.values() if n.kind == "made_of" and MARKER in n.needs}
         out = []
         for name, lm in sorted(self._in_play().items()):
             for aname, fn in lm.module.analyses.items():
@@ -259,6 +260,9 @@ class Graph:
                 waiting = [m for m in ("nuclei", "vrc") if m in fn.needs and not approved and m not in accepted]
                 if waiting:
                     why = f"accept the {' and the '.join('VRCs' if m == 'vrc' else m for m in waiting)} first (step 3)"
+                elif name in marked and not approved and MARKER not in accepted:
+                    # (a method made of a marker mask: its analyses count by that mask)
+                    why = "accept the marker mask first (step 3 D)"
                 else:
                     try:
                         r = self.mm.readiness(self.ws, name, aname, [self.sha])[0]
