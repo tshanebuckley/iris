@@ -589,10 +589,11 @@ def health(
     import json
 
     from recap import health as h
+    from recap.workspace import open_workspace
 
-    try:
-        ws = _ws(target, settings=False)
-    except (RecapError, typer.Exit, SystemExit):
+    try:  # (no workspace here is no error for this command: it then checks what needs none)
+        ws = open_workspace(target)
+    except (RecapError, ConfigError):
         ws = None
     checks = h.report(ws)
     typer.echo(json.dumps(checks, indent=1) if as_json else h.as_text(checks))

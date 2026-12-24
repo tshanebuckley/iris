@@ -78,6 +78,10 @@ def test_an_app_that_does_not_answer_is_ended(guard):
 
     other = _running(guard.key, listens=False)  # (holds the lock, hears nothing: as a hung app)
     try:
+        if sys.platform != "win32":  # (really hung: a stopped process acts on no polite request)
+            import signal
+
+            os.kill(other.pid, signal.SIGSTOP)
         assert not guard.acquire(notify=False)
         assert take_over(guard, ask=lambda text: True, wait_ms=1500) is True
         assert other.wait(15) != 0  # ended by its process id

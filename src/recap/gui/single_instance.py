@@ -126,7 +126,9 @@ def end_process(pid: int) -> bool:
             return done.returncode == 0
         import signal
 
-        os.kill(int(pid), signal.SIGTERM)
+        # (not SIGTERM: an app that hangs, or is stopped, never gets to act on it. It was asked to
+        # close first and did not answer.)
+        os.kill(int(pid), signal.SIGKILL)
         return True
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
