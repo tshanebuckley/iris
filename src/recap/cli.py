@@ -62,7 +62,7 @@ def _main(
     from recap import busy, logs
 
     if ctx.invoked_subcommand not in (None, "gui", "mcp"):  # (who an image is busy with, told to the others)
-        busy.set_actor(f"recap {ctx.invoked_subcommand} (a terminal)")
+        busy.set_actor("A terminal")  # (who: the command it ran is said with what it did)
         ctx.call_on_close(lambda: _says_it_changed(sys.argv[1:]))
 
     # (`recap gui` on Windows only starts the app as a process of its own and returns: that process
@@ -149,7 +149,7 @@ def _says_it_changed(words: list[str]) -> None:
         return
     said = " ".join(names[:2] if group else names[:1])
     for ws in {id(w): w for w in _OPENED}.values():
-        busy.note_change(ws, f"did `recap {said}`")
+        busy.note_change(ws, f"ran `recap {said}`")
 
 
 def _is_workspace_target(path: Path) -> bool:

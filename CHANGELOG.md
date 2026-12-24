@@ -100,7 +100,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   state, regions, plan, locks) are put in place in one step and, on Windows, tried again for up
   to a second when the other program has the file open that instant: before, an answer or a
   hand-over could be dropped without a word (`recap.safewrite`). A busy image says who has it
-  (`recap run (a terminal)`). A module method's settings preview that finishes after another image was opened
+  (*A terminal is counting it again*). A module method's settings preview that finishes after another image was opened
   is no longer drawn over it.
 - **Fixed: errors when the app and the assistant's connection start together.** After an
   update both often start on the same workspace in the same moment. Each of these could stop one

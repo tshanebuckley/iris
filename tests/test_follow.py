@@ -112,7 +112,11 @@ def test_a_terminal_and_mask_work_from_outside_are_followed_too(win, synth_dir):
     w.agent.tick()
     tb = w.images.table
     names = [tb.item(k, 0).text() for k in range(tb.rowCount())]
-    assert "did `recap ignore`" in w.msg.text() and "img2.tif" not in names and "img1.tif" in names
+    assert (
+        "A terminal ran `recap ignore`: shown as it is now." in w.msg.text()
+        and "img2.tif" not in names
+        and "img1.tif" in names
+    )
     done = subprocess.run([*cli, "settings", "set", "--image", rel, "filters.min_area=66"], cwd=synth_dir,
                           capture_output=True, text=True)  # fmt: skip
     assert done.returncode == 0, done.stderr[-800:]
