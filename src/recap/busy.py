@@ -92,18 +92,60 @@ def _alive(pid: int, host: str) -> bool:
     return True
 
 
+_clock: dict[str, tuple[float, float]] = {}  # folder -> (when asked, this computer's clock minus the folder's)
+
+
+def _now(folder: Path) -> float:
+    """The time by the clock the folder's files are stamped with. A workspace on a network drive is
+    stamped by the server, whose clock can differ from this computer's by more than a heartbeat
+    lasts: compared with this computer's clock, a live lock looked dead (and was removed), or a dead
+    one alive. Asked at most every 30 seconds (a file is touched and its stamp read)."""
+    key = str(folder)
+    asked, off = _clock.get(key, (0.0, 0.0))
+    if time.monotonic() - asked > 30 or key not in _clock:
+        probe = folder / f".clock-{os.getpid()}"
+        try:
+            probe.touch()
+            off = time.time() - probe.stat().st_mtime
+            probe.unlink()
+        except OSError:
+            off = 0.0
+        if abs(off) < 2.0:  # (the same clock, give or take a file system's coarse stamps)
+            off = 0.0
+        _clock[key] = (time.monotonic(), off)
+    return time.time() - off
+
+
 def _read(f: Path) -> dict | None:
     """A lock file's content if its writer is alive; a stale one is removed."""
     try:
-        age = time.time() - f.stat().st_mtime
+        stamped = f.stat().st_mtime
         d = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    age = _now(f.parent) - stamped
     if not isinstance(d, dict) or age > STALE_S or not _alive(d.get("pid", -1), d.get("host", "")):
         with contextlib.suppress(OSError):
             f.unlink()
         return None
     return d
+
+
+def _take(f: Path, d: dict) -> bool:
+    """Write a lock file only if there is none: two processes that both found the image free at the
+    same moment cannot both hold it (the file is made by one of them; the other is told False)."""
+    f.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if _read(f) is not None:  # (a live one: taken; a stale one was removed by the look: once more)
+                return False
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(d))
+        return True
+    return False
 
 
 def _write(f: Path, d: dict) -> None:
@@ -161,14 +203,31 @@ def hold(ws, shas: list[str], what: str):
     files = [_file(ws, sha, "busy") for sha in shas]
     stop = threading.Event()
     taken = []
+    lost = None
     with _guard:
         for f in files:
             key = str(f)
-            _held[key] = _held.get(key, 0) + 1
-            if _held[key] == 1:
-                with contextlib.suppress(OSError):
-                    _write(f, _me({"what": what}))
+            if _held.get(key, 0) == 0:
+                try:
+                    got = _take(f, _me({"what": what}))
+                except OSError:
+                    got = True  # (the folder cannot be written: nothing to hold with; as before, go on)
+                if not got:
+                    lost = f
+                    break
                 taken.append(f)
+            _held[key] = _held.get(key, 0) + 1
+        if lost is not None:  # (another process took one of them in this very moment: give back the others)
+            for f in files[: files.index(lost)]:
+                key = str(f)
+                _held[key] = _held.get(key, 1) - 1
+                if _held[key] <= 0:
+                    _held.pop(key, None)
+                    with contextlib.suppress(OSError):
+                        f.unlink()
+    if lost is not None:
+        may_change(ws, lost.name.split(".")[0])  # (says who has it)
+        raise RecapError(f"{_name(ws, lost.name.split('.')[0])} is busy: another recap is changing it. Try again.")
 
     def beat() -> None:
         while not stop.wait(BEAT_S):

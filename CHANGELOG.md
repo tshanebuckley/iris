@@ -86,6 +86,13 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   just been shown and you opened another image, its nuclei and VRCs were not drawn on the Masks
   page until the next update; and a preview that finished late could be drawn over the image
   opened meanwhile. (The cause of a test that failed now and then.)
+- **Fixed: two recaps could both think they had an image.** Finding an image free and taking
+  it were two steps; a run in a terminal and the assistant starting in the same moment could
+  both go ahead (five processes at once all did, in a test). Taking it is now one step: one gets
+  it, the others are told it is busy. On a network drive whose clock differs from the
+  computer's, a live lock is no longer taken for a dead one (ages are measured by the drive's
+  own clock). A module method's settings preview that finishes after another image was opened
+  is no longer drawn over it.
 - **Starting recap while it is running asks what to do.** *recap is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
   running app to close (corrections that are not saved are kept as a draft first); one that does

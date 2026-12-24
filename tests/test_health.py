@@ -319,3 +319,48 @@ def test_the_watcher_records_a_crash_and_starts_the_app_again_once(tmp_path, mon
     assert marker.is_file()
     assert "access violation" in supervise.how_it_ended(-1073741819 & 0xFFFFFFFF)
     assert supervise.how_it_ended(7) == "exit code 7"
+
+
+RACER = """
+import sys, time
+from recap import busy
+from recap.errors import RecapError
+from recap.workspace import Workspace
+ws = Workspace(sys.argv[1])
+while time.time() < float(sys.argv[3]):  # (all start at the same moment)
+    pass
+try:
+    with busy.hold(ws, [sys.argv[2]], "racing"):
+        time.sleep(1.5)
+    print("held")
+except RecapError as e:
+    print("refused", str(e)[:60])
+"""
+
+
+def test_two_processes_cannot_both_take_an_image(synth_dir):
+    """Finding the image free and taking it is one step: of several processes that try in the same
+    moment, one holds it and the others are told it is busy (before, each could think it had it)."""
+    import subprocess
+    import sys
+    import time
+
+    from helpers import make_ws
+    from recap import busy
+    from recap.workspace import Workspace
+
+    make_ws(synth_dir)
+    ws = Workspace(synth_dir)
+    ws.scan()
+    sha = ws.status()[0]["sha256"]
+    go = str(time.time() + 4)
+    argv = [sys.executable, "-c", RACER, str(synth_dir), sha, go]
+    racers = [subprocess.Popen(argv, stdout=subprocess.PIPE, text=True) for _ in range(5)]
+    said = [p.communicate(timeout=60)[0].strip() for p in racers]
+    assert sum(s == "held" for s in said) == 1, said
+    assert all(s == "held" or s.startswith("refused") for s in said) and busy.holder(ws, sha) is None
+    # a lock whose file is older than a heartbeat lasts is dead, by the folder's own clock; a hold
+    # inside a hold of the same process is one hold
+    with busy.hold(ws, [sha], "outer"), busy.hold(ws, [sha], "inner"):
+        assert busy.holder(ws, sha)["what"] == "outer"
+    assert busy.holder(ws, sha) is None and busy.changed_stamp(ws, sha) > 0

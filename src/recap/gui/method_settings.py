@@ -203,7 +203,15 @@ class MethodSettingsPage(QWidget):
         ws, sha, method, values = C.STATE.workspace, self.sha, self.method, self.unsaved_values()
         self.busy = True
         self.readout.setText("Updating the preview...")
-        C.run_in_background(lambda: preview(ws, sha, method, values), self.shown, self.failed)
+
+        def shown(res) -> None:
+            if (self.sha, self.method) != (sha, method) or C.STATE.workspace is not ws:
+                self.busy = False  # (another image or method was opened meanwhile: not drawn over it)
+                self.dirty = False
+                return self.schedule()
+            self.shown(res)
+
+        C.run_in_background(lambda: preview(ws, sha, method, values), shown, self.failed)
 
     def unsaved_values(self) -> dict:
         return {k: self.values()[k] for k in self.unsaved()}

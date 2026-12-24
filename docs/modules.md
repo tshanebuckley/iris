@@ -271,9 +271,11 @@ results. **Every pipeline is a counting method**, named after its module (`otsu-
 by any number of methods and each keeps its own results: its outputs in the image's
 `methods/<method>/` folder (recap's own stay in the image's folder), its counts and up-to-date
 state, its run folders (each run counts with one method; `method_module` in its run log, the
-lock in its folder). The **active method** (`pipeline:` in `recap-modules.yaml`; the top bar's
-*Method* in the app; `recap modules use-pipeline NAME`) is what the app shows and what `recap run`
-uses unless `--method NAME` (repeatable, or `all`) says otherwise. Switching changes nothing on
+lock in its folder). Which methods an image is counted with is ticked on its step 2 in the app
+(*Methods for this image*; `recap plan IMAGE -m NAME`). The **active method** (`pipeline:` in
+`recap-modules.yaml`; `recap modules use-pipeline NAME`) is the one ticked for an image nobody
+ticked anything for, what the app shows (step 3's *Method* switches between the ticked ones), and
+what `recap run` uses for such images unless `--method NAME` (repeatable, or `all`) says otherwise. Switching changes nothing on
 disk: switching back shows the earlier results again. `recap run --jobs N` counts N images at
 once in worker processes, so a pipeline must not rely on anything but its arguments (module
 code is imported again in each worker). Some QC checks need columns only recap's pipeline makes
