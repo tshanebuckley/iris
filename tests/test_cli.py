@@ -85,7 +85,7 @@ def test_logging_start_up_message_level_and_log_file(tmp_path, monkeypatch, caps
         pass
 
 
-def test_a_file_called_iris_in_the_folder_iris_is_started_in_is_not_run_in_its_place(tmp_path):
+def test_a_file_called_iris_in_the_folder_iris_is_started_in_is_not_run_in_its_place(tmp_path, monkeypatch):
     """`python -m iris` looks in the current folder first: an iris.py there (a common name for a
     script) was run in IRIS's place. IRIS starts itself, and its installed launcher starts it, with
     -P, which keeps that folder off Python's search path."""
@@ -96,6 +96,8 @@ def test_a_file_called_iris_in_the_folder_iris_is_started_in_is_not_run_in_its_p
     from iris.errors import IrisError
     from iris.notebook import prepare
 
+    for name in ("IRIS_LAUNCHER", "PIXI_PROJECT_MANIFEST", "PIXI_WORKSPACE_MANIFEST"):
+        monkeypatch.delenv(name, raising=False)  # (as started with this Python: not by a launcher, not by pixi)
     (tmp_path / "iris.py").write_text('print("someone else\'s iris.py")\n', encoding="utf-8")
     out = subprocess.run([sys.executable, *desktop.OWN, "--version"], cwd=tmp_path, capture_output=True, text=True)
     assert out.stdout.startswith("IRIS ") and "someone" not in out.stdout
