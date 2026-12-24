@@ -138,6 +138,22 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert r.item("quantify/spots").text().endswith("ready")
     assert "waits: accept the VRCs first" in r.item("hsv1-nuclei/infection_summary").text()
     assert "can be run now" in r.head.text() and not r.run_btn.isEnabled() and r.ticked() == []
+    # what the list says is what is done: a ticked analysis that waits is not run, one that is ready is
+    done_now = []
+    monkeypatch.setattr(common, "run_in_background", lambda fn, done, failed: (done_now.append(1), done(fn())))
+    r.item("hsv1-nuclei/infection_summary").setCheckState(Qt.CheckState.Checked)
+    r.run_btn.click()
+    assert done_now == [] and "None of the ticked analyses can be run yet" in w.msg.text()
+    assert "accept the VRCs first" in w.msg.text()
+    r.item("quantify/spots").setCheckState(Qt.CheckState.Checked)
+    r.run_btn.click()
+    assert (
+        done_now == [1] and "Analyses done: quantify/spots." in w.msg.text() and "Not yet: hsv1-nuclei" in w.msg.text()
+    )
+    assert r.item("quantify/spots").text().endswith("\u2713 done")
+    assert "waits" in r.item("hsv1-nuclei/infection_summary").text()
+    plan.set(ws, sha, analyses=[])
+    r.refresh()
     w.show_tab("masks")
     # B: which nuclei are ICP8+. One threshold on each nucleus's mean ICP8 (no Find, no run: the colours
     # and counts follow it), and a click flips a single nucleus
@@ -217,7 +233,8 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     r.run_btn.click()
     assert ran == [1] and r.item("quantify/icp8_signal").text().endswith("\u2713 done")
     assert r.item("hsv1-nuclei/infection_summary").text().endswith("\u2713 done") and not r.running
-    assert r.item("quantify/spots").text().endswith("ready")
+    # (run when only the nuclei were accepted; the masks changed since: it can be run again, and says so)
+    assert "ready (its saved result is out of date)" in r.item("quantify/spots").text()
     # The report opens by itself only when the person accepts the image's last mask; showing the page
     # any other way (an image opened that is accepted already, the tab, a refresh) leaves it to the button.
     monkeypatch.setattr(type(r), "AUTO_OPEN", True)

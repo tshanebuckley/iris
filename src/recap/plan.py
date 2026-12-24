@@ -205,14 +205,16 @@ def by_method(ws, shas: list[str]) -> dict[str, list[str]]:
     return {m: out[m] for m in sorted(out, key=order.index)}
 
 
-def run_analyses(ws, shas: list[str]) -> list[dict[str, Any]]:
-    """Run every analysis ticked for these images. One entry per image and analysis: {"image",
-    "analysis": "module/analysis", "numbers" | "skipped": why (e.g. not counted yet), "fix"}."""
+def run_analyses(ws, shas: list[str], only: list[str] | None = None) -> list[dict[str, Any]]:
+    """Run every analysis ticked for these images (only: these of them). One entry per image and
+    analysis: {"image", "analysis": "module/analysis", "numbers" | "skipped": why (e.g. not counted
+    yet), "fix"}."""
     mm = _mm(ws)
     wanted: dict[str, list[str]] = {}
     for sha in shas:  # (in the order they build on each other: set() keeps what is needed first)
         for a in get(ws, sha)["analyses"]:
-            wanted.setdefault(a, []).append(sha)
+            if only is None or a in only:
+                wanted.setdefault(a, []).append(sha)
     needs: dict[str, list[str]] = {}
     for sha in shas:
         try:
