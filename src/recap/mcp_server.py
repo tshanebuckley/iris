@@ -104,9 +104,13 @@ Typical work:
    enables it (Modules > Drafts, or `recap ai drafts enable NAME`); then it runs like recap's own.
 
 6. The masks of one image, with the person accepting each step in recap's app (the skill
-   make-masks): start_mask_work locks the image for you; then for each step (nuclei, icp8, vrc,
-   marker) look (list_nuclei, show_image), make the mask (segment_nuclei with settings first,
-   edit_masks for what is left, set_icp8_threshold), submit_step, wait_for_review. The person
+   make-masks): start_mask_work locks the image for you and answers with the counts, the doubtful
+   nuclei and a picture; then for each step (nuclei, icp8, vrc, marker) make the mask
+   (segment_nuclei with settings first, edit_masks for what is left, set_icp8_threshold: each
+   answers with the new counts and a picture, so call show_image or list_nuclei only for something
+   else), submit_step, wait_for_review once. Be quick: few calls, every edit you have in one
+   edit_masks call. If wait_for_review says waiting, tell the person the step waits for them in
+   recap and end your turn; go on when they write to you. The person
    watches in the app, can stop you, and is the only one who accepts. With submit_step, say where
    you are unsure (unsure: nuclei or a box, a reason, a question): the person sees those regions,
    and recap's own doubts, as pictures in the app, and sends one back to you with "Correct with AI".
@@ -116,10 +120,11 @@ Typical work:
    ["COMMAND", "--help"]); it runs in the workspace's folder.
 
 Rules: report numbers that tools returned; never invent values. Settings changes and runs need
-the person's approval. show_image returns pictures: look at them before and after you change masks,
-and show the person the ones that explain what you did. Channels are named by their stain (dapi, icp8, a name the
-person chose) or number: check image_plan or snapshot_options before choosing. The skills (read_skill;
-also resources recap://skills/...) explain recap's methods and good practice.
+the person's approval. The tools that change masks answer with a picture: look at it; show_image
+gives any other view. Show the person the pictures that explain what you did. Channels are named
+by their stain (dapi, icp8, a name the person chose) or number: check image_plan or
+snapshot_options before choosing. The skills (read_skill; also resources recap://skills/...)
+explain recap's methods and good practice.
 """
 
 # ---- a snapshot in the chat (MCP Apps, https://github.com/modelcontextprotocol/ext-apps) ---------------
@@ -378,19 +383,21 @@ def _image(out):
     """A tool's picture (show_image) as MCP image content; anything else as it is."""
     from recap.ai import tools
 
+    if isinstance(out, tools.WithPicture) and out.image is not None:  # (an answer and the picture to look at)
+        out = [dict(out), out.image]
     if isinstance(out, list) and any(isinstance(o, tools.Image) for o in out):
         # an answer with pictures (the regions to check): the answer as text, then each picture
         import json
 
         from mcp.server.mcpserver import Image
 
-        return [Image(data=o.data, format="png") if isinstance(o, tools.Image)
+        return [Image(data=o.data, format=o.media_type.split("/")[-1]) if isinstance(o, tools.Image)
                 else o if isinstance(o, str) else json.dumps(o, default=str) for o in out]  # fmt: skip
     if not isinstance(out, tools.Image):
         return out
     from mcp.server.mcpserver import Image
 
-    picture = Image(data=out.data, format="png")
+    picture = Image(data=out.data, format=out.media_type.split("/")[-1])
     return [picture, out.note] if out.note else picture  # (a snapshot: the picture, then where its file is)
 
 

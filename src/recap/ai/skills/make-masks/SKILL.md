@@ -30,28 +30,36 @@ not expect a change to reach an image otherwise, and never move other images.
 
 ## The loop
 
+**Be quick: every call is a turn.** The tools that change masks answer with the new counts and a
+picture, so do not follow them with `show_image` or `list_nuclei` unless you need another view.
+
 1. `start_mask_work(image, agent="<your name>")`. The image is now locked in the app: the person
-   sees what you do as you do it and can stop you. The answer says which step you are on.
-2. **Look first.** `show_image(image)` (the stains with the outlines and each nucleus's id) and
-   `list_nuclei(image)` (id, centre, area, mean ICP8, call). Zoom with
-   `region=[x0, y0, x1, y1]` where things are crowded; `channels=["dapi"]` shows one stain.
+   sees what you do as you do it and can stop you. The answer says which step you are on and comes
+   with **what you need to begin**: the counts, how areas and ICP8 means are spread, the doubtful
+   nuclei (each with why) and a picture of the whole image (the stains, the outlines, each id).
+2. **Look closer only where needed.** `show_image(image, region=[x0, y0, x1, y1])` zooms where
+   things are crowded; `channels=["dapi"]` shows one stain. `list_nuclei(image)` lists the doubtful
+   nuclei again; `which="all"`, `ids=[...]` or `region=[...]` give other rows.
 3. **Settings before hand edits.** What a setting fixes is fixed for every nucleus and carries to
    the next image of the batch. `get_settings(image)` lists them. For nuclei: `segment_nuclei(image,
-   {"segmentation.diameter": 45})`, look again, repeat a few times at most.
-4. **Then the few that are left**, with `edit_masks(image, [operations])`. Give several operations
-   in one call. Coordinates are image pixels, `[x, y]`, x across, y down. Ids change after an
-   edit: call `list_nuclei` again before you use ids.
-5. **Look at the result** (`show_image`, with a region around what you changed). When a picture
-   explains what you did, take it for the person with `snapshot` (the same region; one mask or one
-   channel at a time if that is clearer) and say the file's name.
-6. `submit_step(image, "what you did", unsure=[...])`, then `wait_for_review(image)`.
+   {"segmentation.diameter": 45})` answers with a picture of the result; repeat a few times at most.
+4. **Then the few that are left**, with `edit_masks(image, [operations])`: **every operation you
+   have in one call.** Coordinates are image pixels, `[x, y]`, x across, y down. The answer comes
+   with a picture of where the masks changed: check it there. Ids change after an edit: use the
+   ids written on that picture, or `list_nuclei(image, region=...)`.
+5. When a picture explains what you did, take it for the person with `snapshot` (the same region;
+   one mask or one channel at a time if that is clearer) and say the file's name.
+6. `submit_step(image, "what you did", unsure=[...])`, then `wait_for_review(image)` **once**.
    `unsure` lists every place you guessed: `{"nuclei": [ids]}` or `{"region": [x0, y0, x1, y1]}`,
    with `"reason"` and `"question"` (what you would ask: "How many nuclei are here?"). recap adds
    its own doubts (odd sizes and outlines, ICP8 means close to the threshold) and answers with the
    regions and a picture of each: show the pictures in the chat and say why each is listed. The
    person sees the same regions in recap's app and clears, corrects or sends back each one.
-   - `waiting`: tell the person the step waits for them in recap, and call it again.
-   - `accepted`: go on with `next_step` (none left: the image is done).
+   - `waiting`: tell the person the step waits for them in recap, and **end your turn. Do not call
+     it again** until they write to you (recap's app brings them back to this chat when they have
+     answered; "go" is enough): then call `wait_for_review` and do what it says.
+   - `accepted`: go on with `next_step` (none left: the image is done). Its operations, the counts,
+     the doubtful nuclei and a picture come with the answer: start on it at once.
    - `sent back`: the note says what to fix. Fix that, submit again. A note that starts
      "Correct region N" is one region the person sent you (Correct with AI): look at it
      (`show_image` with its box); if the picture does not settle it, **ask the person one short

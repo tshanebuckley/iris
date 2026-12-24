@@ -109,10 +109,19 @@ stains or delete images.
 **What it did** lists every step it took. Nothing counts until you accept: the agent's masks are a
 draft saved under its name with "(AI)".
 
-An assistant in a chat works only while its turn runs. When you accept a step, send one back or
-send it a region after it stopped waiting, recap opens it again with what to go on with written
-in its box: press Enter there. **Open the assistant** on the bar does the same at any time; an
-agent that went away for good leaves the image locked until you press **Stop the agent**.
+An assistant in a chat works only while its turn runs. After it hands a step over it waits for
+your answer once (under a minute), then ends its turn instead of asking again and again. When you
+accept a step, send one back or send it a region after that, recap brings its chat to the front:
+**type `go` there** (what to go on with is copied too). If the chat stays silent, **Open the
+assistant** on the bar opens a new chat with the request written in its box. An agent that went
+away for good leaves the image locked until you press **Stop the agent**.
+
+**Why it is quicker than it was.** Every tool call is one turn of the assistant, and turns are
+what takes time. So the tools that change masks now answer with the new counts and a picture of
+what changed; starting, and your accepting a step, answer with what the next step needs; the
+pictures the assistant looks at are JPEGs (a quarter of the size); and the list of nuclei is the
+doubtful ones only unless it asks for all. A faster model in the AI app, with extended thinking
+off, speeds up every turn that is left.
 
 ### Regions to check
 

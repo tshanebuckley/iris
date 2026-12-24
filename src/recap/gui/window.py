@@ -2123,9 +2123,11 @@ class RecapWindow(QMainWindow):
             self.say(f"Your request is copied: paste it into your assistant's chat. ({e})")
         return None
 
-    def wake_assistant(self, text: str, starter=None) -> None:
-        """Open the chosen assistant with `text` written in its chat's box (and copied): for an
-        assistant that has work to do on the open image and is not waiting for it (AgentBar.wake).
+    def wake_assistant(self, text: str, starter=None, new_chat: bool = True) -> None:
+        """For an assistant that has work to do on the open image and is not waiting for it
+        (AgentBar.wake). new_chat (the bar's button: nothing happens in its chat): open the chosen
+        assistant with `text` written in a new chat's box (and copied). Else (the person just
+        answered it): its own chat is brought to the front for the person to write "go" there.
         Nothing is recorded as a new request: the image's state says what there is to do."""
         from qtpy.QtWidgets import QApplication
 
@@ -2136,7 +2138,8 @@ class RecapWindow(QMainWindow):
         if ws is None or not launch.is_added(name):
             return self.say("The assistant has work to do on this image: write to it in its chat (type: go).")
         try:
-            self.say(launch.ask(name, text, ws.root, starter, QApplication.clipboard().setText))
+            hand = launch.ask if new_chat else launch.nudge
+            self.say(hand(name, text, ws.root, starter, QApplication.clipboard().setText))
         except RecapError as e:
             self.say(f"What to tell the assistant is copied: paste it into its chat. ({e})")
 

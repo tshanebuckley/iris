@@ -238,7 +238,10 @@ workspace without recap (an assistant's own script): the instructions tell assis
 - Images are loaded as `(channel, y, x)` float32; label images are integers, 0 = background.
 - Every user-visible output column is documented in `docs/output_columns.md` (checked by a test).
 - Changes that an AI app can make are tools marked `requires_approval` in `ai/tools.py`;
-  tools return numbers and text; `show_image` returns a picture. Masks an agent makes are drafts, made
+  tools return numbers and text; `show_image` returns a picture, and the tools that change masks
+  (`start_mask_work`, `segment_nuclei`, `edit_masks`, `set_icp8_threshold`, an answered
+  `wait_for_review`) return their numbers with a picture of the result (`tools.WithPicture`; JPEG),
+  so that an assistant needs fewer turns. Masks an agent makes are drafts, made
   through `agentwork` (one small file per image ties the agent and the app together: status, step, the
   person's answer, a log); accepting exists only in the app.
 - Settings live in `config.py` only; a new setting needs a field (with description), a line in

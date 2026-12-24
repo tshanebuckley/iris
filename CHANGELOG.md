@@ -42,6 +42,24 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   - Terminal: `recap plan IMAGE... [-m METHOD | marker:STAIN] [-a MODULE/ANALYSIS]`, and
     `recap run` does what is ticked. Tools: `image_plan`, `set_plan`. Nothing ticked: the
     workspace's own counting method and no analysis, as before.
+- **An assistant makes masks in fewer turns.** recap's own work was never the slow part (under a
+  second for most tool calls on a 2048 x 2048 image; finding the nuclei 6 s): every tool call is
+  one turn of the assistant, and those take the time.
+  - **What changes the masks answers with a picture of them**: `segment_nuclei`,
+    `set_icp8_threshold` (the whole image) and `edit_masks` (where the masks changed:
+    `changed_box`), so no `show_image` call follows (`look=false`: without it).
+    `start_mask_work`, and `wait_for_review` when you accepted or sent a step back, answer with
+    what the next step needs: its operations, the counts, the doubtful nuclei, a picture.
+  - **Pictures an assistant looks at are JPEGs**: 516 KB instead of 2.3 MB for a whole image at
+    1024 pixels (thin outlines keep their colour: full colour resolution). A snapshot, which is
+    for you, and the files in `snapshots/` stay PNG.
+  - **No asking again and again.** After `submit_step` the assistant waits for your answer once
+    (up to 50 s), then ends its turn. When you answer after that, recap brings its chat to the
+    front: type `go` there (what to go on with is copied). The bar's **Open the assistant** still
+    opens a new chat with the request, for a chat that stays silent.
+  - **`list_nuclei` is short**: the counts, how areas and ICP8 means are spread, and only the
+    doubtful nuclei, each with why (2,000 characters instead of 26,000 on that image).
+    `which="all"`, `ids=[...]` or `region=[...]` give other rows.
 - **Starting recap while it is running asks what to do.** *recap is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
   running app to close (corrections that are not saved are kept as a draft first); one that does

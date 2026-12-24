@@ -47,11 +47,19 @@ class ApprovalRequired(RecapError):
 
 @dataclass
 class Image:
-    """A picture a tool returns (image_preview): PNG bytes."""
+    """A picture a tool returns: its bytes (a JPEG where it is only looked at: smaller, so faster
+    to send and read; a PNG otherwise)."""
 
     data: bytes
     media_type: str = "image/png"
     note: str = ""  # what to say with it (a snapshot: where its file is, what it shows)
+
+
+class WithPicture(dict):
+    """A tool's answer (a dict, as before) that comes with a picture of the masks as they are now
+    (`image`): recap.mcp_server sends both, so the assistant needs no call of its own to look."""
+
+    image: Image | None = None
 
 
 NEEDS_APPROVAL: set[str] = set()  # tools that change something
@@ -330,7 +338,28 @@ def show_image(
     VRC, yellow = marker mask; ids: each nucleus's id is written on it (the ids of list_nuclei and
     edit_masks). The masks are the ones being worked on (a draft too)."""
     ws = ctx.deps.ws
-    return Image(agentwork.picture(ws, _sha(ws, image), show, region, channels, max_size, ids))
+    return Image(agentwork.picture(ws, _sha(ws, image), show, region, channels, max_size, ids), JPEG)
+
+
+JPEG = "image/jpeg"
+
+
+def _look(ws, sha: str, out: dict, region: list | None = None, look: bool = True):
+    """A tool's answer with a picture of the masks as they are now (the stains, the outlines, each
+    nucleus's id), so that no separate show_image call is needed (WithPicture). The answer alone
+    with look=False, or when no picture can be drawn."""
+    if not look:
+        return out
+    try:
+        data = agentwork.picture(ws, sha, "both", region, None, 1024, True)
+    except (RecapError, ValueError, OSError):
+        return out
+    where = f"region {[int(v) for v in region]} (where it changed)" if region else "the whole image"
+    out["picture"] = (f"Follows: {where}, as the masks are now. Outlines: magenta ICP8+, cyan ICP8-, orange VRC, "
+                      "yellow marker. No show_image call is needed unless you want another part.")  # fmt: skip
+    out = WithPicture(out)
+    out.image = Image(data, JPEG)
+    return out
 
 
 @toolset_builder.tool
@@ -376,7 +405,7 @@ def snapshot(
         f"{', '.join(shows['masks']) or 'none'}"
     )
     note += (f"; region {shows['region']}" if shows["region"] else "") + "."
-    return Image(got["png"], note=note)
+    return Image(got["png"], note=note)  # (a PNG: this one is for the person, exact to the pixel)
 
 
 def image_preview(ctx: RunContext[Deps], image: str, max_size: int = 512):
@@ -454,7 +483,7 @@ def _agent(ctx: RunContext[Deps], ws, sha: str) -> str:
 @toolset_builder.tool
 def start_mask_work(
     ctx: RunContext[Deps], image: str, agent: str = "AI agent", step: str | None = None, resume_after_stop: bool = False
-) -> dict:
+):
     """Start (or go on with) making one image's masks, step by step: nuclei, icp8 (which nuclei are
     ICP8+), vrc, marker (only with a marker channel), and any step a module of the workspace adds, at
     the place it says (the answer lists this image's steps in order, with their labels). From now the
@@ -463,12 +492,15 @@ def start_mask_work(
     person knows you ("Claude", "Copilot"). You start at the first step no person has accepted
     (step: another one, e.g. "vrc" when asked to redo only that).
 
-    The loop, for each step: look (list_nuclei, show_image), make the mask (segment_nuclei with
-    settings first; then edit_masks for what the settings leave wrong), look again, then submit_step
-    with a short note on what you did and what you are unsure of. wait_for_review tells you the
-    person's answer: accepted (go on with next_step), sent back with a note (fix it, submit again) or
-    stopped (leave the image alone). Only the person accepts, in recap's app: you cannot. Your masks
-    are a draft until then: nothing is counted from them."""
+    The answer comes with the counts, the doubtful nuclei and a picture of the image as it is: you
+    need no list_nuclei or show_image call to begin. The loop, for each step: make the mask
+    (segment_nuclei with settings first; then edit_masks for what the settings leave wrong; each
+    answers with the new counts and a picture), then submit_step with a short note on what you did
+    and what you are unsure of. wait_for_review (once) tells you the person's answer: accepted (go on
+    with next_step; its picture comes with it), sent back with a note (fix it, submit again),
+    stopped (leave the image alone) or waiting (end your turn; the person writes to you when they
+    have answered). Only the person accepts, in recap's app: you cannot. Your masks are a draft
+    until then: nothing is counted from them."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
     d = agentwork.begin(ws, sha, str(agent)[:40] or "AI agent", step, resume_after_stop)
@@ -476,10 +508,10 @@ def start_mask_work(
            "operations_of_this_step": list(agentwork.ops_for(ws, sha, d["step"])),
            "step_labels": d.get("labels")}  # fmt: skip
     try:
-        out.update(agentwork.summary(ws, sha, rows=False))
+        out.update(agentwork.nuclei(ws, sha))
     except RecapError:
         out["masks"] = "none yet: segment_nuclei makes them"
-    return out
+    return _look(ws, sha, out)
 
 
 @toolset_builder.tool
@@ -499,30 +531,41 @@ def mask_work_status(ctx: RunContext[Deps], image: str | None = None) -> dict:
 
 
 @toolset_builder.tool
-def list_nuclei(ctx: RunContext[Deps], image: str) -> dict:
+def list_nuclei(
+    ctx: RunContext[Deps],
+    image: str,
+    which: str = "doubtful",
+    ids: list[int] | None = None,
+    region: list[float] | None = None,
+) -> dict:
     """The image's masks in numbers, as they are now (a draft too): the counts, the ICP8+ threshold,
-    the steps a person accepted, and one row per nucleus: id, x / y of its centre (image pixels, x
-    across, y down), area (pixels), icp8_mean (its mean normalised ICP8, 0 to 1), icp8_positive,
-    set_by_hand (its call was set, not left to the threshold), has_vrc. Ids change after edits: list
-    again before you use them."""
+    the steps a person accepted, how the nuclei's areas and ICP8 means are spread (min, p10, p25,
+    median, p75, p90, max), and rows of nuclei. which: "doubtful" (the default: those recap's checks
+    find doubtful, each with "why": an odd size or outline, an ICP8 mean close to the threshold, a
+    call set by hand) or "all" (every nucleus: long). ids: only these; region [x0, y0, x1, y1]: only
+    those whose centre is inside. A row: id, x / y of its centre (image pixels, x across, y down),
+    area (pixels), icp8_mean (its mean normalised ICP8, 0 to 1), icp8_positive, set_by_hand (its
+    call was set, not left to the threshold), has_vrc. Ids change after edits: list again before
+    you use them."""
     ws = ctx.deps.ws
-    return agentwork.summary(ws, _sha(ws, image))
+    return agentwork.nuclei(ws, _sha(ws, image), which, ids, region)
 
 
 @toolset_builder.tool(requires_approval=True)
-def segment_nuclei(ctx: RunContext[Deps], image: str, settings: dict[str, Any] | None = None) -> dict:
+def segment_nuclei(ctx: RunContext[Deps], image: str, settings: dict[str, Any] | None = None, look: bool = True):
     """Step A from the settings: make `settings` this image's own (e.g. {"segmentation.diameter": 45,
     "filters.min_area": 80}; get_settings lists them with their values), segment the image (can take
     a minute) and start the draft from the new masks. Try settings before editing by hand: what the
     settings get right needs no edits, and they carry over to the next image of the batch. Hand
-    edits made before are replaced by the new run's masks. Needs start_mask_work first."""
+    edits made before are replaced by the new run's masks. Needs start_mask_work first. The answer
+    comes with a picture of the whole image with the new outlines (look=False: without it)."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
-    return agentwork.segment(ws, sha, settings, _agent(ctx, ws, sha))
+    return _look(ws, sha, agentwork.segment(ws, sha, settings, _agent(ctx, ws, sha)), look=look)
 
 
 @toolset_builder.tool(requires_approval=True)
-def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any]]) -> dict:
+def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any]], look: bool = True):
     """Correct the image's masks by hand, as a person does with the drawing tools: a list of
     operations, done in order (each reports what it did; one that fails changes nothing). Coordinates
     are image pixels, [x, y] with x across and y down. A closed shape is "points": [[x, y], ...] (a
@@ -547,21 +590,24 @@ def edit_masks(ctx: RunContext[Deps], image: str, operations: list[dict[str, Any
              {"op": "make"} (the module's function makes the mask), "draw_mask" / "erase_mask" with a
              shape, {"op": "delete_piece", "at": [x, y]}
 
-    The result is saved as your draft and shown in recap's app at once. Look at the result
-    (show_image with a region, list_nuclei) before you submit the step."""
+    The result is saved as your draft and shown in recap's app at once. The answer comes with the
+    new counts and a picture of where the masks changed ("changed_box"; look=False: without it), so
+    check it there: no show_image call is needed. Give every operation you have in one call."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
-    return agentwork.edit_masks(ws, sha, operations, _agent(ctx, ws, sha))
+    out = agentwork.edit_masks(ws, sha, operations, _agent(ctx, ws, sha))
+    return _look(ws, sha, out, out.get("changed_box"), look and bool(out.get("done")))
 
 
 @toolset_builder.tool(requires_approval=True)
-def set_icp8_threshold(ctx: RunContext[Deps], image: str, threshold: float) -> dict:
+def set_icp8_threshold(ctx: RunContext[Deps], image: str, threshold: float, look: bool = True):
     """Step B: a nucleus is ICP8+ when its mean normalised ICP8 (icp8_mean in list_nuclei, 0 to 1)
     is at least this. Set the threshold that fits most nuclei, then set_call (edit_masks) for the
-    few it gets wrong. A nucleus with a VRC is ICP8+ whatever else."""
+    few it gets wrong. A nucleus with a VRC is ICP8+ whatever else. The answer comes with a picture
+    of the whole image with the calls as they now are (look=False: without it)."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
-    return agentwork.set_threshold(ws, sha, threshold, _agent(ctx, ws, sha))
+    return _look(ws, sha, agentwork.set_threshold(ws, sha, threshold, _agent(ctx, ws, sha)), look=look)
 
 
 @toolset_builder.tool(requires_approval=True)
@@ -589,11 +635,13 @@ def submit_step(ctx: RunContext[Deps], image: str, message: str = "", unsure: li
     says "sent back" with the region; ask them the question in the chat if the picture does not
     settle it, fix only that region, submit again). Returns the regions with their pictures (PNG
     files in the workspace's snapshots/regions folder too): show them to the person in the chat.
-    Then call wait_for_review."""
+    Then call wait_for_review once."""
     ws = ctx.deps.ws
     sha = _sha(ws, image)
     d = agentwork.submit(ws, sha, message, unsure)
-    out = {"image": d["image"], "status": "review", "step": d["step"], "do": "Call wait_for_review."}
+    out = {"image": d["image"], "status": "review", "step": d["step"],
+           "do": "Call wait_for_review once. If it says waiting, tell the person the step waits for them in "
+                 "recap and end your turn: do not call it again until they write to you."}  # fmt: skip
     return _with_regions(ws, sha, out, d["step"])
 
 
@@ -612,7 +660,8 @@ def _with_regions(ws, sha: str, out: dict, step: str | None = None):
         "pictures and say why each is listed. Do not change them unless the person sends one back."
     )
     pictures = [regions.picture(ws, sha, r) for r in listed[: regions.MAX_SENT]]
-    return [out, *[Image(p, note=f"region {r['id']}") for p, r in zip(pictures, listed, strict=False) if p]]
+    return [out, *[Image(agentwork.as_jpeg(p), JPEG, note=f"region {r['id']}")
+                   for p, r in zip(pictures, listed, strict=False) if p]]  # fmt: skip
 
 
 @toolset_builder.tool
@@ -628,13 +677,27 @@ def regions_to_check(ctx: RunContext[Deps], image: str):
 
 
 @toolset_builder.tool
-def wait_for_review(ctx: RunContext[Deps], image: str, wait_seconds: float = 40) -> dict:
+def wait_for_review(ctx: RunContext[Deps], image: str, wait_seconds: float = 40):
     """The person's answer to the step you submitted, waiting up to wait_seconds (at most 50) for
-    it: "waiting" (call again; tell the person in the chat that the step waits for them in recap),
-    "accepted" (next_step: go on with it; none: every mask is accepted, the image is done), "sent
-    back" (note: what to fix; fix it and submit again) or "stopped" (leave the image alone)."""
+    it. Call it once after submit_step, and again only when the person writes to you:
+    "waiting": they have not answered. Do not call again: tell them in the chat that the step waits
+    for them in recap, and end your turn (recap's app brings them back to this chat when they answer).
+    "accepted": go on with next_step; its operations, the counts, the doubtful nuclei and a picture
+    of the image come with the answer (none: every mask is accepted, the image is done).
+    "sent back": note says what to fix; the picture comes with it; fix it and submit again.
+    "stopped": leave the image alone."""
     ws = ctx.deps.ws
-    return agentwork.review(ws, _sha(ws, image), min(max(float(wait_seconds), 0.0), 50.0))
+    sha = _sha(ws, image)
+    out = agentwork.review(ws, sha, min(max(float(wait_seconds), 0.0), 50.0))
+    step = out.get("next_step") if out["status"] == "accepted" else out.get("step")
+    if out["status"] not in ("accepted", "sent back") or not step:
+        return out
+    try:  # (what the next look would have asked for: one turn less)
+        out["operations_of_this_step"] = list(agentwork.ops_for(ws, sha, step))
+        out.update({k: v for k, v in agentwork.nuclei(ws, sha).items() if k != "image"})
+    except RecapError:
+        return out
+    return _look(ws, sha, out)
 
 
 @toolset_builder.tool

@@ -228,6 +228,24 @@ def ask(name: str, prompt: str, folder: Path | None, starter=None, copy=None) ->
     return f"{opened.split('.')[0]}. Your request is copied: {how}. The image locks when the assistant starts."
 
 
+def nudge(name: str, text: str, folder: Path | None, starter=None, copy=None) -> str:
+    """The person answered the assistant (accepted a step, sent one back) and it is not waiting: it
+    ended its turn, as it is told to, so that it does not spend turns asking. Its chat has the whole
+    work in it, so no new chat is opened: what to go on with is copied, a desktop app is brought to
+    the front, and the person writes "go" there (or pastes). Returns what to tell the person."""
+    if copy is not None:
+        copy(text)
+    label = ASSISTANTS[name]
+    how = 'type "go" in its chat and press Enter (what to go on with is copied too: Ctrl+V, Mac Cmd+V)'
+    if name == "claude-desktop":
+        try:
+            open_app(name, folder, starter)
+            return f"{label} is in front: {how}."
+        except (RecapError, OSError):
+            pass
+    return f"The assistant ({label}) goes on when you write to it: {how}."
+
+
 LINK_LIMIT = 1800  # characters of a claude:// link recap sends (Windows cuts longer links short)
 SHORT_REQUEST = (
     "Do the request I made in recap's app: call recap's workspace_overview tool, it shows the request "

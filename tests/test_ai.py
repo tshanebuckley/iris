@@ -62,7 +62,7 @@ def test_pictures_of_an_image_and_its_masks(ws):
     from PIL import Image as PILImage
 
     both = tools.show_image(ctx(ws), "img1.tif")
-    assert isinstance(both, tools.Image) and both.data.startswith(b"\x89PNG")
+    assert isinstance(both, tools.Image) and both.data.startswith(b"\xff\xd8\xff")
     whole = PILImage.open(io.BytesIO(both.data))
     assert max(whole.size) >= 512  # (a small image is enlarged)
     part = PILImage.open(io.BytesIO(tools.show_image(ctx(ws), "img1.tif", "masks", [20, 20, 90, 90]).data))

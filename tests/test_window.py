@@ -1262,7 +1262,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     c, strip = ctx(ws), w.regions
     assert strip.isHidden() and strip.list.count() == 0
     tools.start_mask_work(c, "img1.tif", "Claude")
-    ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif")["nuclei"]]
+    ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif", "all")["nuclei"]]
     tools.submit_step(c, "img1.tif", "done", unsure=[
         {"nuclei": [ids[0]], "reason": "may be two nuclei", "question": "How many nuclei are here?"},
         {"nuclei": [ids[1]], "reason": "border unclear"},
@@ -1307,7 +1307,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     # Correct with AI: the waiting assistant gets it at once, with what the person typed
     d = strip.open(first["id"])
     d.note.setText("two nuclei")
-    assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "waiting"  # (the assistant is waiting: it hears)
+    agentwork._hears(ws, sha)  # (the assistant is waiting, in wait_for_review: it hears)
     d.ai_btn.click()
     assert tools.wait_for_review(c, "img1.tif", 0)["note"].startswith(f"Correct region {first['id']}")
     assert w.agent.locked and "with the assistant" in w.msg.text() and not d.isVisible()
@@ -1376,13 +1376,26 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     old = agentwork._ear(ws, sha)
     if old.exists():
         os.utime(old, (1, 1))  # (it waited long ago)
-    w.agent.send_back("the border of nucleus 2")
-    assert len(handed) == 3 and "I sent" in handed[2] and "back to you: the border of nucleus 2" in handed[2]
+    nudged = []
+    monkeypatch.setattr(launch, "nudge", lambda name, text, folder, starter, copy: nudged.append(text) or "go")
+    w.agent.send_back("the border of nucleus 2")  # (its own chat comes to the front: no new chat)
+    assert len(handed) == 2 and len(nudged) == 1 and "back to you: the border of nucleus 2" in nudged[0]
+    w.agent.wake_btn.click()  # (the button, for a chat that stays silent: a new chat, as before)
+    assert len(handed) == 3 and "I sent" in handed[2]
+    nudged[:] = ["the border of nucleus 2"]
     tools.submit_step(c, "img1.tif", "fixed")
     w.agent.tick()
-    assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "waiting" and agentwork.listening(ws, sha)
-    w.agent.send_back("once more")  # (it is waiting now: it hears, nothing is opened)
-    assert len(handed) == 3
+    agentwork._hears(ws, sha)  # (in wait_for_review now: it hears, nothing is opened)
+    assert agentwork.listening(ws, sha)
+    w.agent.send_back("once more")
+    assert len(handed) == 3 and nudged == ["the border of nucleus 2"]
+    # once its wait ended without an answer it has ended its turn, as it is told to: the next answer
+    # brings its own chat to the front for the person to write "go" (no new chat)
+    tools.submit_step(c, "img1.tif", "fixed again")
+    w.agent.tick()
+    assert tools.wait_for_review(c, "img1.tif", 0)["status"] == "waiting" and not agentwork.listening(ws, sha)
+    w.agent.send_back("and the other one")
+    assert len(handed) == 3 and len(nudged) == 2 and "back to you: and the other one" in nudged[1]
     w.agent.stop()
 
 

@@ -416,9 +416,9 @@ def request(ws, sha: str, r: dict, note: str = "") -> str:
         f"Correct region {r['id']} of {agentwork._name(ws, sha)} in recap, step {r['step']}: the box "
         f"[{x0}, {y0}, {x1}, {y1}]{ids}. Why it is listed: {r['reason']}. "
         + (f"The person says: {said}. " if said else "")
-        + "Look at it first (show_image with this region, list_nuclei). If the picture does not tell you what is "
-        f"right, ask the person one short question in the chat before you change anything (for example: '{ask}') "
-        "and wait for the answer. Then change only this region, submit_step and wait_for_review."
+        + "Look at it first (show_image and list_nuclei, each with this region). If the picture does not tell you "
+        f"what is right, ask the person one short question in the chat before you change anything (for example: "
+        f"'{ask}') and wait for the answer. Then change only this region, submit_step and wait_for_review."
     )
 
 

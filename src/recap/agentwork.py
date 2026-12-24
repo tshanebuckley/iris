@@ -38,6 +38,7 @@ ACTIVE = ("working", "review")
 LOG_KEPT = 60
 MAX_OPS = 200  # operations in one edit call
 MAX_ROWS = 400  # nuclei listed in one answer
+JPEG_QUALITY = 85  # of the pictures sent to an assistant
 
 
 # ---- the file ------------------------------------------------------------------------------------
@@ -342,7 +343,16 @@ def review(ws, sha: str, wait_s: float = 0, tick: float = 0.5) -> dict:
         if d["status"] == "working":
             return {"status": "working", "step": d["step"], "do": "Nothing is submitted: work, then submit_step."}
         if time.monotonic() >= end:
-            return {"status": "waiting", "step": d["step"], "do": "The person has not answered yet: call again."}
+            try:  # (it stops listening now: the app tells the person to write to it when they answer)
+                _ear(ws, sha).unlink()
+            except OSError:
+                pass
+            do = (
+                f"The person has not answered yet. Do not call again now: tell them in the chat that {lab(d)} "
+                "waits for them in recap, and end your turn. When they answer, recap's app brings them back to "
+                "this chat to write to you (go): call wait_for_review then."
+            )
+            return {"status": "waiting", "step": d["step"], "do": do}
         time.sleep(tick)
 
 
@@ -381,8 +391,9 @@ def _hears(ws, sha: str) -> None:
         pass
 
 
-def listening(ws, sha: str, within: float = 30.0) -> bool:
-    """Whether the assistant waited for the person's answer within the last `within` seconds. An
+def listening(ws, sha: str, within: float = 10.0) -> bool:
+    """Whether the assistant waited for the person's answer within the last `within` seconds
+    (while it waits, it says so every 3 seconds; when it stops waiting, the note is taken away). An
     assistant in a chat answers only while its turn runs: once it stopped waiting (it gave up, the
     chat ended its turn), nothing the person does in recap reaches it until they write to it again.
     False then: the app opens the assistant with what to go on with (RecapWindow.wake_assistant)."""
@@ -829,6 +840,8 @@ def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
     results, changed = [], 0
     own = d["step"] in STEP_OPS  # (else a module's step: its mask is a file of its own)
     extra = None if own else _steps.load_mask(ws, sha, d["step"])
+    before = (edit.labels.copy(), edit.vrc.copy(), None if edit.marker is None else edit.marker.copy(),
+              None if extra is None else extra.copy())  # fmt: skip
     for k, op in enumerate(ops, 1):
         try:
             if not isinstance(op, dict) or op.get("op") not in ALL_OPS:
@@ -852,7 +865,86 @@ def edit_masks(ws, sha: str, ops: list[dict], by: str) -> dict:
         _log(d, f"{changed} edit(s) on {lab(d)}: " + "; ".join(r["result"] for r in results if r["ok"]))
         _write(ws, sha, d)
     out = summary(ws, sha, edit, img, cfg, rows=False)
-    return {"done": changed, "failed": len(ops) - changed, "results": results, **out}
+    box = _changed_box(before, edit, extra, ops) if changed else None
+    return {"done": changed, "failed": len(ops) - changed, "results": results, "changed_box": box, **out}
+
+
+def _changed_box(before, edit, extra, ops: list[dict], pad: int = 60, least: int = 256) -> list[int] | None:
+    """Where the masks changed in an edit, as [x0, y0, x1, y1] with room around it (at least `least`
+    pixels a side), for the picture that goes back with the answer. A call set without a change of
+    pixels: around those nuclei. None: nothing to point at (the whole image is shown)."""
+    labels, vrc, marker, old_extra = before
+    diff = (labels != edit.labels) | (vrc != edit.vrc)
+    if marker is not None and edit.marker is not None:
+        diff |= marker != edit.marker
+    if old_extra is not None and extra is not None and old_extra.shape == np.shape(extra):
+        diff |= old_extra != extra
+    if not diff.any():
+        named = [i for op in ops if isinstance(op, dict)
+                 for i in ([op["nucleus"]] if "nucleus" in op else op.get("nuclei") or [])]  # fmt: skip
+        ids = [int(i) for i in named if str(i).isdigit()]
+        diff = np.isin(edit.labels, ids) if ids else diff
+        if not diff.any():
+            return None
+    ys, xs = np.nonzero(diff.any(axis=1))[0], np.nonzero(diff.any(axis=0))[0]
+    h, w = diff.shape
+    x0, x1, y0, y1 = int(xs[0]) - pad, int(xs[-1]) + 1 + pad, int(ys[0]) - pad, int(ys[-1]) + 1 + pad
+    if x1 - x0 < least:
+        x0, x1 = (x0 + x1 - least) // 2, (x0 + x1 + least) // 2
+    if y1 - y0 < least:
+        y0, y1 = (y0 + y1 - least) // 2, (y0 + y1 + least) // 2
+    return [max(0, x0), max(0, y0), min(w, x1), min(h, y1)]
+
+
+def nuclei(ws, sha: str, which: str = "doubtful", ids: list[int] | None = None,
+           region: list[float] | None = None) -> dict:  # fmt: skip
+    """The image's nuclei in numbers, short by default (list_nuclei). The counts and how the areas
+    and ICP8 means are spread always; rows (as summary()) for: which="doubtful" the nuclei recap's
+    own checks find doubtful (odd size or outline, an ICP8 mean close to the threshold; each with
+    "why") and those whose call was set by hand; which="all" every nucleus; ids: these nuclei;
+    region [x0, y0, x1, y1]: the nuclei whose centre is inside it."""
+    from recap import regions
+
+    if which not in ("doubtful", "all"):
+        raise RecapError('which is "doubtful" or "all"')
+    edit, img, cfg = load_edit(ws, sha)
+    out = summary(ws, sha, edit, img, cfg, rows=True)
+    rows = out.pop("nuclei", [])
+    t = table(edit, img, cfg)
+    spread = {}
+    for key, col in (("area", "area"), ("icp8_mean", "icp8_mean_norm")):
+        if col in t.columns and len(t):
+            v = t[col].to_numpy(dtype=float)
+            q = np.quantile(v, [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1])
+            places = 4 if key == "icp8_mean" else 0
+            names = ("min", "p10", "p25", "median", "p75", "p90", "max")
+            spread[key] = {n: round(float(x), places) for n, x in zip(names, q, strict=True)}
+    out["nuclei_in_all"], out["spread"] = len(t), spread
+    if ids is not None or region is not None:
+        keep = {int(i) for i in ids or []}
+        if region is not None:
+            x0, y0, x1, y1 = (float(v) for v in region)
+            keep |= {r["id"] for r in rows if min(x0, x1) <= r.get("x", -1) <= max(x0, x1)
+                     and min(y0, y1) <= r.get("y", -1) <= max(y0, y1)}  # fmt: skip
+        out["nuclei"] = [r for r in rows if r["id"] in keep]
+        out["listed"] = "the nuclei asked for"
+    elif which == "all":
+        out["nuclei"], out["listed"] = rows, "every nucleus"
+    else:
+        thr = float(cfg.measurement.icp8_min_mean)
+        marks = edit.current_marks()
+        why: dict[int, str] = {}
+        for step in ("nuclei", "icp8"):
+            for f in regions.found_in(t, step, thr, marks):
+                why.setdefault(int(f["nuclei"][0]), f["reason"])
+        for i in marks:
+            why.setdefault(int(i), "its ICP8 call was set by hand")
+        out["nuclei"] = [{**r, "why": why[r["id"]]} for r in rows if r["id"] in why]
+        out["listed"] = (
+            f"{len(out['nuclei'])} doubtful of {len(t)} nuclei (odd size or outline, ICP8 mean close to the "
+            'threshold, call set by hand). The others: which="all", ids=[...] or region=[x0, y0, x1, y1].'
+        )
+    return out
 
 
 def use_current_module(ws, sha: str, module: str) -> dict:
@@ -1010,12 +1102,27 @@ def view_options(ws, sha: str) -> dict[str, Any]:
 
 
 def picture(ws, sha: str, show: str = "both", region: list[float] | None = None, channels: list[str] | None = None,
-            max_size: int = 1024, ids: bool = True) -> bytes:  # fmt: skip
-    """A PNG of the image and/or its masks (show_image). show: "image", "masks" (the masks over
-    black) or "both"; the rest as render()."""
+            max_size: int = 1024, ids: bool = True, fmt: str = "jpeg") -> bytes:  # fmt: skip
+    """A picture of the image and/or its masks for an assistant to look at (show_image), as a JPEG:
+    a quarter of a PNG's size or less, so it is sent and read faster. show: "image", "masks" (the
+    masks over black) or "both"; the rest as render()."""
     if show not in ("image", "masks", "both"):
         raise RecapError('show is "image", "masks" or "both"')
-    return render(ws, sha, [] if show == "masks" else channels, [] if show == "image" else None, region, max_size, ids)
+    return render(ws, sha, [] if show == "masks" else channels, [] if show == "image" else None, region, max_size, ids,
+                  fmt=fmt)  # fmt: skip
+
+
+def as_jpeg(data: bytes | None) -> bytes | None:
+    """A PNG picture as a JPEG (what is sent to an assistant; the files people keep stay PNG)."""
+    import io
+
+    from PIL import Image
+
+    if not data:
+        return data
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(data)).convert("RGB").save(buf, "JPEG", quality=JPEG_QUALITY, subsampling=0)
+    return buf.getvalue()
 
 
 def scene(ws, sha: str, edit=None, img=None, cfg=None, table=None) -> dict[str, Any]:
@@ -1036,8 +1143,9 @@ def render(
     ids: bool = True,
     limit: int = 1568,
     scene: dict | None = None,
+    fmt: str = "png",
 ) -> bytes:
-    """A PNG of the image as the app would show it with these things switched on. channels: names
+    """A PNG (fmt "jpeg": a JPEG) of the image as the app would show it with these things switched on. channels: names
     from view_options (a stain: "dapi", "icp8", "vimentin", ...; "marker"; or "channel N"); None:
     every channel; []: none (the masks over black). masks: "nuclei", "vrc", "marker" and the names of
     module steps; None: all there are; []: none. region: [x0, y0, x1, y1] in image pixels (default:
@@ -1138,7 +1246,10 @@ def render(
                 (cx - 3 * len(str(i)), cy - 5), str(i), fill=(255, 255, 255), stroke_width=1, stroke_fill=(0, 0, 0)
             )
     buf = io.BytesIO()
-    im.save(buf, "PNG", compress_level=3)
+    if fmt == "jpeg":  # (full colour resolution: thin coloured outlines keep their colour)
+        im.convert("RGB").save(buf, "JPEG", quality=JPEG_QUALITY, subsampling=0)
+    else:
+        im.save(buf, "PNG", compress_level=3)
     return buf.getvalue()
 
 

@@ -36,17 +36,33 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     out = tools.start_mask_work(c, "img1.tif", "Claude")
     sha = _sha(ws)
     assert out["status"] == "working" and out["step"] == "nuclei" and out["steps"] == ["nuclei", "icp8", "vrc"]
+    assert isinstance(out, tools.WithPicture) and out.image.media_type == "image/jpeg"  # (the stains, to begin with)
     assert "none yet" in out["masks"] and agentwork.locked(ws, sha) and "draw" in out["operations_of_this_step"]
     assert tools.workspace_overview(c)["agent_work"] == {"img1.tif": "working"}
     # step A from the settings: the image's own settings, a run, a draft from the run's masks
     seg = tools.segment_nuclei(c, "img1.tif", {"filters.min_area": 40})
     assert seg["counts"].startswith("4 nuclei") and ws.resolve(sha).cfg.filters.min_area == 40
+    # what changes the masks answers with a picture of them (a JPEG): no show_image call is needed
+    assert isinstance(seg, tools.WithPicture) and seg.image.data.startswith(b"\xff\xd8\xff")
+    assert seg.image.media_type == "image/jpeg" and "the whole image" in seg["picture"]
+    assert not isinstance(tools.segment_nuclei(c, "img1.tif", look=False), tools.WithPicture)
     with pytest.raises(RecapError, match="no setting"):
         tools.segment_nuclei(c, "img1.tif", {"filters.nothing": 1})
-    listed = tools.list_nuclei(c, "img1.tif")
+    listed = tools.list_nuclei(c, "img1.tif", "all")
     row = listed["nuclei"][0]
     assert set(row) >= {"id", "x", "y", "area", "icp8_mean", "icp8_positive", "has_vrc"} and len(listed["nuclei"]) == 4
     assert listed["size"] == {"width": 300, "height": 200} and listed["accepted_steps"] == []
+    # short by default: the counts, the spread, and only the doubtful nuclei (each with why)
+    short = tools.list_nuclei(c, "img1.tif")
+    assert short["nuclei_in_all"] == 4 and len(short["nuclei"]) < 4 and "doubtful of 4 nuclei" in short["listed"]
+    assert all("why" in r for r in short["nuclei"]) and set(short["spread"]) == {"area", "icp8_mean"}
+    assert short["spread"]["area"]["min"] <= short["spread"]["area"]["median"] <= short["spread"]["area"]["max"]
+    assert len(json.dumps(short)) < len(json.dumps(listed))
+    assert [r["id"] for r in tools.list_nuclei(c, "img1.tif", ids=[row["id"]])["nuclei"]] == [row["id"]]
+    box = [row["x"] - 2, row["y"] - 2, row["x"] + 2, row["y"] + 2]
+    assert [r["id"] for r in tools.list_nuclei(c, "img1.tif", region=box)["nuclei"]] == [row["id"]]
+    with pytest.raises(RecapError, match='which is "doubtful" or "all"'):
+        tools.list_nuclei(c, "img1.tif", "some")
     # by hand: operations in order, each reported; one that fails changes nothing; other steps' are refused
     res = tools.edit_masks(
         c,
@@ -64,10 +80,15 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
     assert "another step" in res["results"][2]["error"] and "radius" in res["results"][3]["error"]
     masks = ws.image(sha)["masks"]
     assert len(masks) == 1 and masks[0]["edited_by"] == "Claude (AI)" and not masks[0].get("approved_at")
-    ids = [n["id"] for n in tools.list_nuclei(c, "img1.tif")["nuclei"]]
-    two = [n for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if 120 < n["y"] < 180]  # the touching pair
+    ids = [n["id"] for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"]]
+    two = [n for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if 120 < n["y"] < 180]  # the touching pair
     res = tools.edit_masks(c, "img1.tif", [{"op": "merge", "nuclei": [n["id"] for n in two]}])
     assert res["results"][0]["ok"] and res["counts"].startswith("3 nuclei") and len(ids) == 4
+    # ... and comes with a picture of where the masks changed (the pair, with room around it)
+    x0, y0, x1, y1 = res["changed_box"]
+    assert isinstance(res, tools.WithPicture) and "where it changed" in res["picture"]
+    assert x0 <= min(n["x"] for n in two) and x1 >= max(n["x"] for n in two) and y0 < 150 < y1
+    assert x1 - x0 < 300 and res.image.data.startswith(b"\xff\xd8\xff")
     cut = [[(two[0]["x"] + two[1]["x"]) / 2, 110], [(two[0]["x"] + two[1]["x"]) / 2, 195]]
     res = tools.edit_masks(
         c, "img1.tif", [{"op": "split", "line": cut}, {"op": "move", "nucleus": 2, "dx": 2, "dy": 0}]
@@ -82,28 +103,36 @@ def test_the_agent_makes_masks_step_by_step_and_only_a_person_accepts(ws):
         tools.edit_masks(c, "img1.tif", [{"op": "draw", "circle": [90, 30, 8]}])
     with pytest.raises(RecapError, match="with the person for review"):
         tools.run_images(c, ["img1.tif"])
-    assert tools.wait_for_review(c, "img1.tif", 0.1)["status"] == "waiting"
+    waiting = tools.wait_for_review(c, "img1.tif", 0.1)
+    assert waiting["status"] == "waiting" and "end your turn" in waiting["do"] and "Do not call again" in waiting["do"]
+    assert not agentwork.listening(ws, sha)  # (it stopped waiting: the app brings the person to its chat)
     assert not any("accept" in name or "approve" in name for name in dir(tools) if not name.startswith("_"))
     # sent back with a note: the same step again
     agentwork.answer(ws, sha, False, "The one at 30,30 is debris.", "ana")
     back = tools.wait_for_review(c, "img1.tif", 0)
     assert back["status"] == "sent back" and "debris" in back["note"] and agentwork.locked(ws, sha)
+    # ... with what the next look would have asked for: the step's operations, the counts, a picture
+    assert isinstance(back, tools.WithPicture) and "draw" in back["operations_of_this_step"]
+    assert back["counts"].startswith("4 nuclei") and back.image.media_type == "image/jpeg"
     assert tools.edit_masks(c, "img1.tif", [{"op": "delete", "at": [30, 30]}])["done"] == 1
     tools.submit_step(c, "img1.tif", "Removed.")
     # accepted by the person (as the app does: the sub-step, then the answer): the next step is the agent's
     ws.accept_substep(sha, "nuclei", "ana")
     agentwork.answer(ws, sha, True, "", "ana")
-    assert tools.wait_for_review(c, "img1.tif", 0) == {"status": "accepted", "next_step": "icp8", "note": ""}
+    nxt = tools.wait_for_review(c, "img1.tif", 0)  # (with what the next step needs: no call to look first)
+    assert (nxt["status"], nxt["next_step"], nxt["note"]) == ("accepted", "icp8", "")
+    assert "set_call" in nxt["operations_of_this_step"] and nxt["accepted_steps"] == ["nuclei"]
+    assert isinstance(nxt, tools.WithPicture) and "spread" in nxt and "nuclei" in nxt
     with pytest.raises(RecapError, match="nuclei are accepted"):
         tools.segment_nuclei(c, "img1.tif", None)
     assert tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 2}])["results"][0]["ok"] is False
     # step B: the threshold, then single calls
     assert "1 ICP8+" in tools.set_icp8_threshold(c, "img1.tif", 0.9)["counts"]  # (the one with a VRC, whatever else)
-    assert [n["has_vrc"] for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if n["icp8_positive"]] == [True]
-    dim = next(n["id"] for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if not n["icp8_positive"])
+    assert [n["has_vrc"] for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if n["icp8_positive"]] == [True]
+    dim = next(n["id"] for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if not n["icp8_positive"])
     res = tools.edit_masks(c, "img1.tif", [{"op": "set_call", "nucleus": dim, "icp8_positive": True}])
     assert res["results"][0]["ok"], res
-    by_hand = [n for n in tools.list_nuclei(c, "img1.tif")["nuclei"] if n.get("set_by_hand")]
+    by_hand = [n for n in tools.list_nuclei(c, "img1.tif", "all")["nuclei"] if n.get("set_by_hand")]
     assert [n["id"] for n in by_hand] == [dim] and by_hand[0]["icp8_positive"] and "2 ICP8+" in res["counts"]
     assert tools.set_icp8_threshold(c, "img1.tif", 0.12)["icp8_threshold"] == 0.12
     # stopped by the person: every tool refuses the image; starting again needs their word
@@ -164,7 +193,8 @@ def test_the_agent_loop_through_mcp_and_the_command_line(synth_dir):
     assert listed["edit_masks"].annotations.destructive_hint is False and "edit_masks" in CHANGING
     assert "circle" in listed["edit_masks"].description and "accept" in listed["start_mask_work"].description
     blob = lambda r: json.dumps([c.model_dump() for c in (r if isinstance(r, list) else r.content)], default=str)  # noqa: E731
-    assert "working" in blob(start) and "4 nuclei" in blob(seg) and "image/png" in blob(pic)
+    assert "working" in blob(start) and "4 nuclei" in blob(seg) and "image/jpeg" in blob(pic)
+    assert "image/jpeg" in blob(seg) and "No show_image call is needed" in blob(seg)  # (the picture comes along)
     assert "operations is a list" in str(bad) and "review" in blob(sub) and "waiting" in blob(wait)
     names = {t.name for t in anyio.run(build_server(root, read_only=True).list_tools)}
     assert {"show_image", "list_nuclei", "wait_for_review"} <= names and not names & {"edit_masks", "submit_step"}
@@ -269,7 +299,7 @@ def test_a_module_an_assistant_writes_adds_a_step_anywhere_in_the_order(ws):
         and not res["results"][1]["ok"]
         and steps.load_mask(ws, sha, "bright-cores-cores")[20, 20] == 0
     )
-    assert tools.show_image(c, "img1.tif").data.startswith(b"\x89PNG")
+    assert tools.show_image(c, "img1.tif").data.startswith(b"\xff\xd8\xff")
     # the module's own settings are this image's: listed with the step, changed, and used by make
     assert res["module_steps"]["bright-cores-cores"]["settings"] == {"modules.bright-cores.percentile": 60.0}
     before = int((steps.load_mask(ws, sha, "bright-cores-cores") > 0).sum())
@@ -468,7 +498,7 @@ def test_an_images_results_are_kept_by_source_the_methods_the_assistants_the_per
     # an assistant deletes a nucleus and hands the step over: its masks are a source of their own
     c = ctx(ws)
     tools.start_mask_work(c, "img1.tif", "Claude")
-    some = tools.list_nuclei(c, "img1.tif")["nuclei"][0]["id"]
+    some = tools.list_nuclei(c, "img1.tif", "all")["nuclei"][0]["id"]
     tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": some}])
     tools.submit_step(c, "img1.tif", "one piece of debris removed")
     kept = pd.read_csv(f)
@@ -503,7 +533,9 @@ def test_an_assistants_masks_a_person_approved_unchanged_are_two_rows_of_one_mas
     run_workspace(ws, [ws.image_path(sha)])
     c = ctx(ws)
     tools.start_mask_work(c, "img1.tif", "Claude")
-    tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": tools.list_nuclei(c, "img1.tif")["nuclei"][0]["id"]}])
+    tools.edit_masks(
+        c, "img1.tif", [{"op": "delete", "nucleus": tools.list_nuclei(c, "img1.tif", "all")["nuclei"][0]["id"]}]
+    )
     tools.submit_step(c, "img1.tif")
     agentwork.stop(ws, sha, "ana")
     ws.approve(sha, by="ana")  # (the assistant's masks, as they are)

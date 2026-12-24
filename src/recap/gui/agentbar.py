@@ -49,8 +49,8 @@ class AgentBar(QFrame):
         self.back_btn.clicked.connect(self.send_back)
         self.wake_btn = QPushButton("Open the assistant")
         self.wake_btn.setToolTip(
-            "Nothing happens in the assistant's chat? It answers only while its turn runs. This opens it with what "
-            "to go on with written in its box (also copied): press Enter there"
+            "Nothing happens in the assistant's chat after you wrote go? This opens a new chat with what to go on "
+            "with written in its box (also copied): press Enter there"
         )
         self.wake_btn.clicked.connect(lambda: self.wake(asked=True))
         self.log_btn = QPushButton("What it did")
@@ -328,15 +328,16 @@ class AgentBar(QFrame):
     def wake(self, asked: bool = False, starter=None) -> bool:
         """The person answered (accepted a step, sent one back, sent a region) and the assistant has
         work to do. An assistant in a chat hears of it only while it is waiting (wait_for_review);
-        when it stopped waiting, nothing would happen: the image stayed locked and the chat silent.
-        So, unless it waited within the last half minute (or the person asks: asked), its app is
-        opened with what to go on with written in its box. True if the app was opened."""
+        it waits once after it submits and then ends its turn (it does not spend turns asking), so
+        most answers find it not waiting. Then its chat is brought to the front for the person to
+        write "go" (what to go on with is copied). asked (the bar's button, for a chat that stays
+        silent): a new chat is opened with what to go on with written in its box. True if done."""
         ws, sha = C.STATE.workspace, C.STATE.sha
         if ws is None or sha is None or not self.locked:
             return False
         if not asked and agentwork.listening(ws, sha):
             return False
-        self.win.wake_assistant(agentwork.go_on(ws, sha), starter)
+        self.win.wake_assistant(agentwork.go_on(ws, sha), starter, new_chat=asked)
         return True
 
     def show_log(self) -> None:

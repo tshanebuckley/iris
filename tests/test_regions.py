@@ -52,7 +52,7 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
     tools.start_mask_work(c, "img1.tif", "Claude")
     sha = tools._sha(ws, "img1.tif")
     tools.segment_nuclei(c, "img1.tif", None)
-    ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif")["nuclei"]]
+    ids = [r["id"] for r in tools.list_nuclei(c, "img1.tif", "all")["nuclei"]]
     assert regions.listing(ws, sha) == [] and tools.regions_to_check(c, "img1.tif")["regions_to_check"] == []
     # a wrong `unsure` is refused and nothing is submitted
     with pytest.raises(RecapError, match="each entry of unsure"):
@@ -76,7 +76,7 @@ def test_regions_are_listed_when_the_assistant_hands_a_step_over_and_a_person_an
         and answer["status"] == "review"
         and "Show them" in answer["about_the_regions"]
     )
-    assert len(pictures) == len(listed) and all(p.data[:4] == b"\x89PNG" for p in pictures)
+    assert len(pictures) == len(listed) and all(p.data[:3] == b"\xff\xd8\xff" for p in pictures)
     for r in listed:
         f = ws.root / r["picture"]
         assert f.is_file() and f.parent == ws.root / "snapshots" / "regions"
