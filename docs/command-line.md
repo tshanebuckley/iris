@@ -13,7 +13,7 @@ each. Commands use the workspace of the current folder when none is given.
 | See where every image stands | `iris status [FOLDER]` |
 | Find a file (an image's table, masks, pictures; the workspace's own) | `iris files [FOLDER] [-i IMAGE] [-k KIND] [--json]`, `iris files --kinds` |
 | Staining batches, metadata | `iris batch assign NAME IMAGE...`, `iris metadata set KEY=VALUE --image IMAGE` |
-| An image's settings | `iris settings show --image IMAGE`, `iris settings set KEY=VALUE --image IMAGE` |
+| An image's settings | `iris settings show IMAGE`, `iris settings set KEY=VALUE --image IMAGE` |
 | Notebooks (results, analyses) | `iris notebook analysis`, `iris notebook --analysis MODULE ANALYSIS` |
 | Modules and analyses | `iris modules list`, `iris modules run MODULE ANALYSIS` |
 | Train and choose models | `iris train [FOLDER]`, `iris models list`, `iris models use VERSION` |
@@ -24,7 +24,7 @@ each. Commands use the workspace of the current folder when none is given.
 ## Every command
 
 One line each; `iris COMMAND --help` has the options and examples. (This list is checked against
-the program by `tests/test_docs.py`.)
+the program by `tests/test_reference_docs.py`.)
 
 | Command | What it does |
 |---|---|

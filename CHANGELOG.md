@@ -5,6 +5,10 @@
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
+- **The developer pages describe the program as it is.** CONTRIBUTING no longer describes the
+  built-in AI model, the Cellpose add-on or Fiji (all removed earlier), and says what a release's
+  bundle test does now; `iris settings show IMAGE` is written as it is typed; the module skill no
+  longer suggests tuning. Notebooks are also started with `-P`.
 - **A file called `iris.py` in a workspace is not run in IRIS's place.** Python looks in the folder
   a program is started in before anywhere else, and IRIS is started in workspace folders (by its
   launcher, by the app when it starts itself again, by the assistant's commands). IRIS and the
@@ -100,7 +104,7 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   just been shown and you opened another image, its nuclei and VRCs were not drawn on the Masks
   page until the next update; and a preview that finished late could be drawn over the image
   opened meanwhile. (The cause of a test that failed now and then.)
-- **Fixed: two iriss could both think they had an image.** Finding an image free and taking
+- **Fixed: two copies of IRIS could both think they had an image.** Finding an image free and taking
   it were two steps; a run in a terminal and the assistant starting in the same moment could
   both go ahead (five processes at once all did, in a test). Taking it is now one step: one gets
   it, the others are told it is busy. On a network drive whose clock differs from the

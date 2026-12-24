@@ -67,7 +67,7 @@ def check(path: Path, root: Path, timeout: float = TIMEOUT_S) -> tuple[bool, str
     """`marimo check`, then the notebook run from top to bottom on the workspace (no browser)."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     env = {**os.environ, "MPLBACKEND": "Agg"}
-    lint = subprocess.run([sys.executable, "-m", "marimo", "check", str(path)], capture_output=True, text=True,
+    lint = subprocess.run([sys.executable, "-P", "-m", "marimo", "check", str(path)], capture_output=True, text=True,
                           timeout=120, creationflags=flags, env=env)  # fmt: skip
     if lint.returncode != 0:
         return False, "marimo check:\n" + (lint.stdout + lint.stderr)[-4000:]

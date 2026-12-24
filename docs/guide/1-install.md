@@ -56,7 +56,7 @@ touched, and AI apps that IRIS was added to keep working.
 The app itself has no uninstall button (7.0.0).
 
 It removes the program, its icons and its Settings > Apps entry; optionally older versions, your
-iris settings and the downloaded StarDist model. **Your workspaces are never touched.** The
+IRIS settings and the downloaded StarDist model. **Your workspaces are never touched.** The
 program's folder goes a moment after IRIS closes (on Windows this can take a few minutes; if it
 stays, `iris-uninstall-<number>.log` in `%TEMP%` says why). From a source checkout only the icons
 are removed.

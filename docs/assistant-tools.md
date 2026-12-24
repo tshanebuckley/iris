@@ -4,7 +4,7 @@ What an AI app can do through IRIS (`iris mcp`), one line each. People do not ca
 assistant does, and the app shows what it did ([guide page 5](guide/5-assistants.md)). There is
 no tool that accepts masks, chooses stains or deletes images: a person does those.
 A tool marked * asks you first, each time it is used.
-(This list is checked against the program by `tests/test_docs.py`.)
+(This list is checked against the program by `tests/test_reference_docs.py`.)
 
 ## Looks
 

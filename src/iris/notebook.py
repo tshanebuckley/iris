@@ -204,7 +204,8 @@ def command(path: Path, root: Path, edit: bool = False, mcp: bool = False, port:
             browser: bool = True) -> list[str]:  # fmt: skip
     """The marimo command for a notebook of the workspace at root."""
     marimo_config(Path(root))
-    argv = [sys.executable, "-m", "marimo", "edit" if edit else "run", str(path)]
+    # (-P: a file named iris.py in the folder this starts in must not be imported as IRIS by the notebook)
+    argv = [sys.executable, "-P", "-m", "marimo", "edit" if edit else "run", str(path)]
     if Path(path).is_file():
         argv += ["--watch"]  # a notebook an assistant (or an editor) saves is shown at once
     if port:

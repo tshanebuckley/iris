@@ -22,8 +22,7 @@ What a module can offer:
                pipeline as ctx.options.
     preview    @MODULE.preview: a fast version of the pipeline for the Settings tab's live preview
                (default: the pipeline itself).
-    tuning     Module(tuning={"option": [values, ...]}): the options IRIS may try when tuning
-               against the manual counts.
+    tuning     Module(tuning={...}): accepted so that older modules load; unused since 5.11
     training   @MODULE.train: learns a model from the workspace's corrected masks (and their
                ICP8 marks); versions are kept and compared like IRIS's own; the pipeline finds
                the version in use at ctx.model_path.

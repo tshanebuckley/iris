@@ -806,7 +806,7 @@ def test_an_assistant_opens_a_notebook_as_iris_does(synth_dir, monkeypatch):
     assert "open_notebook" in mcp_server.INSTRUCTIONS and "Never start" in mcp_server.INSTRUCTIONS
     # the command a report is served with shows no code (marimo run, without --include-code)
     argv = notebook.command(root / "notebooks", root, browser=False)
-    assert argv[3] == "run" and "--include-code" not in argv and "--headless" in argv
+    assert argv[4] == "run" and "--include-code" not in argv and "--headless" in argv
 
 
 def test_the_assistant_button_opens_opencodes_desktop_app(tmp_path, monkeypatch):

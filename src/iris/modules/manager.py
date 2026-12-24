@@ -959,6 +959,7 @@ def run_module_tests(folder: Path, timeout: int = 600) -> tuple[bool, str]:
     env = {**os.environ, "IRIS_MODULE_UNDER_TEST": str(folder)}
     cmd = [
         sys.executable,
+        "-P",  # (a file named iris.py in the module's folder is not IRIS)
         "-m",
         "pytest",
         "-q",

@@ -141,14 +141,14 @@ def test_opening_notebooks(ws, monkeypatch):
         with pytest.raises(IrisError, match="not a notebook name"):
             notebook.prepare(root, bad)
     argv = notebook.command(mine, root, edit=True, mcp=True, port=2719, browser=False)
-    assert argv[2:4] == ["marimo", "edit"] and "--mcp" in argv and argv[-2:] == ["--workspace", str(root)]
+    assert argv[1:5] == ["-P", "-m", "marimo", "edit"] and "--mcp" in argv and argv[-2:] == ["--workspace", str(root)]
     with pytest.raises(IrisError, match="--edit"):
         notebook.command(mine, root, mcp=True)
     started = []
     monkeypatch.setattr(notebook.subprocess, "Popen", lambda argv, cwd: started.append(argv) or type("P", (), {
         "wait": lambda self: 0})())  # fmt: skip
     res = run_cli("notebook", "measure", "-w", root, "--no-browser")
-    assert res.exit_code == 0 and started[-1][3] == "run" and "--headless" in started[-1]
+    assert res.exit_code == 0 and started[-1][4] == "run" and "--headless" in started[-1]
     listing = run_cli("notebook", "-w", root)
     assert "measure" in listing.output and "my-analysis" in listing.output
 

@@ -65,9 +65,9 @@ An analysis's table belongs to its labels: the image's corrected mask (with `icp
 `ctx.source` says which. Do not mix a mask from one with a table from the other.
 
 A pipeline is a counting method: it is added next to IRIS's own, and the person runs it with
-`iris run --method <module>` or by choosing it in the top bar; IRIS's own results stay. Give
-it settings and tuning when it has numbers to choose:
-`MODULE = Module(options=MyOptions, tuning={"min_area": [10, 30, 60]})`, read as
+`iris run --method <module>` or by ticking it for an image in step 2 (Channels; `iris plan`);
+IRIS's own results stay. Give it settings when it has numbers to choose:
+`MODULE = Module(options=MyOptions)`, read as
 `ctx.options.min_area` (every field needs a default). `@MODULE.preview` (optional) is a fast
 version for the Settings tab; `@MODULE.train` (optional) learns from corrected masks:
 `def learn(examples, out, options, progress)`, writing files into `out`, read back by the

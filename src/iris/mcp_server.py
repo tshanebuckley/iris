@@ -706,7 +706,7 @@ def set_opencode_pictures(on: bool) -> None:
 
 
 def _is_iris_skills(entry) -> bool:
-    """Whether an entry of OpenCode's `skills` list is an IRIS's skills folder (this one or an older one)."""
+    """Whether an entry of OpenCode's `skills` list is a skills folder of IRIS (this one or an older one)."""
     return isinstance(entry, str) and entry.replace("\\", "/").rstrip("/").endswith("iris/ai/skills")
 
 
