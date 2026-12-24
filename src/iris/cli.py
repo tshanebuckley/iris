@@ -12,7 +12,7 @@ import typer
 import yaml
 from pydantic import ValidationError
 
-from iris import __version__
+from iris import __version__, renamed
 from iris.config import TEMPLATE, deprecation_notes, load_config
 from iris.errors import ConfigError, IrisError
 
@@ -107,7 +107,11 @@ def template(
 
 # ---------------------------------------------------------------- workspaces
 def _announce(ws):
-    if ws.upgrade is not None:
+    if ws.renamed:  # (a recap workspace, taken over: said once)
+        from iris import renamed
+
+        typer.echo(renamed.message(ws.renamed, ws.upgrade), err=True)
+    elif ws.upgrade is not None:
         typer.echo(ws.upgrade.message(), err=True)
     return ws
 
@@ -158,7 +162,7 @@ def _is_workspace_target(path: Path) -> bool:
     p = Path(path)
     if p.is_dir():  # a workspace or a folder inside one (_ws finds it, or says how to make one)
         return True
-    return p.name == SETTINGS_NAME
+    return p.name in (SETTINGS_NAME, "recap.yaml")  # (recap.yaml: a workspace of IRIS before 7, taken over on opening)
 
 
 @app.command()
@@ -1751,7 +1755,7 @@ def mcp_cmd(
     root = Path(workspace) if named else None
     if os.environ.get(mcp_server.READ_ONLY_ENV, "").strip().lower() in ("1", "true", "yes", "on"):
         read_only = True
-    if root is not None and not (root / "iris.yaml").is_file():
+    if root is not None and not renamed.has_settings(root):
         _fail(f"{root} is not an IRIS workspace (no iris.yaml): `iris init {root}` makes one")
     if opencode_format not in (None, "v1", "v2"):
         _fail("--opencode-format is v1 or v2")

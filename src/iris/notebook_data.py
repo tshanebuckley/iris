@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from iris import fast
+from iris import fast, renamed
 from iris.compat import modern_keys, read_table
 from iris.errors import IrisError
 
@@ -39,10 +39,10 @@ def find_workspace(given: str | None = None, notebook_dir: str | Path | None = N
             return Workspace(Path(cand))
     for start in [Path(notebook_dir)] if notebook_dir else []:
         for p in [start, *start.parents]:
-            if (p / "iris.yaml").is_file():
+            if renamed.has_settings(p):
                 return Workspace(p)
     for p in [Path.cwd(), *Path.cwd().parents]:
-        if (p / "iris.yaml").is_file():
+        if renamed.has_settings(p):
             return Workspace(p)
     raise IrisError("no IRIS workspace found: open this notebook with `iris notebook -w <workspace>`")
 

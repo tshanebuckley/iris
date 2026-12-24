@@ -218,3 +218,13 @@ def test_a_metadata_document_written_for_recap_is_read():
 
     doc = metadata_io.load("recap_metadata: 1\nworkspace: {moi: 1}\n")  # (the first line recap wrote)
     assert doc["workspace"] == {"moi": 1}
+
+
+def test_a_recap_workspace_is_not_turned_away_before_it_is_opened(tmp_path):
+    """The places that ask "is this a workspace?" before making one (the assistant's connection, the
+    app's Open, `iris ai`) looked for iris.yaml only: a recap workspace was "not an IRIS workspace"."""
+    (tmp_path / "recap.yaml").write_text("input: {images: []}\n", encoding="utf-8")
+    assert renamed.has_settings(tmp_path) and (tmp_path / "iris.yaml").is_file()
+    ws = Workspace(tmp_path)
+    assert ws.renamed == ["recap.yaml -> iris.yaml"]  # (still said, though it was renamed a moment before)
+    assert Workspace(tmp_path).renamed == [] and not renamed.has_settings(tmp_path / "nowhere")

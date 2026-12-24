@@ -22,6 +22,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from iris import renamed
 from iris.compat import read_table
 from iris.errors import IrisError
 from iris.gui import common as C
@@ -148,10 +149,10 @@ class BatchesDialog(QDialog):
 
 def make_workspace(parent, folder: Path) -> Workspace | None:
     """Open a folder as a workspace; if it has no iris.yaml yet, ask how to make one."""
-    from iris.workspace import SETTINGS_NAME, Workspace, init_workspace
+    from iris.workspace import Workspace, init_workspace
 
     folder = Path(folder)
-    if (folder / SETTINGS_NAME).is_file():
+    if renamed.has_settings(folder):  # (recap.yaml, of IRIS before 7, counts: the folder is taken over)
         return Workspace(folder)
     m = QMessageBox(parent)
     m.setWindowTitle("IRIS: new workspace")

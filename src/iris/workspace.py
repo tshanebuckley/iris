@@ -243,7 +243,7 @@ class Workspace:
         if not self.root.is_dir():
             raise IrisError(f"workspace folder not found: {root}")
         # a workspace last used with recap (IRIS before 7): its files are renamed to IRIS's, once
-        self.renamed: list[str] = renamed.move_workspace(self.root)
+        self.renamed: list[str] = renamed.move_workspace(self.root) or renamed.moved_before(self.root)
         self.data = self.root / DATA_DIR
         self.data.mkdir(exist_ok=True)
         self.db_path = self.data / DB_NAME

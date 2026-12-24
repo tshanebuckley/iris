@@ -261,6 +261,9 @@ class Upgrade:
     backup: Path
 
     def message(self) -> str:
+        if self.from_version == self.to_version:  # (the same version with a newer layout: a development build)
+            return (f"Workspace database brought up to date for IRIS {self.to_version}; "
+                    f"the old one is saved as {self.backup}")  # fmt: skip
         return (f"Workspace database upgraded from IRIS {self.from_version} to {self.to_version}; "
                 f"the old one is saved as {self.backup}")  # fmt: skip
 

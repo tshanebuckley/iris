@@ -81,6 +81,37 @@ def move_workspace(root: Path) -> list[str]:
     return done
 
 
+def has_settings(folder: Path) -> bool:
+    """Whether a folder is a workspace with a settings file: iris.yaml, or recap.yaml (the folder is
+    then taken over first, so the answer is about what is there afterwards). For the places that ask
+    before a Workspace is made: a workspace recap left must not be turned away as "not a workspace"."""
+    folder = Path(folder)
+    if not (folder / "iris.yaml").is_file() and is_old_workspace(folder):
+        _MOVED[str(folder.resolve())] = move_workspace(folder)
+    return (folder / "iris.yaml").is_file()
+
+
+_MOVED: dict[str, list[str]] = {}  # what has_settings renamed, until the Workspace made next says so
+
+
+def moved_before(root: Path) -> list[str]:
+    """What has_settings renamed in this folder just before its Workspace was made (said once)."""
+    return _MOVED.pop(str(Path(root).resolve()), [])
+
+
+def message(done: list[str], upgrade=None) -> str:
+    """What to tell the person whose recap workspace was just taken over (`done`: move_workspace's
+    answer; `upgrade`: what open_database did to its database, if anything)."""
+    text = (
+        "This workspace was last used with recap, which is now called IRIS. Its files were renamed:\n\n"
+        + "\n".join(done)
+        + "\n\nYour images, masks, counts and settings are unchanged. recap can no longer open it."
+    )
+    if upgrade is not None:
+        text += f"\n\nA copy of the database as recap left it: {upgrade.backup}"
+    return text
+
+
 def _empty_dir(p: Path) -> bool:
     try:
         return p.is_dir() and not any(p.iterdir())

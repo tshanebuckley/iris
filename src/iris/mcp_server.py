@@ -35,7 +35,7 @@ import typing
 from pathlib import Path
 from typing import Any
 
-from iris import __version__
+from iris import __version__, renamed
 from iris.errors import IrisError
 
 INSTRUCTIONS = """\
@@ -280,7 +280,7 @@ class Session:
         self.follow = False
         if root is not None:
             self.open(root)
-        elif (Path.cwd() / "iris.yaml").is_file():
+        elif renamed.has_settings(Path.cwd()):
             self.open(Path.cwd())
         else:
             self.follow = True
@@ -301,7 +301,7 @@ class Session:
         from iris.workspace import Workspace
 
         root = Path(root).expanduser().resolve()
-        if not (root / "iris.yaml").is_file():
+        if not renamed.has_settings(root):
             raise IrisError(f"{root} is not an IRIS workspace (no iris.yaml): `iris init` makes one")
         ws = Workspace(root)
         self.root, self._deps = root, tools.Deps(ws=ws, who=default_counter_name())
@@ -325,7 +325,7 @@ def app_workspace() -> Path | None:
 
     for p in load_settings().get("recent_workspaces", [])[:1]:
         root = Path(p)
-        if (root / "iris.yaml").is_file():
+        if renamed.has_settings(root):
             return root.resolve()
     return None
 
