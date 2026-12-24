@@ -97,6 +97,19 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   hand-over could be dropped without a word (`recap.safewrite`). A busy image says who has it
   (`recap run (a terminal)`). A module method's settings preview that finishes after another image was opened
   is no longer drawn over it.
+- **Fixed: errors when the app and the assistant's connection start together.** After an
+  update both often start on the same workspace in the same moment. Each of these could stop one
+  of them with an error, and each is now done by one process while the others wait and then find
+  it done:
+  - upgrading the workspace's database (`table files already exists`);
+  - bringing the modules' lock up to date for modules that come with recap, such as npc-neurons
+    1.4.0 in this version (`recap-modules.yaml changed since recap-modules.lock was written`);
+  - looking for new images and moving them into raw/ (an image added twice; a file the other had
+    just moved).
+- **Fixed: a hung app's watcher was not found** when the app had been silent for more than 20
+  seconds: it started the app again after **Close it and start here**. It is now found by what
+  the app last wrote of itself. `recap health` says *there but it has said nothing for N s: it
+  hangs or is suspended* instead of *not running*.
 - **Starting recap while it is running asks what to do.** *recap is already running (started at
   14:02 on plate1). Close it and start a new one here?* **Close it and start here** asks the
   running app to close (corrections that are not saved are kept as a draft first); one that does

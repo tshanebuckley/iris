@@ -264,6 +264,18 @@ class Upgrade:
                 f"the old one is saved as {self.backup}")  # fmt: skip
 
 
+UPGRADE_WAIT_S = 120.0  # how long another process's upgrade is waited for
+UPGRADE_STALE_S = 300.0  # a marker older than this was left by a process that died
+
+
+def _upgrading(db_path: Path):
+    """This process upgrades the database: a marker file beside it, made in one step (only one
+    process can make it). Another process waits until it is gone, then looks at the database again."""
+    from recap import safewrite
+
+    return safewrite.one_at_a_time(db_path.with_name(db_path.name + ".upgrading"), UPGRADE_WAIT_S, UPGRADE_STALE_S)
+
+
 def open_database(db_path: Path, app_version: str) -> tuple[Engine, Upgrade | None]:
     """Open (or create) a workspace database, backing it up and upgrading it if it is older."""
     from alembic import command
@@ -278,19 +290,26 @@ def open_database(db_path: Path, app_version: str) -> tuple[Engine, Upgrade | No
         )
     if db_version == app_version and revision == head:
         return engine, None
-    saved = None
-    if db_version is not None:
-        saved = backup(db_path, db_version)
-        log.info("workspace database from recap %s backed up to %s", db_version, saved)
-    with engine.begin() as conn:
-        cfg = alembic_config(conn)
-        if db_version is not None and revision is None:
-            command.stamp(cfg, BASELINE)  # recap 4.0.0 made these tables itself
-        command.upgrade(cfg, "head")
-    with Session(engine) as s:
-        s.merge(Meta(key="recap_version", value=app_version))
-        s.merge(Meta(key="updated_at", value=dt.datetime.now().isoformat(timespec="seconds")))
-        s.commit()
+    # One process upgrades (or creates) the database at a time. After an update the app and the
+    # assistant's connection often start on the same workspace in the same moment: both found the
+    # old database, and the second failed on a table the first had just made.
+    with _upgrading(db_path):
+        db_version, revision = current_state(engine)  # (looked at again: another process may have done it)
+        if db_version == app_version and revision == head:
+            return engine, None
+        saved = None
+        if db_version is not None:
+            saved = backup(db_path, db_version)
+            log.info("workspace database from recap %s backed up to %s", db_version, saved)
+        with engine.begin() as conn:
+            cfg = alembic_config(conn)
+            if db_version is not None and revision is None:
+                command.stamp(cfg, BASELINE)  # recap 4.0.0 made these tables itself
+            command.upgrade(cfg, "head")
+        with Session(engine) as s:
+            s.merge(Meta(key="recap_version", value=app_version))
+            s.merge(Meta(key="updated_at", value=dt.datetime.now().isoformat(timespec="seconds")))
+            s.commit()
     if saved is None:
         return engine, None
     log.info("workspace database upgraded from recap %s to %s", db_version, app_version)

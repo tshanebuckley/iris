@@ -221,7 +221,9 @@ def take_over(guard, ask=None, wait_ms: int = 12000) -> bool:
     from recap.gui.single_instance import end_process
 
     set_identity(get_qapp())
-    running = next(iter(health.running("app")), {})
+    # (the app that holds the lock, by what it last wrote of itself: one that hangs has stopped its
+    # heartbeat, and its watcher must still be found, or it would start the app again)
+    running = health.record("app", guard.running_pid()) or next(iter(health.running("app")), {})
     since = f", started at {str(running.get('since', ''))[11:16]}" if running.get("since") else ""
     on = f" on {Path(running['workspace']).name}" if running.get("workspace") else ""
     text = (f"recap is already running{since}{on}.\n\nClose it and start a new one here? Corrections that are "

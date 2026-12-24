@@ -365,22 +365,35 @@ class ModuleManager:
         MAJOR version (new analyses, fixes that change no result), the lock follows it without
         asking; logged and returned. A new MAJOR version (results can change) waits for
         `recap modules lock --update NAME`."""
-        lk, spec = self.check_current(), self.spec()
-        names = []
-        for name, locked in lk.modules.items():
-            src = spec.modules[name]
-            if src.kind != "builtin":
-                continue
-            new = Version(read_manifest(builtin_folder(name)).version)
-            old = Version(locked.version)
-            if new > old and new.major == old.major:
-                names.append(name)
-        if names:
-            before = {n: lk.modules[n].version for n in names}
-            after = self.lock(update=names)
-            for n in names:
-                log.info("built-in module %s updated with recap: %s -> %s (lock updated)", n, before[n],
-                         after.modules[n].version)  # fmt: skip
+
+        def behind() -> tuple[list[str], dict[str, str]]:
+            lk, spec = self.check_current(), self.spec()
+            names = []
+            for name, locked in lk.modules.items():
+                src = spec.modules[name]
+                if src.kind != "builtin":
+                    continue
+                new = Version(read_manifest(builtin_folder(name)).version)
+                old = Version(locked.version)
+                if new > old and new.major == old.major:
+                    names.append(name)
+            return names, {n: lk.modules[n].version for n in names}
+
+        names, _ = behind()
+        if not names:
+            return []
+        from recap import safewrite
+        from recap.workspace import DATA_DIR
+
+        # One process at a time: after recap was updated, the app and the assistant's connection
+        # start on the workspace in the same moment, and each found the lock the other was writing.
+        with safewrite.one_at_a_time(self.root / DATA_DIR / "modules.updating"):
+            names, before = behind()  # (looked at again: another process may have done it)
+            if names:
+                after = self.lock(update=names)
+                for n in names:
+                    log.info("built-in module %s updated with recap: %s -> %s (lock updated)", n, before[n],
+                             after.modules[n].version)  # fmt: skip
         return names
 
     def sync(self) -> list[Resolved]:

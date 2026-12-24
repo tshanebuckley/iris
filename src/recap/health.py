@@ -100,12 +100,50 @@ def running(kind: str) -> list[dict]:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(d, dict) or age > STALE_S or not _alive(d.get("pid", -1), d.get("host", "")):
+        if not isinstance(d, dict) or not _alive(d.get("pid", -1), d.get("host", "")):
             with contextlib.suppress(OSError):
                 f.unlink()
             continue
+        if age > STALE_S:
+            continue  # (it is there but says nothing: hung or suspended. Its file stays: record())
         out.append(d)
     return sorted(out, key=lambda d: str(d.get("since")), reverse=True)
+
+
+def _silent(kind: str) -> list[dict]:
+    """The processes of a kind that exist but stopped their heartbeat (each with "silent_s")."""
+    from recap.busy import _alive
+
+    out = []
+    for f in sorted(run_dir().glob(f"{kind}-*.json")) if run_dir().is_dir() else []:
+        try:
+            age = time.time() - f.stat().st_mtime
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(d, dict)
+            and age > STALE_S
+            and d.get("pid") != os.getpid()
+            and _alive(d.get("pid", -1), d.get("host", ""))
+        ):
+            out.append({**d, "silent_s": age})
+    return out
+
+
+def record(kind: str, pid: int | None) -> dict:
+    """What a process last said of itself, however long ago, if it still exists ({} otherwise). A
+    process that hangs or is suspended stops its heartbeat and is no longer `running`, but it is
+    still there, and so is what watches it."""
+    from recap.busy import _alive
+
+    if not pid:
+        return {}
+    try:
+        d = json.loads((run_dir() / f"{kind}-{int(pid)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return d if isinstance(d, dict) and _alive(d.get("pid", -1), d.get("host", "")) else {}
 
 
 def _same(a, b) -> bool:
@@ -129,7 +167,14 @@ def report(ws=None) -> list[dict]:
     root = Path(ws.root) if ws is not None else None
     apps = running("app")
     here = [a for a in apps if root is not None and _same(a.get("workspace"), root)]
-    if not apps:
+    silent = _silent("app") if not apps else []
+    if silent:
+        d = silent[0]
+        add("recap's app", False,
+            f"there (process {d.get('pid')}, started {str(d.get('since'))[11:16]}) but it has said nothing for "
+            f"{int(d['silent_s'])} s: it hangs or is suspended",
+            "Wait a little if it is busy; else start recap again and choose Close it and start here.")  # fmt: skip
+    elif not apps:
         add("recap's app", None, "not running")
     elif root is None or here:
         a = (here or apps)[0]

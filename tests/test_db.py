@@ -116,3 +116,57 @@ def test_older_version_upgrades_and_newer_is_refused(tmp_path):
     with pytest.raises(RecapError, match="newer than this recap"):
         Workspace(tmp_path)
     assert _version(ws.db_path) == "99.0.0"  # untouched
+
+
+OPENER = """
+import sys, time
+from recap.workspace import Workspace
+while time.time() < float(sys.argv[2]):
+    pass
+try:
+    Workspace(sys.argv[1]).status()
+    print("ok")
+except Exception as e:  # noqa: BLE001
+    print("FAILED", type(e).__name__, str(e).splitlines()[0][:120])
+"""
+
+
+def test_processes_that_open_an_old_workspace_together_upgrade_it_once(tmp_path):
+    """After an update the app and the assistant's connection start on the same workspace in the
+    same moment. Both found the old database and one failed ("table files already exists"). Now
+    one upgrades it, the others wait and find it done: one backup, no marker left."""
+    import subprocess
+    import sys
+    import time
+
+    from alembic import command
+    from sqlalchemy import create_engine
+
+    ws = Workspace(tmp_path)
+    engine = create_engine(f"sqlite:///{ws.db_path}")
+    with engine.begin() as conn:
+        command.downgrade(db.alembic_config(conn), "-1")  # (as the recap before left it)
+    engine.dispose()
+    con = sqlite3.connect(ws.db_path)
+    con.execute("UPDATE meta SET value = '6.1.0' WHERE key = 'recap_version'")
+    con.commit()
+    con.close()
+    go = str(time.time() + 6)
+    argv = [sys.executable, "-c", OPENER, str(tmp_path), go]
+    openers = [subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for _ in range(4)]
+    said = [p.communicate(timeout=120)[0].strip().splitlines()[-1] for p in openers]
+    assert said == ["ok"] * 4, said
+    assert [b.name.split("_")[1] for b in _backups(tmp_path)] == ["v6.1.0"] and _version(ws.db_path) == __version__
+    assert not list(ws.db_path.parent.glob("*.upgrading"))
+    # a marker left by a process that died does not keep the workspace shut
+    import os
+
+    marker = ws.db_path.with_name(ws.db_path.name + ".upgrading")
+    marker.write_text("1")
+    os.utime(marker, (time.time() - db.UPGRADE_STALE_S - 5,) * 2)
+    con = sqlite3.connect(ws.db_path)
+    con.execute("UPDATE meta SET value = '6.2.0' WHERE key = 'recap_version'")
+    con.commit()
+    con.close()
+    Workspace(tmp_path)
+    assert _version(ws.db_path) == __version__ and not marker.exists()

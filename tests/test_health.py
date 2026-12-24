@@ -6,6 +6,7 @@ the app (recap.supervise)."""
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -150,9 +151,14 @@ def test_health_says_what_runs_where_and_what_needs_attention(ws, monkeypatch):
         g.write_text(json.dumps(json.loads(g.read_text()) | {"workspace": str(ws.root), "recap": "6.1.0"}))
         c = next(c for c in health.report(ws) if c["check"] == "the assistant's connection")
         assert c["ok"] is False and "another version" in c["text"] and "start it again" in c["do"]
-        # a heartbeat that stopped: not running, and its file is cleared away
+        # a heartbeat that stopped: not running. While its process is there (hung, suspended) its
+        # file stays, for what must find it (recap.gui.app.take_over); once it is gone, cleared away
         os.utime(g, (time.time() - health.STALE_S - 5,) * 2)
-        assert health.running("mcp") == [] and not g.exists()
+        assert health.running("mcp") == [] and g.exists() and health.record("mcp", os.getpid())["pid"] == os.getpid()
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait(30)
+        g.write_text(json.dumps(json.loads(g.read_text()) | {"pid": gone.pid}), encoding="utf-8")
+        assert health.running("mcp") == [] and not g.exists() and health.record("mcp", gone.pid) == {}
     finally:
         health._stop_beats()
     assert not f.exists()

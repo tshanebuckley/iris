@@ -573,7 +573,17 @@ class Workspace:
 
     def scan(self, organize: bool = True) -> dict[str, int]:
         """Index images, run outputs and manual_counts CSVs below the folder (unchanged files are
-        skipped), then put new images into raw/ by batch (organize)."""
+        skipped), then put new images into raw/ by batch (organize).
+
+        One process at a time: the app and the assistant's connection both look for new images when
+        they open a workspace. Together, each found the files the other was moving into raw/, or
+        added an image the other had just added, and one stopped with an error."""
+        from recap import safewrite
+
+        with safewrite.one_at_a_time(self.root / DATA_DIR / "scan.running", wait_s=600.0, stale_s=60.0):
+            return self._scan(organize)
+
+    def _scan(self, organize: bool = True) -> dict[str, int]:
         n_img = n_runs = 0
         with self.session() as s:
             known = {r.path: r for r in s.exec(select(ImageRow))}

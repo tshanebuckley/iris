@@ -246,7 +246,10 @@ def _dump(d: dict[str, Any]) -> str:
 def write_spec(root: Path, spec: WorkspaceModules) -> Path:
     path = Path(root) / SPEC
     mods = {k: {f: v for f, v in s.model_dump().items() if v not in (None, False, "")} for k, s in spec.modules.items()}
-    path.write_text(SPEC_HEADER + _dump({"pipeline": spec.pipeline, "modules": mods}), encoding="utf-8")
+    from recap import safewrite
+
+    # (in one step: the app, the assistant's connection and a terminal read it while one writes it)
+    safewrite.write_text(path, SPEC_HEADER + _dump({"pipeline": spec.pipeline, "modules": mods}))
     return path
 
 
@@ -265,7 +268,9 @@ def read_lock(root: Path) -> Lock | None:
 
 def write_lock(root: Path, lock: Lock) -> Path:
     path = Path(root) / LOCK
-    path.write_text(LOCK_HEADER + _dump(lock.model_dump(exclude_none=True)), encoding="utf-8")
+    from recap import safewrite
+
+    safewrite.write_text(path, LOCK_HEADER + _dump(lock.model_dump(exclude_none=True)))
     return path
 
 

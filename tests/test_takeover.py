@@ -3,6 +3,7 @@ for the new one (recap.gui.app.take_over), or to cancel. A running app that hear
 closes as on its own; one that does not answer is ended by its process id."""
 
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -83,8 +84,26 @@ def test_an_app_that_does_not_answer_is_ended(guard):
 
             os.kill(other.pid, signal.SIGSTOP)
         assert not guard.acquire(notify=False)
-        assert take_over(guard, ask=lambda text: True, wait_ms=1500) is True
-        assert other.wait(15) != 0  # ended by its process id
+        # its heartbeat stopped long ago (it hangs), but it is there, and so is what watches it: both
+        # are found by what the app last wrote of itself, and ended (else the watcher starts it again)
+        import json
+
+        from recap import health
+
+        watcher = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        f = health.run_dir() / f"app-{other.pid}.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        said = {"pid": other.pid, "host": socket.gethostname(), "since": "2026-12-24T04:02:00", "watcher": watcher.pid}
+        f.write_text(json.dumps(said), encoding="utf-8")
+        os.utime(f, (time.time() - 3600, time.time() - 3600))
+        assert health.record("app", other.pid)["watcher"] == watcher.pid and health.running("app") == []
+        assert f.is_file()  # (a look at who is running leaves a hung app's record where it is)
+        app = next(c for c in health.report() if c["check"] == "recap's app")
+        assert app["ok"] is False and "hangs or is suspended" in app["text"] and "Close it and start here" in app["do"]
+        asked = []
+        assert take_over(guard, ask=lambda text: asked.append(text) or True, wait_ms=1500) is True
+        assert "started at 04:02" in asked[0]
+        assert other.wait(15) != 0 and watcher.wait(15) != 0  # both ended by their process ids
     finally:
         if other.poll() is None:
             other.kill()

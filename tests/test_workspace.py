@@ -426,3 +426,36 @@ def test_batch_folder_names_work_everywhere():
     assert safe_name("a/b: c?") == "a_b_ c_" and safe_name("  ..") == "batch"
     assert safe_name("CON") == "CON_" and safe_name("nul.tif") == "nul.tif_" and safe_name("COM10") == "COM10"
     assert group(None).as_posix() == "unbatched" and group("x/y").as_posix() == "batches/x_y"
+
+
+SCANNER = """
+import sys, time
+from recap.workspace import Workspace
+while time.time() < float(sys.argv[2]):
+    pass
+try:
+    ws = Workspace(sys.argv[1])
+    ws.scan()
+    print("ok", len(ws.status()))
+except Exception as e:  # noqa: BLE001
+    print("FAILED", type(e).__name__, str(e).splitlines()[0][:140])
+"""
+
+
+def test_processes_that_look_for_new_images_together_do_it_one_after_the_other(synth_dir):
+    """The app and the assistant's connection both look for new images when they open a workspace.
+    Together, one stopped with an error (an image added twice, a file the other had just moved)."""
+    import subprocess
+    import sys
+    import time
+
+    from helpers import make_ws
+
+    make_ws(synth_dir)
+    go = str(time.time() + 6)
+    argv = [sys.executable, "-c", SCANNER, str(synth_dir), go]
+    procs = [subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for _ in range(4)]
+    said = [p.communicate(timeout=180)[0].strip().splitlines()[-1] for p in procs]
+    n = len(Workspace(synth_dir).status())
+    assert n >= 2 and said == [f"ok {n}"] * 4, said
+    assert not list((synth_dir / "recap-data").glob("*.running"))

@@ -328,3 +328,48 @@ def test_module_api_version_is_checked(tmp_path, monkeypatch, synth_dir):
     out = run_cli("modules", "list", "-w", synth_dir).output
     assert f"runs modules written for module API {api.OLDEST_API} to {api.API_VERSION}" in out
     assert f"api-check 0.1.0  [path: modules/api-check; locked; API {api.API_VERSION}]" in out
+
+
+SYNCER = """
+import sys, time
+from recap.modules.manager import ModuleManager
+while time.time() < float(sys.argv[2]):
+    pass
+try:
+    for _ in range(3):
+        mm = ModuleManager(sys.argv[1])
+        mm.sync()
+        mm.load_all()
+    print("ok")
+except Exception as e:  # noqa: BLE001
+    print("FAILED", type(e).__name__, str(e).splitlines()[0][:140])
+"""
+
+
+def test_processes_that_start_together_after_an_update_bring_the_lock_up_to_date_once(tmp_path):
+    """After recap was updated, a module that comes with it has a newer version than the workspace's
+    lock. The app and the assistant's connection start in the same moment: each found the lock the
+    other was writing and stopped with "recap-modules.yaml changed since ...". Now one updates it."""
+    import re
+    import subprocess
+    import sys
+    import time
+
+    from recap.modules.spec import LOCK
+    from recap.workspace import Workspace
+
+    Workspace(tmp_path)
+    mm = ModuleManager(tmp_path)
+    mm.sync()
+    lock = tmp_path / LOCK
+    now = re.search(r"quantify:\n\s+version: (\S+)", lock.read_text(encoding="utf-8")).group(1)
+    older = ".".join([*now.split(".")[:1], "0", "0"])
+    assert older != now
+    lock.write_text(lock.read_text(encoding="utf-8").replace(f"version: {now}", f"version: {older}"), encoding="utf-8")
+    go = str(time.time() + 6)
+    argv = [sys.executable, "-c", SYNCER, str(tmp_path), go]
+    procs = [subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for _ in range(5)]
+    said = [p.communicate(timeout=120)[0].strip().splitlines()[-1] for p in procs]
+    assert said == ["ok"] * 5, said
+    assert f"version: {now}" in lock.read_text(encoding="utf-8")
+    assert not list((tmp_path / "recap-data").glob("*.updating")) and not list(tmp_path.glob("*.tmp"))

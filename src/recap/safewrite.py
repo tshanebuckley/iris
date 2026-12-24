@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -60,3 +61,49 @@ def read_json(path: Path) -> Any:
         except (OSError, ValueError):
             return None
     return None
+
+
+@contextlib.contextmanager
+def one_at_a_time(marker: Path, wait_s: float = 60.0, stale_s: float = 180.0):
+    """Something only one process should do at a time (bring a workspace's files up to date after
+    recap was updated: the app and the assistant's connection often start in the same moment). A
+    marker file made in one step; another process waits until it is gone (at most wait_s; a marker
+    older than stale_s was left by a process that died), then looks at things again."""
+    marker = Path(marker)
+    end = time.monotonic() + wait_s
+    mine = False
+    while not mine:
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            mine = True
+        except FileExistsError:
+            try:
+                old = time.time() - marker.stat().st_mtime > stale_s
+            except OSError:
+                continue  # (gone this instant: try again)
+            if old or time.monotonic() > end:
+                with contextlib.suppress(OSError):
+                    marker.unlink()
+                continue
+            time.sleep(0.1)
+        except OSError:
+            break  # (the folder cannot be written to: without a marker)
+    stop = threading.Event()
+
+    def beat() -> None:  # (a long job keeps its marker fresh: only one left by a dead process gets old)
+        while not stop.wait(min(10.0, stale_s / 4)):
+            with contextlib.suppress(OSError):
+                os.utime(marker)
+
+    if mine:
+        threading.Thread(target=beat, name="recap-one-at-a-time", daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
+        if mine:
+            with contextlib.suppress(OSError):
+                marker.unlink()
