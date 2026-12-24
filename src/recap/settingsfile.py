@@ -15,7 +15,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from recap import safewrite
+from recap import safewrite, yamlio
 from recap.config import LEVEL_SECTIONS, PipelineConfig, base_settings
 from recap.errors import ConfigError
 
@@ -168,6 +168,5 @@ def remove_keys(path: Path, keys: list[str], sections: tuple[str, ...] = ()) -> 
 
 def read(path: Path) -> dict[str, Any]:
     """The whole file as plain data (with batches: and images:)."""
-    import yaml
 
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yamlio.load(path.read_text(encoding="utf-8")) or {}

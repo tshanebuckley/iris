@@ -594,3 +594,30 @@ def test_a_stop_pressed_while_the_assistant_writes_is_not_lost(ws):
         said = p.communicate(timeout=60)[0].strip().splitlines()[-1]
         assert agentwork.state(ws, sha)["status"] == "stopped" and said.startswith("told:"), (i, said)
     assert not list((ws.root / "recap-data").rglob("*.changing"))
+
+
+def test_an_edit_measures_the_masks_once(ws, monkeypatch):
+    """Saving the draft, counting it and drawing it each measured the same masks (most of what an
+    edit took). The last few tables are kept by what they were made from; a copy is given."""
+    from recap import corrected
+
+    c = ctx(ws)
+    tools.start_mask_work(c, "img1.tif", "Claude")
+    tools.segment_nuclei(c, "img1.tif", look=False)
+    corrected._measured.clear()  # (tables kept by earlier tests of the same image)
+    made = []
+    real = corrected.measure_mask_now
+    monkeypatch.setattr(corrected, "measure_mask_now", lambda *a, **k: made.append(1) or real(*a, **k))
+    out = tools.edit_masks(c, "img1.tif", [{"op": "delete", "nucleus": 1}])  # (saved, counted, drawn)
+    assert out["counts"].startswith("3 nuclei") and len(made) == 1
+    listed = tools.list_nuclei(c, "img1.tif", "all")  # (the same masks again: not measured again)
+    assert len(listed["nuclei"]) == 3 and len(made) == 1
+    # what is given is a copy: changing it changes nothing that is kept; other masks are measured
+    edit, img, cfg = agentwork.load_edit(ws, _sha(ws))
+    one = corrected.measure_mask(edit.labels, img, cfg, edit.current_marks(), edit.under, edit.marker, edit.vrc)
+    one["area"] = -1
+    two = corrected.measure_mask(edit.labels, img, cfg, edit.current_marks(), edit.under, edit.marker, edit.vrc)
+    assert (two["area"] > 0).all() and len(made) == 1
+    first = int(two["label"].iloc[0])
+    corrected.measure_mask(edit.labels, img, cfg, {first: True}, edit.under, edit.marker, edit.vrc)
+    assert len(made) == 2 and len(corrected._measured) <= corrected._MEASURED_KEPT

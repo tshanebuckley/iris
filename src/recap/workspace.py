@@ -34,7 +34,7 @@ import yaml
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from recap import safewrite
+from recap import safewrite, yamlio
 from recap.db import (
     BatchRow,
     CountRow,
@@ -1454,7 +1454,7 @@ class Workspace:
             folder = self.image_folder(target)
             files = [folder / "settings.yaml", *folder.glob("methods/*/settings.yaml")] if mine else []
             for f in files:
-                doc = yaml.safe_load(f.read_text(encoding="utf-8")) if f.is_file() else None
+                doc = yamlio.load(f.read_text(encoding="utf-8")) if f.is_file() else None
                 if isinstance(doc, dict) and isinstance(doc.get("settings"), dict):
                     doc["settings"].update(mine)
                     safewrite.write_text(f, yaml.safe_dump(doc, sort_keys=False))
@@ -1606,7 +1606,7 @@ class Workspace:
         if not f.is_file():
             return None
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = yamlio.load(f.read_text(encoding="utf-8")) or {}
         except (OSError, yaml.YAMLError):
             return None
         values = doc.get("settings") if isinstance(doc, dict) else None

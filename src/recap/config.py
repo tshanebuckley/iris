@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
 )
 
+from recap import yamlio
 from recap.errors import ConfigError
 
 log = logging.getLogger(__name__)
@@ -527,7 +528,7 @@ def workspace_template() -> str:
 def load_config(path: Path) -> tuple[dict[str, Any], PipelineConfig, str]:
     text = path.read_text(encoding="utf-8")
     try:
-        raw = yaml.safe_load(text) or {}
+        raw = yamlio.load(text) or {}
     except yaml.YAMLError as e:
         hint = ""
         if re.search(r'"[^"\n]*\\', text):

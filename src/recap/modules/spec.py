@@ -46,6 +46,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from recap import yamlio
 from recap.errors import RecapError
 
 MANIFEST = "recap-module.yaml"
@@ -143,7 +144,7 @@ def read_manifest(folder: Path) -> Manifest:
     if not path.is_file():
         raise RecapError(f"{folder} is not a recap module: no {MANIFEST}")
     try:
-        return Manifest.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        return Manifest.model_validate(yamlio.load(path.read_text(encoding="utf-8")) or {})
     except (yaml.YAMLError, ValueError) as e:
         raise RecapError(f"{path}: {e}") from e
 
@@ -234,7 +235,7 @@ def read_spec(root: Path) -> WorkspaceModules:
     if not path.is_file():
         return WorkspaceModules()
     try:
-        return WorkspaceModules.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        return WorkspaceModules.model_validate(yamlio.load(path.read_text(encoding="utf-8")) or {})
     except (yaml.YAMLError, ValueError) as e:
         raise RecapError(f"{path}: {e}") from e
 
@@ -258,7 +259,7 @@ def read_lock(root: Path) -> Lock | None:
     if not path.is_file():
         return None
     try:
-        lock = Lock.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        lock = Lock.model_validate(yamlio.load(path.read_text(encoding="utf-8")) or {})
     except (yaml.YAMLError, ValueError) as e:
         raise RecapError(f"{path} is damaged ({e}): run `recap modules lock` to write it again") from e
     if lock.lock_version > LOCK_VERSION:

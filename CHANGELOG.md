@@ -79,6 +79,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
     (up to 50 s), then ends its turn. When you answer after that, recap brings its chat to the
     front: type `go` there (what to go on with is copied). The bar's **Open the assistant** still
     opens a new chat with the request, for a chat that stays silent.
+  - **An edit measures the masks once.** Saving the draft, counting it and drawing it each
+    measured the same masks; the last few tables are now kept by what they were made from. With
+    settings and module files read by the fast YAML reader (they are read some 45 times per
+    edit), an edit on a 2048 x 2048 image with 240 nuclei takes 1.6 s instead of 2.2 s (2.3 s
+    instead of 2.9 s with its picture).
   - **`list_nuclei` is short**: the counts, how areas and ICP8 means are spread, and only the
     doubtful nuclei, each with why (2,000 characters instead of 26,000 on that image).
     `which="all"`, `ids=[...]` or `region=[...]` give other rows.

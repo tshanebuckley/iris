@@ -31,7 +31,57 @@ def clean_marks(marks: dict | None, labels: np.ndarray | None = None) -> dict[in
     return out
 
 
+_measured: dict[bytes, pd.DataFrame] = {}  # the last few tables made, by what they were made from
+_MEASURED_KEPT = 4
+
+
+def _measured_key(labels, img, cfg, marks, under, marker, vrc_mask) -> bytes:
+    """What a table is made from, as one key: the image, the masks, the settings and the marks."""
+    import hashlib
+
+    from recap import overlap
+    from recap.memo import digest
+
+    h = hashlib.sha256()
+    h.update(digest(img))
+    # (masks as numbers, whatever they are stored as: the same mask read back from its file, as
+    # 16-bit, is the same mask; no hidden parts is the same as none given)
+    for a in (labels, marker, vrc_mask):
+        h.update(b"-" if a is None else digest(np.asarray(a).astype(np.int32, copy=False)))
+    h.update(digest(overlap.as_under(under, np.shape(labels))))
+    h.update(cfg.model_dump_json().encode())
+    h.update(repr(sorted((int(k), bool(v)) for k, v in clean_marks(marks).items())).encode())
+    return h.digest()
+
+
 def measure_mask(
+    labels: np.ndarray,
+    img: np.ndarray,
+    cfg: PipelineConfig,
+    marks: dict | None = None,
+    under=None,
+    marker=None,
+    vrc_mask=None,
+) -> pd.DataFrame:
+    """measure_mask_now(), kept: one edit by an assistant measured the same masks three times (to
+    save them, to count them, to draw them), most of what the edit took. The last few tables are
+    kept by what they were made from (the image, the masks, the settings, the marks), and a copy is
+    given: the same masks are measured once."""
+    try:
+        key = _measured_key(labels, img, cfg, marks, under, marker, vrc_mask)
+    except (TypeError, ValueError, AttributeError):
+        return measure_mask_now(labels, img, cfg, marks, under, marker, vrc_mask)  # (something no key can be made of)
+    if key in _measured:
+        _measured[key] = _measured.pop(key)  # (used last: kept longest)
+        return _measured[key].copy()
+    df = measure_mask_now(labels, img, cfg, marks, under, marker, vrc_mask)
+    _measured[key] = df.copy()
+    while len(_measured) > _MEASURED_KEPT:
+        _measured.pop(next(iter(_measured)))
+    return df
+
+
+def measure_mask_now(
     labels: np.ndarray,
     img: np.ndarray,
     cfg: PipelineConfig,
