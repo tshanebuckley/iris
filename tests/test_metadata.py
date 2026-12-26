@@ -123,3 +123,99 @@ def test_metadata_yaml_export_and_import_commands(synth_dir, tmp_path):
     out.write_text("just: text", encoding="utf-8")
     r = run_cli("metadata", "import", out, "-w", synth_dir)
     assert r.exit_code == 1 and "not an IRIS metadata document" in r.output
+
+
+# A labdomain document, as labtrack's metadata file and its QR codes hold it: a slide stained for
+# ICP8 and SOX2 on its left region and ICP8 and MAP2 on its middle one, with a no-primary control
+# on the right. Written out here so the test says what it is reading.
+LABDOMAIN_DOC = """
+lab: 1
+kind: labels
+from: labtrack 0.11.0
+name: Cortical organoids, HSV-1 and acyclovir
+items:
+  - what: slide
+    code: SL-0004
+    type: Slide
+    of: {cell_line: H9, organoid_type: Cortical}
+    age_days: 71
+    fixed: "2026-12-16T16:28"
+    exposures:
+      - condition: virus_infection
+        record: {virus: Herpes simplex virus 1, strain: KOS, moi: "0.1"}
+        from: "2026-12-12T16:28"
+      - condition: treatment
+        text: Acyclovir 50 uM
+        record: {name: Acyclovir 50 uM}
+        from: "2026-12-11T09:00"
+    stains:
+      - condition: panel
+        record:
+          name: ICP8 / neural
+          sections:
+            - position: Left
+              stains: [{target: ICP8, color: Green}, {target: SOX2, color: Red}]
+            - position: Middle
+              stains: [{target: ICP8, color: Green}, {target: MAP2, color: Far red}]
+            - position: Right
+              stains: [{target: No primary, color: Green}]
+        from: "2026-12-22T16:28"
+"""
+
+
+def test_a_labdomain_document_is_read_as_metadata():
+    """labtrack names no program and maps nothing to IRIS's field names, so IRIS reads its document."""
+    from iris.metadata_io import load, stained_for
+
+    doc = load(LABDOMAIN_DOC)
+    assert doc["iris_metadata"] == 1 and set(doc) == {"iris_metadata", "images"}
+    # One entry per item, matching the images with that code in their file name.
+    fields = doc["images"]["*SL-0004*"]
+    assert fields["code"] == "SL-0004" and fields["cell_line"] == "H9" and fields["age_days"] == 71
+    # Both ends of the four days are kept; IRIS is not handed "days post infection" worked out.
+    assert fields["virus_infection_from"] == "2026-12-12T16:28" and fields["fixed"] == "2026-12-16T16:28"
+    assert fields["virus_infection_strain"] == "KOS" and fields["virus_infection_moi"] == "0.1"
+    assert fields["treatment"] == "Acyclovir 50 uM"  # (what it is called, not repeated under treatment_name)
+    assert "treatment_name" not in fields
+    # Every region's proteins, in the order met, without the control.
+    assert fields["stained_for"] == "icp8, sox2, map2"
+    assert stained_for(yaml.safe_load(LABDOMAIN_DOC)["items"][0]) == ["icp8", "sox2", "map2"]
+
+
+def test_a_labdomain_document_is_checked_and_an_iris_one_still_read():
+    from iris.errors import IrisError
+    from iris.metadata_io import load
+
+    assert load("iris_metadata: 1\nimages: {a.tif: {moi: 1}}")["images"] == {"a.tif": {"moi": 1}}
+    for bad, says in [
+        ("lab: 9\nitems: []", "not a labdomain version"),
+        ("lab: 1\nkind: labels", "needs a list of items"),
+        ("hello: 1", "iris_metadata: 1"),
+    ]:
+        with pytest.raises(IrisError, match=says):
+            load(bad)
+    # A slide with only a control on it was stained for no protein anyone would pick.
+    doc = load("lab: 1\nitems: [{code: SL-1, stains: [{record: {sections: [{stains: [{target: No primary}]}]}}]}]")
+    assert "stained_for" not in doc["images"]["*SL-1*"]
+
+
+def test_a_misshapen_labdomain_document_is_passed_over_not_thrown():
+    """The document is another program's and may be hand edited or come from a labdomain that has moved
+    on. A part of it that is not the shape it should be is skipped, so the reader gets what it can and
+    nobody is shown a traceback."""
+    from iris.metadata_io import load
+
+    for text in (
+        "lab: 1\nitems: [{code: A, of: [1, 2]}]",
+        "lab: 1\nitems: [{code: A, exposures: [{condition: medium, record: hello}]}]",
+        "lab: 1\nitems: [{code: A, exposures: {condition: medium}}]",
+        "lab: 1\nitems: [{code: A, stains: [{record: nope}]}]",
+        "lab: 1\nitems: [{code: A, stains: [{record: {sections: oops}}]}]",
+        "lab: 1\nitems: [{code: A, stains: [{record: {sections: ['left']}}]}]",
+        "lab: 1\nitems: [{code: A, stains: [{record: {sections: [{stains: nope}]}}]}]",
+        "lab: 1\nitems: [{code: A, stains: [{record: {sections: [{stains: ['ICP8']}]}}]}]",
+        "lab: 1\nitems: [{code: A, stains: [{record: {sections: [{stains: [{color: Green}]}]}}]}]",
+    ):
+        assert load(text)["images"] == {"*A*": {"code": "A"}}, text
+    # An item that is not a mapping, or has no code, is not an entry at all.
+    assert load("lab: 1\nitems: ['hello', {no_code: 1}]")["images"] == {}

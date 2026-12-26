@@ -27,6 +27,12 @@ from iris.errors import IrisError
 
 VERSION = 1
 
+#: labdomain's document version, as labtrack and LabelForge write it (`lab: 1`).
+LAB_VERSION = 1
+
+#: A stain whose target is one of these is a control, not a protein the slide was stained for.
+NOT_A_PROTEIN = {"no primary", "none", "secondary only", "unstained"}
+
 
 @dataclass
 class Step:
@@ -83,14 +89,111 @@ def dump(doc: dict[str, Any]) -> str:
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
 
 
+def _mapping(value: Any) -> dict[str, Any]:
+    """`value` if it is a mapping, else an empty one. The document is another program's and may be hand
+    edited, so a part of it that is not the shape it should be is passed over rather than thrown at the
+    person as a traceback."""
+    return value if isinstance(value, dict) else {}
+
+
+def _listing(value: Any) -> list[Any]:
+    """`value` if it is a list, else an empty one. As `_mapping`."""
+    return value if isinstance(value, list) else []
+
+
+def stained_for(item: dict[str, Any]) -> list[str]:
+    """The proteins a slide was stained for, as IRIS names stains (lower case), in the order met and
+    without repeats. A slide carries a stain for each of its regions (left, middle, right) and the
+    image does not say which region it is, so all of them are offered. Controls are left out: "no
+    primary" is not a protein anyone stained for."""
+    out: dict[str, None] = {}
+    for x in _listing(_mapping(item).get("stains")):
+        for section in _listing(_mapping(_mapping(x).get("record")).get("sections")):
+            for stain in _listing(_mapping(section).get("stains")):
+                target = str(_mapping(stain).get("target") or "").strip()
+                if target and target.lower() not in NOT_A_PROTEIN:
+                    try:
+                        out.setdefault(metadata_field_name(target), None)
+                    except ValueError:
+                        continue
+    return list(out)
+
+
+def metadata_field_name(name: str) -> str:
+    """`iris.config.metadata_field`, imported here so that this module is read without a workspace."""
+    from iris.config import metadata_field
+
+    return metadata_field(name)
+
+
+def from_labdomain(doc: dict[str, Any]) -> dict[str, Any]:
+    """A labdomain document (what labtrack's QR codes hold and its metadata file writes) as an IRIS
+    metadata document. Each item becomes a pattern matching the images with its code in their file
+    name, as in day79_SL-0004_01.tif, and its details become fields.
+
+    Nothing is worked out here that the document itself does not say, beyond putting a stain's
+    targets under `stained_for`: what the gap between an infection and the fixation means is the
+    reader's business, and both ends of it are kept so that reader can say."""
+    images: dict[str, Any] = {}
+    for item in _listing(_mapping(doc).get("items")):
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "").strip()
+        if not code:
+            continue
+        fields: dict[str, Any] = {"code": code}
+        for key, value in _mapping(item.get("of")).items():
+            _put(fields, key, value)
+        for key in ("age_days", "collected", "fixed", "made", "label"):
+            if item.get(key) not in (None, ""):
+                _put(fields, key, item[key])
+        for x in _listing(item.get("exposures")):
+            if not isinstance(x, dict):
+                continue
+            condition = str(x.get("condition") or "").strip()
+            if not condition:
+                continue
+            record = _mapping(x.get("record"))
+            said = x.get("text") or record.get("name")
+            _put(fields, condition, said)
+            _put(fields, f"{condition}_from", x.get("from"))
+            for key, value in record.items():
+                # What the condition is already called is not written twice under its own key.
+                if isinstance(value, (str, int, float, bool)) and value != said:
+                    _put(fields, f"{condition}_{key}", value)
+        proteins = stained_for(item)
+        if proteins:
+            fields["stained_for"] = ", ".join(proteins)
+        images[f"*{code}*"] = fields
+    return {"iris_metadata": VERSION, "images": images}
+
+
+def _put(fields: dict[str, Any], name: str, value: Any) -> None:
+    """One field, under a name IRIS can store it as; anything else is left out rather than refused,
+    because the document is another program's and may hold more than IRIS has a name for."""
+    if value in (None, "") or not isinstance(value, (str, int, float, bool)):
+        return
+    try:
+        fields[metadata_field_name(name)] = value
+    except ValueError:
+        return
+
+
 def load(text: str) -> dict[str, Any]:
-    """A document from YAML text, checked: its version and its shape."""
+    """A document from YAML text, checked: its version and its shape. A labdomain document (`lab: 1`),
+    as labtrack and LabelForge write, is read as well and turned into this one's shape."""
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError as e:
         raise IrisError(f"not valid YAML: {e}") from e
+    if isinstance(doc, dict) and "lab" in doc and "iris_metadata" not in doc:
+        if doc["lab"] != LAB_VERSION:
+            raise IrisError(f"lab: {doc['lab']} is not a labdomain version this IRIS reads ({LAB_VERSION})")
+        if not isinstance(doc.get("items"), list):
+            raise IrisError("a labdomain document needs a list of items")
+        return from_labdomain(doc)
     if not isinstance(doc, dict) or "iris_metadata" not in doc:
-        raise IrisError("not an IRIS metadata document: it needs a first line `iris_metadata: 1`")
+        raise IrisError("not an IRIS metadata document: it needs a first line `iris_metadata: 1` (or `lab: 1`)")
     if doc["iris_metadata"] != VERSION:
         raise IrisError(f"iris_metadata: {doc['iris_metadata']} is not a version this IRIS reads ({VERSION})")
     extra = set(doc) - {"iris_metadata", "workspace", "batches", "images"}

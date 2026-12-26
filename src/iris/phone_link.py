@@ -34,6 +34,23 @@ from iris.errors import IrisError
 log = logging.getLogger(__name__)
 
 KIND = "iris.metadata"
+
+#: The other kind IRIS accepts: labdomain's own document, as labtrack's QR codes hold it, carried in one
+#: field because a lablink field value is a scalar and a document is not.
+#:
+#: The names are labdomain's own (`LINK_KIND`, `LINK_FIELD`, section 4 of its spec), not IRIS's and not
+#: lablink's. IRIS and whatever sends to it therefore agree on them by both using labdomain, rather than
+#: by agreeing anything with each other. The fallbacks are what labdomain 0.3 and earlier would have
+#: used, so IRIS still lists a kind when labdomain is not installed at all.
+try:  # pragma: no cover - depends on what is installed
+    import labdomain as _labdomain
+
+    LAB_KIND = _labdomain.LINK_KIND
+    LAB_FIELD = _labdomain.LINK_FIELD
+except (ImportError, AttributeError):  # pragma: no cover
+    LAB_KIND = "labdomain.document"
+    LAB_FIELD = "document"
+
 APP = "iris"
 MAX_FIELDS = 40
 
@@ -156,8 +173,10 @@ def read(text: str) -> Received:
         doc = lablink.parse(text)
     except lablink.MessageError as e:
         raise IrisError(f"The mobile device sent something IRIS cannot read: {e}") from e
+    if doc.kind == LAB_KIND or (len(doc.fields) == 1 and _looks_like_a_document(doc.fields)):
+        return _from_document(doc)
     if doc.kind != KIND:
-        raise IrisError(f"The mobile device sent a {doc.kind!r} message; IRIS takes {KIND!r} only.")
+        raise IrisError(f"The mobile device sent a {doc.kind!r} message; IRIS takes {KIND} and {LAB_KIND}.")
     out = Received(description=doc.description, sent_by=str(doc.sent_by or ""))
     for name, value in list(doc.fields.items())[:MAX_FIELDS]:
         try:
@@ -189,6 +208,80 @@ def read(text: str) -> Received:
             + (": " + "; ".join(out.problems) if out.problems else ".")
         )
     return out
+
+
+def _labdomain():
+    """The labdomain package, imported when it is wanted and not before, as lablink is. IRIS reads the
+    metadata file without it (`iris.metadata_io` only needs YAML); it is the compact code in a message
+    that needs labdomain itself, so a computer with no labdomain still starts and still links."""
+    try:
+        import labdomain
+    except ImportError as e:  # pragma: no cover - depends on what is installed
+        raise IrisError(
+            "The mobile device sent a labdomain document, which IRIS reads with the labdomain package. "
+            "It is not installed here; install it, or have the device send plain fields instead."
+        ) from e
+    return labdomain
+
+
+def _looks_like_a_document(fields: dict[str, Any]) -> bool:
+    """Whether a message's one field holds a labdomain code. labdomain says so itself, so a sender that
+    gets the kind name wrong is still understood, and a field that merely has that name is not."""
+    value = next(iter(fields.values()), None)
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        return bool(_labdomain().is_code(value.strip()))
+    except IrisError:
+        return False
+
+
+def _from_document(doc) -> Received:
+    """A labdomain document as the fields IRIS can take. One scan is one thing, so a document holding
+    several is refused rather than guessed at: the images on screen belong to one of them and writing
+    another's details onto them would be worse than sending nothing."""
+    from iris.metadata_io import from_labdomain
+
+    text = str(next(iter(doc.fields.values()), "") or "").strip()
+    if not text:
+        raise IrisError("The mobile device sent a labdomain message with nothing in it.")
+    labdomain = _labdomain()
+    try:
+        document = labdomain.read(text)
+    except labdomain.LabDomainError as e:
+        raise IrisError(f"The mobile device sent a labdomain document IRIS cannot read: {e}") from e
+
+    out = Received(description=doc.description, sent_by=str(doc.sent_by or ""))
+    images = from_labdomain(document).get("images") or {}
+    if len(images) > 1:
+        raise IrisError(
+            f"The mobile device sent {len(images)} things in one document ("
+            + ", ".join(sorted(p.strip('*') for p in images))
+            + "). IRIS takes one at a time, so that one thing's details are not written onto another's."
+        )
+    if not images:
+        raise IrisError("The mobile device's document has nothing in it that IRIS can use.")
+
+    fields = next(iter(images.values()))
+    for name, value in list(fields.items())[:MAX_FIELDS]:
+        out.values[name] = value
+        out.docs[name] = _SAYS.get(name, "From the slide's own record, sent by the mobile device.")
+    if len(fields) > MAX_FIELDS:
+        out.problems.append(f"only the first {MAX_FIELDS} fields are taken")
+    if not out.description:
+        out.description = f"A labdomain document for {fields.get('code', 'one thing')}, sent by the mobile device."
+    return out
+
+
+#: What a field means, for the few whose name does not say it. The rest are named after what the
+#: document calls them, so IRIS says where they came from and leaves it at that.
+_SAYS = {
+    "stained_for": "The proteins this slide was stained for, every region of it. Offered first when a "
+                   "channel's stain is chosen.",
+    "code": "The code on the label, as labtrack gave it.",
+    "age_days": "How many days old it was when it was fixed.",
+    "fixed": "When it was fixed.",
+}  # fmt: skip
 
 
 def apply(ws, shas: list[str], values: dict[str, Any]) -> list[str]:
@@ -400,7 +493,8 @@ class Link:
     ):
         import lablink
 
-        self.session = lablink.Session.receiver(APP, [KIND], ttl)
+        # Richest first: a sender that can give the whole document should, rather than flat fields.
+        self.session = lablink.Session.receiver(APP, [LAB_KIND, KIND], ttl)
         self.on_state, self.on_message, self.on_closed = on_state, on_message, on_closed
         self.on_stage = on_stage
         self._receive = receive

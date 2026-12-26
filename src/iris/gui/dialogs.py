@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from qtpy.QtCore import Qt
+from qtpy.QtGui import QFont
 from qtpy.QtWidgets import (
     QComboBox,
     QDialog,
@@ -318,7 +319,13 @@ class ChannelsDialog(QDialog):
     used) or types a new name, which joins the list when saved. Nothing is guessed: not from the
     file's name, not from what the file calls its channels, not from iris.yaml. A channel left at
     "?" is not used. Saved, the choice is recorded as that person's and the images can be counted.
-    Same as: iris channels IMAGE dapi=N icp8=M [STAIN=K ...] [--marker STAIN]"""
+    Same as: iris channels IMAGE dapi=N icp8=M [STAIN=K ...] [--marker STAIN]
+
+    Where the slide's own record came over (labtrack's metadata, `stained_for`), the proteins it says
+    were stained for are put at the top of each list and shown in bold. That is an order, not a guess:
+    nothing is chosen, every channel still starts at "?", and the rest of the stains are all there
+    under them. A slide carries a stain for each of its regions and the image does not say which region
+    it is, so every one of them is offered."""
 
     UNSET = "?"
     SAVE_TIP = "Save the stains for the selected image(s), as chosen by you: they can be counted from now on"
@@ -353,6 +360,10 @@ class ChannelsDialog(QDialog):
         self.thumbs = QWidget()
         grid = QGridLayout(self.thumbs)
         known = ws.markers()
+        wanted = self._stained_for(ws, shas)
+        known = wanted + [n for n in known if n not in wanted]
+        bold = QFont()
+        bold.setBold(True)
         self.captions: list[QLabel] = []
         self.picks: list[QComboBox] = []
         for i, ch in enumerate(img):
@@ -371,11 +382,17 @@ class ChannelsDialog(QDialog):
             box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             box.addItem(self.UNSET)
             box.addItems(known)
+            for name in wanted:
+                at = box.findText(name)
+                if at >= 0:
+                    box.setItemData(at, bold, Qt.ItemDataRole.FontRole)
             box.setCurrentText(now.get(i, self.UNSET))
             box.lineEdit().setPlaceholderText("stain, e.g. vimentin")
             box.setToolTip("This channel's stain: choose one this workspace has used, or type a new name (lower-case "
                            "letters, digits, - and _), which joins the list when you save. ?: not used. DAPI and "
-                           "ICP8 are needed.")  # fmt: skip
+                           "ICP8 are needed."
+                           + (f" In bold at the top: what the slide's own record says it was stained for "
+                              f"({', '.join(wanted)}). Still yours to choose." if wanted else ""))  # fmt: skip
             box.currentTextChanged.connect(self._check)
             grid.addWidget(box, 2, i)
             self.picks.append(box)
@@ -452,6 +469,23 @@ class ChannelsDialog(QDialog):
         except ValueError:
             return "A stain's name: lower-case letters, digits, - and _ (e.g. vimentin, map2, b3-tubulin)."
         return ""
+
+    @staticmethod
+    def _stained_for(ws: Workspace, shas: list[str]) -> list[str]:
+        """The proteins these images' metadata says their slide was stained for, in the order met and
+        without repeats. The field is `stained_for`, as `iris.metadata_io` writes it from a labdomain
+        document; a name the workspace has never seen is kept, so a new stain is offered too."""
+        out: dict[str, None] = {}
+        try:
+            meta = ws.metadata(shas)
+        except IrisError:
+            return []
+        for sha in shas:
+            for name in str((meta.get(sha) or {}).get("stained_for") or "").split(","):
+                name = name.strip().lower()
+                if name and name != ChannelsDialog.UNSET:
+                    out.setdefault(name, None)
+        return list(out)
 
     def _check(self, *_) -> bool:
         chosen = self.stains()

@@ -78,7 +78,9 @@ def test_the_link_asks_before_applying_and_tells_the_phone(synth_dir):
 
     link = phone_link.Link(states.append, on_message, lambda why: (closed.append(why), done.set()),
                            receive=phone(message(), replies))  # fmt: skip
-    assert link.qr_text.startswith("LABLINK1:") and "kinds=iris.metadata" in link.qr_text
+    # Both kinds are offered, the document first: a sender that can give the whole thing should.
+    assert link.qr_text.startswith("LABLINK1:")
+    assert f"kinds={phone_link.LAB_KIND},{phone_link.KIND}" in link.qr_text
     assert link.qr_png()[:4] == b"\x89PNG"
     link.start()
     assert done.wait(10) and closed == ["done"]
@@ -300,3 +302,96 @@ def test_the_window_shows_no_code_without_bluetooth_and_says_when_it_is_connecte
     assert d.applied and "Saved for" in d.steps.toPlainText()
     assert pump(lambda: bool(replies)) and replies[0].accepted
     d.close()
+
+
+labdomain = pytest.importorskip("labdomain")
+
+#: One slide as labtrack writes it: a document, not flat fields. The stains are what the Channels
+#: list puts first, and they are nested two deep, which is why a message carries the compact code
+#: and not the document itself (a lablink field value is a scalar).
+SLIDE = {
+    "lab": 1,
+    "kind": "labels",
+    "from": "labtrack 0.11.0",
+    "items": [
+        {
+            "what": "slide",
+            "code": "SL-0004",
+            "of": {"cell_line": "H9", "organoid_type": "Cortical"},
+            "age_days": 71,
+            "fixed": "2026-12-16T16:28",
+            "exposures": [
+                {
+                    "condition": "virus_infection",
+                    "record": {"virus": "Herpes simplex virus 1", "strain": "KOS", "moi": "0.1"},
+                    "from": "2026-12-12T16:28",
+                }
+            ],
+            "stains": [
+                {
+                    "condition": "panel",
+                    "record": {
+                        "sections": [
+                            {"position": "Left", "stains": [{"target": "ICP8"}, {"target": "SOX2"}]},
+                            {"position": "Right", "stains": [{"target": "No primary"}]},
+                        ]
+                    },
+                    "from": "2026-12-22T16:28",
+                }
+            ],
+        }
+    ],
+}
+
+
+def document_message(doc=None, kind=phone_link.LAB_KIND, field=phone_link.LAB_FIELD):
+    """A lablink message carrying a labdomain document as its one field."""
+    return lablink.compose(kind, {field: labdomain.code(doc or SLIDE)}, sent_by="LabelForge 0.0.26")
+
+
+def test_a_labdomain_document_over_the_link_becomes_fields():
+    got = phone_link.read(document_message())
+    assert got.usable and not got.problems
+    assert got.values["code"] == "SL-0004" and got.values["age_days"] == 71
+    assert got.values["cell_line"] == "H9" and got.values["virus_infection_strain"] == "KOS"
+    # Both ends of the infection, so IRIS can count the days itself rather than be handed them.
+    assert got.values["virus_infection_from"] == "2026-12-12T16:28"
+    assert got.values["fixed"] == "2026-12-16T16:28"
+    # The proteins the Channels list puts first, the control left out.
+    assert got.values["stained_for"] == "icp8, sox2"
+    assert "Offered first" in got.docs["stained_for"]
+    assert got.sent_by == "LabelForge 0.0.26" and "SL-0004" in got.description
+
+
+def test_a_document_is_known_by_its_code_not_by_the_kind_name():
+    """labdomain says whether text is one of its codes, so a sender that names the kind differently is
+    still understood, and IRIS does not depend on anyone agreeing a name with it."""
+    got = phone_link.read(document_message(kind="iris.metadata", field="anything"))
+    assert got.values["code"] == "SL-0004"
+
+
+def test_several_things_in_one_document_are_refused():
+    """The images on screen are one slide's. Writing another's details onto them is worse than nothing."""
+    two = {**SLIDE, "items": [SLIDE["items"][0], {**SLIDE["items"][0], "code": "SL-0005"}]}
+    with pytest.raises(IrisError, match="one at a time"):
+        phone_link.read(document_message(two))
+
+
+def test_a_document_that_cannot_be_read_says_so():
+    with pytest.raises(IrisError, match="cannot read"):
+        phone_link.read(lablink.compose(phone_link.LAB_KIND, {"document": "LABDOMAIN1:nonsense"}))
+    with pytest.raises(IrisError, match="nothing in it"):
+        phone_link.read(lablink.compose(phone_link.LAB_KIND, {"document": "   "}))
+
+
+def test_the_link_offers_the_document_kind_first():
+    """A sender that can give the whole document should, rather than flat fields; the QR code says so."""
+    link = phone_link.Link(lambda *a: None, lambda *a: None, lambda *a: None)
+    assert link.session.kinds[:2] == [phone_link.LAB_KIND, phone_link.KIND]
+
+
+def test_the_kind_is_labdomains_own_name_not_a_name_iris_invented():
+    """Both ends agree by using labdomain, not by agreeing with each other: if IRIS kept its own copy of
+    the name, a labdomain that changed it would leave the two silently unable to talk."""
+    assert phone_link.LAB_KIND == labdomain.LINK_KIND
+    assert phone_link.LAB_FIELD == labdomain.LINK_FIELD
