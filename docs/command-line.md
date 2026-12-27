@@ -151,6 +151,7 @@ None is needed. Each changes one thing for the commands started with it.
 | `IRIS_NO_SUPERVISOR=1` | `iris gui` is the app itself, without the process that restarts it after a crash (debugging) |
 | `IRIS_MCP_READ_ONLY=true` | `iris mcp` offers only the tools that look (as `--read-only`) |
 | `IRIS_NO_ICON=1`, `IRIS_QUIET_INSTALL=1`, `IRIS_KEEP_OLDER=1` | The installer: no desktop icon; no message at the end; keep older versions |
+| `IRIS_NIX_FHS=1` or `0`, `IRIS_NIX_NO_FAST=1` | The Nix install ([install.md](install.md#nix)): run in an FHS environment or not; do not build the compiled steps |
 | `IRIS_SLOW_TESTS=1`, `IRIS_REQUIRE_FAST=1`, `IRIS_SETUP_REPO`, `IRIS_SHOTS_TO` | For developers: run the slow tests; fail a bundle without `iris-fast`; the repository IRIS Setup installs from; where the screenshots go |
 
 IRIS sets a few itself for the processes it starts (`IRIS_LAUNCHER`, `IRIS_APP`, `IRIS_GUI_CHILD`,

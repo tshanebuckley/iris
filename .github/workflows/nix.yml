@@ -1,0 +1,51 @@
+name: Nix
+
+# Builds IRIS's Nix package (flake.nix, nix/) and runs IRIS from it: the first run has pixi install
+# IRIS's environment and builds the compiled steps, as on a person's computer. Only when the Nix
+# files, the environment or this file change (the run downloads the whole environment).
+on:
+  push:
+    branches: [main]
+    paths: ["flake.nix", "flake.lock", "nix/**", "devenv.nix", "pixi.lock", "pixi.toml", ".github/workflows/nix.yml"]
+  pull_request:
+    paths: ["flake.nix", "flake.lock", "nix/**", "devenv.nix", "pixi.lock", "pixi.toml", ".github/workflows/nix.yml"]
+  workflow_dispatch:
+
+jobs:
+  nix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}   # (as in ci-mac.yml: GitHub often has no Mac runner)
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: The flake evaluates and its packages build
+        run: |
+          nix flake check
+          nix build .#pixi .#iris --print-build-logs
+      - name: Run IRIS from it (the first run installs its environment)
+        run: |
+          nix run . -- --version | tee version.txt
+          grep -q "^IRIS " version.txt
+          mkdir ws && nix run . -- init ws && nix run . -- status ws
+          start=$(nix run . -- --log-level INFO status ws 2>&1 || true)   # (its first line says which steps)
+          case "$start" in
+            *"compiled steps"*) echo "iris-fast is installed" ;;
+            *) echo "::warning::iris-fast (the compiled steps) was not built in the Nix install on ${{ matrix.os }}: IRIS works, slower" ;;
+          esac
+      - name: The dev shell has the pixi CI uses
+        run: nix develop --command pixi --version
+      - name: In an FHS environment (what a NixOS without nix-ld uses)
+        if: runner.os == 'Linux'
+        continue-on-error: true   # (it needs user namespaces, which a GitHub runner may not allow)
+        run: |
+          nix build .#iris-fhs --print-build-logs
+          IRIS_NIX_FHS=1 nix run . -- --version

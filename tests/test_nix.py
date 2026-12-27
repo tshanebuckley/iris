@@ -12,12 +12,27 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _launcher() -> str:
-    """The `iris` shell script of nix/iris.nix, as Nix writes it (with a stand-in for the source)."""
-    text = (ROOT / "nix" / "iris.nix").read_text(encoding="utf-8")
-    body = text.split("text = ''\n", 1)[1].split("\n    '';", 1)[0]
-    body = body.replace("''${", "${").replace("${src}", "/nix/store/0000-source")
+def _unnix(body: str, **names: str) -> str:
+    """A shell script as Nix writes it out of an indented string of nix/iris.nix."""
+    body = body.replace("''${", "${")
+    for name, value in names.items():
+        body = body.replace("${" + name + "}", value)
     return "#!/usr/bin/env bash\nset -euo pipefail\n" + "\n".join(line[6:] for line in body.split("\n")) + "\n"
+
+
+def _runner(src: str = "/nix/store/0000-source") -> str:
+    """The script that installs IRIS's environment once and runs IRIS in it."""
+    text = (ROOT / "nix" / "iris.nix").read_text(encoding="utf-8")
+    return _unnix(text.split("text = ''\n")[1].split("\n    '';", 1)[0], src=src)
+
+
+def _launcher(runner: str = "/nix/store/1111-runner", fhs_env: str = "/nix/store/2222-fhs", fhs: bool = False) -> str:
+    """The `iris` command on Linux: it says how IRIS is started again, and chooses the FHS environment."""
+    text = (ROOT / "nix" / "iris.nix").read_text(encoding="utf-8")
+    body = text.split("text = ''\n")[2].split("\n    '';\n  };", 1)[0]
+    body = body.replace("    ''\n    + lib.optionalString isLinux ''\n", "").replace("    ''\n    + ''\n", "")
+    body = body.replace('${if fhs then "1" else ""}', "1" if fhs else "")
+    return _unnix(body, runner=runner, fhsEnv=fhs_env)
 
 
 def test_nix_uses_the_pixi_the_lock_file_was_written_with():
@@ -45,50 +60,77 @@ def test_what_the_nix_files_name_is_there():
     assert f'name = "{desktop.NAME}";' in package and 'exec = "iris gui";' in package
 
 
-def test_the_nix_launcher_is_a_sound_shell_script(tmp_path):
-    script = tmp_path / "iris"
-    script.write_text(_launcher(), encoding="utf-8")
-    assert "pixi install --manifest-path" in script.read_text() and "--locked" in script.read_text()
+def test_the_nix_scripts_are_sound_shell_scripts(tmp_path):
+    assert "pixi install --manifest-path" in _runner() and "--locked" in _runner()
     bash = shutil.which("bash")
     if bash is None or sys.platform == "win32":
-        pytest.skip("a Linux and macOS script")
-    done = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr
+        pytest.skip("Linux and macOS scripts")
     shellcheck = shutil.which("shellcheck")  # (Nix runs it when it builds the package: a finding fails the build)
-    if shellcheck:
-        done = subprocess.run([shellcheck, "-s", "bash", str(script)], capture_output=True, text=True)
-        assert done.returncode == 0, done.stdout
+    for name, text in (("runner", _runner()), ("launcher", _launcher()), ("launcher-fhs", _launcher(fhs=True))):
+        script = tmp_path / name
+        script.write_text(text, encoding="utf-8")
+        done = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
+        assert done.returncode == 0, (name, done.stderr)
+        if shellcheck:
+            done = subprocess.run([shellcheck, "-s", "bash", str(script)], capture_output=True, text=True)
+            assert done.returncode == 0, (name, done.stdout)
 
 
 @pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="a Linux and macOS script")
-def test_the_nix_launcher_installs_once_and_then_only_runs(tmp_path):
-    """With a stand-in pixi: the first run copies the source, installs, and removes an older
-    version's environment; the second goes straight to `pixi run ... iris`."""
+def test_the_nix_runner_installs_once_and_then_only_runs(tmp_path):
+    """With a stand-in pixi: the first run copies the source, installs, builds the compiled steps and
+    removes an older version's environment; the second goes straight to `pixi run ... iris`."""
     src = tmp_path / "store" / "abc-source"
     src.mkdir(parents=True)
     (src / "pixi.toml").write_text("")
     calls = tmp_path / "calls.txt"
     fake = tmp_path / "bin" / "pixi"
     fake.parent.mkdir()
-    fake.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+    # (its `exec ... maturin build` fails here: IRIS says so and goes on without the compiled steps)
+    fake.write_text(f'#!/bin/sh\necho "$1 ${{PYTHONPATH:-}}" >> "{calls}"\n[ "$1" != exec ]\n')
     fake.chmod(0o755)
-    script = tmp_path / "iris"
-    script.write_text(_launcher().replace("/nix/store/0000-source", str(src)), encoding="utf-8")
+    script = tmp_path / "runner"
+    script.write_text(_runner(str(src)), encoding="utf-8")
     old = tmp_path / "data" / "iris-nix" / "old-source"
     old.mkdir(parents=True)
     env = {"PATH": f"{fake.parent}:/usr/bin:/bin", "HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "data")}
+    said = ""
     for _ in range(2):
         done = subprocess.run(["bash", str(script), "status", "ws"], env=env, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
+        said += done.stderr
     home = tmp_path / "data" / "iris-nix" / "abc-source"
-    lines = calls.read_text().splitlines()
-    assert lines == [
-        f"install --manifest-path {home}/pixi.toml --locked",
-        f"run --manifest-path {home}/pixi.toml --frozen iris status ws",
-        f"run --manifest-path {home}/pixi.toml --frozen iris status ws",
-    ]
-    assert (home / ".ready").is_file() and not old.exists()
-    # IRIS is told how to start itself again: with this command (not through pixi's own path)
-    fake.write_text(f'#!/bin/sh\necho "$IRIS_LAUNCHER" >> "{calls}"\n')
+    assert calls.read_text().split() == ["install", "exec", "run", "run"]
+    assert "could not be built" in said and said.count("preparing its environment") == 1
+    assert (home / ".ready").is_file() and not old.exists() and not (home / "fast").exists()
+    # with the compiled steps built, IRIS's Python finds them; IRIS_NIX_NO_FAST=1 does not build them
+    (home / "fast").mkdir()
     subprocess.run(["bash", str(script), "gui"], env=env, check=True)
-    assert calls.read_text().splitlines()[-1] == str(script)
+    assert calls.read_text().splitlines()[-1] == f"run {home}/fast"
+    (home / ".ready").unlink()
+    subprocess.run(["bash", str(script), "gui"], env=env | {"IRIS_NIX_NO_FAST": "1"}, check=True)
+    assert [line.split()[0] for line in calls.read_text().splitlines()[-2:]] == ["install", "run"]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="a Linux and macOS script")
+def test_the_nix_command_says_how_iris_starts_again_and_chooses_the_fhs_environment(tmp_path):
+    for name in ("runner", "fhs"):
+        prog = tmp_path / name / "bin" / ("iris-in-its-environment" if name == "runner" else "iris-fhs-env")
+        prog.parent.mkdir(parents=True)
+        prog.write_text(f'#!/bin/sh\necho "{name} $IRIS_LAUNCHER $*"\n')
+        prog.chmod(0o755)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+
+    def run(fhs=False, **more):
+        script = tmp_path / "iris"
+        script.write_text(_launcher(str(tmp_path / "runner"), str(tmp_path / "fhs"), fhs), encoding="utf-8")
+        done = subprocess.run(["bash", str(script), "gui"], env=env | more, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    nixos = Path("/etc/NIXOS").exists()
+    if not nixos:  # (not a NixOS: straight to the environment, and IRIS is told to start itself with this command)
+        assert run() == f"runner {tmp_path / 'iris'} gui"
+    assert run(fhs=True) == f"fhs {tmp_path / 'iris'} gui"  # the package iris-fhs
+    assert run(IRIS_NIX_FHS="1").startswith("fhs ") and run(fhs=True, IRIS_NIX_FHS="0").startswith("runner ")
+    assert run(IRIS_NIX_FHS="0", IRIS_LAUNCHER="/somewhere/iris") == "runner /somewhere/iris gui"
