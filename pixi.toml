@@ -67,13 +67,13 @@ fastmcp-slim = { version = ">=4,<5", extras = ["client"] }
 # a computer without it still starts, still links and still reads a metadata file. Wheels per system too.
 [target.win-64.pypi-dependencies]
 lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.4/lablink-0.1.4-py3-none-win_amd64.whl" }
-labdomain = { url = "https://github.com/tshanebuckley/labdomain/releases/download/v0.4.0/labdomain-0.4.0-py3-none-win_amd64.whl" }
+labdomain = { url = "https://github.com/tshanebuckley/labdomain/releases/download/v0.4.1/labdomain-0.4.1-py3-none-win_amd64.whl" }
 [target.osx-arm64.pypi-dependencies]
 lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.4/lablink-0.1.4-py3-none-macosx_11_0_arm64.whl" }
-labdomain = { url = "https://github.com/tshanebuckley/labdomain/releases/download/v0.4.0/labdomain-0.4.0-py3-none-macosx_11_0_arm64.whl" }
+labdomain = { url = "https://github.com/tshanebuckley/labdomain/releases/download/v0.4.1/labdomain-0.4.1-py3-none-macosx_11_0_arm64.whl" }
 [target.linux-64.pypi-dependencies]
 lablink = { url = "https://github.com/tshanebuckley/lablink/releases/download/v0.1.4/lablink-0.1.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" }
-labdomain = { url = "https://github.com/tshanebuckley/labdomain/releases/download/v0.4.0/labdomain-0.4.0-py3-none-manylinux_2_35_x86_64.whl" }
+labdomain = { url = "https://github.com/tshanebuckley/labdomain/releases/download/v0.4.1/labdomain-0.4.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" }
 
 # ---------------------------------------------------------------- optional parts
 # conda-forge has current TensorFlow and StarDist for Linux and Apple silicon, but only very old
