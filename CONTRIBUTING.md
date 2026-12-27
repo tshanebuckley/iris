@@ -15,6 +15,12 @@ With direnv (Linux, Mac, WSL2), run `direnv allow` once: the default environment
 `cd` into the repo (`.envrc` re-evaluates when `pixi.lock` changes), and `iris`, `pytest` and
 `ruff` work directly.
 
+With Nix: `nix develop` or `devenv shell` gives the same pixi CI uses (`nix/pixi.nix`) and
+activates the environment once `pixi install` has made it. When the workflows' `pixi-version`
+changes, change `version` and the two hashes in `nix/pixi.nix` with it (`tests/test_nix.py` fails
+until the versions agree; `nix build .#pixi` prints the hash it expected). Nix is not run by CI:
+after changing `flake.nix` or `nix/`, run `nix flake check` and `nix run . -- --version` yourself.
+
 `pixi.lock` is committed so everyone (and CI) gets the same packages. CI installs with
 `locked: true`: after changing `pixi.toml` or `pyproject.toml`, run `pixi install` and commit the
 lock file with the change, or CI stops at the install.

@@ -44,6 +44,35 @@ backslash escapes. GPU TensorFlow is not available on native Windows; StarDist r
 driver in `/run/opengl-driver` by itself (it needs `hardware.graphics.enable = true;`); a VM or
 remote desktop without a GPU needs Mesa. Details: [`gui.md`](gui.md#code) (OpenGL).
 
+## Nix
+
+With [Nix](https://nixos.org) (flakes enabled), on Linux (x86_64) or an Apple-silicon Mac:
+
+```bash
+nix run github:tshanebuckley/iris                 # start the app
+nix run github:tshanebuckley/iris -- status       # any iris command after --
+nix profile install github:tshanebuckley/iris     # the iris command, a desktop entry and the icon
+nix run github:tshanebuckley/iris/v7.0.0-rc.4     # one release
+```
+
+IRIS's own packages (TensorFlow, StarDist, napari, Qt) are not built by Nix: they are the ones
+`pixi.lock` names, as on every other system, so the counts are the same. The first run of a
+version copies IRIS's source out of the Nix store and has pixi install its environment beside it,
+in `~/.local/share/iris-nix` (several GB; it needs the internet once).
+Later runs start at once. A newer version installs its own environment on its first run and
+removes the older one. To remove everything: `nix profile remove iris`, then delete
+`~/.local/share/iris-nix`.
+
+| | |
+|---|---|
+| **NixOS** | The programs pixi installs need a loader that NixOS does not have by default. Either set `programs.nix-ld.enable = true;` (and `hardware.graphics.enable = true;` for the app's drawing), or use the package `iris-fhs`, which runs IRIS in an FHS environment: `nix run github:tshanebuckley/iris#iris-fhs`. With `iris-fhs`, install it into a profile before adding IRIS to an AI app (the app is given the profile's path) |
+| **The compiled steps** (`iris-fast`) | Not part of the Nix install: IRIS works, with the same results, slower on large images |
+| **Pinning** | The flake follows `nixos-unstable` for the few Nix packages it uses (a shell, coreutils). `nix flake lock` in a checkout writes `flake.lock` |
+| **Developing** | `nix develop` or [devenv](https://devenv.sh) (`devenv shell`) gives the pixi that `pixi.lock` was written with, and activates IRIS's environment once `pixi install` has made it. The `.envrc` below needs pixi on the PATH; with nix-direnv, put `use flake` on its first line |
+
+How it is made: `flake.nix`, `nix/iris.nix` (the package) and `nix/pixi.nix` (pixi itself, the
+release CI uses).
+
 **Automatic activation with direnv** (optional; Linux, Mac, WSL2): the repo includes an
 `.envrc` that activates the default pixi environment whenever you `cd` into the folder, so
 `iris`, `pytest` and `ruff` work without `pixi run`. It reloads when `pixi.lock` changes.

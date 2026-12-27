@@ -41,3 +41,10 @@ __marimo__/
 
 # Rust build output (rust/iris-fast)
 rust/**/target/
+
+# Nix and devenv
+result
+result-*
+.direnv/
+.devenv*
+devenv.local.nix

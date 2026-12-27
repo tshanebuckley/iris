@@ -11,6 +11,7 @@ installing (7 GB once installed).
 |---|---|---|
 | **Windows** | On a computer with internet: run `iris-setup-windows.exe` from the release, tick the systems under *Download for offline use*, **Download for offline use**, then **Copy to a flash drive...**. On each lab PC: run it from the drive and press **Install** | Unzip `iris-<version>-win-64.zip`, double-click **Install IRIS.exe** |
 | **Mac** (Apple silicon, macOS 13.3 or later) | The same with *IRIS Setup.app* | Unzip `iris-<version>-osx-arm64.zip`, double-click **Install IRIS.command** |
+| **Nix** (Linux, Mac) | | `nix run github:tshanebuckley/iris`; [details](../install.md#nix) |
 | **Developers** | | [From source](../install.md): `pixi install`, `pixi run iris gui` |
 
 A message box says at the end that IRIS is installed (and where), or that it is not and why. An

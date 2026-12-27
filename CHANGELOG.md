@@ -5,6 +5,11 @@
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
+- **IRIS installs with Nix.** `nix run github:tshanebuckley/iris` starts it and
+  `nix profile install` adds the command, a desktop entry and the icon (Linux x86_64, Apple-silicon
+  Mac). Its packages are the ones `pixi.lock` names, installed by pixi on the first run, so the
+  counts are those of every other system; `iris-fhs` is the same for a NixOS without nix-ld.
+  `nix develop` and `devenv shell` give the pixi CI uses. See `docs/install.md` (Nix).
 - **The developer pages describe the program as it is.** CONTRIBUTING no longer describes the
   built-in AI model, the Cellpose add-on or Fiji (all removed earlier), and says what a release's
   bundle test does now; `iris settings show IMAGE` is written as it is typed; the module skill no
