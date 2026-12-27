@@ -182,3 +182,37 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     d2 = dialogs.ChannelsDialog(ws, [sha["three.tif"]])
     assert [b.currentText() for b in d2.picks] == ["dapi", "icp8", "vimentin"] and d2.marker.currentData() == "vimentin"
     assert "vimentin" in [d2.picks[0].itemText(i) for i in range(d2.picks[0].count())]
+
+
+def test_the_stains_a_slide_was_stained_for_are_offered_first_and_in_bold(synth_dir, monkeypatch):
+    """What arrived over the link is a hint, never the choice (IRIS 7): the `stained_for` names
+    iris.metadata_io writes from a labdomain document go to the top of every channel's list and are
+    shown in bold, in the order the metadata gives them and lower-cased, with a name this workspace
+    has never used kept so a new stain is offered too. Every channel still starts at "?"."""
+    pytest.importorskip("qtpy")
+    from qtpy.QtCore import Qt
+    from qtpy.QtWidgets import QApplication
+
+    from iris.gui import common, dialogs
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    ws, sha = _ws(synth_dir)
+    ws.register_markers(["vimentin"])
+    assert "sox2" not in ws.markers()  # (the slide names a stain this workspace has never used)
+    ws.set_metadata([sha["img1.tif"]], "image", {"stained_for": "SOX2, Map2"})
+    monkeypatch.setattr(common, "counter_name", lambda parent, ask=False: "ana")
+
+    d = dialogs.ChannelsDialog(ws, [sha["img1.tif"]])
+    for box in d.picks:  # (every channel's list, not just the first)
+        items = [box.itemText(i) for i in range(box.count())]
+        bold = [t for i, t in enumerate(items) if (f := box.itemData(i, Qt.ItemDataRole.FontRole)) and f.bold()]
+        assert items[:3] == ["?", "sox2", "map2"]  # the order the metadata gave, lower-cased, above the rest
+        assert sorted(items[3:]) == sorted(n for n in ws.markers() if n != "map2")
+        assert bold == ["sox2", "map2"]  # bold marks what the slide says; "?" and the rest are not
+    assert [b.currentText() for b in d.picks] == ["?"] * len(d.picks)  # a hint chooses nothing
+
+    # an image the link said nothing about: the list is the workspace's own, in its own order, none bold
+    d2 = dialogs.ChannelsDialog(ws, [sha["img2.tif"]])
+    plain = [d2.picks[0].itemText(i) for i in range(d2.picks[0].count())]
+    assert plain == ["?"] + ws.markers()
+    assert not [i for i in range(len(plain)) if d2.picks[0].itemData(i, Qt.ItemDataRole.FontRole)]
