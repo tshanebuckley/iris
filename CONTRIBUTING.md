@@ -160,7 +160,8 @@ GitHub Release. Bundles are not kept as run artifacts unless you start the workf
 tick "keep artifacts" (they are larger than the free plan's Actions storage). Each bundle's test
 installs it into a temporary folder, runs `iris --version`, saves IRIS's plugin for Claude
 (`iris mcp --plugin`), makes a workspace (`iris init`, `iris status`), warns if the compiled steps
-(`iris-fast`) are not in the bundle, and uninstalls it again (`iris uninstall --yes`): a release
+(`iris-fast`) are not in the bundle, imports `labdomain` and `lablink` from the installed program
+(IRIS starts without them, so only this notices a bundle that left them out), and uninstalls it again (`iris uninstall --yes`): a release
 fails if any of these fails on one of the systems.
 
 The `setup` job builds IRIS Setup for each system (`python packaging/setup/build.py

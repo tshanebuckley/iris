@@ -61,6 +61,9 @@ jobs:
             *"compiled steps"*) echo "iris-fast is installed" ;;
             *) echo "::warning::iris-fast (the compiled steps) is not in the ${{ matrix.platform }} bundle: IRIS works, slower" ;;
           esac
+          # the packages the device link and labdomain documents need are in the installed program
+          # (IRIS starts without them, so nothing else here would notice a bundle that left them out)
+          "$RUNNER_TEMP/iris/env/bin/python" -P -c "import labdomain, lablink; print('labdomain and lablink are installed')"
           "$RUNNER_TEMP/iris/iris" uninstall --yes
           for i in $(seq 150); do [ -e "$RUNNER_TEMP/iris" ] || break; sleep 2; done  # (up to 5 minutes)
           if [ -e "$RUNNER_TEMP/iris" ]; then echo "uninstall left $RUNNER_TEMP/iris"; exit 1; fi
@@ -87,6 +90,10 @@ jobs:
           & "$env:RUNNER_TEMP\iris\iris.bat" status ws
           $start = (& "$env:RUNNER_TEMP\iris\iris.bat" --log-level INFO status ws 2>&1 | Out-String)
           if ($start -notmatch "compiled steps") { Write-Host "::warning::iris-fast (the compiled steps) is not in the win-64 bundle: IRIS works, slower" }
+          # the packages the device link and labdomain documents need are in the installed program
+          # (IRIS starts without them, so nothing else here would notice a bundle that left them out)
+          & "$env:RUNNER_TEMP\iris\env\python.exe" -P -c "import labdomain, lablink; print('labdomain and lablink are installed')"
+          if ($LASTEXITCODE -ne 0) { throw "labdomain or lablink is not in the win-64 bundle" }
           & "$env:RUNNER_TEMP\iris\iris.bat" uninstall --yes
           # (deleting thousands of files takes a while on Windows: up to 5 minutes)
           $t0 = Get-Date
