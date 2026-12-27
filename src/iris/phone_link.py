@@ -256,7 +256,7 @@ def _from_document(doc) -> Received:
     if len(images) > 1:
         raise IrisError(
             f"The mobile device sent {len(images)} things in one document ("
-            + ", ".join(sorted(p.strip('*') for p in images))
+            + ", ".join(sorted(p.strip("*") for p in images))
             + "). IRIS takes one at a time, so that one thing's details are not written onto another's."
         )
     if not images:
