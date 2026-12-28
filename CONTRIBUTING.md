@@ -177,6 +177,16 @@ OWNER/REPO`: PyInstaller, with the repository written into the app) and attaches
 files by their names (`iris-<version>-<system>.zip` and the setup files): keep those names.
 `tests/test_setup_app.py` runs it against a release served from the test.
 
+On Windows, Setup is built to look less like the unwanted programs that are also made with
+PyInstaller, which is what Windows Defender's guess at an unknown file goes by: the workflow builds
+PyInstaller's loader itself (`PYINSTALLER_COMPILE_BOOTLOADER=1 pip install --no-binary pyinstaller
+pyinstaller`), `build.py` gives the program its name, version and publisher and leaves UPX out,
+and `packaging/setup/defender_scan.ps1` scans the result with the runner's Defender (the build
+fails if it names a threat). The *Setup for Windows* workflow (`setup-windows.yml`) does the same
+on a change to `packaging/setup/` or by hand, keeps the program with the run for 3 days, and can
+scan a release's Setup for comparison (`compare_with`). Keep these when changing the build; only
+code signing removes the alarm for certain.
+
 The icon is drawn by `packaging/make_icon.py` (`src/iris/assets/iris.png`); the installers and
 the desktop icon make their `.ico` and `.icns` from it.
 

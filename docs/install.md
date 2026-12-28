@@ -106,6 +106,15 @@ app is not code-signed yet: Windows asks *More info > Run anyway*; on a Mac, rig
 Setup* > *Open* the first time. Source: `packaging/setup/` (Python's standard library and tkinter,
 built with PyInstaller by `packaging/setup/build.py`).
 
+**If Windows Defender stops the download or names a threat.** Setup is a program Defender has not
+seen before, and it can take such a program for something unwanted (a detection whose name ends
+in `!ml` is this kind of guess). Check that the file is the one the release built: in Command
+Prompt, `certutil -hashfile iris-setup-windows.exe SHA256` must print the SHA-256 shown next to
+the file on the release's page. If it does, the file is the release's own and can be allowed
+(Windows Security > Protection history > the entry > Actions > Allow); if it does not, delete it.
+Or install without Setup: download `iris-<version>-win-64.zip`, as below. Do not turn Defender
+off.
+
 ### Offline bundle (flash drive)
 
 For computers without pixi or internet: each GitHub Release has one zip per system

@@ -5,6 +5,16 @@
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
+- **IRIS Setup for Windows is built so that Windows Defender is less likely to take it for
+  something unwanted.** Defender guesses at a program it has not seen from what the file looks
+  like, and Setup looked like every other one-file PyInstaller program, unwanted ones included:
+  the same loader at its start and nothing in Properties > Details. The release now builds that
+  loader itself, Setup carries its name, version and publisher, and the build scans it with
+  Defender and stops if it names a threat. A new workflow (*Setup for Windows*) does the same
+  without a release and keeps the program to try on a PC. Setup is still not signed, so
+  SmartScreen's "Windows protected your PC" (More info > Run anyway) is as before, and a false
+  alarm stays possible; `docs/install.md` says how to check a download and how to install
+  without Setup.
 - **IRIS installs with Nix.** `nix run github:tshanebuckley/iris` starts it and
   `nix profile install` adds the command, a desktop entry and the icon (Linux x86_64, Apple-silicon
   Mac). Its packages are the ones `pixi.lock` names, installed by pixi on the first run, so the

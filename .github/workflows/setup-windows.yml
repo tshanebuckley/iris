@@ -1,0 +1,56 @@
+name: Setup for Windows
+
+# Builds IRIS Setup for Windows exactly as a release does and scans it with Windows Defender,
+# without making a release: on a change to Setup or its build, and by hand. The program is kept
+# with the run for 3 days (12 MB), to download on a PC and see what its Defender says.
+# By hand, it can also scan a release's Setup for comparison (compare_with: a tag).
+
+on:
+  push:
+    branches: [main]
+    paths: ["packaging/setup/**", ".github/workflows/setup-windows.yml"]
+  workflow_dispatch:
+    inputs:
+      compare_with:
+        description: "Also scan the Setup of this release (a tag, such as v7.0.0-rc.3)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build IRIS Setup (PyInstaller's loader built here)
+        shell: bash
+        run: |
+          PYINSTALLER_COMPILE_BOOTLOADER=1 python -m pip install --no-binary pyinstaller pyinstaller pillow
+          python packaging/setup/build.py ${{ github.repository }}
+      - name: It starts (--version)
+        shell: bash
+        run: dist/iris-setup-windows.exe --version
+      - name: Windows Defender finds nothing in it
+        shell: pwsh
+        run: packaging/setup/defender_scan.ps1 dist/iris-setup-windows.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: iris-setup-windows
+          path: dist/iris-setup-windows.exe
+          retention-days: 3
+      - name: The same scan of a release's Setup (for comparison; never fails the run)
+        if: inputs.compare_with != ''
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.compare_with }}
+        run: |
+          New-Item -ItemType Directory -Force released | Out-Null
+          gh release download $env:TAG -R ${{ github.repository }} -p iris-setup-windows.exe -D released
+          packaging/setup/defender_scan.ps1 released/iris-setup-windows.exe

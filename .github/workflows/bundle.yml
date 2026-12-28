@@ -147,10 +147,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      # Windows: PyInstaller is built here, loader included, not taken as the download every
+      # PyInstaller program starts with: Windows Defender's guess at an unknown file ("...!ml") goes
+      # by that loader, which unwanted programs share (see packaging/setup/build.py)
       - name: Build IRIS Setup
+        shell: bash
         run: |
-          python -m pip install pyinstaller pillow
+          if [ "$RUNNER_OS" = Windows ]; then
+            PYINSTALLER_COMPILE_BOOTLOADER=1 python -m pip install --no-binary pyinstaller pyinstaller pillow
+          else
+            python -m pip install pyinstaller pillow
+          fi
           python packaging/setup/build.py ${{ github.repository }}
+      - name: Windows Defender finds nothing in it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging/setup/defender_scan.ps1 dist/${{ matrix.file }}
       - name: It starts (--version, --list)
         shell: bash
         run: |

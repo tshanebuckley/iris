@@ -307,3 +307,32 @@ def test_setup_installs_iris_and_nothing_for_an_ai(rs, server, tmp_path, monkeyp
         and not any(".gguf" in n or n.startswith("llama-") for n in names)
     )
     assert not (target / "calls.txt").exists()  # (the installed IRIS was asked to do nothing more)
+
+
+def test_the_windows_setup_says_what_it_is():
+    """Windows Defender guesses at a program with nothing in Properties > Details; Setup's build
+    fills them in (PyInstaller reads this text with its own classes of these names)."""
+    spec = importlib.util.spec_from_file_location("setup_build", ROOT / "packaging" / "setup" / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+
+    def kind(*names):
+        return lambda *a, **kw: {**dict(zip(names, a, strict=False)), **kw}
+
+    classes = {"VSVersionInfo": kind("ffi", "kids"), "FixedFileInfo": kind(), "StringFileInfo": kind("kids"),
+               "StringTable": kind("name", "kids"), "StringStruct": lambda name, val: (name, val),
+               "VarFileInfo": kind("kids"), "VarStruct": kind("name", "kids")}  # fmt: skip
+    version = build.setup_version()
+    info = eval(build.version_info(version, build.publisher(), "someone/iris"), classes)  # noqa: S307
+    assert set(info["ffi"]) == {"filevers", "prodvers", "mask", "flags", "OS", "fileType", "subtype", "date"}
+    assert info["ffi"]["filevers"] == (*map(int, version.split(".")), 0) and len(info["ffi"]["filevers"]) == 4
+    said = dict(info["kids"][0]["kids"][0]["kids"])
+    assert said["ProductName"] == "IRIS Setup" and said["FileVersion"] == version
+    assert said["CompanyName"] == build.publisher() != ""
+    assert said["OriginalFilename"] == "iris-setup-windows.exe" and "someone/iris" in said["Comments"]
+    assert all(said.values())
+    text = (ROOT / "packaging" / "setup" / "build.py").read_text(encoding="utf-8")
+    assert '"--version-file"' in text and '"--noupx"' in text
+    # the release builds PyInstaller's loader itself on Windows (bundle.yml), and so does the check
+    for flow in ("bundle.yml", "setup-windows.yml"):
+        assert "PYINSTALLER_COMPILE_BOOTLOADER" in (ROOT / ".github" / "workflows" / flow).read_text(encoding="utf-8")
