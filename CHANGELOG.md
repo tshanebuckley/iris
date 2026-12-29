@@ -20,6 +20,10 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   (StarDist loads, then finds the nuclei) and while analyses run, a bar above the steps says what
   goes on, with a moving line and, for a run, Cancel; the image's pages are locked until it is
   done. Anything else that takes a while can use the same (`ImageWindow.busy_with`).
+- **The graph window follows by itself.** While it is open it is worked out again every two
+  seconds and drawn again when it changed: another image, a tick, a run, an accepted mask, stains
+  chosen, a module added, in the app, by an assistant or in a terminal. A change to the same
+  image leaves the view where it was put. (It followed some of what was done in the app only.)
 - **The nuclei's tools wait for nuclei.** Before an image's first run they are greyed out, like
   the masks that are made from the nuclei.
 - **A dialog asked for in the image window stays over it.** Change stains, Edit metadata and the

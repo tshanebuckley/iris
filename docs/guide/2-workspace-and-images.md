@@ -80,7 +80,7 @@ what is ticked.
 
 **Show as a graph...** (also Menu > **Graph of this image...**, and **Graph...** on step 3) draws
 what leads to what for the open image: its stains on the left, the methods in the middle, the
-analyses on the right, with a line for what needs what.
+analyses on the right, with a line for what needs what. The window follows by itself: it is drawn again within two seconds of anything that changes it, whoever did it.
 
 ![The graph of an image](../images/graph_window.png)
 

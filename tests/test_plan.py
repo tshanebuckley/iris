@@ -343,6 +343,21 @@ def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
     monkeypatch.setattr(common.STATE, "sha", other)
     w.refresh()
     assert "Its stains are not chosen yet" in w.head.text() and w.boxes["channel:0"]["words"] == "no stain chosen"
+    # it follows by itself: drawn again when what it shows changed (here, by an assistant, in a
+    # terminal), and only then; a change to the same image leaves the view where the person put it
+    monkeypatch.setattr(common.STATE, "sha", three)
+    assert w.follow() and "three.tif" in w.head.text() and not w.follow()  # (another image: drawn, once)
+    w.view.scale(1.5, 1.5)
+    zoom = w.view.transform().m11()
+    before = dict(w.boxes)
+    assert not w.follow() and w.boxes is not None and w.boxes == before  # (nothing changed: nothing redrawn)
+    plan.set(ws, three, analyses=[a for a in plan.get(ws, three)["analyses"] if a != "quantify/spots"])  # (elsewhere)
+    assert w.follow() and w.boxes["quantify/spots"] is not before["quantify/spots"]  # (drawn again)
+    assert w.view.transform().m11() == zoom and not w.follow()
+    w.show()
+    assert w.timer.isActive() and w.timer.interval() == 2000
+    w.hide()
+    assert not w.timer.isActive()  # (a window that is not shown works nothing out)
     monkeypatch.setattr(common.STATE, "sha", None)
     w.refresh()
     assert w.boxes == {} and "Open an image" in w.head.text()

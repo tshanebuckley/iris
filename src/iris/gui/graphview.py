@@ -5,7 +5,7 @@ waits, done. Nothing is changed from here: methods are ticked on step 1, analyse
 
 from __future__ import annotations
 
-from qtpy.QtCore import QRectF, Qt
+from qtpy.QtCore import QRectF, Qt, QTimer
 from qtpy.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from qtpy.QtWidgets import (
     QGraphicsPathItem,
@@ -70,12 +70,51 @@ class GraphWindow(QWidget):
         self.fit_btn.clicked.connect(self.fit)
         row.addWidget(self.fit_btn)
         self.again_btn = QPushButton("Refresh")
-        self.again_btn.setToolTip("Draw the graph again as things are now (it also follows what you do in the app)")
+        self.again_btn.setToolTip("Draw the graph again now. It also does so by itself, within two seconds of "
+                                  "anything that changes it: here, by an assistant, or in a terminal")  # fmt: skip
         self.again_btn.clicked.connect(self.refresh)
         row.addWidget(self.again_btn)
         lay.addLayout(row)
         self.boxes: dict[str, dict] = {}  # key -> the box as drawn (state, label, rect): for the tests too
         self.edges: list[tuple[str, str]] = []
+        # It follows by itself: while the window is shown, the graph is worked out again every two
+        # seconds and drawn again only if it differs from what is drawn (another image opened, a
+        # tick, a run, an accepted mask, stains chosen, a module added: here, by an assistant or in
+        # a terminal). The view stays where the person put it; nothing flickers when nothing changed.
+        self._drawn = None  # what is drawn: (workspace, image, the diagram) or the words shown instead
+        self.timer = QTimer(self)
+        self.timer.setInterval(2000)
+        self.timer.timeout.connect(self.follow)
+
+    def showEvent(self, event):  # noqa: N802 (Qt name)
+        super().showEvent(event)
+        self.follow()
+        self.timer.start()
+
+    def hideEvent(self, event):  # noqa: N802 (Qt name)
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def _now(self):
+        """What the graph is now: (the diagram, None) or (None, the words to show instead)."""
+        ws, sha = C.STATE.workspace, C.STATE.sha
+        if ws is None or sha is None:
+            return None, "Open an image from Home: its graph is drawn here."
+        try:
+            return graph.diagram(ws, sha), None
+        except (IrisError, ValueError, KeyError, OSError, AttributeError, TypeError) as e:
+            return None, f"The graph could not be drawn: {e}"
+
+    def follow(self) -> bool:
+        """Draw the graph again if it is no longer what is drawn. True if it was drawn again."""
+        d, words = self._now()
+        ws = C.STATE.workspace
+        now = (str(ws.root) if ws is not None else None, C.STATE.sha, d if d is not None else words)
+        if now == self._drawn:
+            return False
+        same_image = self._drawn is not None and self._drawn[:2] == now[:2] and d is not None
+        self._show(d, words, keep_view=same_image)
+        return True
 
     def fit(self) -> None:
         r = self.scene.itemsBoundingRect().adjusted(-20, -20, 20, 20)
@@ -85,16 +124,17 @@ class GraphWindow(QWidget):
             self.view.resetTransform()
 
     def refresh(self) -> None:
-        ws, sha = C.STATE.workspace, C.STATE.sha
+        """Draw the graph as things are now, fitted to the window."""
+        self._show(*self._now())
+
+    def _show(self, d: dict | None, words: str | None, keep_view: bool = False) -> None:
+        ws = C.STATE.workspace
+        self._drawn = (str(ws.root) if ws is not None else None, C.STATE.sha, d if d is not None else words)
+        at = self.view.transform(), self.view.horizontalScrollBar().value(), self.view.verticalScrollBar().value()
         self.scene.clear()
         self.boxes, self.edges = {}, []
-        if ws is None or sha is None:
-            self.head.setText("Open an image from Home: its graph is drawn here.")
-            return
-        try:
-            d = graph.diagram(ws, sha)
-        except (IrisError, ValueError, KeyError, OSError, AttributeError, TypeError) as e:
-            self.head.setText(f"The graph could not be drawn: {e}")
+        if d is None:
+            self.head.setText(words or "")
             return
         how = ("" if d["chosen"] else " <b>Its stains are not chosen yet</b> (step 1, Choose stains...): nothing "
                "can be run on it before.")  # fmt: skip
@@ -103,7 +143,12 @@ class GraphWindow(QWidget):
             f"leads to the analyses. Methods are ticked on step 1, analyses on step 3 (Results).{how}"
         )
         self.draw(d)
-        self.fit()
+        if not keep_view:
+            return self.fit()
+        self.scene.setSceneRect(self.scene.itemsBoundingRect().adjusted(-20, -20, 20, 20))
+        self.view.setTransform(at[0])  # (the same image, changed: the view stays where it was put)
+        self.view.horizontalScrollBar().setValue(at[1])
+        self.view.verticalScrollBar().setValue(at[2])
 
     # ---- drawing --------------------------------------------------------------------------------------
     def text_colour(self) -> QColor:
