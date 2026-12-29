@@ -903,7 +903,8 @@ def test_a_claude_desktop_somewhere_else_is_found_once_the_person_says_where(tmp
     monkeypatch.setattr(launch.shutil, "which", lambda name: None)
     (home / "Applications").mkdir()
     (home / "Applications" / "Claude-1.2.3.AppImage").write_text("#!/bin/sh\n")
-    assert launch.claude_desktop_command() is None  # (not marked as a program: not started)
+    if sys.platform != "win32":  # (Windows marks no file as a program)
+        assert launch.claude_desktop_command() is None  # (not marked as a program: not started)
     (home / "Applications" / "Claude-1.2.3.AppImage").chmod(0o755)
     assert launch.claude_desktop_command() == [str(home / "Applications" / "Claude-1.2.3.AppImage")]
 

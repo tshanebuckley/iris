@@ -461,6 +461,32 @@ def test_processes_that_look_for_new_images_together_do_it_one_after_the_other(s
     assert not list((synth_dir / "iris-data").glob("*.running"))
 
 
+def test_a_marker_being_taken_away_is_waited_for(tmp_path, monkeypatch):
+    """On Windows a marker another process is deleting this instant is refused ("permission denied"),
+    like a folder that cannot be written to. IRIS went on without a marker: two did it together."""
+    from iris import safewrite
+
+    marker, real, asked = tmp_path / "scan.running", safewrite.os.open, []
+
+    def refused_twice(path, *a, **k):
+        asked.append(path)
+        if len(asked) <= 2:
+            raise PermissionError(13, "Permission denied")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(safewrite.os, "open", refused_twice)
+    monkeypatch.setattr(safewrite.sys, "platform", "win32")
+    with safewrite.one_at_a_time(marker):
+        assert marker.is_file() and len(asked) == 3
+    assert not marker.exists()
+    # a folder that really cannot be written to: without a marker, after a moment
+    asked.clear()
+    monkeypatch.setattr(safewrite, "REFUSED_S", 0.1)
+    monkeypatch.setattr(safewrite.os, "open", lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "no")))
+    with safewrite.one_at_a_time(marker):
+        assert not marker.exists()
+
+
 SETTER = """
 import sys, time
 from pathlib import Path

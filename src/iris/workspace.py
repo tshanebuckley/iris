@@ -369,18 +369,26 @@ class Workspace:
 
     def _organize_on_open(self) -> None:
         """The first time IRIS 5.1 opens a workspace: everything into raw/ and processed/."""
+        from iris import safewrite
         from iris.db import Meta
         from iris.layout import LAYOUT_VERSION
 
-        with self.session() as s:
-            row = s.get(Meta, "layout")
-            if row is not None and row.value == LAYOUT_VERSION:
+        def done() -> bool:
+            with self.session() as s:
+                row = s.get(Meta, "layout")
+                return row is not None and row.value == LAYOUT_VERSION
+
+        if done():
+            return
+        # (one process at a time, as for scan: another one may be opening it for the first time too)
+        with safewrite.one_at_a_time(self.root / DATA_DIR / "scan.running", wait_s=600.0, stale_s=60.0):
+            if done():
                 return
-        self.scan(organize=False)
-        moves = self.organize(full=True)
-        with self.session() as s:
-            s.merge(Meta(key="layout", value=LAYOUT_VERSION))
-            s.commit()
+            self.scan(organize=False)
+            moves = self.organize(full=True)
+            with self.session() as s:
+                s.merge(Meta(key="layout", value=LAYOUT_VERSION))
+                s.commit()
         if moves:
             log.warning("Workspace %s organized into raw/ and processed/ by batch: %d file(s) moved "
                         "(listed in iris-data/moves.csv).", self.root.name, len(moves))  # fmt: skip
@@ -621,7 +629,10 @@ class Workspace:
             known = {r.path: r for r in s.exec(select(ImageRow))}
             moved: list[tuple[str, str]] = []
             for p in self.image_files(include_ignored=True):  # (indexed, so the app can bring them back)
-                st = p.stat()
+                try:
+                    st = p.stat()
+                except FileNotFoundError:
+                    continue  # (moved or deleted since the folder was listed: the next look finds it)
                 k = known.get(self.rel(p))
                 if k and k.size_bytes == st.st_size and k.mtime == st.st_mtime:
                     continue

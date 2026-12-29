@@ -20,6 +20,9 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   (StarDist loads, then finds the nuclei) and while analyses run, a bar above the steps says what
   goes on, with a moving line and, for a run, Cancel; the image's pages are locked until it is
   done. Anything else that takes a while can use the same (`ImageWindow.busy_with`).
+- **Windows: two IRIS programs that open a workspace in the same moment** (the app and an
+  assistant's connection) could now and then look for new images together, and one stopped with
+  "file not found". They always take turns now.
 - **The graph window follows by itself.** While it is open it is worked out again every two
   seconds and drawn again when it changed: another image, a tick, a run, an accepted mask, stains
   chosen, a module added, in the app, by an assistant or in a terminal. A change to the same

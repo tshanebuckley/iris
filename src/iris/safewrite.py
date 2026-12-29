@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -21,6 +22,7 @@ from typing import Any
 
 TRIES = 20
 PAUSE_S = 0.05
+REFUSED_S = 2.0  # Windows: how long a marker may be refused before the folder counts as read-only
 
 
 def write_text(path: Path, text: str) -> None:
@@ -93,6 +95,7 @@ def one_at_a_time(marker: Path, wait_s: float = 60.0, stale_s: float = 180.0):
 @contextlib.contextmanager
 def _marked(marker: Path, wait_s: float, stale_s: float):
     end = time.monotonic() + wait_s
+    refused_until = None
     mine = False
     while not mine:
         try:
@@ -111,6 +114,15 @@ def _marked(marker: Path, wait_s: float, stale_s: float):
                     marker.unlink()
                 continue
             time.sleep(0.05)
+        except PermissionError:
+            # On Windows a marker that another process is taking away this instant is refused like
+            # this too. Going on without one then let two processes do it together (one of them
+            # stopped at a file the other had just moved): asked again for a moment first.
+            if refused_until is None:
+                refused_until = time.monotonic() + REFUSED_S
+            if sys.platform != "win32" or time.monotonic() > refused_until:
+                break  # (the folder cannot be written to: without a marker)
+            time.sleep(0.02)
         except OSError:
             break  # (the folder cannot be written to: without a marker)
     stop = threading.Event()
