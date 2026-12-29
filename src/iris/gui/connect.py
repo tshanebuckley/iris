@@ -75,6 +75,27 @@ class AssistantTab(QWidget):
         self.install_label = QLabel("Add IRIS to this Claude:")
         form.addRow(self.install_label, self.install)
         self.install.activated.connect(self._install_chosen)
+        from qtpy.QtWidgets import QMenu
+
+        self.elsewhere_btn = QPushButton("Claude is somewhere else...")
+        self.elsewhere_btn.setToolTip(
+            "For a Claude Desktop IRIS does not find by itself (installed to another folder or drive, a "
+            "portable copy, a Linux package): say where its settings folder is, so IRIS can be added to it, "
+            "and where its program is, so the Assistant button can open it"
+        )
+        menu = QMenu(self.elsewhere_btn)
+        menu.setToolTipsVisible(True)
+        for text, fn, tip in (
+            ("Its settings folder (where claude_desktop_config.json is)...", self._say_settings,
+             "Choose the folder Claude Desktop keeps its settings in: IRIS is added to the file there"),
+            ("Its program (what starts Claude)...", self._say_program,
+             "Choose Claude.exe, Claude.app, a shortcut or an AppImage: the Assistant button opens it"),
+            ("Forget both: look in the usual places only", self._forget_places,
+             "Drop what was chosen here; IRIS looks where Claude Desktop is usually installed"),
+        ):  # fmt: skip
+            menu.addAction(text, fn).setToolTip(tip)
+        self.elsewhere_btn.setMenu(menu)
+        form.addRow("", self.elsewhere_btn)
         lay.addLayout(form)
         self.about = QLabel("")
         self.about.setWordWrap(True)
@@ -204,6 +225,7 @@ class AssistantTab(QWidget):
         at = self.install.findData("" if kept == "all" else kept) if kept else -1
         self.install.setCurrentIndex(max(at, 0))
         self.install.blockSignals(False)
+        self.elsewhere_btn.setVisible(self.app.currentData() == "claude-desktop")
         show = self.app.currentData() == "claude-desktop" and bool(files)
         self.install.setVisible(show)
         self.install_label.setVisible(show)
@@ -214,6 +236,38 @@ class AssistantTab(QWidget):
 
         data = self.install.currentData()
         return Path(data) if data else None
+
+    # ---- a Claude Desktop that IRIS does not find by itself ------------------------------------------
+    def _say_settings(self) -> None:
+        """The person shows the folder Claude Desktop keeps its settings in; IRIS is added there."""
+        folder = messages.open_folder(self, "The folder with Claude Desktop's settings (claude_desktop_config.json)")
+        if not folder:
+            return
+        try:
+            file = mcp_server.set_claude_desktop_place(folder)
+        except (IrisError, OSError) as e:
+            return self.refresh(str(e))
+        self._fill_installs()
+        self.install.setCurrentIndex(max(self.install.findData(str(file)), 0))
+        launch.choose_claude_file(file)
+        self.refresh(self._found("claude-desktop") + " Press <b>Add IRIS to Claude</b> to write it there.")
+
+    def _say_program(self) -> None:
+        """The person shows what starts Claude Desktop; the Assistant button opens that from now on."""
+        files = messages.open_files(self, "Claude Desktop's program (Claude.exe, Claude.app, a shortcut, an AppImage)")
+        if not files:
+            return
+        try:
+            launch.set_claude_desktop_program(files[0])
+        except (IrisError, OSError) as e:
+            return self.refresh(str(e))
+        self.refresh(f"The Assistant button opens Claude from <b>{files[0]}</b>.")
+
+    def _forget_places(self) -> None:
+        mcp_server.set_claude_desktop_place(None)
+        launch.set_claude_desktop_program(None)
+        self._fill_installs()
+        self.refresh("IRIS looks for Claude Desktop in the usual places only.")
 
     def _install_chosen(self, *_) -> None:
         launch.choose_claude_file(self.claude_file())
@@ -273,7 +327,9 @@ class AssistantTab(QWidget):
             if name == "claude-desktop":
                 active = self.claude_file() or mcp_server.claude_desktop_active()
                 if active is None:
-                    return "IRIS found no Claude Desktop on this computer: install it and start it once."
+                    return ("IRIS found no Claude Desktop in the places it is usually installed to. If it is "
+                            "on this computer: <b>Claude is somewhere else...</b> (above), and show its "
+                            "settings folder. Else install it and start it once.")  # fmt: skip
                 old = [k for k, v in (mcp_server._read_json(active).get("mcpServers") or {}).items()
                        if mcp_server._is_iris(k, v)]  # fmt: skip
                 has = f" It holds IRIS already ({', '.join(old)}): that is replaced." if old else ""

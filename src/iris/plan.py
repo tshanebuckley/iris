@@ -1,7 +1,7 @@
 """What to run on an image: the counting methods and analyses a person ticked for it, among those
 that fit its stains.
 
-Once an image's stains are chosen (step 2, Channels; `iris channels`), IRIS knows which counting
+Once an image's stains are chosen (step 1, Image; `iris channels`), IRIS knows which counting
 methods and analyses fit it (ModuleManager.fits). A person ticks the ones wanted: in the app under
 the channels, with `iris plan`, or an assistant with the tool set_plan. Run then does the ticked
 ones. Nothing ticked yet: the workspace's own counting method, if it fits, and no analysis (as
@@ -117,7 +117,7 @@ def set(ws, sha: str, methods: list[str] | None = None, analyses: list[str] | No
 
     name = ws.image(sha)["image"]["name"]
     if not ws.channels_chosen([sha]).get(sha):
-        raise IrisError(f"{name}: choose its stains first (step 2, Channels; iris channels): what fits goes by them.")
+        raise IrisError(f"{name}: choose its stains first (step 1, Image; iris channels): what fits goes by them.")
     cur = get(ws, sha)
     file = ws.image_folder(sha) / FILE
     before = file.read_bytes() if file.is_file() else None

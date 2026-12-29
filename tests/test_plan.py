@@ -119,7 +119,7 @@ def test_methods_and_analyses_are_a_graph_of_what_they_need(synth_dir):
     for step in ("nuclei", "icp8", "vrc"):
         ws.accept_substep(three, step, "ana")
     shown = {a["key"]: a for a in graph.of(ws, three).analyses()}
-    assert shown["npc-neurons/npc_neurons"]["why"] == "accept the marker mask first (step 3 D)"
+    assert shown["npc-neurons/npc_neurons"]["why"] == "accept the marker mask first (step 2 D)"
     assert shown["hsv1-nuclei/infection_summary"]["state"] == "ready" and graph.of(ws, three).any_ready()
     (skipped,) = plan.run_analyses(ws, [three])
     assert skipped["analysis"] == "npc-neurons/npc_neurons" and "marker mask" in skipped["skipped"]
@@ -141,7 +141,7 @@ def test_run_does_what_is_ticked(synth_dir):
     (a,) = res["analyses"]
     assert a["analysis"] == "hsv1-nuclei/infection_summary" and a["image"] == "img1.tif"
     # nobody accepted the masks it needs: it waits, here as in the app (said, not run, nothing saved)
-    assert a["skipped"] == "accept the VRCs first (step 3)" and a["fix"] == "accept"
+    assert a["skipped"] == "accept the VRCs first (step 2)" and a["fix"] == "accept"
     assert "numbers" not in a and not ModuleManager(synth_dir).saved_results(ws, "hsv1-nuclei")
     # accepted by a person: it runs; an analysis that needs only the nuclei runs once those are accepted
     plan.set(ws, one, analyses=["quantify/spots", "hsv1-nuclei/infection_summary"])
@@ -337,7 +337,7 @@ def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
     w.refresh()
     assert set(w.boxes) == set(by) and len(w.edges) == len(graph.diagram(ws, three)["edges"]) > 10
     assert w.boxes["quantify/spots"]["words"] == "done" and "three.tif" in w.head.text()
-    assert w.boxes["hsv1-nuclei/infection_summary"]["words"] == "waits: accept the VRCs first (step 3)"
+    assert w.boxes["hsv1-nuclei/infection_summary"]["words"] == "waits: accept the VRCs first (step 2)"
     cols = {k: b["rect"].x() for k, b in w.boxes.items()}
     assert cols["stain:dapi"] < cols["method:hsv1-nuclei"] < cols["quantify/spots"]  # (left to right)
     monkeypatch.setattr(common.STATE, "sha", other)

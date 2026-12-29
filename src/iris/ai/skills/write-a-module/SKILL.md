@@ -14,7 +14,7 @@ Workflow (tools):
 3. test_draft; fix until it passes. If the person chose to review first, they are asked before
    each test run (it runs your code); if they decline, stop and tell them how to review it.
 4. enable_when_ready: a passing test_draft enables it (the result names the version); tell the
-   person what the module does and how to run it (an image's step 4, Results, lists it with a tick box; or ask you).
+   person what the module does and how to run it (an image's step 3, Results, lists it with a tick box; or ask you).
    Otherwise: tell them it is ready to review and enable (Modules window > Drafts).
 Look at existing modules with read_module_file (hsv1-nuclei: module.py; quantify: module.py,
 analyses with typed options). A new measurement can call iris.quantify's functions (spots,
@@ -65,7 +65,7 @@ An analysis's table belongs to its labels: the image's corrected mask (with `icp
 `ctx.source` says which. Do not mix a mask from one with a table from the other.
 
 A pipeline is a counting method: it is added next to IRIS's own, and the person runs it with
-`iris run --method <module>` or by ticking it for an image in step 2 (Channels; `iris plan`);
+`iris run --method <module>` or by ticking it for an image in step 1 (Image; `iris plan`);
 IRIS's own results stay. Give it settings when it has numbers to choose:
 `MODULE = Module(options=MyOptions)`, read as
 `ctx.options.min_area` (every field needs a default). `@MODULE.preview` (optional) is a fast

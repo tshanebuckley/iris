@@ -20,7 +20,7 @@ in the Measure tab (each group is a layer) before changing `min_surround` or `th
 which you changed.
 
 Run: `iris_command(["modules", "run", "npc-neurons", "npc_neurons"])` for every image (saved),
-or its notebook for one (open_notebook with module and analysis). The image needs a channel named vimentin (chosen in step 2 Channels, or `iris channels IMAGE dapi=N icp8=M vimentin=K`) and a
+or its notebook for one (open_notebook with module and analysis). The image needs a channel named vimentin (chosen in step 1 Image, or `iris channels IMAGE dapi=N icp8=M vimentin=K`) and a
 counting run first; if the module is not in the workspace yet, `iris modules add
 builtin:npc-neurons` adds it (ask first). In a notebook: `iris.notebook_data.load_analysis(ws,
 "npc-neurons", "npc_neurons")`. Report counts as numbers; percentages of small groups (under about

@@ -250,7 +250,7 @@ def check_channels(cfg: PipelineConfig, n_channels: int, name: str = "This image
         raise ConfigError(
             f"{name} has {n_channels} channel(s) (0 to {n_channels - 1}), but its settings use "
             + ", ".join(f"channel {c} for {k}" for k, c in bad.items())
-            + ". Choose its stains again: open the image, step 2 Channels > Change stains... (terminal: IRIS "
+            + ". Choose its stains again: open the image, step 1 Image > Change stains... (terminal: IRIS "
             "channels IMAGE dapi=N icp8=M)."
         )
 

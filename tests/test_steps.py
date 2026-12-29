@@ -24,21 +24,21 @@ def _row(w, name):
 
 def test_the_steps_of_an_image_and_what_locks_them():
     steps = workflow.steps(None)
-    assert [s.key for s in steps] == ["image", "channels", "masks", "results"]
-    assert [s.state for s in steps] == ["todo", "locked", "locked", "locked"]
+    assert [s.key for s in steps] == ["image", "masks", "results"]  # (Channels is part of Image since 7.0)
+    assert [s.state for s in steps] == ["todo", "locked", "locked"] and workflow.ALIASES["channels"] == "image"
     new = {"state": "not run", "stains": "dapi, icp8"}
-    assert [s.state for s in workflow.steps(new)] == ["done", "todo", "locked", "locked"]
-    assert workflow.next_step(workflow.steps(new)).key == "channels" and workflow.progress(new) == "channels"
+    assert [s.state for s in workflow.steps(new)] == ["todo", "locked", "locked"]
+    assert workflow.next_step(workflow.steps(new)).key == "image" and workflow.progress(new) == "stains"
     confirmed = new | {"channels_ok": True}
-    assert [s.state for s in workflow.steps(confirmed)] == ["done", "done", "todo", "locked"]
+    assert [s.state for s in workflow.steps(confirmed)] == ["done", "todo", "locked"]
     ran = confirmed | {"state": "up to date", "n_nuclei": 4, "n_icp8_pos": 1, "review": "not reviewed"}
-    assert [s.state for s in workflow.steps(ran)] == ["done", "done", "todo", "locked"]
+    assert [s.state for s in workflow.steps(ran)] == ["done", "todo", "locked"]
     draft = ran | {"review": "approved (corrected)", "review_draft": True}
-    assert workflow.steps(draft)[2].state == "todo" and workflow.steps(draft)[3].state == "locked"
+    assert workflow.steps(draft)[1].state == "todo" and workflow.steps(draft)[2].state == "locked"
     done = ran | {"review": "approved (automatic)"}
-    assert [s.state for s in workflow.steps(done)] == ["done"] * 4 and workflow.next_step(workflow.steps(done)) is None
+    assert [s.state for s in workflow.steps(done)] == ["done"] * 3 and workflow.next_step(workflow.steps(done)) is None
     assert workflow.progress(done) == "approved" and workflow.progress({"state": "ignored"}) == "ignored"
-    assert [s.label for s in workflow.steps(done)] == ["1 Image ✓", "2 Channels ✓", "3 Masks ✓", "4 Results"]
+    assert [s.label for s in workflow.steps(done)] == ["1 Image ✓", "2 Masks ✓", "3 Results"]
     # Masks has sub-steps: the ICP8 call, the VRC and the marker masks are made from the nuclei, so they wait
     sub = workflow.substeps
     locked = {"nuclei": "todo", "icp8": "locked", "vrc": "locked"}
@@ -63,23 +63,25 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
 
     w = win
     ws = common.STATE.workspace
-    assert TABS == ("image", "channels", "masks", "results") and w.tabs.count() == 4
-    assert not hasattr(w, "count") and _tabs(w)[1:] == [
-        (f"{i} {n}", False) for i, n in ((2, "Channels"), (3, "Masks"), (4, "Results"))
-    ]
-    sha = _open(w, "img2.tif")  # never run: it starts at the first step, and only the next one is open
+    assert TABS == ("image", "masks", "results") and w.tabs.count() == 3
+    assert not hasattr(w, "count") and _tabs(w)[1:] == [(f"{i} {n}", False) for i, n in ((2, "Masks"), (3, "Results"))]
+    sha = _open(w, "img2.tif")  # never run: it starts at the first step, and the others are locked
     assert w.current_tab() == "image"
-    assert _tabs(w) == [("1 Image ✓", True), ("2 Channels", True), ("3 Masks", False), ("4 Results", False)]
-    assert w.tabs.tabToolTip(2) == "Locked: Choose the stains of its channels first."
+    assert _tabs(w) == [("1 Image", True), ("2 Masks", False), ("3 Results", False)]
+    assert w.tabs.tabToolTip(1) == "Locked: Choose the stains of its channels first."
     for locked in ("settings", "masks", "results"):  # ("settings": the name of sub-step A's page before 5.16)
         w.show_tab(locked)
         assert w.current_tab() == "image" and w.msg.text().startswith("Locked:")
-    w.tabs.setCurrentIndex(3)  # (some other way than a click: back at once)
+    w.tabs.setCurrentIndex(2)  # (some other way than a click: back at once)
     assert w.current_tab() == "image"
-    w.image_page.next_btn.click()
-    assert w.current_tab() == "channels" and w.channels_ok_btn.text() == "Choose stains..."
-    assert w.set_channels_btn.isHidden() and "?" in w.tabs.tabToolTip(1)  # (nothing is guessed: its stains are ?)
-    assert {b.text() for b in w.raw.findChildren(QtWidgets.QCheckBox)} >= {"ch 0 ?", "ch 1 ?"}
+    w.show_tab("channels")  # (a step of its own before 7.0: the Image page, which has the channels)
+    assert w.current_tab() == "image" and w.channels_ok_btn.text() == "Choose stains..."
+    assert w.set_channels_btn.isHidden() and "?" in w.tabs.tabToolTip(0)  # (nothing is guessed: its stains are ?)
+    # the channels are 0 and 1 until a person names them: no DAPI, no ICP8, on the page or in the image
+    assert {b.text() for b in w.raw.findChildren(QtWidgets.QCheckBox)} >= {"channel 0", "channel 1"}
+    assert not any("DAPI" in ly.name or "ICP8" in ly.name for ly in w.viewer.layers)
+    assert {ly.name for ly in w.channel_layers()} == {"channel 0", "channel 1"}
+    assert "not chosen yet" in w.image_page.facts.text() and w.image_page.isVisibleTo(w.channels_page)
     with pytest.raises(IrisError, match="Nobody has said which channel holds which stain for: img2.tif"):
         run_workspace(ws, [ws.image_path(sha)])  # (not counted before a person chose its channels)
     # step 2 is submitted by choosing each channel's stain (its dialog): Masks opens on the nuclei
@@ -89,7 +91,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
         seen.append(d)
         assert [b.currentText() for b in d.picks] == ["?", "?"] and "dapi and icp8" in d.note.text()
         assert [c.text() for c in d.captions] == ["channel 0: <b>?</b>", "channel 1: <b>?</b>"]
-        assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "dapi", "icp8"]
+        assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "None", "dapi", "icp8"]
         d.picks[0].setCurrentText("dapi")
         d.picks[1].setCurrentText("icp8")
         assert d.captions[0].text() == "channel 0: <b>dapi</b>" and not d.note.text()
@@ -101,7 +103,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert len(seen) == 1 and ws.channels_confirmed([sha]) == {sha: True}
     m, o = w.masks_step, w.outlines
     assert w.current_tab() == "masks" and _row(w, "img2.tif")["channels_ok"] and m.sub == "nuclei"
-    assert [e for _, e in _tabs(w)] == [True, True, True, False] and w.channels_ok_btn.text() == "Next"
+    assert [e for _, e in _tabs(w)] == [True, True, False] and w.channels_ok_btn.text() == "Next"
     assert m.state == {"nuclei": "todo", "icp8": "locked", "vrc": "locked"} and not m.buttons["vrc"].isEnabled()
     assert m.buttons["marker"].isHidden() and not m.buttons["icp8"].isEnabled()  # (no marker channel: no sub-step D)
     assert w.settings_step.run_btn.text() == "Run" and w.settings_step.run_btn.isEnabled()
@@ -131,7 +133,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert m.buttons["nuclei"].text() == "A Nuclei ✓" and not o.unsaved()  # (kept as a draft)
     # Results opens as soon as one analysis can be run (those that only need the nuclei); the step
     # to do stays Masks, and the analyses of the other masks wait
-    assert [e for _, e in _tabs(w)] == [True] * 4 and w.current_tab() == "masks"
+    assert [e for _, e in _tabs(w)] == [True] * 3 and w.current_tab() == "masks"
     assert w.steps["results"].state == "todo" and w.steps["masks"].state == "todo"
     w.show_tab("results")
     r = w.results
@@ -204,8 +206,8 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     assert o.edit.n_vrc() == had
     w.guided.rows["measurement.vrc_min_fraction"].edit.setValue(0.12)
     o.approve_btn.click()  # the last mask accepted: the image's masks are approved, the results open
-    assert w.current_tab() == "results" and [e for _, e in _tabs(w)] == [True] * 4
-    assert _tabs(w)[2][0] == "3 Masks ✓" and workflow.progress(_row(w, "img2.tif")) == "approved"
+    assert w.current_tab() == "results" and [e for _, e in _tabs(w)] == [True] * 3
+    assert _tabs(w)[1][0] == "2 Masks ✓" and workflow.progress(_row(w, "img2.tif")) == "approved"
     assert ws.substeps(sha).keys() == {"nuclei", "icp8", "vrc"} and ws.review(sha)["state"] == "approved"
     # the results are a notebook, not a table in the app: the page names the image's report and opens it
     r = w.results
@@ -274,7 +276,7 @@ def test_a_new_image_goes_through_the_steps_in_order(win, real_channels, monkeyp
     o.approve_btn.click()
     assert ws.substeps(sha).keys() == {"nuclei"} and m.sub == "icp8"
     assert m.state == {"nuclei": "done", "icp8": "todo", "vrc": "todo"}
-    assert [e for _, e in _tabs(w)] == [True] * 4 and ws.review(sha)["state"] != "approved"
+    assert [e for _, e in _tabs(w)] == [True] * 3 and ws.review(sha)["state"] != "approved"
     assert w.steps["results"].state == "todo"  # (the analyses of the nuclei alone can be run again)
     assert not (o.edit.vrc[o.edit.labels == 0]).any()  # (what still fits was kept: nothing outside a nucleus)
     o.approve_btn.click()
@@ -321,7 +323,6 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
     assert ws.image_settings(sha1)["measurement.icp8_min_mean"] == 0.5 and w.settings_step.approved_btn.isHidden()
     # the next image starts from the settings last run (here: in the workspace; it is in no batch)
     sha2 = _open(w, "img2.tif")
-    w.image_page.next_btn.click()
     w.channels_ok_btn.click()
     assert w.guided.rows["measurement.icp8_min_mean"].get() == 0.5 and ws.resolve(sha2).own == "previous"
     assert w.settings_step.scope.text() == "starting from the last image run in this workspace"
@@ -339,7 +340,7 @@ def test_settings_are_the_images_own_and_the_next_image_starts_from_them(win):  
     # nothing done to one image changes another
     assert ws.resolve(sha1).cfg.measurement.icp8_min_mean == 0.5
     row1 = next(r for r in ws.status() if r["name"] == "img1.tif")
-    assert workflow.steps(row1)[2].state == "done"
+    assert workflow.steps(row1)[1].state == "done"
 
 
 def test_home_lists_the_images_and_opens_one(win, real_channels):  # noqa: F811
@@ -357,7 +358,7 @@ def test_home_lists_the_images_and_opens_one(win, real_channels):  # noqa: F811
         "",
         "",
         "",
-        "channels",
+        "stains",
     ]
     assert not panel.open_btn.isEnabled()
     t.selectRow(1)
@@ -375,7 +376,7 @@ def test_home_lists_the_images_and_opens_one(win, real_channels):  # noqa: F811
     panel.group_by.setCurrentText("step")
     panel.refresh()
     heads = [t.item(i, 0).text() for i in range(t.rowCount()) if t.item(i, 0).data(0x0100) is None]
-    assert len(heads) == 2 and any("step: channels" in h and "5 image(s)" in h for h in heads)
+    assert len(heads) == 2 and any("step: stains" in h and "5 image(s)" in h for h in heads)
     # closing Home closes the image window too
     home.close()
     assert not w.isVisible()
@@ -405,14 +406,13 @@ def test_nothing_floats_and_the_image_keeps_its_place(win):  # noqa: F811
     # what each step shows of the image: step 1 the stains only; the masks from step 4 on
     _open(w, "img1.tif")
     shown = {}
-    for tab in ("image", "channels", "settings", "masks"):
+    for tab in ("image", "settings", "masks"):
         w.show_tab(tab)
         shown[tab] = {ly.name for ly in w.viewer.layers if ly.visible}
-    assert not any(n.startswith("nuclei") or n == "VRC" for n in shown["image"])
     assert any(n.startswith("nuclei") for n in shown["masks"]) and any(
         n.startswith("nuclei") for n in shown["settings"]
     )
-    assert all(n.startswith("raw:") for n in shown["channels"])
+    assert all(n.startswith("raw:") for n in shown["image"])  # (each channel as it is: no mask)
     assert w.legend_for("image") == "" and "ICP8+" in w.legend_for("masks") and "VRC" in w.legend_for("masks")
 
 
@@ -471,3 +471,98 @@ def test_saved_masks_keep_their_numbers_and_each_step_shows_the_counts(win):  # 
     assert any("saved by an earlier IRIS" in note for note in st["notes"])
     once_more = {s["key"]: s["values"] for s in stats.image_statistics(ws, sha)["sources"]}["corrected"]
     assert once_more == again  # (measured once, and now kept)
+
+
+def test_a_run_locks_the_image_and_says_so_until_it_is_done(win):  # noqa: F811
+    """While a run counts the open image (StarDist loads, then finds the nuclei) its pages are locked
+    and a bar with a moving line says what goes on; any other task of the window can do the same."""
+    from iris.gui import common
+
+    w = win
+    sha = _open(w, "img1.tif")
+    bar = w.agent
+    assert bar.isHidden() and not bar.locked and bar.task is None
+    cancelled = []
+    w.images._cancel_run = lambda: cancelled.append(1)
+    w.images._run_shas = [sha]
+    w.images._running(True)  # (what run_images does when it starts)
+    assert bar.locked and not bar.isHidden() and not bar.progress.isHidden() and not bar.cancel_btn.isHidden()
+    assert "Finding the nuclei of this image" in bar.text.text() and "locked until that is done" in bar.text.text()
+    assert not w.tabs.widget(0).isEnabled() and not w.tabs.widget(1).isEnabled() and bar.stop_btn.isHidden()
+    bar.tick()  # (the bar's own timer does not put it away)
+    assert bar.locked and not bar.isHidden()
+    bar.cancel_btn.click()
+    assert cancelled == [1] and not bar.cancel_btn.isEnabled()
+    other = _open(w, "img2.tif")  # (another image, not in the run: free)
+    assert other != sha and not bar.locked and bar.isHidden() and w.tabs.widget(0).isEnabled()
+    _open(w, "img1.tif")
+    assert bar.locked and not bar.isHidden()
+    w.images._running(False)
+    assert not bar.locked and bar.isHidden() and bar.task is None and w.tabs.widget(1).isEnabled()
+    # the same for anything else that takes a while (the analyses use it)
+    w.busy_with("Running the ticked analyses on this image")
+    assert bar.locked and "Running the ticked analyses" in bar.text.text() and bar.cancel_btn.isHidden()
+    w.done_with()
+    assert not bar.locked and bar.isHidden() and common.STATE.sha == sha
+
+
+def test_the_nuclei_tools_wait_and_a_dialog_belongs_to_the_window_it_was_asked_from(win, real_channels, monkeypatch):  # noqa: F811
+    from iris.gui import dialogs, messages
+
+    w = win
+    ws = common_ws()
+    sha = _open(w, "img2.tif")  # (never run: no nuclei yet)
+    seen = []
+
+    def choose(d):
+        seen.append(d)
+        if isinstance(d, dialogs.ChannelsDialog):
+            d.picks[0].setCurrentText("dapi")
+            d.picks[1].setCurrentText("icp8")
+            d._accept()
+            return True
+        return False
+
+    monkeypatch.setattr(messages, "run", choose)
+    w.channels_ok_btn.click()
+    # asked from the image window: the dialog is that window's (a dialog raises the window it belongs
+    # to; as the images panel's, which lives on Home, it brought Home up over the image)
+    assert seen[0].parentWidget() is w and w.images.asker is None
+    assert ws.channels_confirmed([sha]) == {sha: True} and w.current_tab() == "masks"
+    rows = w.outlines.rows
+    assert (
+        w.outlines.mask_layer() is None and not rows["Nuclei"].isEnabled() and "Run first" in rows["Nuclei"].toolTip()
+    )
+    assert not w.outlines.approve_btn.isEnabled()
+    _open(w, "img1.tif")  # (run: its nuclei are there, and so are their tools)
+    w.show_tab("masks")
+    assert w.outlines.mask_layer() is not None and rows["Nuclei"].isEnabled() and not rows["Nuclei"].toolTip()
+
+
+def common_ws():
+    from iris.gui import common
+
+    return common.STATE.workspace
+
+
+def test_a_channel_is_shown_in_the_colour_its_file_gives_it(tmp_path):
+    """The colour a file shows a channel in (OME's Color, ImageJ's LUTs, an ND2's) is read with its
+    names; the channels dialog and the Image page show it. It names no stain."""
+    import tifffile
+
+    from iris import stains
+
+    lut = lambda r, g, b: np.stack([np.linspace(0, v, 256).astype(np.uint8) for v in (r, g, b)])  # noqa: E731
+    f = tmp_path / "coloured.tif"
+    luts = [lut(0, 0, 255), lut(0, 255, 0), lut(255, 255, 255)]
+    meta = {"axes": "CYX", "mode": "composite", "LUTs": luts}
+    tifffile.imwrite(f, np.zeros((3, 8, 8), np.uint16), imagej=True, metadata=meta)
+    assert stains.file_info(f)["colours"] == ["#0000ff", "#00ff00", ""]  # (white: a grey channel, no colour)
+    plain = tmp_path / "plain.tif"
+    tifffile.imwrite(plain, np.zeros((2, 8, 8), np.uint16), imagej=True, metadata={"axes": "CYX"})
+    assert stains.file_info(plain)["colours"] == []
+    ome = '<OME><Channel ID="c0" Name="a" Color="65535"/><Channel ID="c1" Name="b"/><Channel Color="-16776961"/></OME>'
+    assert stains._tiff_colours(ome, None) == ["#0000ff", "", "#ff0000"]
+    names = {"#0000ff": "blue", "#00ff00": "green", "#ff0000": "red", "#00ffff": "cyan", "#ff00ff": "magenta",
+             "#ffff00": "yellow", "#ffffff": "gray", "#101010": "gray", "": "gray", "#33cc44": "green"}  # fmt: skip
+    assert {c: stains.colour_name(c) for c in names} == names

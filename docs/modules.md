@@ -54,7 +54,7 @@ iris: ">=5.6"                 # IRIS versions it works with
 entry: module.py
 requires: {}                   # other modules it needs, e.g. {hsv1-nuclei: ">=1.0"}
 needs: []                      # what its method is made of, e.g. [method:hsv1-nuclei, marker]: offered in an
-                               # image's step 2 once those are ticked (marker: a mask of another stain)
+                               # image's step 1 once those are ticked (marker: a mask of another stain)
 python: []                     # Python packages it imports that IRIS does not install, e.g. [scikit-learn]
 skills: skills
 tests: tests
@@ -271,10 +271,10 @@ results. **Every pipeline is a counting method**, named after its module (`otsu-
 by any number of methods and each keeps its own results: its outputs in the image's
 `methods/<method>/` folder (IRIS's own stay in the image's folder), its counts and up-to-date
 state, its run folders (each run counts with one method; `method_module` in its run log, the
-lock in its folder). Which methods an image is counted with is ticked on its step 2 in the app
+lock in its folder). Which methods an image is counted with is ticked on its step 1 in the app
 (*Methods for this image*; `iris plan IMAGE -m NAME`). The **active method** (`pipeline:` in
 `iris-modules.yaml`; `iris modules use-pipeline NAME`) is the one ticked for an image nobody
-ticked anything for, what the app shows (step 3's *Method* switches between the ticked ones), and
+ticked anything for, what the app shows (step 2's *Method* switches between the ticked ones), and
 what `iris run` uses for such images unless `--method NAME` (repeatable, or `all`) says otherwise. Switching changes nothing on
 disk: switching back shows the earlier results again. `iris run --jobs N` counts N images at
 once in worker processes, so a pipeline must not rely on anything but its arguments (module
@@ -285,7 +285,7 @@ code is imported again in each worker). Some QC checks need columns only IRIS's 
 for the workspace, a batch or an image, like IRIS's own settings (`iris settings set
 modules.otsu-count.min_area=60 --batch B`), checked against the model when saved, and given to
 the pipeline as `ctx.options`. Changing them makes only this module's methods out of date. The
-app shows them as a form in step 3 (Masks, A) when the method is chosen, with a live preview.
+app shows them as a form in step 2 (Masks, A) when the method is chosen, with a live preview.
 
 **Preview** (`@MODULE.preview`, a function like the pipeline): what the app runs on
 every change of a setting; give one when the pipeline is too slow for that (default: the pipeline itself).

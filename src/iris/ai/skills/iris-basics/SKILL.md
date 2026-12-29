@@ -12,7 +12,7 @@ description: "How an IRIS workspace is organised (images, batches, settings leve
   only holds the values a new image starts from.
 - **Stains are chosen by a person, never guessed** (not from a file's name, not from what the file
   calls its channels, and not by you). An image whose stains nobody chose shows `?` and cannot be
-  counted: ask the person to choose them (the app: open the image, step 2 Channels, Choose
+  counted: ask the person to choose them (the app: open the image, step 1 Image, Choose
   stains...; or `iris channels IMAGE dapi=N icp8=M [STAIN=K]`). image_plan says whether they are
   chosen.
 - **What to run on an image** is a dependency graph that starts at its stains. image_plan lists
@@ -21,7 +21,7 @@ description: "How an IRIS workspace is organised (images, batches, settings leve
   what it needs is ticked) and the analyses (shown once a ticked method has been run; `ready`,
   `waiting` with the reason, or `done`). set_plan ticks them: what something needs is ticked with
   it, and nothing is ticked because something else was. In the app the methods are ticked on step
-  2 and the analyses on step 4 (Results), each with its own Run button; `iris run` does both.
+  2 and the analyses on step 3 (Results), each with its own Run button; `iris run` does both.
   An analysis runs once a person accepted the masks it needs (in the app): until then it is
   skipped with the reason, which is not an error.
   Menu > Graph of this image... shows the person all of this as a picture.

@@ -34,7 +34,7 @@ while it works) and the regions to check (`gui/regionsbar.py`).
 | `gui/home.py`, `gui/main_panel.py` | Home; the image list, its right-click menu, runs, More |
 | `gui/window.py` | The image window: canvas, Show bar, legend, the mask editor (`OutlinesTab`), the mouse and keys, the Ask the assistant menu |
 | `gui/steps.py` | The pages of the steps: Image, Masks (its sub-steps and Accept), Results |
-| `gui/channelview.py`, `gui/planbox.py` | Step 2: the channels; what to run on the image |
+| `gui/channelview.py`, `gui/planbox.py` | Step 1: the channels; what to run on the image |
 | `gui/guided.py`, `gui/preview.py`, `gui/method_settings.py` | An image's settings with a live preview: IRIS's own method, a module's method |
 | `gui/editing.py` | What the mask tools do to the data (draw, erase, split, merge, undo), without Qt |
 | `gui/agentbar.py`, `gui/regionsbar.py` | An assistant's work on the open image; the regions to check and their windows |

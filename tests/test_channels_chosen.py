@@ -124,10 +124,10 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     assert len(told) == 1 and "dapi and icp8" in told[0] and not d.result() and "Cannot be saved yet" in save.toolTip()
     assert set(ws.channels_chosen([sha["three.tif"]]).values()) == {False}
     assert [c.text() for c in d.captions] == [f"channel {i}: <b>?</b>" for i in range(3)]
-    assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "dapi", "icp8", "map2"]
+    assert [d.picks[0].itemText(i) for i in range(d.picks[0].count())] == ["?", "None", "dapi", "icp8", "map2"]
     tips = [w.toolTip() for w in d.thumbs.findChildren(type(d.captions[0])) if "of the file" in w.toolTip()]
     assert len(tips) == 3 and "The file calls it: Vim (not used to choose the stain)" in tips[2]
-    assert "dapi and icp8" in d.note.text() and d.marker.count() == 1
+    assert "dapi and icp8" in d.note.text() and not hasattr(d, "marker")  # (the marker mask: the Image page's list)
     d.picks[0].setCurrentText("dapi")
     assert "icp8" in d.note.text() and "dapi" not in d.note.text().split(":")[0]
     d.picks[1].setCurrentText("dapi")
@@ -135,15 +135,16 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
     save.click()
     assert "more than one channel" in told[-1] and not d.result()
     d.picks[1].setCurrentText("icp8")
+    # every channel is said before it is saved: one that was not stained is None, not left at "?"
+    assert d.note.text() == "Channel 2: choose its stain, or None if it was not stained." and not d._check()
+    d.picks[2].setCurrentText("None")
     assert not d.note.text() and d.stains() == {"dapi": 0, "icp8": 1}  # (channel 2: not used)
-    assert save.toolTip() == d.SAVE_TIP
+    assert d.captions[2].text() == "channel 2: <b>None</b>" and save.toolTip() == d.SAVE_TIP
     d.picks[2].setEditText("Two Words")
     assert "lower-case" in d.note.text() and not d._check()
     d.picks[2].setEditText("Vimentin")  # (typed: a new name)
     assert d._check() and d.captions[2].text() == "channel 2: <b>vimentin</b>" and len(told) == 2
-    assert [d.marker.itemText(i) for i in range(d.marker.count())] == ["none", "vimentin"]
-    d.marker.setCurrentIndex(1)
-    d._marker_picked()
+    assert d.marker_stain() is None  # (a new choice has no marker mask: it is ticked on the Image page)
     assert "vimentin" not in ws.markers()  # (registered on save, not before)
     d._accept()  # (one of the selected images has no channel 2: said, and nothing is saved)
     assert not d.result() and "Not saved: img1.tif has 2 channel" in d.note.text() and "vimentin" not in ws.markers()
@@ -177,10 +178,21 @@ def test_the_channels_dialog_shows_each_channel_with_a_question_mark_until_chose
         assert s.get(ReviewRow, (sha["three.tif"], ws.CHANNELS)).approved_by == "ana"
     assert ws.channels_confirmed([sha["three.tif"]]) == {sha["three.tif"]: True}
     inp = ws.resolve(sha["three.tif"]).cfg.input
-    assert (inp.dapi_channel, inp.vrc_channel, inp.neuron_channel, inp.stains) == (0, 1, 2, {"vimentin": 2})
+    assert (inp.dapi_channel, inp.vrc_channel, inp.neuron_channel, inp.stains) == (0, 1, None, {"vimentin": 2})
+    # the marker mask is one of the things to run (the Image page's list, iris.plan): chosen there, it
+    # is kept when the stains are saved again, for as long as its stain is still chosen
+    from iris import plan
+
+    plan.set(ws, sha["three.tif"], methods=[*plan.get(ws, sha["three.tif"])["methods"], "marker:vimentin"])
+    assert ws.resolve(sha["three.tif"]).cfg.input.neuron_channel == 2
     # opened again: what the person chose is shown, and the new name is in every list
     d2 = dialogs.ChannelsDialog(ws, [sha["three.tif"]])
-    assert [b.currentText() for b in d2.picks] == ["dapi", "icp8", "vimentin"] and d2.marker.currentData() == "vimentin"
+    assert [b.currentText() for b in d2.picks] == ["dapi", "icp8", "vimentin"] and d2.marker_stain() == "vimentin"
+    assert d2.picks[0].itemText(0) == "None"  # (chosen before: no "?", a channel without a stain says None)
+    d2.picks[2].setCurrentText("None")
+    assert d2._check() and d2.marker_stain() is None  # (its stain is gone: so is the marker mask)
+    d2.picks[2].setCurrentText("vimentin")
+    assert d2.marker_stain() == "vimentin"
     assert "vimentin" in [d2.picks[0].itemText(i) for i in range(d2.picks[0].count())]
 
 
@@ -206,13 +218,13 @@ def test_the_stains_a_slide_was_stained_for_are_offered_first_and_in_bold(synth_
     for box in d.picks:  # (every channel's list, not just the first)
         items = [box.itemText(i) for i in range(box.count())]
         bold = [t for i, t in enumerate(items) if (f := box.itemData(i, Qt.ItemDataRole.FontRole)) and f.bold()]
-        assert items[:3] == ["?", "sox2", "map2"]  # the order the metadata gave, lower-cased, above the rest
-        assert sorted(items[3:]) == sorted(n for n in ws.markers() if n != "map2")
+        assert items[:4] == ["?", "None", "sox2", "map2"]  # the order the metadata gave, lower-cased, above the rest
+        assert sorted(items[4:]) == sorted(n for n in ws.markers() if n != "map2")
         assert bold == ["sox2", "map2"]  # bold marks what the slide says; "?" and the rest are not
     assert [b.currentText() for b in d.picks] == ["?"] * len(d.picks)  # a hint chooses nothing
 
     # an image the link said nothing about: the list is the workspace's own, in its own order, none bold
     d2 = dialogs.ChannelsDialog(ws, [sha["img2.tif"]])
     plain = [d2.picks[0].itemText(i) for i in range(d2.picks[0].count())]
-    assert plain == ["?"] + ws.markers()
+    assert plain == ["?", "None"] + ws.markers()
     assert not [i for i in range(len(plain)) if d2.picks[0].itemData(i, Qt.ItemDataRole.FontRole)]

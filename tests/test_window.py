@@ -75,7 +75,7 @@ def win(synth_dir, monkeypatch):
     return w
 
 
-TABS = ("image", "channels", "settings", "masks", "results")
+TABS = ("image", "settings", "masks", "results")
 
 
 def _open(w, name):
@@ -644,7 +644,7 @@ def test_drawing_goes_on_after_the_first_shape(win):
     w.view.lock.setChecked(True)
     assert not cam.mouse_pan and not cam.mouse_zoom
     w.view.lock.setChecked(False)
-    w.show_tab("results" if w.tabs.isTabEnabled(3) else "image")
+    w.show_tab("results" if w.tabs.isTabEnabled(2) else "image")
     assert cam.mouse_pan  # (other pages: the mouse moves the image)
 
 
@@ -940,7 +940,7 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     tools.start_mask_work(c, "img1.tif", "Claude")
     bar.tick()
     assert bar.locked and not bar.isHidden() and "Claude is working on A Nuclei" in bar.text.text()
-    assert not o.unsaved() and len(ws.image(sha)["masks"]) == 1 and not w.tabs.widget(2).isEnabled()
+    assert not o.unsaved() and len(ws.image(sha)["masks"]) == 1 and not w.tabs.widget(1).isEnabled()
     assert not bar.stop_btn.isHidden() and bar.back_btn.isHidden() and bar.stop_btn.text() == "Stop the agent"
     w.masks_step.accept()
     assert "AI agent is working" in w.msg.text() and ws.substeps(sha) == {}
@@ -956,7 +956,7 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     # submitted: unlocked for review, with the agent's note
     tools.submit_step(c, "img1.tif", "Drew one at 30,150.")
     bar.tick()
-    assert bar.reviewing == "nuclei" and not bar.locked and w.tabs.widget(2).isEnabled()
+    assert bar.reviewing == "nuclei" and not bar.locked and w.tabs.widget(1).isEnabled()
     assert (
         "Drew one at 30,150." in bar.text.text() and not bar.back_btn.isHidden() and bar.stop_btn.text() == "Take over"
     )
@@ -972,7 +972,7 @@ def test_the_app_locks_the_image_shows_the_agents_masks_and_carries_the_review(w
     assert tools.wait_for_review(c, "img1.tif", 0)["next_step"] == "icp8"
     # stop: the image is the person's again; the log says what happened; the note can be put away
     bar.stop()
-    assert not bar.locked and w.tabs.widget(2).isEnabled() and "was stopped" in bar.text.text()
+    assert not bar.locked and w.tabs.widget(1).isEnabled() and "was stopped" in bar.text.text()
     assert not bar.dismiss_btn.isHidden() and bar.stop_btn.isHidden()
     log = [e["text"] for e in bar.d["log"]]
     assert any("sent A Nuclei back: That one is debris." in t for t in log) and any(
@@ -1318,7 +1318,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     assert isinstance(got, tools.WithPicture) and len(got.images) == 1 and "the region sent to you" in got["picture"]
     assert str([int(v) for v in first["box"]]) in got["picture"]
     assert w.agent.locked and "with the assistant" in w.msg.text() and not d.isVisible()
-    assert f"is correcting region {first['id']}" in w.agent.text.text() and not w.tabs.widget(2).isEnabled()
+    assert f"is correcting region {first['id']}" in w.agent.text.text() and not w.tabs.widget(1).isEnabled()
     assert first["id"] not in [r["id"] for r in regions.listing(ws, sha)]
     tools.submit_step(c, "img1.tif", "split")
     w.agent.tick()
@@ -1360,7 +1360,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     handed = []
     monkeypatch.setattr(launch, "ask", lambda name, prompt, folder, starter, copy: handed.append(prompt) or "opened")
     assert strip.correct(late) is True and f"Correct region {late['id']}" in handed[0]
-    assert w.agent.locked and not w.tabs.widget(2).isEnabled() and not w.agent.stop_btn.isHidden()
+    assert w.agent.locked and not w.tabs.widget(1).isEnabled() and not w.agent.stop_btn.isHidden()
     assert f"Waiting for Claude to start on region {late['id']}" in w.agent.text.text()
     assert "press Enter in the chat" in w.agent.text.text()
     w.masks_step.accept()
@@ -1372,7 +1372,7 @@ def test_the_app_shows_the_regions_as_a_carousel_and_each_in_a_window_with_three
     assert len(handed) == 2 and handed[1].startswith("Go on with the image img1.tif in IRIS: I sent you region")
     assert "wait_for_review" in handed[1]
     w.agent.stop()
-    assert not w.agent.locked and w.tabs.widget(2).isEnabled() and w.agent.wake_btn.isHidden()
+    assert not w.agent.locked and w.tabs.widget(1).isEnabled() and w.agent.wake_btn.isHidden()
     # ... and it is opened by itself when the person answers an assistant that stopped waiting: a step
     # sent back (or accepted, or a region sent) used to lock the image with nobody working
     tools.start_mask_work(c, "img1.tif", "Claude", resume_after_stop=True)
@@ -1512,13 +1512,13 @@ def test_the_app_locks_an_image_another_iris_is_changing_and_shows_it_again_afte
     f = busy._file(ws, sha, "open")
     mine = json.loads(f.read_text())
     assert mine["pid"] == os.getpid() and mine["unsaved"] is False and busy.open_by(ws, sha)["who"]
-    assert bar.isHidden() and not bar.locked and w.tabs.widget(2).isEnabled()
+    assert bar.isHidden() and not bar.locked and w.tabs.widget(1).isEnabled()
     # another process starts counting it
     hold = busy._file(ws, sha, "busy")
     hold.parent.mkdir(parents=True, exist_ok=True)
     hold.write_text(json.dumps(busy._me({"what": "counting it again"}) | {"pid": os.getppid(), "who": "The assistant"}))
     bar.tick()
-    assert bar.locked and not bar.isHidden() and not w.tabs.widget(2).isEnabled()
+    assert bar.locked and not bar.isHidden() and not w.tabs.widget(1).isEnabled()
     assert "The assistant is counting it again" in bar.text.text() and "locked until that is done" in bar.text.text()
     assert bar.stop_btn.isHidden() and bar.wake_btn.isHidden()
     w.masks_step.accept()
@@ -1539,7 +1539,7 @@ def test_the_app_locks_an_image_another_iris_is_changing_and_shows_it_again_afte
         json.dumps(busy._me({"what": "counting it again"}) | {"pid": os.getppid(), "who": "The assistant"})
     )
     bar.tick()
-    assert not bar.locked and bar.isHidden() and w.tabs.widget(2).isEnabled() and reloaded == [1]
+    assert not bar.locked and bar.isHidden() and w.tabs.widget(1).isEnabled() and reloaded == [1]
     assert w.msg.text() == "The assistant finished counting it again: the image is shown as it is now."
     bar.tick()
     assert reloaded == [1]  # (once)

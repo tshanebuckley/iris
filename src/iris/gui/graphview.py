@@ -1,7 +1,7 @@
 """The image's dependency graph as a picture: its stains, the methods they lead to, the analyses
 of what the methods make, and the lines of what needs what (iris.graph.diagram has the data; this
 only draws it). Each box says where it stands in words as well as by its colour: chosen, run,
-waits, done. Nothing is changed from here: methods are ticked on step 2, analyses on step 4."""
+waits, done. Nothing is changed from here: methods are ticked on step 1, analyses on step 3."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ W, H, GAP_X, GAP_Y, TOP = 250, 46, 110, 14, 34
 
 
 class GraphWindow(QWidget):
-    """Menu > Graph of this image... (also on step 2 and on Results): a window of its own that
+    """Menu > Graph of this image... (also on step 1 and on Results): a window of its own that
     follows the open image."""
 
     def __init__(self, win):
@@ -96,11 +96,11 @@ class GraphWindow(QWidget):
         except (IrisError, ValueError, KeyError, OSError, AttributeError, TypeError) as e:
             self.head.setText(f"The graph could not be drawn: {e}")
             return
-        how = ("" if d["chosen"] else " <b>Its stains are not chosen yet</b> (step 2, Choose stains...): nothing "
+        how = ("" if d["chosen"] else " <b>Its stains are not chosen yet</b> (step 1, Choose stains...): nothing "
                "can be run on it before.")  # fmt: skip
         self.head.setText(
             f"<b>{d['image']}</b>: its stains lead to the methods that can be used on it; what the methods make "
-            f"leads to the analyses. Methods are ticked on step 2, analyses on step 4 (Results).{how}"
+            f"leads to the analyses. Methods are ticked on step 1, analyses on step 3 (Results).{how}"
         )
         self.draw(d)
         self.fit()

@@ -1,6 +1,6 @@
 # 2. Workspace and images
 
-[← 1. Install](1-install.md) · [Guide](README.md) · [3. One image, four steps →](3-one-image.md)
+[← 1. Install](1-install.md) · [Guide](README.md) · [3. One image, three steps →](3-one-image.md)
 
 ## A workspace is a folder
 
@@ -38,22 +38,21 @@ Right-click > **Set batch...** (terminal: `iris batch assign NAME IMAGE...`).
 
 ## Choose the stains
 
-**IRIS never guesses a stain.** A new image shows every channel as **?** and is not counted until
-a person has chosen.
+**IRIS never guesses a stain.** A new image shows its channels as **channel 0, 1, 2** (in the
+colour its file gives them, if it gives one) and is not counted until a person has chosen.
 
-![An image whose stains nobody has chosen yet](../images/step2_channels_unknown.png)
+![An image whose stains nobody has chosen yet](../images/step1_stains_unknown.png)
 
-Step 2 > **Choose stains...** (several images at once: select them on Home, right-click > **Set
+Step 1 > **Choose stains...** (several images at once: select them on Home, right-click > **Set
 channels...**):
 
 ![Choose stains](../images/channels_dialog.png)
 
 | In the dialog | What it is |
 |---|---|
-| The previews | Each channel as it is in the file |
-| The box under each | The stain: choose it from the list, or type a new name. **?**: not used. **dapi** and **icp8** are both needed: without them **Save** says what is missing |
+| The previews | Each channel as it is in the file. A channel the file gives a colour (the microscope's, or ImageJ's) is shown in it, with **file colour** under its box: how the file draws it, not which stain it holds |
+| The box under each | The stain: choose it from the list, or type a new name. **None**: this channel was not stained (it is not used). Every channel is said before **Save**: **dapi** and **icp8** are both needed, and a channel left at **?** is asked for |
 | The list | Every stain this workspace has used; a name you type joins it on **Save** |
-| **Marker mask from** | The stain the marker mask (step 3 D) is made from, or none |
 | **Recorded as chosen by** | The name the choice is saved under; **Your name...** changes it. A save that fails says why here |
 
 Terminal: `iris channels IMAGE... dapi=2 icp8=1 vimentin=0 --marker vimentin`.
@@ -66,11 +65,11 @@ with a tick box. This is the only place methods are chosen.
 | In the list | What it is |
 |---|---|
 | **hsv1-nuclei** | A counting method: it finds the nuclei (needs DAPI and ICP8). Ticked to begin with |
-| **vimentin mask** | The mask of another stain you named (one line per stain; one at a time). It is the image's marker: step 3 gets a **D** sub-step for it |
+| **vimentin mask** | The mask of another stain you named (one line per stain; one at a time). It is the image's marker: step 2 gets a **D** sub-step for it |
 | **hsv1-nuclei + vimentin: NPCs and neurons...** | A method made of others. It appears once what it needs is ticked, here hsv1-nuclei and a marker mask. Ticking it adds its module (npc-neurons, which comes with IRIS) to the workspace |
 
 Ticking something ticks what it needs. Unticking something unticks what needed it, and says so.
-**Run the ticked methods** counts. The analyses are chosen later, in [step 4](4-results-and-notebooks.md).
+**Run the ticked methods** counts. The analyses are chosen later, in [step 3](4-results-and-notebooks.md).
 
 ![Methods for this image](../images/plan_box.png)
 
@@ -79,7 +78,7 @@ what is ticked.
 
 ### The graph of an image
 
-**Show as a graph...** (also Menu > **Graph of this image...**, and **Graph...** on step 4) draws
+**Show as a graph...** (also Menu > **Graph of this image...**, and **Graph...** on step 3) draws
 what leads to what for the open image: its stains on the left, the methods in the middle, the
 analyses on the right, with a line for what needs what.
 
@@ -93,7 +92,7 @@ analyses on the right, with a line for what needs what.
 
 A tick (✓) and a thicker border mark what you chose; a dashed box is not in play now. Rest the
 pointer on a box to read what it is. The window follows what you do in the app; it only shows:
-methods are ticked on step 2, analyses on step 4.
+methods are ticked on step 1, analyses on step 3.
 
 ## IRIS is already running
 

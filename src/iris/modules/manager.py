@@ -799,7 +799,7 @@ class ModuleManager:
             if not missing:
                 return None
             return (f"needs {', '.join(missing)}; this image has {', '.join(shown) or 'no known stains'} "
-                    "(an image's stains are chosen in step 2, Channels)")  # fmt: skip
+                    "(an image's stains are chosen in step 1, Image)")  # fmt: skip
 
         out: dict[str, Any] = {"stains": shown, "methods": {}, "analyses": {}}
         for m in self.methods():
@@ -1128,11 +1128,12 @@ def _check_channel(ws, sha: str, what: str, params, r: Readiness) -> None:
     if cfg.input.stain_channels().get(what) is None:
         if what == "marker":
             r.missing.append(
-                "no marker stain chosen: open the image, step 2 Channels > Change stains... (Marker mask from)"
+                "no marker stain chosen: open the image, step 1 Image, and tick that stain's mask in Methods for "
+                "this image"
             )
         else:
             r.missing.append(f"it has no {what} stain (its stains: {', '.join(cfg.input.stain_list())}): if a channel "
-                             f"is {what}, name it in step 2 Channels > Change stains...")  # fmt: skip
+                             f"is {what}, name it in step 1 Image > Change stains...")  # fmt: skip
         r.fix = r.fix or "settings"
 
 

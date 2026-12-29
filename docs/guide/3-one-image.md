@@ -1,26 +1,27 @@
-# 3. One image, four steps
+# 3. One image, three steps
 
 [← 2. Workspace and images](2-workspace-and-images.md) · [Guide](README.md) · [4. Results and notebooks →](4-results-and-notebooks.md)
 
-The image window shows one image and leads you through four steps in order. Each ends with one
+The image window shows one image and leads you through three steps in order. Each ends with one
 button.
 
 ![The image window](../images/window.png)
 
 | Step | What you do | Ends with |
 |---|---|---|
-| **1 Image** | Look at the image. Optionally add metadata | **Next** |
-| **2 Channels** | Choose the stains; tick what to run ([page 2](2-workspace-and-images.md#choose-the-stains)) | **Choose stains...**, then **Next** |
-| **3 Masks** | Make the masks one after the other | **Accept**, once per mask |
-| **4 Results** | Read the report ([page 4](4-results-and-notebooks.md)) | **Open the report** |
+| **1 Image** | Look at each channel as it is (on / off, colour, brightness). Optionally add metadata. Choose the stains; tick what to run ([page 2](2-workspace-and-images.md#choose-the-stains)) | **Choose stains...**, then **Next** |
+| **2 Masks** | Make the masks one after the other | **Accept**, once per mask |
+| **3 Results** | Read the report ([page 4](4-results-and-notebooks.md)) | **Open the report** |
 
-| | |
-|---|---|
-| ![Step 1](../images/step1_image.png) | ![Step 2](../images/step2_channels.png) |
+![Step 1](../images/step1_image.png)
+
+**While something takes a while** (a run: StarDist loads, then finds the nuclei; the analyses), a
+bar above the steps says what is going on, a line moves in it, and the image's pages are locked
+until it is done. A run has a **Cancel** there. Another image opened meanwhile is not locked.
 
 **Under the image:** **Lock** stops the mouse from panning and zooming (the arrow keys still move
 the image; Ctrl + Up / Down zoom). Each channel and mask has a tick box, and each mask a switch
-between **Filled** and **Outline**. On step 3, **recovered** shows the combined DAPI + ICP8 image
+between **Filled** and **Outline**. On step 2, **recovered** shows the combined DAPI + ICP8 image
 the model sees; **excluded** shows the nuclei the filters dropped, and is greyed out when there are
 none (its tooltip says so).
 
@@ -29,7 +30,7 @@ none (its tooltip says so).
 | One mask alone, as it is now (a TIFF) | **Save a mask as...** > Nuclei, ICP8+ nuclei, VRCs, the marker mask |
 | A picture of the view as it is shown | **Save a picture of this view...** (offered in the workspace's `snapshots/` folder) |
 
-## Step 3: the masks, one from the other
+## Step 2: the masks, one from the other
 
 The nuclei come first: the other masks are made from them.
 
@@ -54,17 +55,17 @@ The nuclei come first: the other masks are made from them.
 threshold is wrong for one nucleus, click it with **Flip ICP8+ / ICP8-**; a dot marks the ones you
 set. **Threshold decides all** undoes that. A nucleus with a VRC is ICP8+ whatever else.
 
-![B ICP8+](../images/step3_icp8.png)
+![B ICP8+](../images/step2_icp8.png)
 
 **C VRC.** A replication compartment is a solid domain of bright ICP8 inside a nucleus (scattered
 puncta are not one).
 
-![C VRC](../images/step3_vrc.png)
+![C VRC](../images/step2_vrc.png)
 
 **D marker.** Nuclei that lie in the marker mask are one cell type (with Vimentin: NPCs), the
 others the other (neurons).
 
-![D marker](../images/step3_marker.png)
+![D marker](../images/step2_marker.png)
 
 ## Drawing tools
 

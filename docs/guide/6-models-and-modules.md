@@ -7,7 +7,7 @@ when you want a measurement IRIS does not have.
 
 ## The counting method
 
-Step 3 > **About** (beside *Method*) shows the method the image is counted with: what it needs,
+Step 2 > **About** (beside *Method*) shows the method the image is counted with: what it needs,
 its settings and its training.
 
 ![The counting method](../images/method_window.png)
@@ -16,7 +16,7 @@ its settings and its training.
 
 With five or more images approved with corrected masks (from more than one staining), IRIS can
 fine-tune StarDist on them: the method's **Training** tab, or `iris train`. Each training makes a
-new version (`v1`, `v2`, ...) and never overwrites one. Choose a version for an image in step 3 A
+new version (`v1`, `v2`, ...) and never overwrites one. Choose a version for an image in step 2 A
 like any other setting; images already run keep the model they were run with.
 
 ![Training](../images/training_window.png)

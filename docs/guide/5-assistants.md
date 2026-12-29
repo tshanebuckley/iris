@@ -31,6 +31,12 @@ quit that app completely and start it again.
 | **GitHub Copilot (VS Code)** | The same in `~/.copilot/mcp-config.json` | In VS Code: **Developer: Reload Window**; use Copilot Chat in *Agent* mode |
 | **Claude Code** | Runs `claude mcp add` for you | Nothing |
 
+**Claude Desktop is installed, and IRIS says it found none?** IRIS looks where Claude is usually
+installed. For one in another folder or drive, a portable copy, or a Linux package: Menu > **AI
+setup** > **Claude is somewhere else...** > *Its settings folder* (the folder with
+`claude_desktop_config.json`; in Claude: Settings > Developer > Edit Config shows it) and *Its
+program* (what starts Claude, for the Assistant button).
+
 Then ask, in a new chat: *"What is open in IRIS?"*. The **Assistant** button (Home, Menu) opens
 the app you chose; it works on the workspace open in IRIS.
 
@@ -60,7 +66,7 @@ Terminal: `iris mcp --connect claude-desktop` (or `opencode`, `copilot`, `claude
 
 ## Ask with one click
 
-**Ask the assistant** (the **Ask AI** button on step 3, the button on step 4, the Menu) lists
+**Ask the assistant** (the **Ask AI** button on step 2, the button on step 3, the Menu) lists
 requests ready worded.
 
 | Assistant | What opens |

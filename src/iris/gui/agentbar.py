@@ -29,6 +29,9 @@ class AgentBar(QFrame):
         self.setObjectName("agent")
         self.d: dict | None = None  # the agent's state for the open image
         self.busy: dict | None = None  # another process is changing the open image now (iris.busy.holder)
+        # something this window started on the open image that takes a while (a run: StarDist loads,
+        # then finds the nuclei): {"what": words, "cancel": a function or None}. Locked like the rest.
+        self.task: dict | None = None
         self._changed: float | None = None  # the open image's busy.changed_stamp as last acted on
         self._stamp = 0.0
         self._masks = None  # what the image's masks were when last shown (they are shown again when it changes)
@@ -59,10 +62,22 @@ class AgentBar(QFrame):
         self.dismiss_btn = QPushButton("Close")
         self.dismiss_btn.setToolTip("Put this note away (the masks stay as they are)")
         self.dismiss_btn.clicked.connect(self.dismiss)
-        for b in (self.stop_btn, self.back_btn, self.wake_btn, self.log_btn, self.dismiss_btn):
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setToolTip("Stop what is going on (a run stops after the image it is at)")
+        self.cancel_btn.clicked.connect(self._cancel_task)
+        self.cancel_btn.hide()
+        for b in (self.stop_btn, self.back_btn, self.wake_btn, self.log_btn, self.dismiss_btn, self.cancel_btn):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
+        from qtpy.QtWidgets import QProgressBar
+
+        self.progress = QProgressBar()  # (moving while a task of this window goes on: no end is known)
+        self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(6)
+        self.progress.hide()
+        lay.addWidget(self.progress)
         self.hide()
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
@@ -75,7 +90,7 @@ class AgentBar(QFrame):
         """The agent is working on the open image, or another process is changing it (a run or a
         settings change started by the assistant or in a terminal): the person does not edit, run
         or accept it."""
-        return (bool(self.d) and self.d["status"] == "working") or self.busy is not None
+        return (bool(self.d) and self.d["status"] == "working") or self.busy is not None or self.task_here is not None
 
     @property
     def reviewing(self) -> str | None:
@@ -301,7 +316,35 @@ class AgentBar(QFrame):
             if win.masks_step.state.get(want, "locked") != "locked":
                 win.masks_step.show_sub(want)
 
+    # ---- something this window does on the open image that takes a while ---------------------------
+    def begin_task(self, what: str, cancel=None, shas: list[str] | None = None) -> None:
+        """Lock the open image and say why, until end_task: `what` goes on (a sentence without its
+        full stop, e.g. "Finding the nuclei (StarDist)"). cancel: what a Cancel button calls. shas:
+        the images it works on (default: the open one); another image opened meanwhile is not locked."""
+        self.task = {"what": what, "cancel": cancel, "shas": list(shas) if shas else [C.STATE.sha]}
+        self.show_state()
+
+    @property
+    def task_here(self) -> dict | None:
+        """The task of this window that works on the open image (None: none does)."""
+        return self.task if self.task is not None and C.STATE.sha in self.task["shas"] else None
+
+    def end_task(self) -> None:
+        if self.task is not None:
+            self.task = None
+            self.show_state()
+
+    def _cancel_task(self) -> None:
+        if self.task is not None and self.task.get("cancel") is not None:
+            self.task["cancel"]()
+            self.cancel_btn.setEnabled(False)
+
+    def _task_words(self) -> str:
+        return f"{SYMBOL['working']} {self.task['what']}... The image is locked until that is done."
+
     def _headline(self) -> str:
+        if self.task_here is not None and not (self.d and self.d["status"] == "working"):
+            return self._task_words()
         if self.busy is not None and not (self.d and self.d["status"] == "working"):
             b = self.busy
             who, what = b.get("who") or "Another IRIS", b.get("what") or "changing this image"
@@ -312,16 +355,28 @@ class AgentBar(QFrame):
     def show_state(self) -> None:
         """The bar, and what of the window is locked while the agent works."""
         d = self.d
-        self.setVisible(d is not None or self.busy is not None)
+        self.setVisible(d is not None or self.busy is not None or self.task_here is not None)
         win = self.win
         locked = self.locked
-        for key in ("channels", "masks"):
+        for key in ("image", "masks"):
             from iris.gui.window import TABS
 
             page = win.tabs.widget(TABS.index(key))
             if page is not None and page.isEnabled() == locked:
                 page.setEnabled(not locked)
         win.drawing_tool_changed()
+        mine = self.task_here is not None and not (d and d["status"] == "working")
+        self.progress.setVisible(mine)
+        self.cancel_btn.setVisible(mine and self.task.get("cancel") is not None)
+        if mine:
+            self.setStyleSheet(STYLE["working"])
+            self.text.setText(self._task_words())
+            self.text.setToolTip("Started in this window. The image's pages are locked while it goes on, so that "
+                                 "nothing is changed under it; they open again by themselves.")  # fmt: skip
+            self.cancel_btn.setEnabled(True)
+            for b in (self.stop_btn, self.back_btn, self.wake_btn, self.log_btn, self.dismiss_btn):
+                b.setVisible(False)
+            return
         if self.busy is not None and not (d and d["status"] == "working"):
             self.setStyleSheet(STYLE["working"])
             self.text.setText(self._headline())

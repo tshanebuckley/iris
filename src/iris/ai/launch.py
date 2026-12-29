@@ -318,32 +318,171 @@ def _system() -> str:
     return "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "linux"
 
 
-def claude_desktop_command() -> list[str] | None:
-    """How to bring up Claude Desktop on this computer, or None if IRIS cannot find it."""
-    home = Path.home()
-    if _system() == "mac":
-        apps = [Path("/Applications/Claude.app"), home / "Applications" / "Claude.app"]
-        return ["open", "-a", "Claude"] if any(a.exists() for a in apps) else None
-    if _system() == "windows":
-        menus = [
-            Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "Microsoft/Windows/Start Menu/Programs",
-            Path(os.environ.get("PROGRAMDATA") or "C:/ProgramData") / "Microsoft/Windows/Start Menu/Programs",
-        ]
-        for menu in menus:
-            for link in sorted(menu.glob("**/Claude*.lnk")) if menu.is_dir() else []:
-                return ["cmd.exe", "/c", "start", "", str(link)]
-        exe = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "AnthropicClaude" / "claude.exe"
-        if exe.is_file():
-            return [str(exe)]
-        packages = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Packages"
-        if packages.is_dir() and any(packages.glob("Claude_*")):  # (from the Store: started by its link)
-            return ["cmd.exe", "/c", "start", "", "claude://"]
+def _open_program(path: Path) -> list[str] | None:
+    """How to start a program a person pointed at: an .app, a shortcut, a .desktop entry, a file to run."""
+    if not path.exists():
         return None
-    for name in ("claude-desktop", "claude-desktop-bin"):
+    low = path.name.lower()
+    if _system() == "mac":
+        return ["open", str(path)] if low.endswith(".app") else [str(path)]
+    if _system() == "windows":
+        return [str(path)] if low.endswith(".exe") else ["cmd.exe", "/c", "start", "", str(path)]
+    if low.endswith(".desktop"):
+        launcher = shutil.which("gtk-launch")
+        return [launcher, path.stem] if launcher else None
+    return [str(path)] if path.is_file() else None
+
+
+def _windows_claude() -> list[str] | None:
+    """Claude Desktop on Windows, wherever it was installed: a shortcut (Start menu, desktop,
+    taskbar), the program Windows has registered for it (App Paths, or the claude:// link every
+    install registers), the folders installers use, or the one that is running now."""
+    home = Path.home()
+    appdata = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+    local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    menus = [
+        appdata / "Microsoft/Windows/Start Menu/Programs",
+        Path(os.environ.get("PROGRAMDATA") or "C:/ProgramData") / "Microsoft/Windows/Start Menu/Programs",
+        appdata / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar",
+        home / "Desktop",
+        Path(os.environ.get("PUBLIC") or "C:/Users/Public") / "Desktop",
+    ]
+    for menu in menus:
+        for link in sorted(menu.glob("**/Claude*.lnk")) if menu.is_dir() else []:
+            if "code" not in link.stem.lower():  # (Claude Code is another program)
+                return ["cmd.exe", "/c", "start", "", str(link)]
+    try:
+        import winreg
+
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                key = r"Software\Microsoft\Windows\CurrentVersion\App Paths\claude.exe"
+                exe = Path(str(winreg.QueryValue(hive, key)).strip('"'))
+                if exe.is_file():
+                    return [str(exe)]
+            except OSError:
+                pass
+    except ImportError:
+        winreg = None
+    system = [Path(os.environ[k]) / "Claude" for k in ("PROGRAMFILES", "PROGRAMFILES(X86)") if os.environ.get(k)]
+    folders = [local / "AnthropicClaude", local / "Programs" / "Claude", local / "Programs" / "claude-desktop", *system]
+    for folder in folders:
+        for exe in (folder / "claude.exe", folder / "Claude.exe", *sorted(folder.glob("app-*/claude.exe"))[-1:]):
+            if exe.is_file():
+                return [str(exe)]
+    if winreg is not None:  # (the link every install registers, from the Store too: Windows knows where it is)
+        try:
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "claude") as key:
+                winreg.QueryValueEx(key, "URL Protocol")
+            return ["cmd.exe", "/c", "start", "", "claude://"]
+        except OSError:
+            pass
+    packages = local / "Packages"
+    if packages.is_dir() and any(packages.glob("*Claude*")):
+        return ["cmd.exe", "/c", "start", "", "claude://"]
+    code, out = _run(  # (running now, from anywhere: a portable copy, another drive)
+        ["powershell", "-NoProfile", "-Command", "(Get-Process claude -ErrorAction SilentlyContinue | "
+         "Where-Object {$_.MainWindowHandle -ne 0} | Select-Object -First 1).Path"], timeout=10)  # fmt: skip
+    exe = Path(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
+    if exe is not None and exe.is_file() and exe.name.lower() == "claude.exe":
+        return [str(exe)]
+    return None
+
+
+def _linux_claude() -> list[str] | None:
+    """Claude Desktop on Linux (there is no official build: a community package, a Nix package, an
+    AppImage, a Flatpak): its command, its desktop entry, an AppImage, or the claude:// link."""
+    for name in ("claude-desktop", "claude-desktop-bin", "claude-desktop-native", "claude-desktop-fhs"):
         exe = shutil.which(name)
         if exe:
             return [exe]
+    home = Path.home()
+    data = [Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share"),
+            *(Path(d) for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d),
+            home / ".nix-profile/share", Path("/run/current-system/sw/share"),
+            Path(f"/etc/profiles/per-user/{os.environ.get('USER', '')}/share"),
+            home / ".local/share/flatpak/exports/share", Path("/var/lib/flatpak/exports/share")]  # fmt: skip
+    launcher = shutil.which("gtk-launch")
+    for folder in data:
+        apps = folder / "applications"
+        for entry in sorted(apps.glob("*[Cc]laude*.desktop")) if apps.is_dir() else []:
+            if "code" in entry.stem.lower():
+                continue
+            if launcher:
+                return [launcher, entry.stem]
+            try:
+                line = next(x for x in entry.read_text(encoding="utf-8", errors="replace").splitlines()
+                            if x.startswith("Exec="))  # fmt: skip
+            except (OSError, StopIteration):
+                continue
+            argv = [a for a in line[5:].split() if not a.startswith("%")]
+            if argv and (shutil.which(argv[0]) or Path(argv[0]).is_file()):
+                return argv
+    for folder in (home / "Applications", home / "AppImages", home / ".local/bin", home / "Downloads"):
+        for image in sorted(folder.glob("[Cc]laude*.AppImage")) if folder.is_dir() else []:
+            if os.access(image, os.X_OK):
+                return [str(image)]
+    opener, mime = shutil.which("xdg-open"), shutil.which("xdg-mime")
+    if opener and mime:
+        code, out = _run([mime, "query", "default", "x-scheme-handler/claude"], timeout=10)
+        if code == 0 and out.strip():
+            return [opener, "claude://"]
     return None
+
+
+def claude_desktop_program() -> Path | None:
+    """Claude Desktop's program where the person said it is: the environment variable
+    IRIS_CLAUDE_DESKTOP, or the one chosen in AI setup (kept in IRIS's AI settings)."""
+    from iris.ai import config
+
+    try:
+        kept = config.load().extra.get("claude_desktop_app")
+    except Exception:  # noqa: BLE001
+        kept = None
+    said = os.environ.get("IRIS_CLAUDE_DESKTOP") or kept
+    return Path(str(said).strip()).expanduser() if said and str(said).strip() else None
+
+
+def set_claude_desktop_program(path: Path | None) -> None:
+    """Keep where Claude Desktop's program is (None: forget it). IrisError if IRIS cannot start it."""
+    from iris.ai import config
+
+    s = config.load()
+    if path is None:
+        s.extra.pop("claude_desktop_app", None)
+    else:
+        if _open_program(Path(path).expanduser()) is None:
+            raise IrisError(f"{path} is not a program IRIS can start")
+        s.extra["claude_desktop_app"] = str(Path(path).expanduser())
+    config.save(s)
+
+
+def claude_desktop_command() -> list[str] | None:
+    """How to bring up Claude Desktop on this computer, or None if IRIS cannot find it. Where the
+    person said its program is (claude_desktop_program) comes first; then every place it is known
+    to be installed to, and what the system has registered for it."""
+    said = claude_desktop_program()
+    if said is not None:
+        argv = _open_program(said)
+        if argv is not None:
+            return argv
+    home = Path.home()
+    if _system() == "mac":
+        apps = [Path("/Applications/Claude.app"), home / "Applications" / "Claude.app"]
+        if any(a.exists() for a in apps):
+            return ["open", "-a", "Claude"]
+        # anywhere else (another folder, another disk): Spotlight knows the app by what it is
+        code, out = _run(["mdfind", "kMDItemCFBundleIdentifier == 'com.anthropic.claudefordesktop'"], timeout=10)
+        there = [line for line in out.splitlines() if line.endswith(".app") and Path(line).exists()]
+        if code == 0 and there:
+            return ["open", there[0]]
+        for folder in (Path("/Applications"), home / "Applications", home / "Desktop", home / "Downloads"):
+            for app in sorted(folder.glob("*/Claude.app")) if folder.is_dir() else []:
+                return ["open", str(app)]
+        return None
+    if _system() == "windows":
+        return _windows_claude()
+    return _linux_claude()
 
 
 def opencode_desktop_command(folder: Path) -> list[str] | None:
@@ -409,7 +548,8 @@ def open_app(name: str, folder: Path | None, starter=None) -> str:
         if argv is None:
             raise IrisError(
                 "IRIS could not find Claude's desktop app to open it. Open it yourself: IRIS is in its tools, and it "
-                "works on the workspace open here."
+                "works on the workspace open here. To have IRIS open it: Menu > AI setup > Claude is somewhere "
+                "else..., and choose its program."
             )
         cwd = None
     elif name == "copilot":

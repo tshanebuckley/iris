@@ -458,7 +458,7 @@ def not_ready(ws, module: str, analysis: str, names: list[str] | None = None) ->
         for why, who in by.items():
             lines.append(f"- **{len(who)} image(s): {why}** ({', '.join(who[:3])}{', ...' if len(who) > 3 else ''})")
         lines.append(
-            "\n  In the app: open the image from Home and go through its steps (2 Channels, 3 Masks); in a "
+            "\n  In the app: open the image from Home and go through its steps (1 Image, 2 Masks); in a "
             "terminal: `iris channels`, then `iris run`."
         )
     if stale:

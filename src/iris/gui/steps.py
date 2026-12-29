@@ -81,12 +81,14 @@ def approve_masks(win, parent=None) -> bool:
 
 
 class ImagePage(QWidget):
-    """Step 1: the image as it is. Its file, its stains, and its metadata (optional)."""
+    """The top of step 1 (Image): the image's file, its stains, and its metadata (optional). Under it
+    on the same page: each channel as it is, and choosing their stains (window.channels_page)."""
 
     def __init__(self, win):
         super().__init__()
         self.win = win
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         self.facts = QLabel()
         self.facts.setWordWrap(True)
         self.facts.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -94,7 +96,8 @@ class ImagePage(QWidget):
         self.table = C.table(["metadata", "value"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setToolTip("What is known about this image (its own, its batch's and the workspace's values)")
-        lay.addWidget(self.table, 1)
+        self.table.setMaximumHeight(150)  # (a few rows: the channels have the page's room)
+        lay.addWidget(self.table)
         edit = QPushButton("Edit metadata...")
         edit.setToolTip("Record what is known about this image: viral strain, MOI, organoid age, any field")
         edit.clicked.connect(lambda: win.for_open(win.images.set_metadata))
@@ -104,10 +107,11 @@ class ImagePage(QWidget):
             "the slide's metadata over Bluetooth. Nothing is saved before you accept it."
         )
         phone.clicked.connect(lambda: win.for_open(win.images.metadata_from_phone))
-        self.next_btn = QPushButton("Next")
-        self.next_btn.setToolTip("Go on to the channels of this image")
-        self.next_btn.clicked.connect(lambda: win.show_tab("channels"))
-        lay.addLayout(footer(edit, phone, submit=self.next_btn))
+        row = QHBoxLayout()
+        row.addWidget(edit)
+        row.addWidget(phone)
+        row.addStretch(1)
+        lay.addLayout(row)
 
     def refresh(self, row: dict | None) -> None:
         ws = C.STATE.workspace
@@ -120,19 +124,18 @@ class ImagePage(QWidget):
             info = {}
         size = " × ".join(str(info[k]) for k in ("width", "height") if info.get(k))
         n_ch, px = info.get("channels"), info.get("pixel_size")
-        n_ch, px = info.get("channels"), info.get("pixel_size")
         details = [f"{size} px" if size else "", f"{n_ch} channels" if isinstance(n_ch, int) else "",
                    f"{px:.3g} µm per px" if isinstance(px, (int, float)) and px else "",
                    f"batch {row['batch']}" if row.get("batch") else "no batch"]  # fmt: skip
-        self.facts.setText(
-            " · ".join(d for d in details if d) + f"<br>Stains: {row.get('stains') or '? (not chosen yet: step 2)'}"
-        )
+        stains = row.get("stains") or "not chosen yet (Choose stains... below)"
+        self.facts.setText(" · ".join(d for d in details if d) + f"<br>Stains: {stains}")
         meta = row.get("metadata") or {}
+        self.table.setVisible(bool(meta))  # (no metadata yet: the room is the channels')
         C.fill(self.table, [[k.replace("_", " "), v] for k, v in meta.items()], sortable=False)
 
 
 class MasksStep(QWidget):
-    """Step 3: the image's masks, one after the other, each made from the ones before it
+    """Step 2: the image's masks, one after the other, each made from the ones before it
     (workflow.SUBSTEPS). A sub-step has its settings, its automatic mask, the tools to correct it,
     the counts, and its own Accept:
 
@@ -377,6 +380,7 @@ class MasksStep(QWidget):
             holder.setVisible(title == self.ROWS[name] and (title != "Marker" or self.has_marker()))
         if o.tool not in o.GROUPS_BY_ROW[self.ROWS[name]]:
             o.set_tool(self.FIRST_TOOL[name])
+        self._nuclei_tools()
         what = {"nuclei": "nuclei", "icp8": "ICP8+ calls", "vrc": "VRCs",
                 "marker": f"{o.heads['Marker'].text() or 'marker'} mask"}[name]  # fmt: skip
         o.approve_btn.setText(f"Accept {what}")
@@ -399,6 +403,15 @@ class MasksStep(QWidget):
             self.win.view.extra_boxes[MARKER].setChecked(True)  # (the mask being worked on is shown)
         if hasattr(self.win, "tabs"):
             self.win._apply_tab()
+
+    def _nuclei_tools(self) -> None:
+        """The nuclei's tools and their Accept are for nuclei that are there: before the image's
+        first run they are greyed out, like the masks made from the nuclei."""
+        o = self.outlines
+        there = o.mask_layer() is not None
+        why = "" if there else "Run first (above): these correct the nuclei a run finds."
+        o.rows["Nuclei"].setEnabled(there)
+        o.rows["Nuclei"].setToolTip(why)
 
     # ---- a step a module adds: its mask is made by the module, shown, and accepted like the others -----
     def _layer_name(self, name: str) -> str:
@@ -638,7 +651,7 @@ class MasksStep(QWidget):
 
 
 class SettingsStep(QWidget):
-    """Step 3: the method and its settings for this image, with a preview, and Run.
+    """Step 2: the method and its settings for this image, with a preview, and Run.
 
     Settings belong to the image: what it is run with here is saved with its results and used for
     it from then on. An image not run yet starts from the settings last run in its staining batch
@@ -748,7 +761,7 @@ _KEY = Qt.ItemDataRole.UserRole  # (an analysis's "module/analysis" on its line 
 
 
 class ResultsPage(QWidget):
-    """Step 4: the analyses of this image. The results are notebooks (marimo), not tables in the app.
+    """Step 3: the analyses of this image. The results are notebooks (marimo), not tables in the app.
 
     The page lists the analyses the image can have now, by its dependency graph (iris.graph): those
     of the modules in play once a counting method has run, for the stains it has. Tick the ones to
@@ -932,9 +945,11 @@ class ResultsPage(QWidget):
         self.running = True
         self._buttons()
         self.win.say("Running the ticked analyses on this image...")
+        self.win.busy_with("Running the ticked analyses on this image")
 
         def done(res: list[dict]) -> None:
             self.running = False
+            self.win.done_with()
             ok = [a["analysis"] for a in res if not a.get("skipped")]
             skipped = [f"{a['analysis']} ({a['skipped']})" for a in res if a.get("skipped")]
             if ok:
@@ -950,6 +965,7 @@ class ResultsPage(QWidget):
 
         def failed(e: Exception) -> None:
             self.running = False
+            self.win.done_with()
             self._buttons()
             self.win.say(f"The analyses did not run: {e}")
 
@@ -1004,7 +1020,7 @@ class ResultsPage(QWidget):
                    "then <b>Run ticked analyses</b>. The results are notebooks: <b>Open</b> shows the selected "
                    "one.")  # fmt: skip
         else:
-            say = "No analysis can be shown yet: run a counting method on this image first (step 3)."
+            say = "No analysis can be shown yet: run a counting method on this image first (step 2)."
         self.head.setText(f"Masks {st['review']['text']}<br>{say}")
         self.report_btn.setText(f"Open the report ({found[0][1].replace('_', ' ')})" if found else "Open the report")
         self._buttons()

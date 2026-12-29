@@ -1,6 +1,6 @@
 IRIS @VERSION@ (Image Reasoning and Interpretation System): offline installer
 
-IRIS is under development: check its masks and counts yourself (step 3, Masks) before relying on them and
+IRIS is under development: check its masks and counts yourself (step 2, Masks) before relying on them and
 keep copies of your images. It is provided "as is", without warranty (MIT license, LICENSE).
 
 Everything IRIS needs is in this folder (Python, StarDist/TensorFlow, napari, the StarDist

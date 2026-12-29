@@ -222,7 +222,7 @@ def _begin(ws, sha: str, agent: str, step: str | None, resume_after_stop: bool) 
     if not ws.channels_chosen([sha]).get(sha):
         raise IrisError(
             f"{_name(ws, sha)}: nobody has said which stain is in which channel yet, and IRIS does not guess. Ask "
-            "the person to choose them (IRIS's app: open the image, step 2 Channels, Choose stains...), then start "
+            "the person to choose them (IRIS's app: open the image, step 1 Image, Choose stains...), then start "
             "again."
         )
     d = state(ws, sha)

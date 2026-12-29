@@ -561,7 +561,7 @@ def image_plan(ctx: RunContext[Deps], image: str) -> dict:
     now; else "why") and "ticked". "analyses": each with "needs" (analyses it builds on), "fits",
     "shown" (a ticked method has been run), "state" (ready, waiting with "why", done) and "ticked".
     "chosen": false means nobody chose the image's stains yet: it cannot be counted, and only the
-    person can choose them (IRIS's app: open the image, step 2 Channels; or `iris channels`)."""
+    person can choose them (IRIS's app: open the image, step 1 Image; or `iris channels`)."""
     from iris import plan
 
     ws = ctx.deps.ws

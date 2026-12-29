@@ -1,24 +1,24 @@
 # 4. Results and notebooks
 
-[← 3. One image, four steps](3-one-image.md) · [Guide](README.md) · [5. Assistants →](5-assistants.md)
+[← 3. One image, three steps](3-one-image.md) · [Guide](README.md) · [5. Assistants →](5-assistants.md)
 
-## Step 4: the analyses
+## Step 3: the analyses
 
-Step 4 opens as soon as one analysis can be run on the image: after you accept the nuclei, for
+Step 3 opens as soon as one analysis can be run on the image: after you accept the nuclei, for
 the analyses that need only those. It lists the analyses of the image's methods, each with a tick
 box and where it stands:
 
 | In the list | Means |
 |---|---|
 | **ready** | What it needs is there: it can be run |
-| **waits: accept the VRCs first (step 3)** | The reason it cannot be run yet |
+| **waits: accept the VRCs first (step 2)** | The reason it cannot be run yet |
 | **✓ done** | A current result is saved for this image |
 
 Tick the ones to perform; an analysis that builds on another ticks that one too. One that waits
 is not run, in the app or by `iris run` in a terminal: both say what to accept first. The results are
 notebooks ([marimo](https://marimo.io)), each in a window of its own.
 
-![Step 4](../images/step4_results.png)
+![Step 3](../images/step3_results.png)
 
 | Button | Does |
 |---|---|

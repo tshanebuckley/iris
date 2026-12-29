@@ -32,7 +32,7 @@ flowchart TD
 ```
 
 Steps 0–2 (shaded) are the **slow stage** (`segment_stage`): they run the model. Steps 3–7 are
-the **fast stage** (`finish_stage`) and take about a second. This is why, in the app (step 3, A Nuclei),
+the **fast stage** (`finish_stage`) and take about a second. This is why, in the app (step 2, A Nuclei),
 changing the recovery or segmentation settings shows *Segmenting...* while changing a filter or
 the infection call updates almost at once
 (`pipeline.MODEL_STAGE_SETTINGS` lists the settings that need the slow stage again).
@@ -58,7 +58,7 @@ batch's, then its own, the most specific winning
 
 ## 1. Recovery
 
-`segment.combine` · the app: step 3 A Nuclei, *More settings* · `normalization:` in iris.yaml
+`segment.combine` · the app: step 2 A Nuclei, *More settings* · `normalization:` in iris.yaml
 
 ### Why this step exists
 
@@ -112,7 +112,7 @@ signals overlap.
 In DAPI alone the infected nucleus is barely brighter than background; in the combined image it
 is as clear as the uninfected one.
 
-The combined image is only what the model **sees**. Measurements (step 4) are made on the
+The combined image is only what the model **sees**. Measurements (step 3) are made on the
 original DAPI and ICP8 values, and before StarDist runs, the combined image is stretched once
 more to its own 1st–99.8th percentiles, as StarDist expects.
 
@@ -172,7 +172,7 @@ iris settings set --batch "stain 2026-11-03" normalization.vrc_weight=1.3
 
 ## 2. Segmentation
 
-`segment.model_labels`, `segment.make_mask` · the app: step 3 A Nuclei · `segmentation:`
+`segment.model_labels`, `segment.make_mask` · the app: step 2 A Nuclei · `segmentation:`
 
 Finds the outline of every nucleus in the combined image. `segmentation.method`:
 
@@ -192,7 +192,7 @@ from it, notably the smallest object kept (`min_area`, default the area of a dis
 
 ## 3. Clean-up and fragments
 
-`segment.finish_labels` · the app: step 3 A Nuclei, *More settings*
+`segment.finish_labels` · the app: step 2 A Nuclei, *More settings*
 
 In order:
 
@@ -222,7 +222,7 @@ estimate of how much of it is cut off. Every column is in [output_columns.md](ou
 
 ## 5. Filters
 
-`filters.apply_filters` · the app: step 3 A Nuclei, *More settings* · `filters:`
+`filters.apply_filters` · the app: step 2 A Nuclei, *More settings* · `filters:`
 
 Removes outlines that are not whole, real, in-focus nuclei. Each removed nucleus keeps its
 reason (`border`, `too_small`, `too_large`, `irregular`, `out_of_focus`) in
@@ -237,7 +237,7 @@ nothing.
 
 ## 6. Infection call
 
-`measure.measure_nuclei` · the app: step 3 Masks, B ICP8+ · `measurement:`
+`measure.measure_nuclei` · the app: step 2 Masks, B ICP8+ · `measurement:`
 
 A nucleus is **ICP8+** when the mean of its **scaled** ICP8 (`vrc_n`, from step 1; column
 `icp8_mean_norm`, 0 to 1) is at least `measurement.icp8_min_mean` (default 0.12); otherwise ICP8−.
@@ -279,7 +279,7 @@ inside the nucleus mask; only nuclei and VRCs have masks, puncta are counted.
   (`vrc_sigma`) and cut at `vrc_level`; thin bridges and specks are opened away and holes filled.
   Pieces of at least `vrc_min_area` px that together cover at least `vrc_min_fraction` of the
   nucleus are its VRCs. More than `vrc_max_objects` pieces with none of them large are puncta, not
-  compartments. A person can draw and delete VRCs in the app (step 3, C VRC); a drawn VRC decides.
+  compartments. A person can draw and delete VRCs in the app (step 2, C VRC); a drawn VRC decides.
 - **Per nucleus** the table also has the ICP8 intensity (`icp8_mean`, `icp8_integrated`) and
   `dapi_rim_ratio` (DAPI in the outer band over DAPI in the core), which rises when chromatin is
   pushed to the edge. It is reported, not used for the call.
@@ -287,7 +287,7 @@ inside the nucleus mask; only nuclei and VRCs have masks, puncta are counted.
   puncta in an early nucleus and the mean number of VRCs in a mid nucleus.
 
 The defaults were set on one lab image and have not been checked against a person's staging:
-look at the masks (the app's step 3) before relying on the split between early, mid and late. The stage settings are
+look at the masks (the app's step 2) before relying on the split between early, mid and late. The stage settings are
 not part of a result's fingerprint, so changing them does not mark results out of date; run the
 image again to apply them.
 
@@ -311,11 +311,11 @@ number against the paper before reusing it.
 
 ### Overlapping nuclei
 
-`iris.overlap` · `segmentation.allow_overlap` · the app: step 3 A Nuclei, *may overlap*
+`iris.overlap` · `segmentation.allow_overlap` · the app: step 2 A Nuclei, *may overlap*
 
 A mask is a label image (one nucleus per pixel: the one on top) plus, where nuclei overlap, the
 labels hidden beneath it (`<name>_under.tif`). A nucleus is one mask: all pixels of its label, on
-top or under. Overlaps come from drawing in the app (step 3) and, with `segmentation.allow_overlap`, from
+top or under. Overlaps come from drawing in the app (step 2) and, with `segmentation.allow_overlap`, from
 StarDist, whose predicted shapes may overlap. A widefield image is a projection: where k nuclei
 lie over each other a pixel holds the sum of all of them. IRIS gives each nucleus 1/k of a shared
 pixel's DAPI and ICP8 (`dapi_*`, `icp8_*`, the ICP8+ call, the puncta) and keeps the undivided
@@ -335,7 +335,7 @@ above `marker_level` (or Otsu's threshold when it is null) are the mask, pieces 
 (0.3) of it and of a ring `neuron_ring_px` wide around it lies in the mask: a filament stain such
 as Vimentin surrounds the nucleus more than it covers it. With Vimentin, marker-positive nuclei
 are NPCs and the others neurons (`marker_positive`, `marker_negative`). The mask is a starting
-point, corrected in the app (step 3, D); the defaults have not been checked against a person's call. The
+point, corrected in the app (step 2, D); the defaults have not been checked against a person's call. The
 summary counts the stages for each cell type.
 
 ## 7. Quality checks

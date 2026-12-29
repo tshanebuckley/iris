@@ -1,4 +1,4 @@
-"""The methods of the open image: what to count it with, chosen right after its stains (step 2).
+"""The methods of the open image: what to count it with, chosen right after its stains (step 1).
 
 The tick boxes follow the image's dependency graph (iris.graph): a counting method is offered when
 the image has its stains, a marker mask for every other stain, and a method made of others once
@@ -53,7 +53,7 @@ class PlanBox(QGroupBox):
         row = QHBoxLayout()
         self.run_btn = QPushButton("Run the ticked methods")
         self.run_btn.setToolTip(
-            "Count this image with each ticked counting method (the same as Run on step 3 for the one shown "
+            "Count this image with each ticked counting method (the same as Run on step 2 for the one shown "
             "there). The ticked analyses are run from the Results page."
         )
         self.run_btn.clicked.connect(self.run)

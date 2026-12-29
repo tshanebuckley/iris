@@ -77,7 +77,7 @@ Segmentation models are classical and stardist only: there is no Cellpose in IRI
 it, look for it or try to install it).
 
 Stains: IRIS never guesses which stain is in which channel, and neither do you. An image is
-counted only once a person chose its stains (IRIS's app: step 2 Channels; or `iris channels`).
+counted only once a person chose its stains (IRIS's app: step 1 Image; or `iris channels`).
 image_plan says whether they are chosen, what fits them and what is ticked to run; set_plan ticks.
 If they are not chosen, ask the person to choose them; do not set input.* channels yourself.
 
@@ -734,17 +734,23 @@ def client_files(client: str) -> list[Path]:
 
     home = Path.home()
     if _client(client) == "claude-desktop":
-        name = "claude_desktop_config.json"
+        name = CLAUDE_FILE
+        said = claude_desktop_places()  # (where the person said it is: first, and never dropped)
         if _system() == "windows":
             roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "Claude"
             local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Packages"
-            packages = sorted(p for p in local.glob("Claude_*") if p.is_dir()) if local.is_dir() else []
+            packages = sorted(p for p in local.glob("*Claude*") if p.is_dir()) if local.is_dir() else []
             packaged = [p / "LocalCache" / "Roaming" / "Claude" for p in packages]
             folders = [*packaged, roaming] if packaged and roaming.is_dir() else (packaged or [roaming])
-            return [f / name for f in folders]
-        if _system() == "mac":
-            return [home / "Library" / "Application Support" / "Claude" / name]
-        return [Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "Claude" / name]
+        elif _system() == "mac":
+            folders = [home / "Library" / "Application Support" / "Claude"]
+        else:  # Linux: its own folder, or the one a Flatpak or a snap gives it
+            config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "Claude"
+            boxed = [*sorted((home / ".var" / "app").glob("*/config/Claude")),
+                     *sorted((home / "snap").glob("*/current/.config/Claude"))]  # fmt: skip
+            folders = [config, *[b for b in boxed if b.is_dir()]]
+        files = [f / name for f in folders]
+        return [*said, *[f for f in files if f not in said]]
     if client == "opencode":
         if os.environ.get("OPENCODE_CONFIG"):
             return [Path(os.environ["OPENCODE_CONFIG"])]
@@ -1165,11 +1171,57 @@ def open_file(path: Path) -> bool:
     return True
 
 
+CLAUDE_FILE = "claude_desktop_config.json"
+
+
+def claude_desktop_places() -> list[Path]:
+    """Claude Desktop's settings file where the person said it is, for a Claude that keeps its
+    settings somewhere IRIS does not look by itself: the environment variable
+    IRIS_CLAUDE_DESKTOP_CONFIG, and the place chosen in AI setup ("Claude is somewhere else...",
+    kept in IRIS's AI settings). Each is the file itself or the folder it is in."""
+    import os
+
+    from iris.ai import config
+
+    found: list[Path] = []
+    try:
+        kept = config.load().extra.get("claude_desktop_place")
+    except Exception:  # noqa: BLE001 (unreadable AI settings: only the environment variable)
+        kept = None
+    for said in (os.environ.get("IRIS_CLAUDE_DESKTOP_CONFIG"), kept):
+        if said and str(said).strip():
+            p = Path(str(said).strip()).expanduser()
+            p = p if p.name == CLAUDE_FILE else p / CLAUDE_FILE
+            if p not in found:
+                found.append(p)
+    return found
+
+
+def set_claude_desktop_place(place: Path | None) -> Path | None:
+    """Keep where Claude Desktop's settings are (its claude_desktop_config.json, or the folder that
+    holds it; None: forget it). Returns the settings file IRIS will write. IrisError if the folder
+    is not there."""
+    from iris.ai import config
+
+    s = config.load()
+    if place is None:
+        s.extra.pop("claude_desktop_place", None)
+        config.save(s)
+        return None
+    p = Path(place).expanduser()
+    file = p if p.name == CLAUDE_FILE else p / CLAUDE_FILE
+    if not file.parent.is_dir():
+        raise IrisError(f"{file.parent} is not a folder on this computer")
+    s.extra["claude_desktop_place"] = str(file)
+    config.save(s)
+    return file
+
+
 def _claude_package(file: Path) -> Path | None:
     """The folder of Claude Desktop's Windows package that a settings file belongs to
     (.../Packages/Claude_*/LocalCache/Roaming/Claude/<file>), if that package is installed."""
     up = file.parents
-    ok = len(up) > 4 and up[4].name == "Packages" and up[3].name.startswith("Claude_") and up[3].is_dir()
+    ok = len(up) > 4 and up[4].name == "Packages" and "claude" in up[3].name.lower() and up[3].is_dir()
     return up[3] if ok else None
 
 
@@ -1293,6 +1345,8 @@ def claude_desktop_installs() -> list[Path]:
 
 def claude_desktop_label(file: Path) -> str:
     """Which install a settings file belongs to, in words."""
+    if file in claude_desktop_places():
+        return "Claude where you said it is"
     if _claude_package(file) is not None:
         return "Claude from the Microsoft Store, WinGet or claude-setup.exe"
     return "Claude from the older installer" if _system() == "windows" else "Claude Desktop"

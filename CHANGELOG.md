@@ -5,6 +5,31 @@
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8
 module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 
+- **An image has three steps: Image, Masks, Results.** Channels, a step of its own, is part of
+  Image: one page with what is known about the image, each channel as it is (on / off, colour,
+  brightness), the stains, and what to run.
+- **Nothing says DAPI or ICP8 before a person does.** An image whose stains nobody chose shows
+  channel 0, 1, 2, on its page and in the picture (it showed IRIS's default channels as "DAPI"
+  and "ICP8").
+- **Choosing stains.** A channel that was not stained is set to **None**, and every channel is
+  said before the choice is saved. A channel the file gives a colour (OME, ImageJ, ND2) is shown
+  in it, with the colour named: how the file draws it, not which stain it is. The window no
+  longer asks which stain the marker mask is made from: that is ticked under *Methods for this
+  image*, on the same page (a marker chosen before is kept while its stain is).
+- **The window says when it is busy, and locks the image.** While a run counts the open image
+  (StarDist loads, then finds the nuclei) and while analyses run, a bar above the steps says what
+  goes on, with a moving line and, for a run, Cancel; the image's pages are locked until it is
+  done. Anything else that takes a while can use the same (`ImageWindow.busy_with`).
+- **The nuclei's tools wait for nuclei.** Before an image's first run they are greyed out, like
+  the masks that are made from the nuclei.
+- **A dialog asked for in the image window stays over it.** Change stains, Edit metadata and the
+  mobile device link belonged to Home's panel and brought Home up over the image.
+- **A Claude Desktop in another place is found.** IRIS looks in more places (a shortcut on the
+  desktop or taskbar, what Windows has registered, installers' other folders, the copy that is
+  running; a Mac app outside Applications; on Linux a desktop entry, an AppImage, a Flatpak or
+  snap's settings folder), and where it still finds none, AI setup has **Claude is somewhere
+  else...**: show its settings folder (IRIS is added there) and its program (the Assistant button
+  opens it). Also `IRIS_CLAUDE_DESKTOP` and `IRIS_CLAUDE_DESKTOP_CONFIG`.
 - **IRIS Setup for Windows is built so that Windows Defender is less likely to take it for
   something unwanted.** Defender guesses at a program it has not seen from what the file looks
   like, and Setup looked like every other one-file PyInstaller program, unwanted ones included:

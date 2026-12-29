@@ -195,8 +195,8 @@ def capture(root: Path, out: Path) -> None:
     home.hide()
 
     # an image as it arrives: its channels are "?" until a person chooses the stains
-    open_image(new, "channels")
-    s.shoot("step2_channels_unknown.png", win)
+    open_image(new, "image")
+    s.shoot("step1_stains_unknown.png", win)
     from iris.gui.dialogs import ChannelsDialog
 
     d = ChannelsDialog(ws, [new], win)
@@ -209,15 +209,13 @@ def capture(root: Path, out: Path) -> None:
     s.shoot("channels_dialog.png", d)
     d.close()
 
-    # the four steps on a counted image
+    # the three steps on a counted image
     open_image(first, "image")
     s.shoot("step1_image.png", win)
-    win.show_tab("channels")
-    s.shoot("step2_channels.png", win)
     s.shoot("plan_box.png", win.plan_box)
     open_image(first, "masks")
     s.shoot("window.png", win)
-    s.shoot("step3_nuclei.png", side)
+    s.shoot("step2_nuclei.png", side)
     open_image(first, "masks", zoom=2.2, centre=(SIZE * 0.45, SIZE * 0.5))
     s.shoot("masks_close.png", win)
 
@@ -282,8 +280,8 @@ def capture(root: Path, out: Path) -> None:
     # the sub-steps of Masks, each accepted in turn; then the results
     C.counter_name = lambda parent, ask=False: "ana"
     open_image(first, "masks", zoom=2.2, centre=(SIZE * 0.45, SIZE * 0.5))
-    for sub, name in (("nuclei", None), ("icp8", "step3_icp8.png"), ("vrc", "step3_vrc.png"),
-                      ("marker", "step3_marker.png")):  # fmt: skip
+    for sub, name in (("nuclei", None), ("icp8", "step2_icp8.png"), ("vrc", "step2_vrc.png"),
+                      ("marker", "step2_marker.png")):  # fmt: skip
         if sub not in win.masks_step.state:
             continue
         win.masks_step.show_sub(sub)
@@ -293,7 +291,7 @@ def capture(root: Path, out: Path) -> None:
         win.masks_step.accept()
         s.wait(1200)
     open_image(first, "results")
-    s.shoot("step4_results.png", win)
+    s.shoot("step3_results.png", win)
     g = win.show_graph()  # (what the image's results are made of, as a picture)
     g.resize(1040, 620)
     s.wait(400)

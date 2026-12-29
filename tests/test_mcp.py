@@ -830,3 +830,103 @@ def test_the_assistant_button_opens_opencodes_desktop_app(tmp_path, monkeypatch)
     copied = []
     said = launch.ask("opencode", "do it", folder, starter=lambda a, cwd: None, copy=copied.append)
     assert copied == ["do it"] and "Ctrl+V" in said
+
+
+def test_a_claude_desktop_somewhere_else_is_found_once_the_person_says_where(tmp_path, monkeypatch):
+    """A Claude Desktop that keeps its settings, or its program, where IRIS does not look by itself
+    (another folder or drive, a portable copy, a Linux package): the person says where, in AI setup
+    or with an environment variable, and IRIS adds itself there and opens that program."""
+    import pytest
+
+    from iris import mcp_server
+    from iris.ai import launch
+    from iris.errors import IrisError
+
+    home = tmp_path / "home"
+    home.mkdir()
+    for mod in (mcp_server, launch):
+        monkeypatch.setattr(mod.Path, "home", lambda: home)
+        monkeypatch.setattr(mod, "_system", lambda: "linux")
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "IRIS_CLAUDE_DESKTOP", "IRIS_CLAUDE_DESKTOP_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "nothing"))
+    monkeypatch.setattr(launch.shutil, "which", lambda name: None)
+    usual = home / ".config" / "Claude" / "claude_desktop_config.json"
+    assert mcp_server.client_files("claude-desktop") == [usual] and not mcp_server.claude_desktop_found()
+    assert launch.claude_desktop_command() is None
+    # its settings folder, said in AI setup: first in the list, found, labelled, and written to
+    other = tmp_path / "D" / "Portable" / "Claude-data"
+    with pytest.raises(IrisError, match="is not a folder"):
+        mcp_server.set_claude_desktop_place(other)
+    other.mkdir(parents=True)
+    file = mcp_server.set_claude_desktop_place(other)
+    assert file == other / "claude_desktop_config.json"
+    assert mcp_server.client_files("claude-desktop") == [file, usual] and mcp_server.claude_desktop_found()
+    assert mcp_server.claude_desktop_installs() == [file] and "where you said" in mcp_server.claude_desktop_label(file)
+    assert mcp_server.set_claude_desktop_place(file) == file  # (the file itself is as good as its folder)
+    # ... or with the environment variable (a file or a folder), which comes first
+    env = tmp_path / "E" / "Claude"
+    env.mkdir(parents=True)
+    monkeypatch.setenv("IRIS_CLAUDE_DESKTOP_CONFIG", str(env))
+    assert mcp_server.client_files("claude-desktop")[:2] == [env / "claude_desktop_config.json", file]
+    monkeypatch.delenv("IRIS_CLAUDE_DESKTOP_CONFIG")
+    mcp_server.set_claude_desktop_place(None)
+    assert mcp_server.client_files("claude-desktop") == [usual]
+    # a Flatpak's own settings folder is looked in without being told
+    boxed = home / ".var" / "app" / "com.anthropic.Claude" / "config" / "Claude"
+    boxed.mkdir(parents=True)
+    assert mcp_server.client_files("claude-desktop") == [usual, boxed / "claude_desktop_config.json"]
+
+    # its program: an AppImage in a folder of the person's own
+    image = tmp_path / "D" / "Portable" / "Claude.AppImage"
+    with pytest.raises(IrisError, match="not a program IRIS can start"):
+        launch.set_claude_desktop_program(image)
+    image.write_text("#!/bin/sh\n")
+    image.chmod(0o755)
+    launch.set_claude_desktop_program(image)
+    assert launch.claude_desktop_command() == [str(image)]
+    launch.set_claude_desktop_program(None)
+    assert launch.claude_desktop_command() is None
+    monkeypatch.setenv("IRIS_CLAUDE_DESKTOP", str(image))
+    assert launch.claude_desktop_command() == [str(image)]
+    monkeypatch.delenv("IRIS_CLAUDE_DESKTOP")
+    # found by itself: a desktop entry (a Nix profile, a package), an AppImage in ~/Applications
+    apps = home / ".local" / "share" / "applications"
+    apps.mkdir(parents=True)
+    (apps / "claude-code-url-handler.desktop").write_text("[Desktop Entry]\nExec=claude %u\n")  # (not the desktop app)
+    assert launch.claude_desktop_command() is None
+    (apps / "claude-desktop.desktop").write_text(f"[Desktop Entry]\nName=Claude\nExec={image} %U\n")
+    assert launch.claude_desktop_command() == [str(image)]
+    monkeypatch.setattr(launch.shutil, "which", lambda name: "/usr/bin/gtk-launch" if name == "gtk-launch" else None)
+    assert launch.claude_desktop_command() == ["/usr/bin/gtk-launch", "claude-desktop"]
+    (apps / "claude-desktop.desktop").unlink()
+    monkeypatch.setattr(launch.shutil, "which", lambda name: None)
+    (home / "Applications").mkdir()
+    (home / "Applications" / "Claude-1.2.3.AppImage").write_text("#!/bin/sh\n")
+    assert launch.claude_desktop_command() is None  # (not marked as a program: not started)
+    (home / "Applications" / "Claude-1.2.3.AppImage").chmod(0o755)
+    assert launch.claude_desktop_command() == [str(home / "Applications" / "Claude-1.2.3.AppImage")]
+
+    # Windows: a shortcut on the desktop, an installer's folder on another path
+    monkeypatch.setattr(launch, "_system", lambda: "windows")
+    monkeypatch.setattr(launch, "_run", lambda argv, timeout=60: (1, ""))
+    for name in ("APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)"):
+        monkeypatch.setenv(name, str(tmp_path / "win" / name))
+    assert launch.claude_desktop_command() is None
+    exe = tmp_path / "win" / "PROGRAMFILES" / "Claude" / "Claude.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    assert launch.claude_desktop_command() == [str(exe)]
+    (home / "Desktop").mkdir()
+    (home / "Desktop" / "Claude Code.lnk").write_text("")  # (another program)
+    assert launch.claude_desktop_command() == [str(exe)]
+    (home / "Desktop" / "Claude.lnk").write_text("")
+    assert launch.claude_desktop_command() == ["cmd.exe", "/c", "start", "", str(home / "Desktop" / "Claude.lnk")]
+    monkeypatch.setattr(launch, "_run", lambda argv, timeout=60: (0, str(exe) + "\n"))
+    (home / "Desktop" / "Claude.lnk").unlink()
+    exe.rename(exe.with_name("claude.exe"))
+    moved = tmp_path / "X" / "claude.exe"
+    moved.parent.mkdir()
+    exe.with_name("claude.exe").rename(moved)
+    monkeypatch.setattr(launch, "_run", lambda argv, timeout=60: (0, str(moved) + "\n"))
+    assert launch.claude_desktop_command() == [str(moved)]  # (the one that is running now, wherever it is)

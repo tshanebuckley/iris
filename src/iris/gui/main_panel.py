@@ -5,7 +5,7 @@
     table: image, staining, batch, nuclei, ICP8+, step, then a column per metadata field
     [Open] [Add images v]                                              [More v]
 
-Double-click opens an image in the image window. `run_images` segments the open image (step 3's
+Double-click opens an image in the image window. `run_images` segments the open image (step 2's
 Run); every action calls the same library function as the matching command (see docs/gui.md).
 """
 
@@ -58,6 +58,11 @@ class IrisPanel(QWidget):
         self.bridge.progress.connect(lambda i, n: (self.bar.setMaximum(n), self.bar.setValue(i)))
         self._cancel = False
         self.running = False
+        # The window an action was asked from when it is not this panel's own (the image window:
+        # ImageWindow.for_open). Its dialogs belong to that window: a dialog raises the window it
+        # belongs to, and one that belonged to this panel brought Home up over the image.
+        self.asker = None
+        self.on_running: list = []  # called with (on, shas) when a run starts and ends
         self.tray = None  # (the image window's open images, when there is one)
         self.only: list[str] | None = None  # (an action on these images, whatever the table's selection)
         self.on_say: list = []  # fn(text): where else a message is shown (the image window's status line)
@@ -74,7 +79,7 @@ class IrisPanel(QWidget):
         self.stain_filter = QComboBox()
         self.stain_filter.setToolTip(
             "The stains to work on: the combinations found in the loaded images. Unknown: images whose channels "
-            "nobody has chosen yet (open one: step 2, Channels). With a combination chosen, the list is in two "
+            "nobody has chosen yet (open one: step 1, Image). With a combination chosen, the list is in two "
             "halves, To do and Analyzed, newest first"
         )
         self.stain_filter.addItem("all stains", None)
@@ -258,7 +263,7 @@ class IrisPanel(QWidget):
         self.table.setHorizontalHeaderLabels([*self.COLUMNS, *(f.replace("_", " ") for f in fields)])
         from iris.config import METADATA_SUGGESTED
 
-        tips = ("The image file", "The stains its channels hold (named in step 2, Channels)",
+        tips = ("The image file", "The stains its channels hold (named in step 1, Image)",
                 "Its staining batch: images stained together share their settings",
                 f"Nuclei found by {ws.active_method()} (from its approved masks once there are any)",
                 "Nuclei called ICP8+", "The step the image is waiting at, or approved",
@@ -335,7 +340,7 @@ class IrisPanel(QWidget):
             return self.applies.setVisible(False)
         if stain == stains.UNKNOWN:
             text = ("Nobody has chosen these images' stains yet, and IRIS does not guess them: open an image and "
-                    "choose its stains (step 2, Channels), or select several and right-click > Set channels. An "
+                    "choose its stains (step 1, Image), or select several and right-click > Set channels. An "
                     "image is counted only once its stains are chosen.")  # fmt: skip
         else:
             try:
@@ -497,7 +502,7 @@ class IrisPanel(QWidget):
         if self.locked_names(shas):
             return False
         try:
-            d = ChannelsDialog(C.STATE.workspace, shas, self)
+            d = ChannelsDialog(C.STATE.workspace, shas, self.asker or self)
         except (IrisError, ValueError, OSError) as e:
             self.say(str(e))
             return False
@@ -539,7 +544,7 @@ class IrisPanel(QWidget):
         if not shas:
             return self.say("Select images in the table first.")
         try:
-            d = MetadataDialog(C.STATE.workspace, shas, self)
+            d = MetadataDialog(C.STATE.workspace, shas, self.asker or self)
         except (IrisError, ValueError, OSError) as e:
             return self.say(str(e))
         if messages.run(d):
@@ -558,7 +563,7 @@ class IrisPanel(QWidget):
                 "The mobile device link is per image: open the image first, then step 1 > Mobile device link."
             )
         try:
-            d = PhoneLinkDialog(C.STATE.workspace, shas, self)
+            d = PhoneLinkDialog(C.STATE.workspace, shas, self.asker or self)
         except (IrisError, ValueError, OSError) as e:
             return self.say(str(e))
         messages.run(d)
@@ -597,7 +602,7 @@ class IrisPanel(QWidget):
             return self.say("Select images in the table first.")
         if self.locked_names(shas):
             return
-        if not messages.run(DeleteDialog(ws, shas, self)):
+        if not messages.run(DeleteDialog(ws, shas, self.asker or self)):
             return
         if C.STATE.sha in shas:
             self.viewer.layers.clear()
@@ -722,6 +727,7 @@ class IrisPanel(QWidget):
             return None
         paths = [ws.image_path(s) for s in shas]
         self._cancel = False
+        self._run_shas = list(shas)
         self._running(True)
         self.say(f"Running {len(paths)} image(s)...")
         progress = lambda i, k, p, info: self.bridge.progress.emit(i, k)  # noqa: E731
@@ -734,6 +740,8 @@ class IrisPanel(QWidget):
         self.bar.setVisible(on)
         if on:
             self.bar.setMaximum(0)
+        for fn in list(self.on_running):
+            fn(on, list(getattr(self, "_run_shas", [])))
 
     def _cancel_run(self) -> None:
         self._cancel = True
@@ -806,7 +814,7 @@ class IrisPanel(QWidget):
 
         sha = self.selected_sha()
         if sha:
-            messages.run(SummaryDialog(C.STATE.workspace, sha, self))
+            messages.run(SummaryDialog(C.STATE.workspace, sha, self.asker or self))
 
     def show_batches(self) -> None:
         from iris.gui.dialogs import BatchesDialog

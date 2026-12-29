@@ -107,7 +107,8 @@ def nd2_metadata(path: Path) -> dict:
 
 
 def nd2_info(path: Path) -> dict:
-    """What an ND2 file says about itself: its channel names and pixel size (um), where it has them."""
+    """What an ND2 file says about itself: its channel names, their display colours ("#rrggbb" or "")
+    and pixel size (um), where it has them."""
     try:
         import nd2
     except ImportError:
@@ -115,11 +116,23 @@ def nd2_info(path: Path) -> dict:
     try:
         with nd2.ND2File(str(path)) as f:
             names = [str(getattr(c.channel, "name", "") or "") for c in f.metadata.channels or []]
+            colours = [_nd2_colour(c.channel) for c in f.metadata.channels or []]
             um = getattr(f.voxel_size(), "x", None)
     except (OSError, ValueError, KeyError, AttributeError) as e:
         log.warning("%s: could not read the ND2 metadata (%s)", path.name, e)
         return {}
-    return {"channels": names, "pixel_size_um": round(float(um), 5) if um else None}
+    return {"channels": names, "colours": colours, "pixel_size_um": round(float(um), 5) if um else None}
+
+
+def _nd2_colour(channel) -> str:
+    """An ND2 channel's display colour as "#rrggbb" ("" if the file gives none)."""
+    c = getattr(channel, "color", None)  # (nd2 >= 0.9: r, g, b)
+    if c is not None and all(hasattr(c, k) for k in "rgb"):
+        return f"#{int(c.r):02x}{int(c.g):02x}{int(c.b):02x}"
+    v = getattr(channel, "colorRGB", None)  # (older: one number, blue in its high byte)
+    if isinstance(v, int) and v:
+        return f"#{v & 0xFF:02x}{(v >> 8) & 0xFF:02x}{(v >> 16) & 0xFF:02x}"
+    return ""
 
 
 def exclusion_mask(shape: tuple[int, int], regions: list[tuple[int, int, int, int]]) -> np.ndarray:

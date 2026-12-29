@@ -6,7 +6,7 @@ Right: the five steps of iris.workflow as tabs, in order. A step is locked until
 has been submitted; each page ends with the one button that submits it.
 
     1 Image     what the file is, its metadata                         (steps.ImagePage)
-    2 Channels  every channel as it is; which stain is where           (channelview.ChannelPage)
+                every channel as it is; which stain is where           (channelview.ChannelPage)
     3 Settings  the method and its settings, with a preview; Run       (steps.SettingsStep)
     4 Masks     correct the nucleus and VRC masks; Approve             (OutlinesTab)
     5 Results   counts and measurements of the approved masks          (steps.ResultsPage)
@@ -76,7 +76,7 @@ KEYS_OWN = (
     QAbstractSlider,
     QMenu,
 )
-TABS = workflow.STEPS  # ("image", "channels", "masks", "results"): a page per step
+TABS = workflow.STEPS  # ("image", "masks", "results"): a page per step
 STEP_TAB = {k: k for k in TABS}  # (workflow step -> its page)
 EXTRAS = {  # layers without a layer list: a checkbox each, offered only on these pages
     "nuclei": ("masks", "results"),  # the nucleus mask's outlines
@@ -1408,7 +1408,7 @@ class ViewBar(QWidget):
                 self.fill_btns[name].setVisible(offered)
         for b in self.boxes:
             if b not in self.extra_boxes.values():
-                b.setVisible(tab != "channels")
+                b.setVisible(tab != "image")
 
     def checked(self, name: str) -> bool:
         return next((b.isChecked() for b in self.boxes if b.text() == name), True)
@@ -1468,7 +1468,8 @@ class IrisWindow(QMainWindow):
         self.images.on_say.append(self._show_message)
         self.images.toast_on = self._toast_window
         self.images.on_ran.append(self._ran)
-        self.method_box = QComboBox()  # (step 3 shows it)
+        self.images.on_running.append(self._run_going)
+        self.method_box = QComboBox()  # (step 2 shows it)
         self.method_box.setToolTip("The method that finds and calls the nuclei. Each keeps its own results; one "
                                    "that does not fit this image's stains is greyed out.")  # fmt: skip
         self.method_box.activated.connect(self._method_chosen)
@@ -1515,10 +1516,12 @@ class IrisWindow(QMainWindow):
         self.guided.preview_changed.connect(self._apply_tab)
         for page in (self.guided, self.settings.method_page):
             page.edited.connect(lambda: self.settings_step.refresh(self.open_row()))
+        # step 1: the image as it is (what is known about it, each channel as it is) and naming its channels
         self.image_page = ImagePage(self)
-        self.channels_page = QWidget()  # step 2: the image's channels as they are, and naming them
+        self.channels_page = QWidget()
         c_lay = QVBoxLayout(self.channels_page)
         c_lay.setContentsMargins(0, 0, 0, 0)
+        c_lay.addWidget(self.image_page)
         c_lay.addWidget(self.raw, 1)
         from .planbox import PlanBox
 
@@ -1533,10 +1536,10 @@ class IrisWindow(QMainWindow):
         self.channels_ok_btn.clicked.connect(self.confirm_channels)
         c_lay.addLayout(footer(set_channels, submit=self.channels_ok_btn))
         self.settings_step = SettingsStep(self, self.settings)
-        self.masks_step = MasksStep(self, self.settings_step, self.outlines)  # step 3: nuclei, then VRC and marker
+        self.masks_step = MasksStep(self, self.settings_step, self.outlines)  # step 2: nuclei, then VRC and marker
         self.guided.edited.connect(self.outlines._count_timer.start)  # (the counts follow the ICP8 call's settings)
         self.results = self.statistics = ResultsPage(self)
-        pages = (self.image_page, self.channels_page, self.masks_step, self.results)
+        pages = (self.channels_page, self.masks_step, self.results)
         for w, key in zip(pages, TABS, strict=True):
             self.tabs.addTab(scrolling(w), f"{TABS.index(key) + 1} {workflow.LABELS[key]}")
         self._tab = 0
@@ -1694,7 +1697,7 @@ class IrisWindow(QMainWindow):
         return row
 
     def fill_methods(self) -> None:
-        """Step 3 says which counting method its masks are of. The methods are chosen on step 2
+        """Step 2 says which counting method its masks are of. The methods are chosen on step 1
         (Methods for this image): the box lists the counting methods ticked there, and is a plain
         label when there is one (with several, it switches between them)."""
         from iris import plan
@@ -1715,7 +1718,7 @@ class IrisWindow(QMainWindow):
                     tip = f"{m.title} (stains: {', '.join(m.stains) or 'any'})"
                     self.method_box.setItemData(self.method_box.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
                 self.method_box.setCurrentIndex(max(self.method_box.findData(active), 0))
-                self.method_box.setToolTip("The counting method these masks are of. Methods are chosen on step 2 "
+                self.method_box.setToolTip("The counting method these masks are of. Methods are chosen on step 1 "
                                            "(Methods for this image); with several ticked, switch here.")  # fmt: skip
             except IrisError as e:
                 self.method_box.addItem("(modules: see Modules)", None)
@@ -1774,10 +1777,12 @@ class IrisWindow(QMainWindow):
         if C.STATE.sha is None:
             return self.say("Open an image first.")
         self.images.only = [C.STATE.sha]
+        self.images.asker = self  # (its dialogs come up over this window, and leave it where it is)
         try:
             return action()
         finally:
             self.images.only = None
+            self.images.asker = None
 
     _for_open = for_open
 
@@ -1808,7 +1813,7 @@ class IrisWindow(QMainWindow):
             self.tabs.setTabText(i, s.label)
             self.tabs.setTabToolTip(i, ("Locked: " if s.state == "locked" else "") + s.hint)
             self.tabs.setTabEnabled(i, s.state != "locked")
-        ok = self.steps["channels"].state == "done"
+        ok = self.steps["image"].state == "done"
         self.channels_ok_btn.setEnabled(row is not None)
         self.channels_ok_btn.setText("Next" if ok else "Choose stains...")
         self.set_channels_btn.setVisible(ok)
@@ -1824,12 +1829,12 @@ class IrisWindow(QMainWindow):
         self.fill_images()
 
     def confirm_channels(self) -> None:
-        """Submit step 2 (once): the stains are where the settings say. Then on to the settings."""
+        """Submit step 1 (once): a person chose each channel's stain. Then on to the masks."""
         ws, sha = C.STATE.workspace, C.STATE.sha
         if ws is None or sha is None:
             return self.say("Open an image first.")
-        if self.steps["channels"].state != "done":  # (a person chooses each channel's stain: its dialog)
-            if not self.choose_stains() or self.steps["channels"].state != "done":
+        if self.steps["image"].state != "done":  # (a person chooses each channel's stain: its dialog)
+            if not self.choose_stains() or self.steps["image"].state != "done":
                 return
         self.show_tab("masks")
 
@@ -1840,7 +1845,7 @@ class IrisWindow(QMainWindow):
             return False
         C.STATE.changed()
         self.raw.loaded_for = None  # (its rows name the stains: read again)
-        if self.current_tab() == "channels":
+        if self.current_tab() == "image":
             self.raw.show(True)
         return True
 
@@ -1863,6 +1868,25 @@ class IrisWindow(QMainWindow):
         self.tabs.setCurrentIndex(i)
         if sub:
             self.masks_step.show_sub(sub)
+
+    # ---- something that takes a while: the open image is locked, and the window says so ------------
+    def busy_with(self, what: str, cancel=None, shas: list[str] | None = None) -> None:
+        """Lock the open image while `what` goes on, with a moving bar and the words above the
+        steps (iris.gui.agentbar.AgentBar.begin_task); done_with() opens it again. For anything this
+        window starts that takes more than a moment. shas: the images it works on (default: the
+        open one); an image that is not among them stays free."""
+        self.agent.begin_task(what, cancel, shas)
+
+    def done_with(self) -> None:
+        self.agent.end_task()
+
+    def _run_going(self, on: bool, shas: list[str]) -> None:
+        """A run started or ended: its images are locked while StarDist loads and finds their nuclei."""
+        if not on:
+            return self.done_with()
+        more = f" and {len(shas) - 1} more" if len(shas) > 1 else ""
+        self.busy_with(f"Finding the nuclei of this image{more} (StarDist; its first run takes longer, while "
+                       "the model loads)", self.images._cancel_run, shas)  # fmt: skip
 
     def _ran(self, done: bool) -> None:
         """A run ended (done: the open image has new masks): on to checking them."""
@@ -1915,7 +1939,7 @@ class IrisWindow(QMainWindow):
                 continue  # (the open image's stains do not allow it: not listed)
             a = menu.addAction(m.id + ("   (shown)" if m.id == active else ""), lambda k=m.id: self.show_method(k))
             a.setToolTip(f"{m.title} (stains: {', '.join(m.stains) or 'any'}). About it, its tuning and its training, "
-                         "in a window of its own. Which methods an image uses is ticked on its step 2.")  # fmt: skip
+                         "in a window of its own. Which methods an image uses is ticked on its step 1.")  # fmt: skip
             a.setData(m.id)
         menu.addSeparator()
         a = menu.addAction("Add or remove methods (Modules)...", self.show_modules)
@@ -2172,7 +2196,7 @@ class IrisWindow(QMainWindow):
 
     def follow_outside(self, last: dict) -> None:
         """Another process changed something in the workspace (AgentBar._elsewhere): Home's list,
-        the open image's steps, its methods (step 2), its analyses (Results), the methods to switch
+        the open image's steps, its methods (step 1), its analyses (Results), the methods to switch
         between and the graph are shown as they are now. The open image's masks and settings have
         their own way (AgentBar._outside, the agent's record): nothing a person is drawing is touched."""
         try:
@@ -2180,7 +2204,7 @@ class IrisWindow(QMainWindow):
                 self.images.refresh()
             else:  # (the list of images is not on screen: read again when it is shown, not at every change)
                 self.images.stale = True
-            self.update_steps()  # (with the methods of step 2 and the graph)
+            self.update_steps()  # (with the methods of step 1 and the graph)
             if C.STATE.sha is not None:
                 self.fill_methods()
                 self.results.refresh()
@@ -2191,13 +2215,13 @@ class IrisWindow(QMainWindow):
 
     def refresh_graph(self) -> None:
         """The graph window, if it is open, drawn again: it follows what is done in the app (a tick on
-        step 2 or on Results, a run, an accepted mask)."""
+        step 1 or on Results, a run, an accepted mask)."""
         shown = getattr(self, "graph_window", None)
         if shown is not None and shown.isVisible():
             shown.refresh()
 
     def show_graph(self):
-        """Menu > Graph of this image... (and the buttons on step 2 and Results): iris.gui.graphview."""
+        """Menu > Graph of this image... (and the buttons on step 1 and Results): iris.gui.graphview."""
         from iris.gui import graphview
 
         return graphview.show(self)
@@ -2243,7 +2267,7 @@ class IrisWindow(QMainWindow):
         if not found:
             a = menu.addAction("No masks yet")
             a.setEnabled(False)
-            a.setToolTip("Open an image and run it (step 3 Masks): its masks can be saved from here")
+            a.setToolTip("Open an image and run it (step 2 Masks): its masks can be saved from here")
 
     def save_mask(self, key: str, to: Path | None = None) -> Path | None:
         """Save one mask of the open image, as it is now, where the person chooses (a TIFF: a label
@@ -2344,7 +2368,8 @@ class IrisWindow(QMainWindow):
             self.image_label.setText("<span style='color:gray'>No image open: choose one on Home.</span>")
             self.image_label.setToolTip("")
             return
-        about = [row.get("stains") or "stains not chosen", workflow.progress(row)]
+        step = workflow.progress(row)
+        about = [row.get("stains") or "stains not chosen", *([] if step == "stains" else [step])]
         self.image_label.setText(f"<b>{row['name']}</b> &nbsp;<span style='color:gray'>{' · '.join(about)}</span>")
         meta = "\n".join(f"{k.replace('_', ' ')}: {v}" for k, v in (row.get("metadata") or {}).items())
         self.image_label.setToolTip(f"{row['path']}\n{meta}".strip())
@@ -2372,9 +2397,10 @@ class IrisWindow(QMainWindow):
             C.remember_image(C.STATE.workspace.root, sha)
         self.settings.load(sha, force=True)  # (its settings; the preview only once something is changed)
         self.agent.image_opened(sha)
+        self.agent.show_state()  # (a run that is counting this image: locked; another image's: not)
         self.update_steps()
         nxt = self.next_step.key if self.next_step is not None else "results"
-        self.show_tab("image" if nxt == "channels" else nxt)  # where the work is (a new image: from the start)
+        self.show_tab(nxt)  # where the work is (a new image: from the start)
         self._apply_tab()
         if self.home is not None and not self.isVisible():  # (opened from Home: the image window comes up)
             fit_to_screen(self)
@@ -2506,7 +2532,7 @@ class IrisWindow(QMainWindow):
                 QApplication.activeWindow() is self
                 and QApplication.activePopupWidget() is None
                 and not isinstance(focus, KEYS_OWN)
-                and self.current_tab() != "channels"
+                and self.current_tab() != "image"
             )
             alt, shift = Qt.KeyboardModifier.AltModifier, Qt.KeyboardModifier.ShiftModifier
             if here and mods == Qt.KeyboardModifier.ControlModifier and self.zoom_by_key(event.key()):
@@ -2520,7 +2546,7 @@ class IrisWindow(QMainWindow):
                 and QApplication.activeWindow() is self
                 and QApplication.activePopupWidget() is None
                 and not isinstance(focus, KEYS_OWN)
-                and self.current_tab() != "channels"
+                and self.current_tab() != "image"
                 and self.pan_by_key(event.key(), fast=mods == Qt.KeyboardModifier.ShiftModifier)
             ):
                 return True
@@ -2595,7 +2621,7 @@ class IrisWindow(QMainWindow):
         """Only the current step's layers are visible."""
         tab = self.current_tab()
         self.view.show_for(tab)
-        self.raw.show(tab == "channels")
+        self.raw.show(tab == "image")
         self._extras_there(tab)
         # the preview of settings that change the nuclei (sub-step A), until they are run
         preview = tab == "masks" and self.masks_step.sub == "nuclei" and self.settings.showing_preview()
@@ -2605,7 +2631,7 @@ class IrisWindow(QMainWindow):
             if _page_layer(name):
                 continue  # (the Channels page's own)
             if layer in self.channel_layers():
-                layer.visible = tab != "channels" and self.view.checked(name)
+                layer.visible = tab != "image" and self.view.checked(name)
             elif _is_mask(name) or name.startswith(UNDER_PREFIX):
                 layer.visible = saved or (not preview and tab in EXTRAS["nuclei"] and self.view.on("nuclei"))
             elif name == VRC_LAYER:

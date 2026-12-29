@@ -80,8 +80,8 @@ def test_what_the_assistant_does_is_shown_without_asking(win, synth_dir):  # noq
     w.agent.tick()
     assert listed("img2.tif")["nuclei"].strip().isdigit() and "counted images" in w.msg.text()
 
-    # 5. it ticks a method for the open image's plan: step 2's list shows it
-    w.show_tab("channels")
+    # 5. it ticks a method for the open image's plan: step 1's list shows it
+    w.show_tab("image")
     assert w.plan_box.ticked("methods") == ["hsv1-nuclei"]
     assistant(synth_dir, ("set_plan", {"image": "img1.tif", "methods": []}))
     w.agent.tick()

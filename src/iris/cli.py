@@ -192,7 +192,7 @@ def init(
     if from_ is None:
         typer.echo(
             "Say which stain is in which channel of each image before running (IRIS never guesses): "
-            "iris channels IMAGE... dapi=N icp8=M, or the app (open an image: step 2, Channels)."
+            "iris channels IMAGE... dapi=N icp8=M, or the app (open an image: step 1, Image)."
         )
 
 
@@ -782,8 +782,8 @@ def gui(
 ) -> None:
     """Open the IRIS desktop app.
 
-    Home lists the workspace's images; opening one shows it with its four steps: Image, Channels
-    (choose the stains), Masks (settings with a preview, Run, correct, Accept) and Results (the
+    Home lists the workspace's images; opening one shows it with its three steps: Image (its channels;
+    choose the stains), Masks (settings with a preview, Run, correct, Accept) and Results (the
     report). Only one copy of the app runs at a time: starting it again brings its window to the front.
     """
     if sys.platform == "win32" and not foreground and os.environ.get("IRIS_GUI_CHILD") != "1":
@@ -1145,7 +1145,7 @@ def channels_cmd(
 
     IRIS does not guess stains: not from a file's name, not from what the file calls its channels.
     An image is counted only once a person has chosen its channels, here or in the app (open the
-    image: step 2, Channels). Channels count from 0. dapi and icp8 are needed; a channel left out
+    image: step 1, Image). Channels count from 0. dapi and icp8 are needed; a channel left out
     is not used. A new stain name joins the workspace's list (the app offers it for the next image).
 
     \b
@@ -1198,7 +1198,7 @@ def plan_cmd(
     methods (hsv1-nuclei), a marker mask for another stain (marker:vimentin; one at a time), and
     methods made of those (npc-neurons, offered once hsv1-nuclei and a marker mask are ticked).
     Analyses are shown once a ticked method has been run, and run once the masks they need are
-    accepted by a person (in the app: step 3); until then iris run skips them and says why.
+    accepted by a person (in the app: step 2); until then iris run skips them and says why.
     What something needs is ticked with it; what needed something you untick goes with it.
     iris run then does what is ticked. What an image's stains do not allow is refused, with the reason.
 
@@ -1267,7 +1267,7 @@ def settings_set(
 
     Values are YAML: normalization.vrc_range=[5,30], filters.min_focus=0.6, filters.min_circularity=null.
     How an image is processed (normalization, segmentation, fragments, measurement, filters) is the
-    image's own: saved beside its results and used for it from then on (the app's step 3 saves the
+    image's own: saved beside its results and used for it from then on (the app's step 2 saves the
     same way). Run it again to apply: iris run FOLDER -i IMAGE.
 
     \b

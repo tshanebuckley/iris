@@ -226,12 +226,24 @@ class ChannelPage(QWidget):
     def _roles(self) -> dict[int, str]:
         ws = C.STATE.workspace
         if self.cfg is None or ws is None or not ws.channels_chosen([self.sha]).get(self.sha):
-            return dict.fromkeys(range(len(self.img)), "?")  # (nobody chose its stains yet: nothing is guessed)
+            return {}  # (nobody chose its stains yet: nothing is guessed, the channels are 0, 1, 2)
         inp = self.cfg.input
         roles = {ch: name for name, ch in inp.stains.items()} | {inp.dapi_channel: "DAPI", inp.vrc_channel: "ICP8"}
         if inp.neuron_channel is not None and inp.neuron_channel not in inp.stains.values():
             roles[inp.neuron_channel] = "marker"
         return {k: v for k, v in roles.items() if 0 <= k < len(self.img)}
+
+    def _file_colours(self) -> dict[int, str]:
+        """{channel: colour name} for the channels the file itself gives a colour (not grey)."""
+        from iris.stains import colour_name, file_info
+
+        ws = C.STATE.workspace
+        try:
+            said = file_info(ws.image_path(self.sha))["colours"]
+        except Exception:  # noqa: BLE001 (an unreadable header: no colours)
+            return {}
+        named = {i: colour_name(c) for i, c in enumerate(said) if c}
+        return {i: c for i, c in named.items() if c != "gray"}
 
     def _clear_rows(self) -> None:
         while self.grid.count():
@@ -246,17 +258,19 @@ class ChannelPage(QWidget):
         roles = self._roles()
         default = {"DAPI": "blue", "ICP8": "green", "marker": "red"}
         spare = iter(c for c in ("gray", "magenta", "cyan", "yellow", "red") if c not in default.values())
+        own = self._file_colours()  # (the colour the file itself shows a channel in, where it says)
         for i, ch in enumerate(self.img):
             role = roles.get(i)
-            colour = default.get(role) or next(spare, "gray")
+            colour = default.get(role) or own.get(i) or next(spare, "gray")
             lo, hi = (float(v) for v in np.percentile(ch, (0.5, 99.8)))
             dmin, dmax = float(ch.min()), float(ch.max())
             hi = hi if hi > lo else (dmax if dmax > lo else lo + 1)
             layer = self.viewer.add_image(ch, name=self.name(f"ch {i}" + (f" ({role})" if role else "")),
                                           colormap=colour, blending="additive", contrast_limits=(lo, hi))  # fmt: skip
             layer.contrast_limits_range = (min(dmin, lo), max(dmax, hi))
-            on = QCheckBox(f"ch {i}" + (f" {role}" if role else ""))
+            on = QCheckBox(f"channel {i}" + (f": {role}" if role else ""))
             on.setChecked(True)
+            on.setToolTip(f"Show or hide channel {i} of the file" + (f" ({role})" if role else ""))
             on.toggled.connect(lambda *_: self._visibility())
             cmap = QComboBox()
             cmap.addItems(COLOURMAPS)

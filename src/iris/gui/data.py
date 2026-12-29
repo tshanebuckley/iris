@@ -56,7 +56,8 @@ def example_workspace() -> Path | None:
 
 
 def named_channels(img: np.ndarray, cfg: PipelineConfig | None) -> dict[str, tuple[np.ndarray, str]]:
-    """Channels as napari layers: named by the settings if given, else channel 0, 1, ..."""
+    """Channels as napari layers: named by the settings if given (the stains a person chose), else
+    channel 0, 1, ... (nothing is guessed: an image whose stains nobody chose has no DAPI or ICP8)."""
     if cfg is None:
         colours = ["red", "green", "blue"] if len(img) == 3 else ["gray", "green", "magenta", "cyan", "yellow"]
         return {f"channel {i}": (img[i], colours[i % len(colours)]) for i in range(len(img))}
@@ -86,9 +87,10 @@ def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> Imag
     img = load_channels(path)
     if cfg is not None and not _channels_fit(cfg, len(img)):
         cfg = None  # (named channel 0, 1, ...; Images > right-click > Set channels... to fix)
+    chosen = bool(ws.channels_chosen([sha]).get(sha)) or mask is not None  # (counted before IRIS 7: its run's)
     view = ImageView(
         image=path,
-        channels=named_channels(img, cfg),
+        channels=named_channels(img, cfg if chosen else None),
         labels=tifffile.imread(mask) if mask and mask.is_file() else None,
         excluded=tifffile.imread(excluded) if excluded and excluded.is_file() else None,
         labels_path=mask,

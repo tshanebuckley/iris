@@ -62,7 +62,7 @@ One row per counted nucleus (kept by all filters). Written by `iris run`.
 | `vrc_fraction` | The VRCs' area as a share of the nucleus's area. |
 | `stage` | `ICP8 free` (ICP8−); `early` (ICP8+ without a VRC: infected, not yet replicating; typically many puncta); `mid` (one to a few VRCs); `late` (the largest VRC covers at least `measurement.late_fraction` of the nucleus). Mid and late are active replication. See [pipeline](pipeline.md#stages-of-infection). |
 | `neuron_ring_mean` | *(optional: `input.neuron_channel`)* Mean of that channel in a ring `neuron_ring_px` wide around the nucleus. |
-| `marker_fraction` | *(optional: `input.neuron_channel`)* Share of the nucleus and of a ring `neuron_ring_px` wide around it that lies in the marker mask (the marker channel above `measurement.marker_level`, or Otsu's threshold; corrected by hand in step 4). |
+| `marker_fraction` | *(optional: `input.neuron_channel`)* Share of the nucleus and of a ring `neuron_ring_px` wide around it that lies in the marker mask (the marker channel above `measurement.marker_level`, or Otsu's threshold; corrected by hand in step 3). |
 | `marker_pos` | *(optional)* True if `marker_fraction` >= `measurement.marker_min_fraction`. |
 | `cell_type` | *(optional)* `measurement.marker_positive` (default `NPC`) for a marker-positive nucleus, else `measurement.marker_negative` (default `neuron`). |
 | `circularity` | 4π·area / perimeter² (1 = circle). Filter: `filters.min_circularity`. |

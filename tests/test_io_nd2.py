@@ -59,7 +59,7 @@ def test_an_nd2_file_is_read_like_a_tiff(tmp_path, monkeypatch):
     assert img.shape == (2, 20, 30) and img.dtype == np.float32
     assert img[1, 4, 5] == 700  # the brightest pixel of the Z column
     assert load_channels(f, exclude=[(0, 10, 0, 30)])[1].max() == 0  # (excluded regions blanked, as TIFFs)
-    assert nd2_info(f) == {"channels": ["DAPI", "ICP8"], "pixel_size_um": 0.203}
+    assert nd2_info(f) == {"channels": ["DAPI", "ICP8"], "colours": ["", ""], "pixel_size_um": 0.203}
 
 
 def test_nd2_axes_become_channel_y_x():

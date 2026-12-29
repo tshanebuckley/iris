@@ -8,7 +8,7 @@ infection (ICP8+) in fluorescence images, with a person checking every mask.
 > images, and commands and file formats may still change. Check its masks yourself before relying
 > on its numbers, and keep copies of your images. It is provided "as is" ([MIT license](LICENSE)).
 
-![The image window: the image with its masks, and the four steps](docs/images/window.png)
+![The image window: the image with its masks, and the three steps](docs/images/window.png)
 
 *The pictures in these pages show a made-up example image, drawn by
 [`docs/images/make_screenshots.py`](docs/images/make_screenshots.py).*
@@ -31,12 +31,12 @@ infection (ICP8+) in fluorescence images, with a person checking every mask.
 | **Use the app** | [The user guide](docs/guide/README.md): six short pages with pictures |
 | **Use a terminal** | `iris init FOLDER`, `iris channels IMAGE dapi=2 icp8=1`, `iris run` ([commands](docs/command-line.md)) |
 
-## The four steps
+## The three steps
 
-| 1 Image | 2 Channels | 3 Masks | 4 Results |
-|---|---|---|---|
-| ![Step 1](docs/images/step1_image.png) | ![Step 2](docs/images/step2_channels.png) | ![Step 3](docs/images/step3_vrc.png) | ![Step 4](docs/images/step4_results.png) |
-| Look; add metadata | Choose the stains; tick what to run | Nuclei, ICP8+, VRCs, marker: correct and accept each | The report opens |
+| 1 Image | 2 Masks | 3 Results |
+|---|---|---|
+| ![Step 1](docs/images/step1_image.png) | ![Step 2](docs/images/step2_vrc.png) | ![Step 3](docs/images/step3_results.png) |
+| Look at each channel; add metadata; choose the stains; tick what to run | Nuclei, ICP8+, VRCs, marker: correct and accept each | The report opens |
 
 ## More
 

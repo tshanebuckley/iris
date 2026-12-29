@@ -6,7 +6,7 @@
 |---|---|
 | **workspace** | A folder of images with everything IRIS makes from them: `raw/`, `processed/`, `notebooks/`, `iris.yaml`, `iris-data/` |
 | **Home** | The window that lists the workspace's images; where you move between them |
-| **the four steps** | Image, Channels, Masks, Results: how the app takes one image from file to numbers. A step opens when the one before is done |
+| **the three steps** | Image, Masks, Results: how the app takes one image from file to numbers. A step opens when the one before is done |
 | **channel** | One layer of the image file, numbered from 0 |
 | **stain** | What a channel shows (DAPI, ICP8, a marker). A person chooses each image's stains; IRIS never guesses, and counts no image before |
 | **batch** (staining batch) | A label for images stained together. A new image starts from the settings last run in its batch |
@@ -19,7 +19,7 @@
 | **recovery** | Combining DAPI and ICP8 into the image the model sees, so infected nuclei with weak DAPI are found whole ([details](../pipeline.md#1-recovery)) |
 | **fragments**, **filters** | Pieces of one nucleus that IRIS rejoins; rules that drop outlines that are not whole, in-focus nuclei |
 | **mask** | The outlines of one kind of thing in an image: nuclei, VRCs, the marker |
-| **sub-step** | One mask of step 3 (A Nuclei, B ICP8+, C VRC, D marker), with its own settings, tools and **Accept** |
+| **sub-step** | One mask of step 2 (A Nuclei, B ICP8+, C VRC, D marker), with its own settings, tools and **Accept** |
 | **ICP8+ / ICP8-** | A nucleus whose mean ICP8 reaches the threshold (magenta) or not (cyan). A nucleus with a VRC is ICP8+ |
 | **ICP8 flip** | Your own call for one nucleus where the threshold is wrong; a dot marks it |
 | **VRC** (viral replication compartment) | Where HSV-1 replicates its DNA in a nucleus: a solid domain of bright ICP8 |

@@ -159,7 +159,7 @@ def _run_workspace(ws, images, progress, cancel, settings_file, method, jobs, he
     waiting = [p for p in paths if not chosen_ok.get(ws.sha_of(p))]
     if waiting:
         names = ", ".join(p.name for p in waiting[:8]) + (f" and {len(waiting) - 8} more" if len(waiting) > 8 else "")
-        how = ("Choose them first: open the image in the app (step 2, Channels), or "
+        how = ("Choose them first: open the image in the app (step 1, Image), or "
                "iris channels IMAGE dapi=N icp8=M [STAIN=K ...].")  # fmt: skip
         if shas or len(waiting) == len(paths):
             raise ConfigError(f"Nobody has said which channel holds which stain for: {names}. {how}")

@@ -1,8 +1,8 @@
 """The steps of working on one image, and where it stands in each: what the app's step strip shows.
 
-    1 Image      the image as it is, and what is known about it (metadata)
-    2 Channels   which channel is which stain (chosen by a person) submitted with: Choose stains...
-    3 Masks      one mask after the other, each from the ones before it; every sub-step has its
+    1 Image      the image as it is: what is known about it (metadata), each of its channels, and
+                 which channel is which stain (chosen by a person)       submitted with: Choose stains...
+    2 Masks      one mask after the other, each from the ones before it; every sub-step has its
                  settings, its automatic mask, the tools to correct it, and its own Accept:
                    A Nuclei              recovery, model, filters; Run; draw, erase, wand, select, split, merge
                    B ICP8+               one threshold on each nucleus's mean ICP8; single nuclei flipped by a click
@@ -11,7 +11,7 @@
                  B, C and D open once A is accepted, in any order. Accepting the last one approves
                  the image's masks. Nuclei changed after the others were accepted: what still fits is
                  kept, and they are to check again.
-    4 Results    counts and measurements from the approved masks
+    3 Results    counts and measurements from the approved masks
 
 A step is done, to do, or locked. The steps are strictly in order: a step is locked until the one
 before it has been submitted, and the first step to do is the only one that is "to do".
@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-STEPS = ("image", "channels", "masks", "results")
-LABELS = {"image": "Image", "channels": "Channels", "masks": "Masks", "results": "Results"}
-SUBMIT = {"channels": "Choose stains...", "masks": "Accept"}  # (what submits a step)
+STEPS = ("image", "masks", "results")
+LABELS = {"image": "Image", "masks": "Masks", "results": "Results"}
+SUBMIT = {"image": "Choose stains...", "masks": "Accept"}  # (what submits a step)
 SUBSTEPS = ("nuclei", "icp8", "vrc", "marker")  # of Masks; marker only for an image with a marker channel
 SUB_LABELS = {"nuclei": "A Nuclei", "icp8": "B ICP8+", "vrc": "C VRC", "marker": "D Marker"}
 LATER = SUBSTEPS[1:]  # the ones made from the nuclei: to check again when the nuclei change
-ALIASES = {"settings": "masks"}  # (the Settings step of IRIS before 5.16 is part of Masks)
+# (the Settings step of IRIS before 5.16 is part of Masks; Channels, a step of its own before 7.0, of Image)
+ALIASES = {"settings": "masks", "channels": "image"}
 
 
 def substeps(accepted: dict | None, has_marker: bool, ran: bool, approved_all: bool = False) -> dict[str, str]:
@@ -77,9 +78,8 @@ def steps(row: dict | None) -> list[Step]:
         return [step(k, "todo" if k == "image" else "locked", "Open an image from Home.") for k in STEPS]
     ran = has_run(row)
     ok = bool(row.get("channels_ok")) or ran  # (an image counted before IRIS 7 keeps the channels it was run with)
-    out = [step("image", "done", "The image as it is, and its metadata.")]
     check = "Chosen." if ok else "Look at each channel and choose its stain: nothing is guessed."
-    out.append(step("channels", "done" if ok else "todo", f"Stains: {row.get('stains') or '?'}. {check}"))
+    out = [step("image", "done" if ok else "todo", f"The image as it is. Stains: {row.get('stains') or '?'}. {check}")]
     if not ok:
         out.append(step("masks", "locked", "Choose the stains of its channels first."))
     elif ran and approved(row):
@@ -104,8 +104,10 @@ def next_step(found: list[Step]) -> Step | None:
 
 
 def progress(row: dict) -> str:
-    """One word for a list of images: the step an image is waiting at, or "approved"."""
+    """One word for a list of images: what an image is waiting at (stains, masks, results), or "approved"."""
     if row.get("state") == "ignored":
         return "ignored"
     nxt = next_step(steps(row))
+    if nxt is not None and nxt.key == "image":
+        return "stains"  # (what the Image step waits for: a person chooses its stains)
     return "approved" if nxt is None else LABELS[nxt.key].lower()

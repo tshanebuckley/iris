@@ -151,7 +151,7 @@ class Graph:
         stains = [n.split(":", 1)[1] for n in lacking if n.startswith("stain:")]
         if stains:
             return (f"needs {', '.join(stains)}; this image has {', '.join(self.named) or 'no known stains'} "
-                    "(an image's stains are chosen in step 2, Channels)")  # fmt: skip
+                    "(an image's stains are chosen in step 1, Image)")  # fmt: skip
         words = ["a marker mask" if n == MARKER else self.nodes[n].title if n in self.nodes else n for n in lacking]
         return f"needs {' and '.join(words)} chosen first"
 
@@ -259,10 +259,10 @@ class Graph:
                 why = None
                 waiting = [m for m in ("nuclei", "vrc") if m in fn.needs and not approved and m not in accepted]
                 if waiting:
-                    why = f"accept the {' and the '.join('VRCs' if m == 'vrc' else m for m in waiting)} first (step 3)"
+                    why = f"accept the {' and the '.join('VRCs' if m == 'vrc' else m for m in waiting)} first (step 2)"
                 elif name in marked and not approved and MARKER not in accepted:
                     # (a method made of a marker mask: its analyses count by that mask)
-                    why = "accept the marker mask first (step 3 D)"
+                    why = "accept the marker mask first (step 2 D)"
                 else:
                     try:
                         r = self.mm.readiness(self.ws, name, aname, [self.sha])[0]
@@ -364,7 +364,7 @@ def diagram(ws, sha: str) -> dict[str, Any]:
     for ch in range(max(n, (max(by_channel) + 1) if by_channel else 0)):
         if ch in by_channel:
             s = by_channel[ch]
-            tip = f"Channel {ch} was named {s} by a person (step 2, Choose stains...)."
+            tip = f"Channel {ch} was named {s} by a person (step 1, Choose stains...)."
             stains.append({"key": f"stain:{s}", "label": f"{s}  (channel {ch})", "state": "chosen", "ticked": True,
                            "note": "", "tip": tip})  # fmt: skip
         else:
@@ -395,7 +395,7 @@ def diagram(ws, sha: str) -> dict[str, Any]:
             state = "run" if how == "up to date" else "ticked" if how == "not run" else "old"
             note = "" if state != "old" else how
         elif m["kind"] == "marker":
-            state, note = ("run", "its mask is made") if "marker" in there else ("ticked", "made in step 3 D")
+            state, note = ("run", "its mask is made") if "marker" in there else ("ticked", "made in step 2 D")
         else:
             state, note = ("run" if g.ran() else "ticked"), "its analyses are in the last column"
         label = m["title"] if m["kind"] == "marker" else m["id"]

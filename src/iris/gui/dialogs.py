@@ -300,8 +300,9 @@ def file_channel_names(path: Path, how_many: int) -> list[str]:
     return [str(names[i]) if i < len(names) and names[i] else "" for i in range(how_many)]
 
 
-def thumbnail(a, size: int = 150):
-    """A channel as a small grey picture (1st-99.8th percentile stretched), for choosing channels."""
+def thumbnail(a, size: int = 150, colour: str = ""):
+    """A channel as a small picture (1st-99.8th percentile stretched), for choosing channels: grey,
+    or from black to `colour` ("#rrggbb", the colour the file shows the channel in)."""
     import numpy as np
     from qtpy.QtGui import QImage, QPixmap
 
@@ -309,6 +310,11 @@ def thumbnail(a, size: int = 150):
     a = np.asarray(a[::step, ::step], dtype=np.float32)
     lo, hi = np.percentile(a, (1, 99.8))
     g = np.ascontiguousarray((np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1) * 255).astype(np.uint8))
+    if len(colour) == 7 and colour.startswith("#"):
+        rgb = [int(colour[i : i + 2], 16) for i in (1, 3, 5)]
+        c = np.ascontiguousarray(np.stack([(g.astype(np.uint16) * v // 255).astype(np.uint8) for v in rgb], -1))
+        q = QImage(c.data, c.shape[1], c.shape[0], 3 * c.shape[1], QImage.Format.Format_RGB888)
+        return QPixmap.fromImage(q.copy())
     q = QImage(g.data, g.shape[1], g.shape[0], g.shape[1], QImage.Format.Format_Grayscale8)
     return QPixmap.fromImage(q.copy())
 
@@ -317,8 +323,14 @@ class ChannelsDialog(QDialog):
     """Which stain is in each channel of the selected images. Every channel of the first image is
     shown with a "?" until a person chooses its stain from the list (every stain this workspace has
     used) or types a new name, which joins the list when saved. Nothing is guessed: not from the
-    file's name, not from what the file calls its channels, not from iris.yaml. A channel left at
-    "?" is not used. Saved, the choice is recorded as that person's and the images can be counted.
+    file's name, not from what the file calls its channels, not from iris.yaml. A channel that was
+    not stained is set to "None" (it is not used); every channel is said before the choice can be
+    saved. Saved, the choice is recorded as that person's and the images can be counted. The marker
+    mask (step D of Masks) is not chosen here: it is one of the things to run, listed on the Image
+    page once the stains are saved; a marker chosen before is kept while its stain is.
+
+    A channel the file itself gives a colour (the microscope's, or ImageJ's) is shown in it, with
+    the colour named under it. That is how the file draws the channel, not which stain it holds.
     Same as: iris channels IMAGE dapi=N icp8=M [STAIN=K ...] [--marker STAIN]
 
     Where the slide's own record came over (labtrack's metadata, `stained_for`), the proteins it says
@@ -327,7 +339,8 @@ class ChannelsDialog(QDialog):
     under them. A slide carries a stain for each of its regions and the image does not say which region
     it is, so every one of them is offered."""
 
-    UNSET = "?"
+    UNSET = "?"  # not said yet
+    NONE = "None"  # said: no stain in this channel (it is not used)
     SAVE_TIP = "Save the stains for the selected image(s), as chosen by you: they can be counted from now on"
 
     def __init__(self, ws: Workspace, shas: list[str], parent=None):
@@ -342,17 +355,21 @@ class ChannelsDialog(QDialog):
         lay = QVBoxLayout(self)
         head = QLabel(f"<b>{names[0]}</b>" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
                       + ": which stain is in each channel? Choose from the list or type a new name. "
-                      "<b>dapi</b> and <b>icp8</b> are both needed; any other channel can stay at <b>?</b> "
-                      "(not used).")  # fmt: skip
+                      "<b>dapi</b> and <b>icp8</b> are both needed; a channel that was not stained: "
+                      "<b>None</b>.")  # fmt: skip
         head.setWordWrap(True)
         lay.addWidget(head)
         path = ws.image_path(shas[0])
         img = load_channels(path)
         self.count = len(img)
         said = file_channel_names(path, len(img))
+        from iris.stains import colour_name, file_info
+
+        own = [*file_info(path)["colours"], *[""] * len(img)][: len(img)]  # (the file's colour per channel)
         chosen = bool(ws.channels_chosen([shas[0]]).get(shas[0]))
         now: dict[int, str] = {}
         marker_now = None
+        self.chosen_before = chosen
         if chosen:  # (the stains a person chose before: shown as they are; else every channel is "?")
             inp = ws.resolve(shas[0]).cfg.input
             now = {ch: name for name, ch in inp.stains.items()} | {inp.dapi_channel: "dapi", inp.vrc_channel: "icp8"}
@@ -368,9 +385,10 @@ class ChannelsDialog(QDialog):
         self.picks: list[QComboBox] = []
         for i, ch in enumerate(img):
             pic = QLabel()
-            pic.setPixmap(thumbnail(ch))
+            pic.setPixmap(thumbnail(ch, colour=own[i]))
             hint = f". The file calls it: {said[i]} (not used to choose the stain)" if said[i] else ""
-            pic.setToolTip(f"Channel {i} of the file, as it is (brightness stretched){hint}")
+            tint = f", in the colour the file shows it in ({colour_name(own[i])})" if own[i] else ""
+            pic.setToolTip(f"Channel {i} of the file, as it is (brightness stretched){tint}{hint}")
             grid.addWidget(pic, 0, i)
             cap = QLabel()
             cap.setAlignment(Qt.AlignmentFlag.AlignHCenter)
@@ -380,31 +398,34 @@ class ChannelsDialog(QDialog):
             box = QComboBox()
             box.setEditable(True)
             box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-            box.addItem(self.UNSET)
+            if not chosen:
+                box.addItem(self.UNSET)
+            box.addItem(self.NONE)
+            box.setItemData(box.count() - 1, "No stain in this channel: it is not used", Qt.ItemDataRole.ToolTipRole)
             box.addItems(known)
             for name in wanted:
                 at = box.findText(name)
                 if at >= 0:
                     box.setItemData(at, bold, Qt.ItemDataRole.FontRole)
-            box.setCurrentText(now.get(i, self.UNSET))
+            box.setCurrentText(now.get(i, self.NONE if chosen else self.UNSET))
             box.lineEdit().setPlaceholderText("stain, e.g. vimentin")
             box.setToolTip("This channel's stain: choose one this workspace has used, or type a new name (lower-case "
-                           "letters, digits, - and _), which joins the list when you save. ?: not used. DAPI and "
-                           "ICP8 are needed."
+                           "letters, digits, - and _), which joins the list when you save. None: no stain in "
+                           "this channel. DAPI and ICP8 are needed."
                            + (f" In bold at the top: what the slide's own record says it was stained for "
                               f"({', '.join(wanted)}). Still yours to choose." if wanted else ""))  # fmt: skip
             box.currentTextChanged.connect(self._check)
             grid.addWidget(box, 2, i)
             self.picks.append(box)
+            if own[i]:  # (the colour the file gives this channel: shown, never used to choose)
+                swatch = QLabel(f"<span style='color:{own[i]}'>&#9632;</span> file colour: {colour_name(own[i])}")
+                swatch.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+                swatch.setToolTip(f"The colour this file shows channel {i} in ({own[i]}), as the microscope or "
+                                  "ImageJ saved it. It does not say which stain the channel holds.")  # fmt: skip
+                grid.addWidget(swatch, 3, i)
+        self.file_colours = own
         lay.addWidget(self.thumbs)
-        form = QFormLayout()
-        self.marker = QComboBox()
-        self.marker.setToolTip("The stain the marker mask is made from (step D of Masks, e.g. vimentin for cell "
-                               "types). none: no marker mask.")  # fmt: skip
-        self._marker_wanted = marker_now
-        self.marker.activated.connect(self._marker_picked)
-        form.addRow("Marker mask from", self.marker)
-        lay.addLayout(form)
+        self._marker_was = marker_now  # (kept while its stain is still chosen; chosen on the Image page)
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("a note (optional), e.g. exported with channels swapped")
         self.reason.setToolTip("Kept with the image's settings, for whoever reads them next")
@@ -440,30 +461,33 @@ class ChannelsDialog(QDialog):
         self._check()
 
     def stains(self) -> dict[str, int]:
-        """What is chosen now, {stain: channel} (channels left at ? are not in it)."""
+        """What is chosen now, {stain: channel} (channels at ? or None are not in it)."""
         out: dict[str, int] = {}
         for i, box in enumerate(self.picks):
             name = box.currentText().strip().lower()
-            if name and name != self.UNSET:
+            if name and name not in self._unused():
                 out.setdefault(name, i)
         return out
 
-    def marker_stain(self) -> str | None:
-        return self.marker.currentData()
+    def _unused(self) -> tuple[str, str]:
+        return (self.UNSET, self.NONE.lower())
 
-    def _marker_picked(self, *_) -> None:
-        self._marker_wanted = self.marker.currentData()
+    def marker_stain(self) -> str | None:
+        """The stain the marker mask is made from: the one it was, while that stain is still chosen."""
+        return self._marker_was if self._marker_was in self.stains() else None
 
     def problem(self) -> str:
         """Why the choice cannot be saved as it is ("" if it can)."""
         from iris.config import InputConfig
 
         names = [b.currentText().strip().lower() for b in self.picks]
-        used = [n for n in names if n and n != self.UNSET]
+        used = [n for n in names if n and n not in self._unused()]
         if twice := sorted({n for n in used if used.count(n) > 1}):
             return f"{', '.join(twice)}: chosen for more than one channel. Each stain needs its own channel."
         if missing := [n for n in self.ws.FIXED_STAINS if n not in used]:
             return f"Choose the channel of {' and '.join(missing)}: IRIS's counting needs both."
+        if open_ := [str(i) for i, n in enumerate(names) if not n or n == self.UNSET]:
+            return f"Channel {', '.join(open_)}: choose its stain, or None if it was not stained."
         try:
             InputConfig.model_validate({"stains": {n: 0 for n in used if n not in self.ws.FIXED_STAINS}})
         except ValueError:
@@ -483,7 +507,7 @@ class ChannelsDialog(QDialog):
         for sha in shas:
             for name in str((meta.get(sha) or {}).get("stained_for") or "").split(","):
                 name = name.strip().lower()
-                if name and name != ChannelsDialog.UNSET:
+                if name and name not in (ChannelsDialog.UNSET, ChannelsDialog.NONE.lower()):
                     out.setdefault(name, None)
         return list(out)
 
@@ -491,15 +515,9 @@ class ChannelsDialog(QDialog):
         chosen = self.stains()
         by_channel = {ch: name for name, ch in chosen.items()}
         for i, cap in enumerate(self.captions):
-            cap.setText(f"channel {i}: <b>{by_channel.get(i, self.UNSET)}</b>")
-        other = [n for n in chosen if n not in self.ws.FIXED_STAINS]
-        self.marker.blockSignals(True)
-        self.marker.clear()
-        self.marker.addItem("none", None)
-        for n in other:
-            self.marker.addItem(n, n)
-        self.marker.setCurrentIndex(max(self.marker.findData(self._marker_wanted), 0))
-        self.marker.blockSignals(False)
+            said = self.picks[i].currentText().strip().lower()
+            unused = self.NONE if said == self.NONE.lower() else self.UNSET
+            cap.setText(f"channel {i}: <b>{by_channel.get(i, unused)}</b>")
         why = self.problem()
         self.note.setText(why)
         # Save stays a button that can be pressed: greyed out it looked much the same, and a click on
