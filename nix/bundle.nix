@@ -17,6 +17,7 @@
   fetchurl,
   unzip,
   patchelf,
+  cacert,
   mesa,
   writeShellApplication,
   symlinkJoin,
@@ -45,6 +46,8 @@ let
     installPhase = ''
       runHook preInstall
       export HOME="$TMPDIR"
+      # (the unpacker sets up a web client it never uses here, and stops if it finds no certificates)
+      export SSL_CERT_FILE="${cacert}/etc/ssl/certs/ca-bundle.crt"
       mkdir -p bundle "$out/lib/iris" "$out/share/iris"
       unzip -q "$src" -d bundle
       # the bundle's own unpacker (it needs no network: every package is in the file)
