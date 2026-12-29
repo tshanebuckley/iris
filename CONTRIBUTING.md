@@ -20,8 +20,9 @@ activates the environment once `pixi install` has made it. When the workflows' `
 changes, change `version` and the two hashes in `nix/pixi.nix` with it (`tests/test_nix.py` fails
 until the versions agree; `nix build .#pixi` prints the hash it expected). The Nix package
 people install (`nix/bundle.nix`) is a release's bundle unpacked into the store, named with its
-hash in `nix/bundles.json`: **after a release has its files, run `python packaging/nix_bundles.py
-TAG` and commit the result**, or `nix run` goes on installing the release before. `iris-pixi`
+hash in `nix/bundles.json`: a release's last job (`nix` in `bundle.yml`) writes it with `python packaging/nix_bundles.py
+TAG`, commits it to the main branch and starts the Nix workflow on it, so `nix run` installs a
+release once its bundles are attached (if that job fails, run the script and commit the file). `iris-pixi`
 (`nix/iris.nix`) is IRIS from the flake's own commit. The Nix workflow
 (`.github/workflows/nix.yml`) builds both and runs IRIS from them whenever the Nix files or the
 environment change; the tests here only check their scripts with stand-ins.

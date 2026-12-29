@@ -180,3 +180,52 @@ jobs:
         with:
           files: dist/${{ matrix.file }}
 
+  # The Nix package (nix/bundle.nix) installs a release's bundle by its hash, and a release's files
+  # exist only after its tag: once the bundles are attached, this writes them into nix/bundles.json
+  # on the main branch (packaging/nix_bundles.py), so that `nix run` installs this release, and
+  # starts the Nix workflow there, which builds the package from it and runs IRIS.
+  # A commit made by a workflow starts no other workflow by itself, hence the explicit start.
+  nix:
+    needs: [bundle]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.bundle.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to commit nix/bundles.json to the main branch
+      actions: write # to start the Nix workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Write the release's bundles into nix/bundles.json
+        run: |
+          python packaging/nix_bundles.py "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+          cat nix/bundles.json
+      - name: Commit it to the main branch
+        id: commit
+        run: |
+          if git diff --quiet -- nix/bundles.json; then
+            echo "nix/bundles.json already names $GITHUB_REF_NAME"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "The Nix package installs IRIS $GITHUB_REF_NAME (nix/bundles.json)" -- nix/bundles.json
+          # (the branch may have moved while the bundles were built: this change is one file)
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:$BRANCH"; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git pull --rebase origin "$BRANCH"
+          done
+          echo "::error::nix/bundles.json could not be pushed to $BRANCH: run packaging/nix_bundles.py $GITHUB_REF_NAME and commit it"
+          exit 1
+      - name: Build the Nix package from it and run IRIS (the Nix workflow)
+        if: steps.commit.outputs.pushed == 'true'
+        run: gh workflow run nix.yml --ref "$BRANCH" -R "$GITHUB_REPOSITORY"

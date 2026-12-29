@@ -22,8 +22,8 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   in it. There is no pixi, no first run that installs anything, and on a NixOS no nix-ld or FHS
   environment (the bundle's programs are given Nix's loader when the package is built). The
   package `iris-pixi` is IRIS from the flake's own commit, installed by pixi on its first run;
-  `nix develop` and `devenv shell` give the pixi CI uses. A Nix workflow builds both packages and
-  runs IRIS from them. See `docs/install.md` (Nix).
+  `nix develop` and `devenv shell` give the pixi CI uses. A release records its bundles for Nix
+  itself (`nix/bundles.json`), and a Nix workflow builds both packages and runs IRIS from them. See `docs/install.md` (Nix).
 - **The developer pages describe the program as it is.** CONTRIBUTING no longer describes the
   built-in AI model, the Cellpose add-on or Fiji (all removed earlier), and says what a release's
   bundle test does now; `iris settings show IMAGE` is written as it is typed; the module skill no

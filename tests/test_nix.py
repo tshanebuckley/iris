@@ -182,6 +182,11 @@ def test_the_nix_package_names_a_release_and_its_bundles():
     assert written["version"] == "9.9.9" and written["tag"] == "v9.9.9-rc.1"
     sri = "sha256-" + base64.b64encode(b"\xab" * 32).decode()
     assert written["x86_64-linux"] == {"url": "https://x/l.zip", "hash": sri}
+    # a release writes it itself, once its bundles are attached, and has the package built from it
+    job = (ROOT / ".github" / "workflows" / "bundle.yml").read_text(encoding="utf-8").split("\n  nix:\n")[1]
+    assert "needs: [bundle]" in job and "needs.bundle.result == 'success'" in job
+    assert 'python packaging/nix_bundles.py "$GITHUB_REF_NAME"' in job and "gh workflow run nix.yml" in job
+    assert "workflow_dispatch:" in (ROOT / ".github" / "workflows" / "nix.yml").read_text(encoding="utf-8")
     release["assets"].pop(1)
     with pytest.raises(SystemExit, match="no single iris-<version>-osx-arm64.zip"):
         nix_bundles.bundles(release)

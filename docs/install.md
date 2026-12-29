@@ -73,8 +73,8 @@ says which), not the commit the flake is at. To remove it: `nix profile remove i
 | **Developing** | `nix develop` or [devenv](https://devenv.sh) (`devenv shell`) gives the pixi that `pixi.lock` was written with, and activates IRIS's environment once `pixi install` has made it. See [CONTRIBUTING](../CONTRIBUTING.md) |
 
 How it is made: `flake.nix`, `nix/bundle.nix` (the package people install), `nix/bundles.json`
-(the release and its bundles' hashes; `python packaging/nix_bundles.py TAG` writes it after a
-release), `nix/iris.nix` (`iris-pixi`), `nix/share.nix` (the desktop entry and icon) and
+(the release and its bundles' hashes; each release writes it with
+`packaging/nix_bundles.py` once its bundles are attached), `nix/iris.nix` (`iris-pixi`), `nix/share.nix` (the desktop entry and icon) and
 `nix/pixi.nix` (pixi itself, the release CI uses). `.github/workflows/nix.yml` builds both
 packages and runs IRIS from them on Linux and a Mac.
 
