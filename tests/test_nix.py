@@ -89,7 +89,15 @@ def test_the_nix_scripts_are_sound_shell_scripts(tmp_path):
             assert done.returncode == 0, (name, done.stdout)
 
 
-@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="a Linux and macOS script")
+def _gnu_cp() -> bool:
+    """The Nix packages bring GNU coreutils; run without Nix, these scripts use the computer's cp,
+    and a Mac's knows no --no-preserve."""
+    if sys.platform == "win32" or shutil.which("bash") is None:
+        return False
+    return subprocess.run(["/bin/cp", "--version"], capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not _gnu_cp(), reason="needs GNU cp, which the Nix package brings")
 def test_the_nix_runner_installs_once_and_then_only_runs(tmp_path):
     """With a stand-in pixi: the first run copies the source, installs, builds the compiled steps and
     removes an older version's environment; the second goes straight to `pixi run ... iris`."""
@@ -192,7 +200,7 @@ def test_the_nix_package_names_a_release_and_its_bundles():
         nix_bundles.bundles(release)
 
 
-@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="a Linux and macOS script")
+@pytest.mark.skipif(not _gnu_cp(), reason="needs GNU cp, which the Nix package brings")
 def test_the_installed_nix_command_needs_nothing_installed_first(tmp_path):
     """The package people install: no pixi and no first run. It copies the StarDist model once,
     names a graphics driver, puts the bundle's environment on the PATH and starts IRIS."""

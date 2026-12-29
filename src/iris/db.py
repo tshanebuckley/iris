@@ -27,6 +27,7 @@ from typing import Any
 from packaging.version import Version
 from sqlalchemy import JSON, Column, Index, UniqueConstraint, inspect
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from iris.errors import IrisError
@@ -284,7 +285,12 @@ def open_database(db_path: Path, app_version: str) -> tuple[Engine, Upgrade | No
     from alembic import command
 
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"timeout": 30})
-    db_version, revision = current_state(engine)
+    try:
+        db_version, revision = current_state(engine)
+    except OperationalError:
+        # (another process is making the database this instant: some of its tables are not there
+        # yet. Looked at again below, once that process is done; a real fault is raised there)
+        db_version = revision = None
     head = head_revision()
     if db_version is not None and Version(db_version) > Version(app_version):
         raise IrisError(

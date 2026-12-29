@@ -170,3 +170,36 @@ def test_processes_that_open_an_old_workspace_together_upgrade_it_once(tmp_path)
     con.close()
     Workspace(tmp_path)
     assert _version(ws.db_path) == __version__ and not marker.exists()
+
+
+def test_a_database_another_process_is_still_making_is_waited_for(tmp_path):
+    """A program that opened a new workspace while another was making its database found some of the
+    tables only and stopped ("no such table: meta")."""
+    import sqlite3
+    import threading
+    import time
+
+    from iris import db
+
+    path = tmp_path / "iris.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE images (sha256 TEXT PRIMARY KEY)")  # (as far as the other one has come)
+    con.commit()
+    got = []
+
+    def opens():
+        try:
+            got.append(db.open_database(path, "9.9.9")[1])
+        except Exception as e:  # noqa: BLE001
+            got.append(e)
+
+    with db._upgrading(path):  # (the other one, at work)
+        t = threading.Thread(target=opens)
+        t.start()
+        time.sleep(0.5)
+        assert t.is_alive() and not got  # (it waits)
+        con.execute("DROP TABLE images")
+        con.commit()
+        con.close()
+    t.join(60)
+    assert got == [None] and db.current_state(db.create_engine(f"sqlite:///{path}"))[0] == "9.9.9"
