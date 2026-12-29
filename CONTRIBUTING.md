@@ -18,9 +18,13 @@ With direnv (Linux, Mac, WSL2), run `direnv allow` once: the default environment
 With Nix: `nix develop` or `devenv shell` gives the same pixi CI uses (`nix/pixi.nix`) and
 activates the environment once `pixi install` has made it. When the workflows' `pixi-version`
 changes, change `version` and the two hashes in `nix/pixi.nix` with it (`tests/test_nix.py` fails
-until the versions agree; `nix build .#pixi` prints the hash it expected). The Nix workflow
-(`.github/workflows/nix.yml`) builds the package and runs IRIS from it whenever the Nix files or
-the environment change; the tests here only check the scripts in `nix/iris.nix` with a stand-in pixi.
+until the versions agree; `nix build .#pixi` prints the hash it expected). The Nix package
+people install (`nix/bundle.nix`) is a release's bundle unpacked into the store, named with its
+hash in `nix/bundles.json`: **after a release has its files, run `python packaging/nix_bundles.py
+TAG` and commit the result**, or `nix run` goes on installing the release before. `iris-pixi`
+(`nix/iris.nix`) is IRIS from the flake's own commit. The Nix workflow
+(`.github/workflows/nix.yml`) builds both and runs IRIS from them whenever the Nix files or the
+environment change; the tests here only check their scripts with stand-ins.
 
 `pixi.lock` is committed so everyone (and CI) gets the same packages. CI installs with
 `locked: true`: after changing `pixi.toml` or `pyproject.toml`, run `pixi install` and commit the

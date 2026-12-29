@@ -52,27 +52,31 @@ With [Nix](https://nixos.org) (flakes enabled), on Linux (x86_64) or an Apple-si
 nix run github:tshanebuckley/iris                 # start the app
 nix run github:tshanebuckley/iris -- status       # any iris command after --
 nix profile install github:tshanebuckley/iris     # the iris command, a desktop entry and the icon
-nix run github:tshanebuckley/iris/v7.0.0-rc.4     # one release
+nix run github:tshanebuckley/iris#iris-pixi       # IRIS as it is at this commit (see below)
 ```
 
-IRIS's own packages (TensorFlow, StarDist, napari, Qt) are not built by Nix: they are the ones
-`pixi.lock` names, as on every other system, so the counts are the same. The first run of a
-version copies IRIS's source out of the Nix store, has pixi install its environment beside it and
-builds the compiled steps (`iris-fast`), all in `~/.local/share/iris-nix` (several GB; it needs
-the internet once, and takes some minutes). Later runs start at once. A newer version installs
-its own environment on its first run and removes the older one. To remove everything:
-`nix profile remove iris`, then delete `~/.local/share/iris-nix`.
+What Nix installs is a release's offline bundle, the file a lab PC installs from, unpacked into
+the Nix store: the same Python, TensorFlow, StarDist, napari and Qt as on every other system (so
+the counts are the same), with IRIS and its compiled steps (`iris-fast`) in it. The build
+downloads it once (1.5 GB, 7 GB unpacked); after that IRIS starts at once, with nothing to
+install on the first run, no pixi and no internet. It is the newest release (`nix/bundles.json`
+says which), not the commit the flake is at. To remove it: `nix profile remove iris`, then
+`nix-collect-garbage`.
 
 | | |
 |---|---|
-| **NixOS** | Nothing to set up. The programs pixi installs need a loader that NixOS has only with nix-ld (`programs.nix-ld.enable = true;`): with it IRIS runs as it is, and without it `iris` runs itself inside an FHS environment, which has one. `IRIS_NIX_FHS=1` (or `0`) decides that for one run; the package `iris-fhs` always uses the FHS environment. The app's drawing needs `hardware.graphics.enable = true;` |
-| **The compiled steps** (`iris-fast`) | Built on the first run, with a Rust and a C compiler that pixi fetches for the build only. If the build fails, IRIS says so and works the same, slower on large images. `IRIS_NIX_NO_FAST=1` skips it |
-| **Not in the Nix store** | The environment itself (it is pixi's, in `~/.local/share/iris-nix`): the first run needs the internet, and `nix-collect-garbage` does not remove it |
-| **Pinning** | The flake follows `nixos-unstable` for the few Nix packages it uses (a shell, coreutils, the FHS environment). `nix flake lock` in a checkout writes `flake.lock` |
-| **Developing** | `nix develop` or [devenv](https://devenv.sh) (`devenv shell`) gives the pixi that `pixi.lock` was written with, and activates IRIS's environment once `pixi install` has made it. The `.envrc` below needs pixi on the PATH; with nix-direnv, put `use flake` on its first line |
+| **NixOS** | Nothing to set up: no nix-ld and no FHS environment. The bundle's programs are given Nix's loader when the package is built |
+| **Graphics** | The app draws with OpenGL. The bundle brings everything but the graphics driver: IRIS uses the system's on a NixOS (`/run/opengl-driver`), then Nix's Mesa, which draws on any computer (in software if it must). `IRIS_NIX_GL=system` or `IRIS_NIX_GL=mesa` takes only one, if the window stays empty |
+| **The StarDist model** | Copied to `~/.keras/models` the first time IRIS starts (kept if one is there), as the other installers do |
+| **This commit, not a release** | `nix run github:tshanebuckley/iris#iris-pixi`: IRIS's source as the flake has it. Its first run has pixi install the environment `pixi.lock` names and build the compiled steps, in `~/.local/share/iris-nix` (several GB, from the internet; delete that folder to remove it). Its programs need a loader NixOS has only with nix-ld: without it this package runs itself in an FHS environment (`iris-fhs` always does; `IRIS_NIX_FHS=1` or `0` decides it for one run) |
+| **Pinning** | The flake follows `nixos-unstable` for the few Nix packages it uses (a shell, coreutils, patchelf, Mesa). `nix flake lock` in a checkout writes `flake.lock` |
+| **Developing** | `nix develop` or [devenv](https://devenv.sh) (`devenv shell`) gives the pixi that `pixi.lock` was written with, and activates IRIS's environment once `pixi install` has made it. See [CONTRIBUTING](../CONTRIBUTING.md) |
 
-How it is made: `flake.nix`, `nix/iris.nix` (the package) and `nix/pixi.nix` (pixi itself, the
-release CI uses). `.github/workflows/nix.yml` builds it and runs IRIS from it on Linux and a Mac.
+How it is made: `flake.nix`, `nix/bundle.nix` (the package people install), `nix/bundles.json`
+(the release and its bundles' hashes; `python packaging/nix_bundles.py TAG` writes it after a
+release), `nix/iris.nix` (`iris-pixi`), `nix/share.nix` (the desktop entry and icon) and
+`nix/pixi.nix` (pixi itself, the release CI uses). `.github/workflows/nix.yml` builds both
+packages and runs IRIS from them on Linux and a Mac.
 
 **Automatic activation with direnv** (optional; Linux, Mac, WSL2): the repo includes an
 `.envrc` that activates the default pixi environment whenever you `cd` into the folder, so

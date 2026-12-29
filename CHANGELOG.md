@@ -15,13 +15,15 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   SmartScreen's "Windows protected your PC" (More info > Run anyway) is as before, and a false
   alarm stays possible; `docs/install.md` says how to check a download and how to install
   without Setup.
-- **IRIS installs with Nix.** `nix run github:tshanebuckley/iris` starts it and
-  `nix profile install` adds the command, a desktop entry and the icon (Linux x86_64, Apple-silicon
-  Mac). Its packages are the ones `pixi.lock` names, installed by pixi on the first run, so the
-  counts are those of every other system. The first run also builds the compiled steps
-  (`iris-fast`), and on a NixOS without nix-ld IRIS runs itself in an FHS environment, so nothing
-  has to be set up. `nix develop` and `devenv shell` give the pixi CI uses, and a Nix workflow
-  builds the package and runs IRIS from it. See `docs/install.md` (Nix).
+- **IRIS installs with Nix, with nothing to set up.** `nix run github:tshanebuckley/iris` starts
+  it and `nix profile install` adds the command, a desktop entry and the icon (Linux x86_64,
+  Apple-silicon Mac). What Nix installs is a release's offline bundle unpacked into the Nix store:
+  the same packages as on every other system, so the counts are the same, with the compiled steps
+  in it. There is no pixi, no first run that installs anything, and on a NixOS no nix-ld or FHS
+  environment (the bundle's programs are given Nix's loader when the package is built). The
+  package `iris-pixi` is IRIS from the flake's own commit, installed by pixi on its first run;
+  `nix develop` and `devenv shell` give the pixi CI uses. A Nix workflow builds both packages and
+  runs IRIS from them. See `docs/install.md` (Nix).
 - **The developer pages describe the program as it is.** CONTRIBUTING no longer describes the
   built-in AI model, the Cellpose add-on or Fiji (all removed earlier), and says what a release's
   bundle test does now; `iris settings show IMAGE` is written as it is typed; the module skill no

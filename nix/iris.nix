@@ -1,4 +1,6 @@
-# IRIS as a Nix package: an `iris` command, a desktop entry and the icon.
+# IRIS from its source, as a Nix package (iris-pixi): an `iris` command, a desktop entry and the
+# icon. It is the IRIS of the very commit the flake is at, where nix/bundle.nix (the package
+# people install) is the newest release.
 #
 # IRIS's own packages (TensorFlow, StarDist, napari, Qt) are not built by Nix. They are the ones
 # pixi.lock names, the same as on every other system, so the counts are the same: the first run of
@@ -14,11 +16,11 @@
   stdenvNoCC,
   writeShellApplication,
   buildFHSEnv,
-  makeDesktopItem,
   symlinkJoin,
   coreutils,
   pixi,
   src, # IRIS's source (the flake itself)
+  share, # the desktop entry and the icon (nix/share.nix)
   version,
   fhs ? false,
 }:
@@ -128,31 +130,6 @@ let
     '';
   };
 
-  desktopItem = makeDesktopItem {
-    name = "IRIS"; # (the app calls itself IRIS to the desktop: the names must match for its window's icon)
-    desktopName = "IRIS";
-    genericName = "Image Reasoning and Interpretation System";
-    comment = "Nuclear segmentation, counting and HSV-1 infection scoring";
-    exec = "iris gui";
-    icon = "iris";
-    categories = [
-      "Science"
-      "Biology"
-      "Graphics"
-    ];
-    startupWMClass = "IRIS";
-  };
-
-  share = stdenvNoCC.mkDerivation {
-    pname = "iris-share";
-    inherit version;
-    dontUnpack = true;
-    installPhase = ''
-      install -Dm644 ${src}/src/iris/assets/iris.png $out/share/icons/hicolor/256x256/apps/iris.png
-      mkdir -p $out/share/applications
-      ln -s ${desktopItem}/share/applications/* $out/share/applications/
-    '';
-  };
 in
 symlinkJoin {
   name = "iris-${version}";

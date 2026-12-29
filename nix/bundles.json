@@ -1,0 +1,12 @@
+{
+  "tag": "v7.0.0-rc.3",
+  "version": "7.0.0",
+  "x86_64-linux": {
+    "url": "https://github.com/tshanebuckley/iris/releases/download/v7.0.0-rc.3/iris-7.0.0-linux-64.zip",
+    "hash": "sha256-U5rCW4tOSr8ZvbThFGlzbeLsW6Sp4lAfgMWN/nlWnIo="
+  },
+  "aarch64-darwin": {
+    "url": "https://github.com/tshanebuckley/iris/releases/download/v7.0.0-rc.3/iris-7.0.0-osx-arm64.zip",
+    "hash": "sha256-px44wLxXyPpru6qGEJW1oPVpEjr/AJudC/ccv5rNBak="
+  }
+}

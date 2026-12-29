@@ -1,24 +1,86 @@
 name: Nix
 
-# Builds IRIS's Nix package (flake.nix, nix/) and runs IRIS from it: the first run has pixi install
-# IRIS's environment and builds the compiled steps, as on a person's computer. Only when the Nix
-# files, the environment or this file change (the run downloads the whole environment).
+# Builds IRIS's Nix packages (flake.nix, nix/) and runs IRIS from them, as on a person's computer.
+#   installed  the package people install (iris): a release's bundle unpacked into the Nix store.
+#              It must run with no pixi and nothing installed on the first run.
+#   source     iris-pixi: IRIS from the flake's own commit; its first run has pixi install the
+#              environment and builds the compiled steps.
+# Only when the Nix files, the environment or this file change (each job downloads an environment).
 on:
   push:
     branches: [main]
-    paths: ["flake.nix", "flake.lock", "nix/**", "devenv.nix", "pixi.lock", "pixi.toml", ".github/workflows/nix.yml"]
+    paths: ["flake.nix", "flake.lock", "nix/**", "devenv.nix", "packaging/nix_bundles.py", "pixi.lock", "pixi.toml", ".github/workflows/nix.yml"]
   pull_request:
-    paths: ["flake.nix", "flake.lock", "nix/**", "devenv.nix", "pixi.lock", "pixi.toml", ".github/workflows/nix.yml"]
+    paths: ["flake.nix", "flake.lock", "nix/**", "devenv.nix", "packaging/nix_bundles.py", "pixi.lock", "pixi.toml", ".github/workflows/nix.yml"]
   workflow_dispatch:
 
 jobs:
-  nix:
+  installed:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'macos-latest' }}   # (as in ci-mac.yml: GitHub often has no Mac runner)
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Room for the bundle (1.5 GB) and what it unpacks to (7 GB)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: The flake evaluates
+        run: nix flake check
+      - name: The package builds (the bundle is unpacked, and IRIS starts inside the build)
+        run: nix build .#iris --print-build-logs
+      - name: IRIS runs from it, with no pixi and nothing installed first
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          start=$(date +%s)
+          nix run . -- --version | tee version.txt
+          grep -q "^IRIS " version.txt
+          echo "started in $(( $(date +%s) - start )) s"
+          mkdir ws && nix run . -- init ws && nix run . -- status ws
+          nix run . -- health ws | tee health.txt || true
+          grep -q "compiled steps: iris-fast" health.txt
+          test ! -e "${XDG_DATA_HOME:-$HOME/.local/share}/iris-nix"   # (iris-pixi's folder: nothing was installed)
+          test -e "$HOME/.keras/models/StarDist2D/2D_versatile_fluo"   # (the StarDist model was put in place)
+          if command -v pixi; then echo "pixi is on the PATH of this job: the check above proves nothing"; exit 1; fi
+      - name: Its programs name Nix's loader, not /lib64 (what a NixOS needs)
+        if: runner.os == 'Linux'
+        run: |
+          env=$(nix build .#iris.environment --no-link --print-out-paths)
+          loader=$(nix shell nixpkgs#patchelf -c patchelf --print-interpreter "$env/lib/iris/env/bin/python")
+          echo "$loader"
+          case "$loader" in /nix/store/*) ;; *) exit 1 ;; esac
+      - name: The app opens a window and draws (X server without a graphics card)
+        if: runner.os == 'Linux'
+        continue-on-error: true   # (a report: what Mesa says here is read by a person)
+        run: |
+          code=0
+          nix shell nixpkgs#xvfb-run -c xvfb-run -a -s "-screen 0 1600x1000x24" \
+            timeout 90 nix run . -- gui ws > gui.txt 2>&1 || code=$?
+          tail -n 40 gui.txt
+          # (124: still open when the time was up, as it should be)
+          test "$code" = 124
+          # (IRIS says so itself when Qt cannot make an OpenGL context: iris.gui.app.NO_OPENGL)
+          if grep -i -E "could not start OpenGL|EGL not available|libGL error|failed to create.*context" gui.txt; then
+            echo "::error::the app opened, but could not draw with OpenGL (above)"
+            exit 1
+          fi
+
+  source:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
@@ -27,16 +89,14 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: The flake evaluates and its packages build
-        run: |
-          nix flake check
-          nix build .#pixi .#iris --print-build-logs
+      - name: The packages build
+        run: nix build .#pixi .#iris-pixi --print-build-logs
       - name: Run IRIS from it (the first run installs its environment)
         run: |
-          nix run . -- --version | tee version.txt
+          nix run .#iris-pixi -- --version | tee version.txt
           grep -q "^IRIS " version.txt
-          mkdir ws && nix run . -- init ws && nix run . -- status ws
-          start=$(nix run . -- --log-level INFO status ws 2>&1 || true)   # (its first line says which steps)
+          mkdir ws && nix run .#iris-pixi -- init ws && nix run .#iris-pixi -- status ws
+          start=$(nix run .#iris-pixi -- --log-level INFO status ws 2>&1 || true)   # (its first line says which steps)
           case "$start" in
             *"compiled steps"*) echo "iris-fast is installed" ;;
             *) echo "::warning::iris-fast (the compiled steps) was not built in the Nix install on ${{ matrix.os }}: IRIS works, slower" ;;
@@ -48,4 +108,4 @@ jobs:
         continue-on-error: true   # (it needs user namespaces, which a GitHub runner may not allow)
         run: |
           nix build .#iris-fhs --print-build-logs
-          IRIS_NIX_FHS=1 nix run . -- --version
+          nix run .#iris-fhs -- --version
