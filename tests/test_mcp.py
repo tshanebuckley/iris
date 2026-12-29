@@ -914,7 +914,7 @@ def test_a_claude_desktop_somewhere_else_is_found_once_the_person_says_where(tmp
     for name in ("APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)"):
         monkeypatch.setenv(name, str(tmp_path / "win" / name))
     assert launch.claude_desktop_command() is None
-    exe = tmp_path / "win" / "PROGRAMFILES" / "Claude" / "Claude.exe"
+    exe = tmp_path / "win" / "PROGRAMFILES" / "Claude" / "claude.exe"
     exe.parent.mkdir(parents=True)
     exe.write_text("")
     assert launch.claude_desktop_command() == [str(exe)]
@@ -925,9 +925,8 @@ def test_a_claude_desktop_somewhere_else_is_found_once_the_person_says_where(tmp
     assert launch.claude_desktop_command() == ["cmd.exe", "/c", "start", "", str(home / "Desktop" / "Claude.lnk")]
     monkeypatch.setattr(launch, "_run", lambda argv, timeout=60: (0, str(exe) + "\n"))
     (home / "Desktop" / "Claude.lnk").unlink()
-    exe.rename(exe.with_name("claude.exe"))
     moved = tmp_path / "X" / "claude.exe"
     moved.parent.mkdir()
-    exe.with_name("claude.exe").rename(moved)
+    exe.rename(moved)
     monkeypatch.setattr(launch, "_run", lambda argv, timeout=60: (0, str(moved) + "\n"))
     assert launch.claude_desktop_command() == [str(moved)]  # (the one that is running now, wherever it is)
