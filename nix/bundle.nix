@@ -48,12 +48,28 @@ let
       export HOME="$TMPDIR"
       # (the unpacker sets up a web client it never uses here, and stops if it finds no certificates)
       export SSL_CERT_FILE="${cacert}/etc/ssl/certs/ca-bundle.crt"
-      mkdir -p bundle "$out/lib/iris" "$out/share/iris"
+      mkdir -p bundle packed "$out/lib/iris" "$out/share/iris"
       unzip -q "$src" -d bundle
-      # the bundle's own unpacker (it needs no network: every package is in the file)
-      bash bundle/*/iris-env.sh -o "$out/lib/iris" -s bash -q
       cp -R bundle/*/stardist-models "$out/share/iris/"
+
+      # The bundle's installer (iris-env.sh) is its unpacker and the packed environment in one
+      # file. The unpacker installs the conda packages, then starts the environment's Python to
+      # install the rest (IRIS itself among them): that Python has no loader here yet. So the
+      # two are taken apart: the conda packages now, the rest below, once Python can start.
+      sh=$(echo bundle/*/iris-env.sh)
+      begin=$(grep -anm 1 "^@@END_HEADER@@" "$sh" | cut -d: -f1)
+      end=$(grep -anm 1 "^@@END_ARCHIVE@@" "$sh" | cut -d: -f1)
+      sed -n "$((begin + 2)),$((end - 1))p" "$sh" | base64 -d | tar x -C packed
+      sed -n "$((end + 1)),\$p" "$sh" | base64 -d > pixi-unpack
+      chmod +x pixi-unpack
       rm -rf bundle
+      mv packed/pypi wheels
+      sed -i '/^  - pip:$/,$d' packed/environment.yml
+      tar cf conda.tar -C packed .
+      rm -rf packed
+      # (it needs no network: every package is in the file)
+      ./pixi-unpack conda.tar -o "$out/lib/iris" -s bash -q
+      rm -f conda.tar pixi-unpack
     ''
     + lib.optionalString isLinux ''
 
@@ -71,6 +87,11 @@ let
       echo "IRIS: $patched programs were given Nix's loader"
     ''
     + ''
+
+      # the packages that are not conda's, IRIS among them (wheels: nothing is built or downloaded)
+      "$out/lib/iris/env/bin/python" -m pip install --no-index --no-deps --no-compile --no-cache-dir \
+        --disable-pip-version-check --quiet wheels/*.whl
+      rm -rf wheels
 
       # the store cannot be written to later: Python's compiled files are made now (a start is
       # slower without them; a file that does not compile is one IRIS never imports)
