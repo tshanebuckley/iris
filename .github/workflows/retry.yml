@@ -1,8 +1,11 @@
 name: Retry CI
 
-# Runs the failed jobs of a CI run, or of a release's Offline bundles run, again: up to three attempts in all. For the jobs GitHub fails before
-# any step ran (no runner to give, mostly the Mac), which nothing inside the job can retry. It cannot
-# tell those from a real failure, so a test that really fails is run three times before it stays red.
+# Runs the failed jobs of a CI run, or of a release's Offline bundles run, again: up to three attempts
+# in all. For the jobs GitHub ends before any step ran (no runner to give, mostly the Mac), which
+# nothing inside the job can retry. It cannot tell a failed one from a real failure, so a test that
+# really fails is run three times before it stays red. A job that waited 15 minutes for a runner in
+# vain is "cancelled", not "failure" (v7.0.0-rc.5 went without its Mac bundle for that); one a person
+# cancelled had a runner, or was not given up on after those 15 minutes, and is left alone.
 on:
   workflow_run:
     workflows: [CI, "CI (Mac)", "Offline bundles", iris-fast]
@@ -24,9 +27,14 @@ jobs:
       - name: Run the failed jobs again
         # (by job, not `--failed`: in iris-fast the Mac job may fail without failing the run)
         run: |
-          failed=$(gh run view "$RUN" --json jobs -q '.jobs[] | select(.conclusion == "failure") | .databaseId')
+          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?filter=latest" --jq '.jobs[]
+            | select(.conclusion == "failure" or (.conclusion == "cancelled" and (.runner_name // "") == ""
+                and ((.completed_at | fromdate) - (.started_at | fromdate)) >= 840))
+            | .id')
           if [ -z "$failed" ]; then echo "No failed job."; exit 0; fi
           for job in $failed; do
             echo "Running job $job again (attempt ${{ github.event.workflow_run.run_attempt }} failed)"
-            gh run rerun --job "$job"
+            # (a job started again takes the ones that wait for it along, and while they run GitHub
+            # takes no other: a second one that cannot be started is not an error)
+            gh run rerun --job "$job" || echo "Not started by itself: the run is going on already."
           done

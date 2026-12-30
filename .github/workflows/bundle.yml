@@ -127,9 +127,10 @@ jobs:
   setup:
     # IRIS Setup (packaging/setup): the installer app for each system; it downloads this release's
     # files into a kit next to itself and installs from it offline.
-    # It is built and tested whatever the other jobs do, but attached to the release only when they
-    # attached theirs: a release with Setup and no bundles (v5.7.0) leaves Setup with nothing to
-    # install, and it stops with "has no iris-<version>-<system>.zip".
+    # It is built and tested whatever the other jobs do, but a system's Setup is attached to the
+    # release only when that system's bundle is there: a release with Setup and no bundles (v5.7.0)
+    # leaves Setup with nothing to install, and it stops with "has no iris-<version>-<system>.zip".
+    # (Its own system's only: v7.0.0-rc.5 had no Setup for Windows because GitHub had no Mac.)
     needs: [bundle]
     if: always()
     strategy:
@@ -172,10 +173,22 @@ jobs:
             *) chmod +x "dist/${{ matrix.file }}"; "dist/${{ matrix.file }}" --version && \
                "dist/${{ matrix.file }}" --list --kit "$RUNNER_TEMP/kit" ;;
           esac
-      - name: Attach to the release (only with the bundles it installs)
-        if: |
-          startsWith(github.ref, 'refs/tags/v')
-          && needs.bundle.result == 'success'
+      - name: Is the bundle it installs on the release?
+        id: bundle
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in Windows) system=win-64 ;; macOS) system=osx-arm64 ;; *) system=linux-64 ;; esac
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.assets[].name' || true)
+          if grep -q -e "-$system\.zip" <<< "$names"; then
+            echo "there=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::the release has no $system bundle, so its Setup is not attached: run that bundle's job again"
+          fi
+      - name: Attach to the release (only with the bundle it installs)
+        if: steps.bundle.outputs.there == 'yes'
         uses: softprops/action-gh-release@v3
         with:
           files: dist/${{ matrix.file }}
