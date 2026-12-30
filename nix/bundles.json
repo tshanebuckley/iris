@@ -1,12 +1,12 @@
 {
-  "tag": "v7.0.0-rc.4",
+  "tag": "v7.0.0-rc.6",
   "version": "7.0.0",
   "x86_64-linux": {
-    "url": "https://github.com/tshanebuckley/iris/releases/download/v7.0.0-rc.4/iris-7.0.0-linux-64.zip",
-    "hash": "sha256-jplsZ/SwKAilbdzFq3W+Pd6+vwQwZtGVoCdSROWycso="
+    "url": "https://github.com/tshanebuckley/iris/releases/download/v7.0.0-rc.6/iris-7.0.0-linux-64.zip",
+    "hash": "sha256-f2x76EkDnjLxnsMWQzrKQdlChKWvvXgr9CpEYLXVMzE="
   },
   "aarch64-darwin": {
-    "url": "https://github.com/tshanebuckley/iris/releases/download/v7.0.0-rc.4/iris-7.0.0-osx-arm64.zip",
-    "hash": "sha256-t1NUey3K75ZqFwzrl28ZXIvjshDFjdNZuHvFAp7Y7TM="
+    "url": "https://github.com/tshanebuckley/iris/releases/download/v7.0.0-rc.6/iris-7.0.0-osx-arm64.zip",
+    "hash": "sha256-ZmK6fwbDXvsgh2NTGWbwj/H99NRi3igIPKM1RR85fg4="
   }
 }
