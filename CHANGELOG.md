@@ -32,6 +32,11 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   seconds and drawn again when it changed: another image, a tick, a run, an accepted mask, stains
   chosen, a module added, in the app, by an assistant or in a terminal. A change to the same
   image leaves the view where it was put. (It followed some of what was done in the app only.)
+- **Nothing is previewed on an image whose stains nobody chose.** A setting changed on one image
+  is previewed a moment later; another image opened within that moment was segmented instead,
+  with IRIS's default channels.
+- **Large images open faster:** a channel's display brightness is read from an even sample of its
+  pixels (for the screen only; no number changes).
 - **The nuclei's tools wait for nuclei.** Before an image's first run they are greyed out, like
   the masks that are made from the nuclei.
 - **A dialog asked for in the image window stays over it.** Change stains, Edit metadata and the

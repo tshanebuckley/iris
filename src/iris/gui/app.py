@@ -38,9 +38,10 @@ UNDER_PREFIX = "overlap "  # + 1, 2, ...: the parts of nuclei hidden beneath oth
 def add_layers(viewer, view: ImageView) -> None:
     """Channels as additive colour layers; the excluded nuclei (hidden); the VRC mask and the nucleus mask."""
     from iris.gui.channelview import EXCLUDED, colour_by_class, one_colour
+    from iris.gui.data import display_limits
 
     for name, (data, colormap) in view.channels.items():
-        lo, hi = (float(v) for v in np.percentile(data, (0.5, 99.8)))  # like IRIS's normalization
+        lo, hi = display_limits(data)
         limits = (lo, hi) if hi > lo else (float(data.min()), float(data.max()) or 1.0)
         viewer.add_image(data, name=name, colormap=colormap, blending="additive", contrast_limits=limits)
     if view.excluded is not None:

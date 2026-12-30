@@ -2393,6 +2393,7 @@ class IrisWindow(QMainWindow):
         self.view.image_opened()
         self.style_masks()
         self.outlines.image_opened(sha)
+        self.raw.active = False  # (loaded below if the image opens on that page, not when it goes to its masks)
         self.raw.image_opened(sha)
         if C.STATE.workspace is not None:
             C.remember_image(C.STATE.workspace.root, sha)

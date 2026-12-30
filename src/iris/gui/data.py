@@ -71,6 +71,19 @@ def named_channels(img: np.ndarray, cfg: PipelineConfig | None) -> dict[str, tup
     return channels
 
 
+SAMPLE = 512  # rows and columns looked at for a channel's display brightness
+
+
+def display_limits(a: np.ndarray) -> tuple[float, float]:
+    """The brightness a channel is shown with: its 0.5th to 99.8th percentile, like IRIS's
+    normalization. Of a large image an even sample of the pixels is looked at (every channel is
+    drawn when an image opens, and sorting all of them took most of that time). For the picture on
+    the screen only: nothing is counted with it."""
+    step = max(1, min(a.shape[-2:]) // SAMPLE)
+    lo, hi = np.percentile(a[..., ::step, ::step], (0.5, 99.8))
+    return float(lo), float(hi)
+
+
 def view_from_workspace(ws, sha: str, cfg: PipelineConfig | None = None) -> ImageView:
     """An image of a workspace with its newest mask (hand-edited if any), excluded nuclei and latest count.
     Channels are named by the image's settings (iris.yaml, its batch, itself)."""

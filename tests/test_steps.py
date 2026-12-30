@@ -609,3 +609,34 @@ def test_a_channel_is_shown_in_the_colour_its_file_gives_it(tmp_path):
     names = {"#0000ff": "blue", "#00ff00": "green", "#ff0000": "red", "#00ffff": "cyan", "#ff00ff": "magenta",
              "#ffff00": "yellow", "#ffffff": "gray", "#101010": "gray", "": "gray", "#33cc44": "green"}  # fmt: skip
     assert {c: stains.colour_name(c) for c in names} == names
+
+
+def test_nothing_is_previewed_on_an_image_whose_stains_nobody_chose(win, real_channels, monkeypatch):  # noqa: F811
+    """A setting changed on one image is previewed a moment later. Another image opened within that
+    moment was segmented instead, with IRIS's default channels as DAPI and ICP8."""
+    from iris.gui import common
+
+    w = win
+    _open(w, "img1.tif")
+    w.show_tab("masks")
+    w.guided.timer.start()  # (what a changed setting does)
+    _open(w, "img2.tif")
+    assert not w.guided.has_stains
+    asked = []
+    monkeypatch.setattr(common, "run_in_background", lambda fn, *a, **k: asked.append(fn))
+    w.guided.refresh()  # (the moment is over)
+    assert not w.guided.show_recovered() and not asked
+    assert not any("DAPI" in ly.name or "preview" in ly.name for ly in w.viewer.layers)
+
+
+def test_a_channels_display_brightness_is_read_from_a_sample_of_a_large_image():
+    from iris.gui.data import display_limits
+
+    rng = np.random.default_rng(0)
+    small = rng.gamma(2.0, 400.0, (300, 400))
+    assert display_limits(small) == tuple(np.percentile(small, (0.5, 99.8)))  # (all of it)
+    yy, xx = np.mgrid[:2100, :2300]
+    large = rng.normal(800, 60, yy.shape) + 20000 * ((yy % 90 - 45) ** 2 + (xx % 100 - 50) ** 2 < 300)
+    lo, hi = np.percentile(large, (0.5, 99.8))
+    got = display_limits(large)
+    assert abs(got[0] - lo) < 0.02 * (hi - lo) and abs(got[1] - hi) < 0.02 * (hi - lo)

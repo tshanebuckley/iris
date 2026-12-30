@@ -320,6 +320,7 @@ class GuidedPage(QWidget):
         self.save_btn, self.undo_btn, self.clear_btn = QPushButton("Save"), QPushButton("Undo"), QPushButton("Clear")
         self.has_run = False  # the open image has saved masks: shown until a setting is changed
         self.previewing = False  # the preview layers are what the image shows
+        self.has_stains = False  # a person chose the open image's stains (or it has been counted)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(300)  # wait until the value stops changing
@@ -389,6 +390,8 @@ class GuidedPage(QWidget):
             self.has_run = any(m is not None for m in ws.latest_masks(sha)[:2])  # (corrected, or a run's)
         except (IrisError, ValueError, OSError):
             self.has_run = False
+        # (nobody chose its stains: which channel is DAPI is not known, so nothing is previewed)
+        self.has_stains = self.has_run or bool(ws.channels_chosen([sha]).get(sha))
         self.title.setText(
             f"<b>{path.name}</b>" + (f"  batch: {batch}" if batch else "  (no batch: select images, then Set batch)")
             + (f"<br>own settings: {self.resolved.reason}" if self.resolved.reason else "")
@@ -453,6 +456,8 @@ class GuidedPage(QWidget):
 
     def refresh(self) -> None:
         if self.session is None or self.resolved is None:  # (another image opened since: loaded when shown)
+            return
+        if not self.has_stains:  # (a preview asked for on the image before, due now)
             return
         if self.busy:
             self.dirty = True  # run again when the current update finishes
@@ -568,7 +573,7 @@ class GuidedPage(QWidget):
         layer, with the settings as they are now. It used to be made only while a changed setting
         was previewed: for an image shown as run, its tick box switched on nothing. False when it
         cannot be made (no image loaded here, or settings that do not fit together)."""
-        if self.session is None or self.resolved is None:
+        if self.session is None or self.resolved is None or not self.has_stains:
             return False
         try:
             self._show_image("recovered (DAPI + ICP8)", self.session.recovered(self.current()))

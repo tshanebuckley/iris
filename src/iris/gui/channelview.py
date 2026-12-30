@@ -255,6 +255,8 @@ class ChannelPage(QWidget):
     def _fill_rows(self) -> None:
         from superqt import QDoubleRangeSlider
 
+        from iris.gui.data import display_limits
+
         roles = self._roles()
         default = {"DAPI": "blue", "ICP8": "green", "marker": "red"}
         spare = iter(c for c in ("gray", "magenta", "cyan", "yellow", "red") if c not in default.values())
@@ -262,7 +264,7 @@ class ChannelPage(QWidget):
         for i, ch in enumerate(self.img):
             role = roles.get(i)
             colour = default.get(role) or own.get(i) or next(spare, "gray")
-            lo, hi = (float(v) for v in np.percentile(ch, (0.5, 99.8)))
+            lo, hi = display_limits(ch)
             dmin, dmax = float(ch.min()), float(ch.max())
             hi = hi if hi > lo else (dmax if dmax > lo else lo + 1)
             layer = self.viewer.add_image(ch, name=self.name(f"ch {i}" + (f" ({role})" if role else "")),
