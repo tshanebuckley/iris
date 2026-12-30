@@ -323,9 +323,10 @@ class AgentBar(QFrame):
                 win.masks_step.show_sub(want)
 
     # ---- something this window does on the open image that takes a while ---------------------------
-    def begin_task(self, what: str, cancel=None, shas: list[str] | None = None, key: str = "task") -> None:
+    def begin_task(self, what, cancel=None, shas: list[str] | None = None, key: str = "task") -> None:
         """Lock the open image and say why, until end_task: `what` goes on (a sentence without its
-        full stop, e.g. "Finding the nuclei (StarDist)"). cancel: what a Cancel button calls. shas:
+        full stop, e.g. "Finding the nuclei (StarDist)"; or a function that gives it, asked again every
+        second). cancel: what a Cancel button calls. shas:
         the images it works on (default: the open one); another image opened meanwhile is not locked.
         key: its name, for end_task (one task of a name at a time; tasks of other names go on)."""
         self.tasks[key] = {"what": what, "cancel": cancel, "shas": list(shas) if shas else [C.STATE.sha],
@@ -352,7 +353,8 @@ class AgentBar(QFrame):
         task = self.task_here
         if task["stopping"]:
             return f"{SYMBOL['working']} Stopping after what it is doing now... The image is locked until then."
-        return f"{SYMBOL['working']} {task['what']}... The image is locked until that is done."
+        what = task["what"]() if callable(task["what"]) else task["what"]
+        return f"{SYMBOL['working']} {what}... The image is locked until that is done."
 
     def _headline(self) -> str:
         if self.task_here is not None and not (self.d and self.d["status"] == "working"):

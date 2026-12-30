@@ -152,6 +152,7 @@ None is needed. Each changes one thing for the commands started with it.
 | `IRIS_MCP_READ_ONLY=true` | `iris mcp` offers only the tools that look (as `--read-only`) |
 | `IRIS_NO_ICON=1`, `IRIS_QUIET_INSTALL=1`, `IRIS_KEEP_OLDER=1` | The installer: no desktop icon; no message at the end; keep older versions |
 | `IRIS_CLAUDE_DESKTOP`, `IRIS_CLAUDE_DESKTOP_CONFIG` | For a Claude Desktop IRIS does not find by itself (another folder or drive, a portable copy, a Linux package): its program (what the Assistant button opens), and its settings file `claude_desktop_config.json` or the folder that holds it (where IRIS is added). The same two can be chosen in Menu > AI setup > Claude is somewhere else... |
+| `IRIS_NO_PRELOAD=1` | Do not load StarDist when the app starts: the first run loads it then (about 700 MB of memory less until that run) |
 | `IRIS_NIX_GL=system` or `mesa` | The Nix install ([install.md](install.md#nix)): use only the system's graphics driver, or only Nix's Mesa |
 | `IRIS_NIX_FHS=1` or `0`, `IRIS_NIX_NO_FAST=1` | The Nix package `iris-pixi` ([install.md](install.md#nix)): run in an FHS environment or not; do not build the compiled steps |
 | `IRIS_SLOW_TESTS=1`, `IRIS_REQUIRE_FAST=1`, `IRIS_SETUP_REPO`, `IRIS_SHOTS_TO` | For developers: run the slow tests; fail a bundle without `iris-fast`; the repository IRIS Setup installs from; where the screenshots go |

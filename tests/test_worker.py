@@ -241,3 +241,101 @@ def test_the_wait_says_what_the_helper_is_doing(tmp_path):
     assert w.stage().startswith("StarDist: loading its model")
     w._busy = None
     assert w.stage() is None and sw.stage() is None
+
+
+def test_the_model_is_loaded_ahead_of_the_first_run(tmp_path, monkeypatch):
+    """load_ahead: once per model, in the background, never a download, again after the helper was
+    started anew; a run asked for meanwhile waits for it; closing the app does not."""
+    import threading
+    import time
+
+    from iris import stardist_worker as sw
+
+    name = "2D_versatile_fluo"
+    calls, go = [], threading.Event()
+
+    def call(self, op, progress=None, **kw):
+        with self._lock:
+            calls.append((op, kw.get("model")))
+            if op == "load":
+                assert go.wait(20)
+
+    def broken(self, op, progress=None, **kw):
+        raise WorkerError("no memory")
+
+    with monkeypatch.context() as m:
+        m.setenv("KERAS_HOME", str(tmp_path / "keras"))
+        m.delenv("IRIS_NO_PRELOAD", raising=False)
+        assert sw.load_ahead(name) is None  # (no helper in use: the command line)
+        w = use_worker()
+        try:
+            m.setattr(Worker, "call", call)
+            assert sw.load_ahead(name) is None and not calls  # (not on this computer: not downloaded for this)
+            folder = tmp_path / "keras" / "models" / "StarDist2D" / name / f"{name}_extracted"
+            folder.mkdir(parents=True)
+            (folder / "config.json").write_text("{}")
+            m.setenv("IRIS_NO_PRELOAD", "1")
+            assert sw.load_ahead(name) is None
+            m.delenv("IRIS_NO_PRELOAD")
+            t = sw.load_ahead(name)
+            assert t is not None and sw.load_ahead(name) is None  # (once)
+            while not calls:
+                time.sleep(0.01)
+            run = threading.Thread(target=lambda: w.call("predict", model=name))
+            run.start()
+            time.sleep(0.1)
+            assert calls == [("load", name)] and run.is_alive()  # (the run waits for the model)
+            go.set()
+            t.join(20)
+            run.join(20)
+            assert calls == [("load", name), ("predict", name)]
+            own = tmp_path / "v2"
+            own.mkdir()
+            sw.load_ahead(str(own)).join(20)
+            assert calls[-1] == ("load", str(own))
+            m.setattr(Worker, "call", broken)
+            w.asked.clear()
+            sw.load_ahead(name).join(20)
+            assert name not in w.asked  # (tried again the next time an image is opened)
+        finally:
+            use_worker(False)
+
+    # the app closed while the model loads: the helper is ended at once
+    w = Worker()
+    w.call("ping")
+    w.asked.add(name)
+    w._busy = ("load", 0.0, 0)
+    proc, started = w._proc, time.monotonic()
+    w.stop()
+    assert proc.poll() is not None and time.monotonic() - started < 4
+    w._busy = None
+    w.call("ping")
+    assert not w.asked  # (a new process has loaded nothing)
+    w.stop()
+
+
+def test_the_app_loads_the_model_its_workspace_or_image_uses(synth_dir, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("qtpy.QtWidgets")
+    from helpers import make_ws
+    from iris.gui import common
+    from iris.gui.window import IrisWindow
+    from iris.settingsfile import set_values
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+    monkeypatch.setattr(common, "STATE", common.SharedState())
+    asked = []
+    monkeypatch.setattr("iris.stardist_worker.load_ahead", asked.append)
+    w = IrisWindow()
+    w.load_model()  # (no workspace yet: the pretrained one)
+    make_ws(synth_dir)
+    w.images.open_folder(synth_dir)
+    w.load_model()  # (a workspace that uses the classical method: a person may still switch)
+    assert asked == ["2D_versatile_fluo"] * 2
+    sha = common.STATE.workspace.status()[0]["sha256"]
+    w.images.open_image(sha)
+    assert len(asked) == 2  # (an image counted without StarDist asks for none)
+    set_values(synth_dir / "iris.yaml", {"segmentation.method": "stardist", "segmentation.stardist_model": "models/v3"})
+    w.images.open_image(sha)
+    w.load_model()
+    assert asked[2:] == ["models/v3"] * 2

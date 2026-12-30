@@ -35,6 +35,12 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
 - **Nothing is previewed on an image whose stains nobody chose.** A setting changed on one image
   is previewed a moment later; another image opened within that moment was segmented instead,
   with IRIS's default channels.
+- **The first run no longer waits for StarDist to load.** The app has its helper process load
+  TensorFlow and the workspace's model in the background as it starts (only the empty process was
+  started before, when the first image was opened), and an image's own model when it is opened. A run
+  asked for meanwhile goes on as soon as it is loaded, and the bar above the steps says what StarDist
+  is doing and for how long. It takes about 700 MB of memory while the app is open;
+  `IRIS_NO_PRELOAD=1` turns it off. Nothing is downloaded for it.
 - **Large images open faster:** a channel's display brightness is read from an even sample of its
   pixels (for the screen only; no number changes).
 - **The nuclei's tools wait for nuclei.** Before an image's first run they are greyed out, like

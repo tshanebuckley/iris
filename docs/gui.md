@@ -68,8 +68,9 @@ command first, then its button); Qt-free code stays testable without a screen (C
 so tests use napari's ViewerModel without a canvas); napari is pinned to 0.10.x, so upgrade on purpose.
 
 **TensorFlow stays out of the app's process.** StarDist runs in a helper process
-(`src/iris/stardist_worker.py`, started on first use, restarted if it stops, ended when the app
-closes; its log is `iris_stardist_worker.log` next to `iris.log`: **Menu > Logs folder**). The app sends it the combined
+(`src/iris/stardist_worker.py`, started and its model loaded in the background when the app
+starts, so the first run does not wait for it (`load_ahead`; about 700 MB of memory while the app
+is open, `IRIS_NO_PRELOAD=1` turns it off), restarted if it stops, ended when the app closes; its log is `iris_stardist_worker.log` next to `iris.log`: **Menu > Logs folder**). The app sends it the combined
 image and gets the outlines back; training runs there too. So the window's
 process never loads TensorFlow: Mesa's fast llvmpipe renderer works on Linux without a GPU
 (about 50 ms per redraw; it crashed next to TensorFlow, so IRIS used to force softpipe at several

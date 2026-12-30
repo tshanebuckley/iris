@@ -114,6 +114,19 @@ def _pretrained(cls, name: str):
         return cls.from_pretrained(name)
 
 
+PRETRAINED = "2D_versatile_fluo"
+
+
+def model_is_here(name: str) -> bool:
+    """Whether a StarDist model is on this computer: a trained one's folder, or a pretrained one
+    that has been downloaded (or put there by IRIS's installer). Asked before a model is loaded
+    ahead of time, which must not start a download nobody asked for."""
+    if model_path(name) is not None:
+        return True
+    base = keras_models_dir() / "StarDist2D" / name
+    return any((d / "config.json").is_file() for d in (base, base / name, base / f"{name}_extracted"))
+
+
 def stardist_model(name: str):
     found = model_path(name)
     key = str(found) if found else name  # (by absolute path: two workspaces' v1 are different models)

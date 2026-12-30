@@ -380,6 +380,7 @@ def run(path: Path | None = None) -> bool:
         guard.on_quit = lambda: close_for_another(win, app)
         guard.listen()
         QTimer.singleShot(0, lambda: start(win, folder))
+        QTimer.singleShot(300, win.load_model)  # (StarDist, in its helper process: ready for the first run)
         code = app.exec()
         guard.release()
         finish(code)

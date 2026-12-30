@@ -1871,10 +1871,11 @@ class IrisWindow(QMainWindow):
             self.masks_step.show_sub(sub)
 
     # ---- something that takes a while: the open image is locked, and the window says so ------------
-    def busy_with(self, what: str, cancel=None, shas: list[str] | None = None, key: str = "task") -> None:
+    def busy_with(self, what, cancel=None, shas: list[str] | None = None, key: str = "task") -> None:
         """Lock the open image while `what` goes on, with a moving bar and the words above the
         steps (iris.gui.agentbar.AgentBar.begin_task); done_with(key) opens it again. For anything this
-        window starts that takes more than a moment. shas: the images it works on (default: the
+        window starts that takes more than a moment. what: words, or a function that gives them (asked
+        again every second). shas: the images it works on (default: the
         open one); an image that is not among them stays free. key: its name (a run on one image and
         the analyses of another can go on together)."""
         self.agent.begin_task(what, cancel, shas, key)
@@ -1887,8 +1888,14 @@ class IrisWindow(QMainWindow):
         if not on:
             return self.done_with("run")
         more = f" and {len(shas) - 1} more" if len(shas) > 1 else ""
-        self.busy_with(f"Finding the nuclei of this image{more} (StarDist; its first run takes longer, while "
-                       "the model loads)", self.images._cancel_run, shas, "run")  # fmt: skip
+
+        def words() -> str:  # (asked again every second: what StarDist is doing, and for how long)
+            from iris import stardist_worker
+
+            stage = stardist_worker.stage()
+            return f"Finding the nuclei of this image{more}" + (f" ({stage})" if stage else "")
+
+        self.busy_with(words, self.images._cancel_run, shas, "run")
 
     def _ran(self, done: bool) -> None:
         """A run ended (done: the open image has new masks): on to checking them."""
@@ -2409,22 +2416,26 @@ class IrisWindow(QMainWindow):
             fit_to_screen(self)
             messages.show(self)
         QTimer.singleShot(0, self.keep_on_screen)  # (after the new layers and labels have their sizes)
-        self._warm_model()
+        self.load_model(sha)
 
-    def _warm_model(self) -> None:
-        """Start the segmentation helper while the person looks at the image, so the first preview or
-        run does not wait for it (loading the model takes up to a minute the first time)."""
-        if getattr(self, "_warmed", False):
-            return
-        self._warmed = True
-        from iris.stardist_worker import worker
+    def load_model(self, sha: str | None = None) -> None:
+        """Have the helper process load StarDist and its model ahead of the first run or preview
+        (iris.stardist_worker.load_ahead, in the background, once per model): when the app starts, the
+        model the workspace uses (else the pretrained one), and for an image, its own if it has one."""
+        from iris.segment import PRETRAINED
+        from iris.stardist_worker import load_ahead
 
+        ws, model = C.STATE.workspace, PRETRAINED
         try:
-            w = worker("stardist")
-        except IrisError:
-            w = None
-        if w is not None:
-            C.run_in_background(lambda: w.call("ping"), lambda _r: None, lambda _e: None)  # (it starts, and answers)
+            if ws is not None and ws.has_settings:
+                seg = (ws.resolve(sha).cfg if sha else ws.settings()).segmentation
+                if seg.method == "stardist":
+                    model = seg.stardist_model
+                elif sha:
+                    return
+        except (IrisError, ValueError, OSError):
+            return
+        load_ahead(model)
 
     def _channels_changed(self, sha: str) -> None:
         """The image's channels were saved differently: show its stains again under their new names."""

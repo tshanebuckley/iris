@@ -8,7 +8,8 @@ stall while exiting after TensorFlow had run. And on Windows the window froze ("
 pattern of a deadlock while TensorFlow's libraries load next to the window's thread.
 
 How: the app calls `use_worker()` once; from then on `iris.segment.stardist_labels` sends the
-image to `python -m iris.stardist_worker` (started on first use, kept running, restarted if it
+image to `python -m iris.stardist_worker` (started, and its model loaded, when the
+app starts: load_ahead; kept running, restarted if it
 stops) and gets the labels back. Training from the app runs there too (`Worker.call("train", ...)`),
 with its progress messages passed back. The command line keeps running StarDist in its own process,
 as before (no window, none of these problems).
@@ -89,6 +90,7 @@ class Worker:
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._busy: tuple[str, float, int] | None = None  # the request going on: (op, started, the log's size then)
+        self.asked: set[str] = set()  # the models this process has loaded, or has been asked to (load_ahead)
         from iris.logs import log_dir
 
         # next to iris.log (Menu > Logs folder), not in the temp folder, where nobody finds it
@@ -111,6 +113,7 @@ class Worker:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=env, creationflags=flags,
         )  # fmt: skip
         err.close()
+        self.asked.clear()  # (a new process has loaded nothing)
         log.info("%s helper process started (pid %s; log %s)", "StarDist" if self.family == "stardist" else
                  self.family.capitalize(), self._proc.pid, self.log_path)  # fmt: skip
         return self._proc
@@ -199,6 +202,9 @@ class Worker:
         """End the helper process (closing its input ends it; killed if it does not end)."""
         if self._proc is None:
             return
+        busy = self._busy
+        if busy is not None and busy[0].removeprefix("start:") == "load":
+            return self._kill()  # (loading ahead, for nobody now: the app does not wait for it to close)
         try:
             self._proc.stdin.close()
             self._proc.wait(timeout=5)
@@ -239,6 +245,41 @@ def stage() -> str | None:
 _WORKER: Worker | None = None  # StarDist's (the app)
 
 
+def load_ahead(model: str) -> threading.Thread | None:
+    """Have the helper load TensorFlow and a StarDist model now, in the background, so that the first
+    run or preview does not wait for it (7 s on a fast computer, up to a minute on a slow one; it
+    then keeps about 700 MB of memory until the app closes). The app does this when it starts, and
+    when an image that uses another model is opened. Once per model; nothing is downloaded for it;
+    a run asked for meanwhile goes on as soon as it is done. IRIS_NO_PRELOAD=1 turns it off.
+    Returns the thread that waits for it (None: not needed)."""
+    from iris.modelpath import model_path
+    from iris.segment import model_is_here
+
+    w = _WORKER
+    if w is None or os.environ.get("IRIS_NO_PRELOAD") == "1" or not model_is_here(model):
+        return None
+    found = model_path(model)
+    name = str(found) if found else model
+    if name in w.asked:
+        return None
+
+    def go() -> None:
+        started = time.monotonic()
+        try:
+            w.call("load", model=name)
+            took = time.monotonic() - started
+            log.info("StarDist's model %s is loaded, ready for the first run (%.0f s)", name, took)
+        except (WorkerError, OSError) as e:  # (the run itself will say what is wrong, if it still is)
+            w.asked.discard(name)
+            if _WORKER is w:
+                log.warning("StarDist's model could not be loaded ahead of time: %s", e)
+
+    w.asked.add(name)
+    t = threading.Thread(target=go, name="iris-load-stardist", daemon=True)
+    t.start()
+    return t
+
+
 def use_worker(on: bool = True) -> Worker | None:
     """From now on, run StarDist in a helper process (the app calls this at start)."""
     global _WORKER
@@ -258,7 +299,7 @@ def worker(family: str = "stardist") -> Worker | None:
 
 # ---- the helper process ---------------------------------------------------------------------------------
 def _predict(req: dict) -> Any:
-    _say("loading StarDist and its model")
+    _say("loading its model")
     from csbdeep.utils import normalize
 
     from iris.segment import stardist_model
@@ -275,6 +316,17 @@ def _predict(req: dict) -> Any:
 
         return np.concatenate([lab[None], stardist_under(lab, details)])
     return lab
+
+
+def _load(req: dict) -> dict:
+    """The model in memory, and used once on an empty picture (TensorFlow prepares itself on first use)."""
+    import numpy as np
+
+    _say("loading its model")
+    from iris.segment import stardist_model
+
+    stardist_model(req["model"]).predict_instances(np.zeros((64, 64), np.float32))
+    return {"loaded": req["model"]}
 
 
 def _say(text: str) -> None:
@@ -311,6 +363,8 @@ def serve(inp=None, out=None) -> None:
             if op == "ping":
                 result: Any = {"pid": os.getpid(), "tensorflow_loaded": "tensorflow" in sys.modules,
                                "torch_loaded": "torch" in sys.modules, "python": sys.executable}  # fmt: skip
+            elif op == "load":
+                result = _load(req)
             elif op == "predict":
                 result = _predict(req)
             elif op == "train":
