@@ -12,10 +12,15 @@ from iris import agentwork
 from iris.errors import IrisError
 from iris.gui import common as C
 
+# (the text's own colour too: the bars are dark whatever the app's look, and a light one has black text)
 STYLE = {
-    "working": "QFrame#agent { background: #4a3a12; border: 1px solid #e8a33d; border-radius: 4px; }",
-    "review": "QFrame#agent { background: #14405a; border: 1px solid #5aa9e6; border-radius: 4px; }",
-    "stopped": "QFrame#agent { background: #3a3d44; border: 1px solid #7d828c; border-radius: 4px; }",
+    kind: f"QFrame#agent {{ background: {back}; border: 1px solid {edge}; border-radius: 4px; }} "
+    "QFrame#agent QLabel { color: #f0f1f2; }"
+    for kind, back, edge in (
+        ("working", "#4a3a12", "#e8a33d"),
+        ("review", "#14405a", "#5aa9e6"),
+        ("stopped", "#3a3d44", "#7d828c"),
+    )  # fmt: skip
 }
 SYMBOL = {"working": "\U0001f512", "review": "\U0001f441", "stopped": "\u25a0"}
 

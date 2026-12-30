@@ -58,7 +58,8 @@ class RegionStrip(QFrame):
         super().__init__()
         self.win = win
         self.setObjectName("regions")
-        self.setStyleSheet("QFrame#regions { background: #3d3320; border: 1px solid #c9a227; border-radius: 4px; }")
+        self.setStyleSheet("QFrame#regions { background: #3d3320; border: 1px solid #c9a227; border-radius: 4px; } "
+                           "QFrame#regions QLabel { color: #f0f1f2; }")  # fmt: skip
         self._stamp = -1.0
         self._sha: str | None = None
         self.windows: dict[tuple[str, int], RegionDialog] = {}  # one window per region

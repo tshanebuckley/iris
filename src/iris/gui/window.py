@@ -122,7 +122,8 @@ QPushButton#primary:disabled { background: #3a3f4b; color: #7d828c; }
 QTabBar::tab { padding: 5px 9px; min-width: 0px; }
 QTabBar::tab:disabled { color: #5d626c; }
 QLabel#status { color: #9aa0aa; }
-QPushButton#switch { border: 1px solid #7d828c; border-radius: 4px; padding: 2px 8px; background: #414851; }
+QPushButton#switch { border: 1px solid #7d828c; border-radius: 4px; padding: 2px 8px; background: #414851;
+                     color: #f0f1f2; }
 QPushButton#switch:hover { background: #5a6270; border-color: #c8ccd4; }
 QPushButton#switch:checked { background: #3d6fd6; border-color: #7da2f0; color: white; }
 """
