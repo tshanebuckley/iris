@@ -305,13 +305,25 @@ def test_the_model_is_loaded_ahead_of_the_first_run(tmp_path, monkeypatch):
     w.call("ping")
     w.asked.add(name)
     w._busy = ("load", 0.0, 0)
+    assert w.stage() is None  # (nobody waits for it: an analysis going on meanwhile does not say so)
+    w._waiting = 1
+    assert "loading" in w.stage() or "working" in w.stage()
     proc, started = w._proc, time.monotonic()
     w.stop()
     assert proc.poll() is not None and time.monotonic() - started < 4
-    w._busy = None
-    w.call("ping")
-    assert not w.asked  # (a new process has loaded nothing)
-    w.stop()
+    with pytest.raises(WorkerError, match="was stopped"):  # (a load still queued does not start it again)
+        w.call("load", model=name)
+    assert w._proc is None
+
+    w = Worker()
+    try:
+        w.call("ping")
+        w.asked.add(name)
+        w._kill()  # (it crashed)
+        w.call("ping")
+        assert not w.asked  # (a new process has loaded nothing)
+    finally:
+        w.stop()
 
 
 def test_the_app_loads_the_model_its_workspace_or_image_uses(synth_dir, monkeypatch):

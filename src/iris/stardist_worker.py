@@ -90,6 +90,8 @@ class Worker:
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._busy: tuple[str, float, int] | None = None  # the request going on: (op, started, the log's size then)
+        self._waiting = 0  # requests somebody waits for (a model loaded ahead of time is not one)
+        self._stopped = False  # (stop() is final: a request still queued must not start the process again)
         self.asked: set[str] = set()  # the models this process has loaded, or has been asked to (load_ahead)
         from iris.logs import log_dir
 
@@ -120,9 +122,23 @@ class Worker:
 
     def call(self, op: str, progress: Callable[[str], None] | None = None, **kwargs) -> Any:
         """Run op in the helper process and return its result (raises WorkerError if it failed)."""
+        if op == "load":
+            return self._call(op, progress, **kwargs)
+        self._waiting += 1
+        try:
+            return self._call(op, progress, **kwargs)
+        finally:
+            self._waiting -= 1
+
+    def _call(self, op: str, progress: Callable[[str], None] | None = None, **kwargs) -> Any:
         with self._lock:
+            if self._stopped:
+                raise WorkerError("the StarDist helper process was stopped (IRIS is closing)")
             fresh = self._proc is None or self._proc.poll() is not None
             proc = self._start()
+            if self._stopped:  # (stopped in the moment it was starting)
+                self._kill()
+                raise WorkerError("the StarDist helper process was stopped (IRIS is closing)")
             size = self.log_path.stat().st_size if self.log_path.is_file() else 0
             self._busy = ("start:" + op if fresh else op, time.monotonic(), size)
             try:
@@ -155,6 +171,8 @@ class Worker:
         if busy is None:
             return None
         op, started, size = busy
+        if op.removeprefix("start:") == "load" and not self._waiting:
+            return None  # (loading ahead of time: nobody waits for it, whatever else goes on)
         name = "StarDist" if self.family == "stardist" else self.family.capitalize()
         said = None
         try:
@@ -199,7 +217,8 @@ class Worker:
         self._proc = None
 
     def stop(self) -> None:
-        """End the helper process (closing its input ends it; killed if it does not end)."""
+        """End the helper process (closing its input ends it; killed if it does not end), for good."""
+        self._stopped = True
         if self._proc is None:
             return
         busy = self._busy
