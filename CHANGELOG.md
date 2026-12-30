@@ -15,7 +15,8 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   said before the choice is saved. A channel the file gives a colour (OME, ImageJ, ND2) is shown
   in it, with the colour named: how the file draws it, not which stain it is. The window no
   longer asks which stain the marker mask is made from: that is ticked under *Methods for this
-  image*, on the same page (a marker chosen before is kept while its stain is).
+  image*, on the same page (a marker chosen before is kept while its stain is; with several images
+  selected, each keeps its own).
 - **The window says when it is busy, and locks the image.** While a run counts the open image
   (StarDist loads, then finds the nuclei) and while analyses run, a bar above the steps says what
   goes on, with a moving line and, for a run, Cancel; the image's pages are locked until it is

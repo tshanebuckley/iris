@@ -228,7 +228,7 @@ IMAGES_COLUMNS = {
     "n_nuclei": "Nuclei counted by the counting method.",
     "n_icp8_pos": "Nuclei called infected (ICP8+).",
     "pct_icp8_pos": "ICP8+ nuclei as a percentage of all nuclei.",
-    "step": "The step the image is at in the app (channels, settings, masks), or approved.",
+    "step": "The step the image is at in the app (stains, masks, results), or approved.",
     "approved_nuclei": "Nuclei in its approved corrected mask (empty: none approved).",
     "approved_icp8_pos": "ICP8+ nuclei in its approved corrected mask (empty until its results were shown).",
     "qc_flags": "Quality warnings from the counting run.",

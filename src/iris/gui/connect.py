@@ -250,7 +250,11 @@ class AssistantTab(QWidget):
         self._fill_installs()
         self.install.setCurrentIndex(max(self.install.findData(str(file)), 0))
         launch.choose_claude_file(file)
-        self.refresh(self._found("claude-desktop") + " Press <b>Add IRIS to Claude</b> to write it there.")
+        said = self._found("claude-desktop") + " Press <b>Add IRIS to Claude</b> to write it there."
+        if not file.is_file():  # (the wrong folder looks the same as a Claude that was never configured)
+            said += (f" There is no {file.name} in that folder yet: if Claude has been used on this computer, "
+                     "check that it is the right one (in Claude: Settings > Developer > Edit Config).")  # fmt: skip
+        self.refresh(said)
 
     def _say_program(self) -> None:
         """The person shows what starts Claude Desktop; the Assistant button opens that from now on."""

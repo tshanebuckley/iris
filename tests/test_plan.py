@@ -358,6 +358,10 @@ def test_the_graph_of_an_image_as_data_and_as_a_window(synth_dir, monkeypatch):
     assert w.timer.isActive() and w.timer.interval() == 2000
     w.hide()
     assert not w.timer.isActive()  # (a window that is not shown works nothing out)
+    with monkeypatch.context() as m:  # (whatever goes wrong is said in the window, not raised every two seconds)
+        m.setattr(graph, "diagram", lambda *a: (_ for _ in ()).throw(RuntimeError("the database is gone")))
+        assert w.follow() and "could not be drawn" in w.head.text() and not w.follow()
+    assert w.follow() and "three.tif" in w.head.text()
     monkeypatch.setattr(common.STATE, "sha", None)
     w.refresh()
     assert w.boxes == {} and "Open an image" in w.head.text()

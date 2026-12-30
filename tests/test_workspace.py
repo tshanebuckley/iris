@@ -485,6 +485,12 @@ def test_a_marker_being_taken_away_is_waited_for(tmp_path, monkeypatch):
     monkeypatch.setattr(safewrite.os, "open", lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "no")))
     with safewrite.one_at_a_time(marker):
         assert not marker.exists()
+    monkeypatch.setattr(safewrite, "REFUSED_S", 60.0)
+    with safewrite.one_at_a_time(marker.with_name("other.writing")):
+        pass  # (a folder known to be read-only is not waited for again)
+    monkeypatch.setattr(safewrite.os, "open", real)
+    with safewrite.one_at_a_time(marker):
+        assert marker.is_file() and marker.parent not in safewrite._read_only
 
 
 SETTER = """

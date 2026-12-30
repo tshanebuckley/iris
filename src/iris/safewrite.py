@@ -67,6 +67,7 @@ def read_json(path: Path) -> Any:
 
 _inside: dict[str, list] = {}  # marker -> [a lock for this process's threads, how deep this thread is in]
 _inside_guard = threading.Lock()
+_read_only: set[Path] = set()  # folders that refused a marker for REFUSED_S
 
 
 @contextlib.contextmanager
@@ -104,6 +105,7 @@ def _marked(marker: Path, wait_s: float, stale_s: float):
             os.write(fd, str(os.getpid()).encode())
             os.close(fd)
             mine = True
+            _read_only.discard(marker.parent)
         except FileExistsError:
             try:
                 old = time.time() - marker.stat().st_mtime > stale_s
@@ -120,7 +122,8 @@ def _marked(marker: Path, wait_s: float, stale_s: float):
             # stopped at a file the other had just moved): asked again for a moment first.
             if refused_until is None:
                 refused_until = time.monotonic() + REFUSED_S
-            if sys.platform != "win32" or time.monotonic() > refused_until:
+            if sys.platform != "win32" or marker.parent in _read_only or time.monotonic() > refused_until:
+                _read_only.add(marker.parent)  # (so that the next marker there is not waited for)
                 break  # (the folder cannot be written to: without a marker)
             time.sleep(0.02)
         except OSError:

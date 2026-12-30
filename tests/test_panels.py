@@ -394,3 +394,52 @@ def test_asking_claude_opens_a_new_chat_with_the_request_written_in_it(monkeypat
     assert argv == ["rundll32.exe", "url.dll,FileProtocolHandler", "claude://claude.ai/new?q=Hello%20there"]
     monkeypatch.setitem(sys.modules, "winreg", reg(False))
     assert launch.claude_chat_command("Hello there") is None
+
+
+def test_ai_setup_is_shown_a_claude_desktop_somewhere_else(tmp_path, monkeypatch):
+    """AI setup > Claude is somewhere else...: the settings folder and the program a person shows are
+    used at once and kept; Forget goes back to the usual places."""
+    pytest.importorskip("qtpy")
+    from qtpy.QtWidgets import QApplication
+
+    from iris import mcp_server
+    from iris.ai import launch
+    from iris.gui import connect, messages
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(mcp_server, "client_files", _only_said(mcp_server))
+    d = connect.ConnectDialog(None)
+    a = d.apps
+    a.app.setCurrentIndex(a.app.findData("claude-desktop"))
+    assert not a.elsewhere_btn.isHidden() and a.install.count() == 0
+    assert "Claude is somewhere else" in a._found("claude-desktop")
+    folder = tmp_path / "D" / "Claude"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(messages, "open_folder", lambda *x, **k: folder)
+    a._say_settings()
+    file = folder / "claude_desktop_config.json"
+    assert a.claude_file() == file and "There is no claude_desktop_config.json" in a.state.text()
+    file.write_text("{}")
+    a._say_settings()
+    assert "There is no" not in a.state.text() and "Add IRIS to Claude" in a.state.text()
+    program = tmp_path / "D" / "claude.exe"
+    monkeypatch.setattr(messages, "open_files", lambda *x, **k: [program])
+    a._say_program()
+    assert "not a program IRIS can start" in a.state.text()
+    program.write_text("")
+    program.chmod(0o755)
+    a._say_program()
+    assert str(program) in a.state.text() and launch.claude_desktop_command() == [str(program)]
+    monkeypatch.setattr(messages, "open_folder", lambda *x, **k: None)  # (cancelled: nothing changes)
+    a._say_settings()
+    assert a.claude_file() == file
+    a._forget_places()
+    assert a.install.count() == 0 and launch.claude_desktop_program() is None
+    a.app.setCurrentIndex(a.app.findData("opencode"))
+    assert a.elsewhere_btn.isHidden()
+
+
+def _only_said(mcp_server):
+    """client_files with none of the places Claude Desktop is usually in (this computer may have one)."""
+    real = mcp_server.client_files
+    return lambda client: mcp_server.claude_desktop_places() if client == "claude-desktop" else real(client)

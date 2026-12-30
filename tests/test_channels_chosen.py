@@ -240,3 +240,42 @@ def test_none_is_not_a_stain_name(synth_dir):
         ws.set_stains([sha], {"dapi": 0, "icp8": 1, "None": 2})
     ws.register_markers(["none", "map2"])  # (a name an earlier IRIS kept: not offered)
     assert "none" not in ws.markers() and "map2" in ws.markers()
+
+
+def test_saving_the_stains_of_several_images_leaves_each_its_own_marker_mask(tmp_path):
+    """The channels window does not ask for the marker mask: saved for several images at once, the
+    first one's (often none) became every image's, and a marker mask was gone without a word."""
+    pytest.importorskip("qtpy")
+    from qtpy import QtWidgets
+
+    from iris.gui import dialogs
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+    for n in ("a", "b", "c"):
+        tifffile.imwrite(tmp_path / f"{n}.tif", np.random.default_rng(ord(n)).integers(0, 9000, (3, 64, 64), np.uint16))
+    ws = Workspace(make_ws(tmp_path))
+    ws.scan()
+    shas = {r["name"]: r["sha256"] for r in ws.status()}
+    a, b, c = (shas[f"{n}.tif"] for n in "abc")
+    all_three = {"dapi": 0, "icp8": 1, "vimentin": 2}
+    ws.set_stains([b], all_three, "vimentin")
+    ws.set_stains([c], all_three)
+
+    def marker():
+        return [ws.resolve(sha).cfg.input.neuron_channel for sha in (a, b, c)]
+
+    assert marker() == [None, 2, None]
+    d = dialogs.ChannelsDialog(ws, [a, b, c])  # (a: nobody chose its stains yet)
+    for box, name in zip(d.picks, all_three, strict=True):
+        box.setCurrentText(name)
+    d._accept()
+    assert marker() == [None, 2, None] and all(ws.channels_chosen([a, b, c]).values())
+    d2 = dialogs.ChannelsDialog(ws, [b, a, c])  # (the image with a marker first: the others get none)
+    d2._accept()
+    assert marker() == [None, 2, None]
+    d2 = dialogs.ChannelsDialog(ws, [a, b, c])
+    d2.picks[2].setCurrentText("None")
+    d2._accept()
+    assert marker() == [None, None, None]  # (its stain is gone)
+    with pytest.raises(IrisError, match="one of the other stains"):
+        ws.set_stains([a, b], all_three, {a: None, b: "map2"})

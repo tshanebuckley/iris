@@ -368,12 +368,9 @@ class ChannelsDialog(QDialog):
         own = [*file_info(path)["colours"], *[""] * len(img)][: len(img)]  # (the file's colour per channel)
         chosen = bool(ws.channels_chosen([shas[0]]).get(shas[0]))
         now: dict[int, str] = {}
-        marker_now = None
-        self.chosen_before = chosen
         if chosen:  # (the stains a person chose before: shown as they are; else every channel is "?")
             inp = ws.resolve(shas[0]).cfg.input
             now = {ch: name for name, ch in inp.stains.items()} | {inp.dapi_channel: "dapi", inp.vrc_channel: "icp8"}
-            marker_now = now.get(inp.neuron_channel) if inp.neuron_channel is not None else None
         self.thumbs = QWidget()
         grid = QGridLayout(self.thumbs)
         known = ws.markers()
@@ -425,7 +422,6 @@ class ChannelsDialog(QDialog):
                 grid.addWidget(swatch, 3, i)
         self.file_colours = own
         lay.addWidget(self.thumbs)
-        self._marker_was = marker_now  # (kept while its stain is still chosen; chosen on the Image page)
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("a note (optional), e.g. exported with channels swapped")
         self.reason.setToolTip("Kept with the image's settings, for whoever reads them next")
@@ -472,9 +468,18 @@ class ChannelsDialog(QDialog):
     def _unused(self) -> tuple[str, str]:
         return (self.UNSET, self.NONE.lower())
 
-    def marker_stain(self) -> str | None:
-        """The stain the marker mask is made from: the one it was, while that stain is still chosen."""
-        return self._marker_was if self._marker_was in self.stains() else None
+    def marker_stain(self, sha: str | None = None) -> str | None:
+        """The stain an image's marker mask is made from (sha; None: the first image's): the one it
+        was, while that stain is still chosen."""
+        was = self._marker_of(sha or self.shas[0])
+        return was if was in self.stains() else None
+
+    def _marker_of(self, sha: str) -> str | None:
+        """The stain this image's marker mask is made from now (None: none, or nobody chose its stains)."""
+        if not self.ws.channels_chosen([sha]).get(sha):
+            return None
+        inp = self.ws.resolve(sha).cfg.input
+        return next((n for n, ch in inp.stains.items() if ch == inp.neuron_channel), None)
 
     def problem(self) -> str:
         """Why the choice cannot be saved as it is ("" if it can)."""
@@ -545,9 +550,11 @@ class ChannelsDialog(QDialog):
             messages.warning(self, "IRIS: stains not saved", f"Not saved yet.\n\n{self.problem()}")
             return
         try:
-            self.said = self.ws.set_stains(
-                self.shas, self.stains(), self.marker_stain(), reason=self.reason.text().strip() or None, by=self.by
-            )
+            # Each image keeps its own marker mask: this window does not ask for it, so the first
+            # image's (or none) must not become every selected image's without a word.
+            markers = {sha: self.marker_stain(sha) for sha in self.shas}
+            why = self.reason.text().strip() or None
+            self.said = self.ws.set_stains(self.shas, self.stains(), markers, reason=why, by=self.by)
         except (IrisError, ValueError) as e:
             self.note.setText(f"Not saved: {e}")
             return

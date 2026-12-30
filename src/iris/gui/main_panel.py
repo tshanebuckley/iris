@@ -741,8 +741,7 @@ class IrisPanel(QWidget):
         self.bar.setVisible(on)
         if on:
             self.bar.setMaximum(0)
-        for fn in list(self.on_running):
-            fn(on, shas)
+        C.STATE.tell(self.on_running, on, shas)
 
     def _cancel_run(self) -> None:
         self._cancel = True
@@ -766,15 +765,13 @@ class IrisPanel(QWidget):
             self.say(f"Run done: {d.get('n_nuclei')} nuclei" + (f" in {len(done)} images." if len(done) > 1 else "."))
         else:
             self.say(f"Run {result.status}.")
-        for fn in list(self.on_ran):
-            fn(here)
+        C.STATE.tell(self.on_ran, here)
 
     def _run_failed(self, e) -> None:
         self._running(False)
         self.refresh()
         self.say(f"Run stopped: {e}", "error")
-        for fn in list(self.on_ran):
-            fn(False)
+        C.STATE.tell(self.on_ran, False)
 
     # ---- batches, summary, more ----------------------------------------------------------------------
     def set_batch(self) -> None:

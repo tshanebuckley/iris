@@ -1090,12 +1090,13 @@ class Workspace:
         safewrite.write_text(f, json.dumps(sorted(set(old) | set(new)), indent=1))
 
     def set_stains(
-        self, shas: list[str], stains: dict[str, int], marker: str | None = None, reason: str | None = None,
-        by: str | None = None,
+        self, shas: list[str], stains: dict[str, int], marker: str | dict[str, str | None] | None = None,
+        reason: str | None = None, by: str | None = None,
     ) -> list[str]:  # fmt: skip
         """A person says which stain is in which channel of these images: {"dapi": 2, "icp8": 1,
         "vimentin": 0} (dapi and icp8 are needed; a channel left out is not used). marker: the stain
-        the marker mask is made from (None: no marker mask). The choice is recorded as theirs (by),
+        the marker mask is made from (None: no marker mask; or {image: stain or None}, each image its
+        own). The choice is recorded as theirs (by),
         the names are added to the workspace's list, and the images can be counted from now on."""
         from iris.config import InputConfig
 
@@ -1109,7 +1110,9 @@ class Workspace:
         if "none" in named:  # (what the app's list calls a channel without a stain)
             raise IrisError("none is not a stain's name: a channel that was not stained is left out.")
         other = {k: v for k, v in named.items() if k not in self.FIXED_STAINS}
-        if marker is not None and str(marker).strip().lower() not in other:
+        markers = {sha: marker.get(sha) if isinstance(marker, dict) else marker for sha in shas}
+        markers = {sha: str(m).strip().lower() if m is not None else None for sha, m in markers.items()}
+        if any(m is not None and m not in other for m in markers.values()):
             raise IrisError(f"The marker mask's stain is one of the other stains chosen ({', '.join(other) or 'none'})")
         try:
             InputConfig.model_validate({"stains": other})
@@ -1123,10 +1126,12 @@ class Workspace:
             n = len(load_channels(self.image_path(sha)))
             if max(named.values()) >= n:
                 raise IrisError(f"{self.image(sha)['image']['name']} has {n} channel(s): 0 to {n - 1}.")
-        said = self.set_channels(
-            shas, "image", named["dapi"], named["icp8"], other[str(marker).strip().lower()] if marker else None,
-            reason=reason or "stains chosen for this image", stains=other,
-        )  # fmt: skip
+        said = []
+        for m in dict.fromkeys(markers.values()):
+            said += self.set_channels(
+                [sha for sha in shas if markers[sha] == m], "image", named["dapi"], named["icp8"],
+                other[m] if m else None, reason=reason or "stains chosen for this image", stains=other,
+            )  # fmt: skip
         self.confirm_channels(shas, by=by)
         self.register_markers(other)
         return said

@@ -21,7 +21,6 @@ from qtpy.QtWidgets import (
 )
 
 from iris import graph
-from iris.errors import IrisError
 
 from . import common as C
 from . import messages
@@ -102,8 +101,8 @@ class GraphWindow(QWidget):
             return None, "Open an image from Home: its graph is drawn here."
         try:
             return graph.diagram(ws, sha), None
-        except (IrisError, ValueError, KeyError, OSError, AttributeError, TypeError) as e:
-            return None, f"The graph could not be drawn: {e}"
+        except Exception as e:  # noqa: BLE001 (asked every two seconds: said in the window, not raised each time)
+            return None, f"The graph could not be drawn: {type(e).__name__}: {e}"
 
     def follow(self) -> bool:
         """Draw the graph again if it is no longer what is drawn. True if it was drawn again."""
