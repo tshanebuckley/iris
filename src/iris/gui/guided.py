@@ -156,7 +156,7 @@ GUIDED_KEYS = [p.key for _, ps in STEPS for p in ps]
 # accepted nuclei with "Find ..." there, without a preview or a run of the image
 LATER_GROUPS = ("ICP8 call", "VRC mask", "Marker mask")
 LATER_KEYS = frozenset(p.key for name, params in STEPS if name in LATER_GROUPS for p in params)
-CHANNELS_GROUP = "0. Channels (which stain is in which channel)"  # (set in the Channels step, not shown here)
+CHANNELS_GROUP = "0. Channels (which stain is in which channel)"  # (set in the Image step, not shown here)
 ADVANCED = ("Recovery (combined DAPI / ICP8 image)", "Fragments", "Filters")  # shown on request
 PREVIEW_VRC = "preview: VRC"
 PREVIEW_LAYERS = ("preview: ICP8+", "preview: ICP8-", "preview: excluded")

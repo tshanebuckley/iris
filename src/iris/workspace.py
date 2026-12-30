@@ -1072,7 +1072,7 @@ class Workspace:
                 names |= {n for n in str(r.get("stains") or "").split(", ") if n and r["state"] != "ignored"}
         except (IrisError, ValueError):
             pass
-        return [*self.FIXED_STAINS, *sorted(n for n in names if n not in (*self.FIXED_STAINS, "vrc", "marker"))]
+        return [*self.FIXED_STAINS, *sorted(n for n in names if n not in (*self.FIXED_STAINS, "vrc", "marker", "none"))]
 
     def register_markers(self, names) -> None:
         """Add stain names to the workspace's list (they are offered for the next image)."""
@@ -1106,6 +1106,8 @@ class Workspace:
             raise IrisError("A channel is a number from 0 (the first channel of the file).")
         if len(set(named.values())) != len(named):
             raise IrisError("Each stain needs its own channel.")
+        if "none" in named:  # (what the app's list calls a channel without a stain)
+            raise IrisError("none is not a stain's name: a channel that was not stained is left out.")
         other = {k: v for k, v in named.items() if k not in self.FIXED_STAINS}
         if marker is not None and str(marker).strip().lower() not in other:
             raise IrisError(f"The marker mask's stain is one of the other stains chosen ({', '.join(other) or 'none'})")

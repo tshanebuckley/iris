@@ -29,9 +29,10 @@ class AgentBar(QFrame):
         self.setObjectName("agent")
         self.d: dict | None = None  # the agent's state for the open image
         self.busy: dict | None = None  # another process is changing the open image now (iris.busy.holder)
-        # something this window started on the open image that takes a while (a run: StarDist loads,
-        # then finds the nuclei): {"what": words, "cancel": a function or None}. Locked like the rest.
-        self.task: dict | None = None
+        # what this window started that takes a while, by name (a run: StarDist loads, then finds the
+        # nuclei; the analyses): {"what": words, "cancel": a function or None, "shas": its images,
+        # "stopping": Cancel was pressed}. Several can go on, on different images. Locked like the rest.
+        self.tasks: dict[str, dict] = {}
         self._changed: float | None = None  # the open image's busy.changed_stamp as last acted on
         self._stamp = 0.0
         self._masks = None  # what the image's masks were when last shown (they are shown again when it changes)
@@ -317,30 +318,36 @@ class AgentBar(QFrame):
                 win.masks_step.show_sub(want)
 
     # ---- something this window does on the open image that takes a while ---------------------------
-    def begin_task(self, what: str, cancel=None, shas: list[str] | None = None) -> None:
+    def begin_task(self, what: str, cancel=None, shas: list[str] | None = None, key: str = "task") -> None:
         """Lock the open image and say why, until end_task: `what` goes on (a sentence without its
         full stop, e.g. "Finding the nuclei (StarDist)"). cancel: what a Cancel button calls. shas:
-        the images it works on (default: the open one); another image opened meanwhile is not locked."""
-        self.task = {"what": what, "cancel": cancel, "shas": list(shas) if shas else [C.STATE.sha]}
+        the images it works on (default: the open one); another image opened meanwhile is not locked.
+        key: its name, for end_task (one task of a name at a time; tasks of other names go on)."""
+        self.tasks[key] = {"what": what, "cancel": cancel, "shas": list(shas) if shas else [C.STATE.sha],
+                           "stopping": False}  # fmt: skip
         self.show_state()
 
     @property
     def task_here(self) -> dict | None:
         """The task of this window that works on the open image (None: none does)."""
-        return self.task if self.task is not None and C.STATE.sha in self.task["shas"] else None
+        return next((t for t in self.tasks.values() if C.STATE.sha in t["shas"]), None)
 
-    def end_task(self) -> None:
-        if self.task is not None:
-            self.task = None
+    def end_task(self, key: str = "task") -> None:
+        if self.tasks.pop(key, None) is not None:
             self.show_state()
 
     def _cancel_task(self) -> None:
-        if self.task is not None and self.task.get("cancel") is not None:
-            self.task["cancel"]()
-            self.cancel_btn.setEnabled(False)
+        task = self.task_here
+        if task is not None and task["cancel"] is not None and not task["stopping"]:
+            task["stopping"] = True
+            task["cancel"]()
+            self.show_state()
 
     def _task_words(self) -> str:
-        return f"{SYMBOL['working']} {self.task['what']}... The image is locked until that is done."
+        task = self.task_here
+        if task["stopping"]:
+            return f"{SYMBOL['working']} Stopping after what it is doing now... The image is locked until then."
+        return f"{SYMBOL['working']} {task['what']}... The image is locked until that is done."
 
     def _headline(self) -> str:
         if self.task_here is not None and not (self.d and self.d["status"] == "working"):
@@ -367,13 +374,13 @@ class AgentBar(QFrame):
         win.drawing_tool_changed()
         mine = self.task_here is not None and not (d and d["status"] == "working")
         self.progress.setVisible(mine)
-        self.cancel_btn.setVisible(mine and self.task.get("cancel") is not None)
+        self.cancel_btn.setVisible(mine and self.task_here["cancel"] is not None)
         if mine:
             self.setStyleSheet(STYLE["working"])
             self.text.setText(self._task_words())
             self.text.setToolTip("Started in this window. The image's pages are locked while it goes on, so that "
                                  "nothing is changed under it; they open again by themselves.")  # fmt: skip
-            self.cancel_btn.setEnabled(True)
+            self.cancel_btn.setEnabled(not self.task_here["stopping"])
             for b in (self.stop_btn, self.back_btn, self.wake_btn, self.log_btn, self.dismiss_btn):
                 b.setVisible(False)
             return

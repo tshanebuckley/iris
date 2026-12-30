@@ -945,11 +945,11 @@ class ResultsPage(QWidget):
         self.running = True
         self._buttons()
         self.win.say("Running the ticked analyses on this image...")
-        self.win.busy_with("Running the ticked analyses on this image")
+        self.win.busy_with("Running the ticked analyses on this image", key="analyses")
 
         def done(res: list[dict]) -> None:
             self.running = False
-            self.win.done_with()
+            self.win.done_with("analyses")
             ok = [a["analysis"] for a in res if not a.get("skipped")]
             skipped = [f"{a['analysis']} ({a['skipped']})" for a in res if a.get("skipped")]
             if ok:
@@ -965,7 +965,7 @@ class ResultsPage(QWidget):
 
         def failed(e: Exception) -> None:
             self.running = False
-            self.win.done_with()
+            self.win.done_with("analyses")
             self._buttons()
             self.win.say(f"The analyses did not run: {e}")
 

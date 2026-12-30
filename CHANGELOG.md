@@ -20,6 +20,9 @@ module has one analysis instead of three (module hsv1-nuclei 2.0.0).
   (StarDist loads, then finds the nuclei) and while analyses run, a bar above the steps says what
   goes on, with a moving line and, for a run, Cancel; the image's pages are locked until it is
   done. Anything else that takes a while can use the same (`ImageWindow.busy_with`).
+  A run of one image and the analyses of another go on together, each with its own lock.
+- **"none" is not a stain's name** (`iris channels IMAGE ... none=2`): a channel that was not
+  stained is left out.
 - **Two IRIS programs that open a workspace in the same moment** (the app and an assistant's
   connection) take turns. Now and then one stopped with "file not found" (Windows: both looked
   for new images together), or, in a new workspace, "no such table: meta" (it read the database

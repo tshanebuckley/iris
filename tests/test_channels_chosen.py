@@ -228,3 +228,15 @@ def test_the_stains_a_slide_was_stained_for_are_offered_first_and_in_bold(synth_
     plain = [d2.picks[0].itemText(i) for i in range(d2.picks[0].count())]
     assert plain == ["?", "None"] + ws.markers()
     assert not [i for i in range(len(plain)) if d2.picks[0].itemData(i, Qt.ItemDataRole.FontRole)]
+
+
+def test_none_is_not_a_stain_name(synth_dir):
+    """The channels window calls a channel without a stain None; `iris channels ... none=2` made a
+    stain of that name, which that window then took for no stain."""
+    make_ws(synth_dir)
+    ws = Workspace(synth_dir)
+    sha = ws.status()[0]["sha256"]
+    with pytest.raises(IrisError, match="none is not a stain's name"):
+        ws.set_stains([sha], {"dapi": 0, "icp8": 1, "None": 2})
+    ws.register_markers(["none", "map2"])  # (a name an earlier IRIS kept: not offered)
+    assert "none" not in ws.markers() and "map2" in ws.markers()

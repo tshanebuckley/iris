@@ -173,7 +173,7 @@ class PlanBox(QGroupBox):
             return self.win.say("An AI agent is working on this image: stop it first.")
         sha = self.sha
         images._cancel = False
-        images._running(True)
+        images._running(True, [sha])
         self.win.say("Running the ticked methods on this image...")
         progress = lambda i, k, p, info: images.bridge.progress.emit(i, k)  # noqa: E731
         job = lambda: plan.run(ws, [sha], progress, lambda: images._cancel, analyses=False)  # noqa: E731

@@ -921,6 +921,13 @@ def test_a_claude_desktop_somewhere_else_is_found_once_the_person_says_where(tmp
     (home / "Desktop").mkdir()
     (home / "Desktop" / "Claude Code.lnk").write_text("")  # (another program)
     assert launch.claude_desktop_command() == [str(exe)]
+    (home / "Desktop" / "lab data").mkdir()
+    (home / "Desktop" / "lab data" / "Claude.lnk").write_text("")  # (folders kept on a desktop are not searched)
+    assert launch.claude_desktop_command() == [str(exe)]
+    (home / "OneDrive - Lab" / "Desktop").mkdir(parents=True)  # (where Windows keeps it for many)
+    (home / "OneDrive - Lab" / "Desktop" / "Claude.lnk").write_text("")
+    assert launch.claude_desktop_command()[-1] == str(home / "OneDrive - Lab" / "Desktop" / "Claude.lnk")
+    (home / "OneDrive - Lab" / "Desktop" / "Claude.lnk").unlink()
     (home / "Desktop" / "Claude.lnk").write_text("")
     assert launch.claude_desktop_command() == ["cmd.exe", "/c", "start", "", str(home / "Desktop" / "Claude.lnk")]
     monkeypatch.setattr(launch, "_run", lambda argv, timeout=60: (0, str(exe) + "\n"))

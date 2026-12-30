@@ -21,7 +21,7 @@ description: "How an IRIS workspace is organised (images, batches, settings leve
   what it needs is ticked) and the analyses (shown once a ticked method has been run; `ready`,
   `waiting` with the reason, or `done`). set_plan ticks them: what something needs is ticked with
   it, and nothing is ticked because something else was. In the app the methods are ticked on step
-  2 and the analyses on step 3 (Results), each with its own Run button; `iris run` does both.
+  1 and the analyses on step 3 (Results), each with its own Run button; `iris run` does both.
   An analysis runs once a person accepted the masks it needs (in the app): until then it is
   skipped with the reason, which is not an error.
   Menu > Graph of this image... shows the person all of this as a picture.

@@ -727,21 +727,22 @@ class IrisPanel(QWidget):
             return None
         paths = [ws.image_path(s) for s in shas]
         self._cancel = False
-        self._run_shas = list(shas)
-        self._running(True)
+        self._running(True, shas)
         self.say(f"Running {len(paths)} image(s)...")
         progress = lambda i, k, p, info: self.bridge.progress.emit(i, k)  # noqa: E731
         job = lambda: run_workspace(ws, paths, progress, lambda: self._cancel)  # noqa: E731
         C.run_in_background(job, self._ran, self._run_failed)
 
-    def _running(self, on: bool) -> None:
+    def _running(self, on: bool, shas: list[str] | None = None) -> None:
+        """A run starts (on the images shas; None: the open one) or ends."""
         self.running = on
+        shas = list(shas or ([C.STATE.sha] if C.STATE.sha else [])) if on else []
         self.cancel_btn.setVisible(on)
         self.bar.setVisible(on)
         if on:
             self.bar.setMaximum(0)
         for fn in list(self.on_running):
-            fn(on, list(getattr(self, "_run_shas", [])))
+            fn(on, shas)
 
     def _cancel_run(self) -> None:
         self._cancel = True

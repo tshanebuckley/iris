@@ -78,7 +78,8 @@ def mark_added(name: str, added: bool = True) -> None:
 
 def _run(argv: list[str], timeout: float = 60) -> tuple[int, str]:
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # (Windows: no console window flashes up)
+        r = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout, creationflags=flags)
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
     return r.returncode, (r.stdout + r.stderr).strip()
@@ -344,11 +345,12 @@ def _windows_claude() -> list[str] | None:
         appdata / "Microsoft/Windows/Start Menu/Programs",
         Path(os.environ.get("PROGRAMDATA") or "C:/ProgramData") / "Microsoft/Windows/Start Menu/Programs",
         appdata / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar",
-        home / "Desktop",
-        Path(os.environ.get("PUBLIC") or "C:/Users/Public") / "Desktop",
     ]
-    for menu in menus:
-        for link in sorted(menu.glob("**/Claude*.lnk")) if menu.is_dir() else []:
+    # (a desktop, OneDrive's among them: its own shortcuts only, not the folders of data people keep there)
+    desktops = [home / "Desktop", *sorted(home.glob("OneDrive*/Desktop")),
+                Path(os.environ.get("PUBLIC") or "C:/Users/Public") / "Desktop"]  # fmt: skip
+    for menu, where in [*((m, "**/Claude*.lnk") for m in menus), *((d, "Claude*.lnk") for d in desktops)]:
+        for link in sorted(menu.glob(where)) if menu.is_dir() else []:
             if "code" not in link.stem.lower():  # (Claude Code is another program)
                 return ["cmd.exe", "/c", "start", "", str(link)]
     try:
@@ -382,7 +384,8 @@ def _windows_claude() -> list[str] | None:
         return ["cmd.exe", "/c", "start", "", "claude://"]
     code, out = _run(  # (running now, from anywhere: a portable copy, another drive)
         ["powershell", "-NoProfile", "-Command", "(Get-Process claude -ErrorAction SilentlyContinue | "
-         "Where-Object {$_.MainWindowHandle -ne 0} | Select-Object -First 1).Path"], timeout=10)  # fmt: skip
+         "Where-Object {$_.MainWindowHandle -ne 0 -and $_.Path -notmatch 'claude-code|\\\\\\.local\\\\'} | "
+         "Select-Object -First 1).Path"], timeout=10)  # (Claude Code's program has the same name)  # fmt: skip
     exe = Path(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
     if exe is not None and exe.is_file() and exe.name.lower() == "claude.exe":
         return [str(exe)]

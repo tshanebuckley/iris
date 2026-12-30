@@ -481,16 +481,18 @@ def test_a_run_locks_the_image_and_says_so_until_it_is_done(win):  # noqa: F811
     w = win
     sha = _open(w, "img1.tif")
     bar = w.agent
-    assert bar.isHidden() and not bar.locked and bar.task is None
+    assert bar.isHidden() and not bar.locked and not bar.tasks
     cancelled = []
     w.images._cancel_run = lambda: cancelled.append(1)
-    w.images._run_shas = [sha]
-    w.images._running(True)  # (what run_images does when it starts)
+    w.images._running(True, [sha])  # (what run_images does when it starts)
     assert bar.locked and not bar.isHidden() and not bar.progress.isHidden() and not bar.cancel_btn.isHidden()
     assert "Finding the nuclei of this image" in bar.text.text() and "locked until that is done" in bar.text.text()
     assert not w.tabs.widget(0).isEnabled() and not w.tabs.widget(1).isEnabled() and bar.stop_btn.isHidden()
     bar.tick()  # (the bar's own timer does not put it away)
     assert bar.locked and not bar.isHidden()
+    bar.cancel_btn.click()
+    assert cancelled == [1] and not bar.cancel_btn.isEnabled() and "Stopping" in bar.text.text()
+    bar.show_state()  # (the assistant's bar is looked at again every second: Cancel stays pressed)
     bar.cancel_btn.click()
     assert cancelled == [1] and not bar.cancel_btn.isEnabled()
     other = _open(w, "img2.tif")  # (another image, not in the run: free)
@@ -498,12 +500,53 @@ def test_a_run_locks_the_image_and_says_so_until_it_is_done(win):  # noqa: F811
     _open(w, "img1.tif")
     assert bar.locked and not bar.isHidden()
     w.images._running(False)
-    assert not bar.locked and bar.isHidden() and bar.task is None and w.tabs.widget(1).isEnabled()
+    assert not bar.locked and bar.isHidden() and not bar.tasks and w.tabs.widget(1).isEnabled()
     # the same for anything else that takes a while (the analyses use it)
     w.busy_with("Running the ticked analyses on this image")
     assert bar.locked and "Running the ticked analyses" in bar.text.text() and bar.cancel_btn.isHidden()
     w.done_with()
     assert not bar.locked and bar.isHidden() and common.STATE.sha == sha
+    # a run of one image and the analyses of another go on together: each keeps its own lock
+    w.images._running(True, [sha])
+    _open(w, "img2.tif")
+    w.busy_with("Running the ticked analyses on this image", key="analyses")
+    assert bar.locked and "Running the ticked analyses" in bar.text.text() and bar.cancel_btn.isHidden()
+    _open(w, "img1.tif")
+    assert bar.locked and "Finding the nuclei" in bar.text.text()
+    w.done_with("analyses")
+    assert bar.locked  # (the run is not over because the analyses are)
+    w.images._running(False)
+    assert not bar.locked
+
+
+def test_the_image_pages_run_locks_its_own_image(win, real_channels, monkeypatch):  # noqa: F811
+    """The Image page's Run says which image it works on (it left the images of the last run from
+    Home locked instead), and the nuclei's tools open once there are nuclei."""
+    from iris.gui import common, dialogs
+
+    w = win
+    one = _open(w, "img1.tif")
+    w.images._running(True, [one])  # (an earlier run, of another image)
+    w.images._running(False)
+    two = _open(w, "img2.tif")
+    common_ws().set_stains([two], {"dapi": 0, "icp8": 1})
+    _open(w, "img2.tif")
+    assert not w.outlines.rows["Nuclei"].isEnabled()
+    locked = []
+    now = common.run_in_background
+
+    def background(fn, done, err, bridge=None):
+        if "PlanBox" in fn.__qualname__:  # (not the pictures of the images' strip)
+            locked.append((w.agent.locked, w.agent.task_here["shas"]))
+        now(fn, done, err, bridge)
+
+    monkeypatch.setattr(common, "run_in_background", background)
+    w.plan_box.run()
+    assert locked == [(True, [two])] and not w.agent.locked and common.STATE.sha == two
+    w.show_tab("masks")
+    assert w.outlines.mask_layer() is not None and w.outlines.rows["Nuclei"].isEnabled()
+    d = dialogs.ChannelsDialog(common_ws(), [two])
+    assert [b.currentText() for b in d.picks][:2] == ["dapi", "icp8"]
 
 
 def test_the_nuclei_tools_wait_and_a_dialog_belongs_to_the_window_it_was_asked_from(win, real_channels, monkeypatch):  # noqa: F811

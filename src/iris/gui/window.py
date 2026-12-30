@@ -1400,7 +1400,7 @@ class ViewBar(QWidget):
         self.show_for(self.win.current_tab())
 
     def show_for(self, tab: str) -> None:
-        """Only what belongs to this page is offered; the Channels page has its own channel controls."""
+        """Only what belongs to this page is offered; the Image page has its own channel controls."""
         for name, box in self.extra_boxes.items():
             offered = tab in EXTRAS[name] and name not in getattr(self, "absent", ())
             box.setVisible(offered)
@@ -1870,23 +1870,24 @@ class IrisWindow(QMainWindow):
             self.masks_step.show_sub(sub)
 
     # ---- something that takes a while: the open image is locked, and the window says so ------------
-    def busy_with(self, what: str, cancel=None, shas: list[str] | None = None) -> None:
+    def busy_with(self, what: str, cancel=None, shas: list[str] | None = None, key: str = "task") -> None:
         """Lock the open image while `what` goes on, with a moving bar and the words above the
-        steps (iris.gui.agentbar.AgentBar.begin_task); done_with() opens it again. For anything this
+        steps (iris.gui.agentbar.AgentBar.begin_task); done_with(key) opens it again. For anything this
         window starts that takes more than a moment. shas: the images it works on (default: the
-        open one); an image that is not among them stays free."""
-        self.agent.begin_task(what, cancel, shas)
+        open one); an image that is not among them stays free. key: its name (a run on one image and
+        the analyses of another can go on together)."""
+        self.agent.begin_task(what, cancel, shas, key)
 
-    def done_with(self) -> None:
-        self.agent.end_task()
+    def done_with(self, key: str = "task") -> None:
+        self.agent.end_task(key)
 
     def _run_going(self, on: bool, shas: list[str]) -> None:
         """A run started or ended: its images are locked while StarDist loads and finds their nuclei."""
         if not on:
-            return self.done_with()
+            return self.done_with("run")
         more = f" and {len(shas) - 1} more" if len(shas) > 1 else ""
         self.busy_with(f"Finding the nuclei of this image{more} (StarDist; its first run takes longer, while "
-                       "the model loads)", self.images._cancel_run, shas)  # fmt: skip
+                       "the model loads)", self.images._cancel_run, shas, "run")  # fmt: skip
 
     def _ran(self, done: bool) -> None:
         """A run ended (done: the open image has new masks): on to checking them."""
@@ -2629,7 +2630,7 @@ class IrisWindow(QMainWindow):
         for layer in self.viewer.layers:
             name = layer.name
             if _page_layer(name):
-                continue  # (the Channels page's own)
+                continue  # (the Image page's own)
             if layer in self.channel_layers():
                 layer.visible = tab != "image" and self.view.checked(name)
             elif _is_mask(name) or name.startswith(UNDER_PREFIX):

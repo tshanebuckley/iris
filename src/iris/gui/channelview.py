@@ -126,7 +126,7 @@ class ChannelPage(QWidget):
 
     def __init__(self, viewer, kind: str, prefix: str | None = None, on_new_window=None, plain: bool = False):
         """plain: the channels only (their colour and brightness), without the introduction, the
-        new-window button and the threshold tools: the image window's Channels step."""
+        new-window button and the threshold tools: the image window's Image step."""
         super().__init__()
         self.viewer, self.kind = viewer, kind
         self.prefix = PAGES[kind] if prefix is None else prefix
