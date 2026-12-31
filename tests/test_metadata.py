@@ -197,7 +197,11 @@ def test_what_a_thing_was_made_from_comes_through():
         "kind": "samples",
         "items": [
             {"what": "slide", "code": "SL-0004", "made_from": [{"code": "P-0001", "well": "A5", "taken": 50000}]},
-            {"what": "tube", "code": "PL-0001", "made_from": [{"code": "P-0001", "well": "B1"}, {"code": "P-0002", "well": "B2"}]},
+            {
+                "what": "tube",
+                "code": "PL-0001",
+                "made_from": [{"code": "P-0001", "well": "B1"}, {"code": "P-0002", "well": "B2"}],
+            },
             {"what": "tube", "code": "BL-0002", "made_from": [{"code": "FL-0001"}]},
             {"what": "tube", "code": "RL-0009"},
         ],
