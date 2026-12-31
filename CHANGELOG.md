@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **An image says what its slide was made from.** labdomain carries a thing's lineage as a list of
+  codes now, where it used to be a line of text IRIS never read, so a slide's metadata can carry
+  `made_from` — the plate's code and the well it came from, as in `P-0001 A5`, and all of them where
+  it was pooled from several. Nothing is worked out from it: both ends are kept so the reader can
+  say what they mean.
+- labdomain 0.6.0 and lablink 0.1.5, both from their releases. labdomain's documents are unchanged
+  (`lab: 1`) and IRIS reads them as before; the move brings the condition vocabulary that labtrack
+  and LabelForge now share, and a YamlDotNet fix that mattered only to the .NET side — IRIS's YAML
+  refuses the same malformed message cleanly either way.
+
 ## 7.0.0 — 2026-12-22
 
 **Breaking.** An image is counted only once a person has chosen its stains; IRIS's nuclei / ICP8

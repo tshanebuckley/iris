@@ -119,6 +119,25 @@ def stained_for(item: dict[str, Any]) -> list[str]:
     return list(out)
 
 
+def made_from(item: dict[str, Any]) -> list[str]:
+    """What the thing was made from, as the codes written on those things, in the order given.
+
+    A source is a code and, where the code is a plate's, the well within it, so `P-0001 A5` names
+    one well of one plate. labdomain carried this as a line of text under `details` until it became
+    a list of sources, and IRIS never read the text form: the codes were joined with commas and a
+    well joined to its code with a space, so nothing could tell a well from a code with a space in
+    it. Now that each part is its own, an image can say what the slide in it came from."""
+    out: list[str] = []
+    for source in _listing(_mapping(item).get("made_from")):
+        parts = _mapping(source)
+        code = str(parts.get("code") or "").strip()
+        if not code:
+            continue
+        well = str(parts.get("well") or "").strip()
+        out.append(f"{code} {well}" if well else code)
+    return out
+
+
 def metadata_field_name(name: str) -> str:
     """`iris.config.metadata_field`, imported here so that this module is read without a workspace."""
     from iris.config import metadata_field
@@ -164,6 +183,9 @@ def from_labdomain(doc: dict[str, Any]) -> dict[str, Any]:
         proteins = stained_for(item)
         if proteins:
             fields["stained_for"] = ", ".join(proteins)
+        sources = made_from(item)
+        if sources:
+            fields["made_from"] = ", ".join(sources)
         images[f"*{code}*"] = fields
     return {"iris_metadata": VERSION, "images": images}
 

@@ -138,6 +138,8 @@ items:
     code: SL-0004
     type: Slide
     of: {cell_line: H9, organoid_type: Cortical}
+    made_from:
+      - {code: P-0001, well: A5, taken: 50000}
     age_days: 71
     fixed: "2026-12-16T16:28"
     exposures:
@@ -180,6 +182,35 @@ def test_a_labdomain_document_is_read_as_metadata():
     # Every region's proteins, in the order met, without the control.
     assert fields["stained_for"] == "icp8, sox2, map2"
     assert stained_for(yaml.safe_load(LABDOMAIN_DOC)["items"][0]) == ["icp8", "sox2", "map2"]
+    # What it was made from, by the codes written on those things.
+    assert fields["made_from"] == "P-0001 A5"
+
+
+def test_what_a_thing_was_made_from_comes_through():
+    """Lineage travelled as a line of text under `details` until labdomain made it a list of sources,
+    and IRIS never read the text form: the codes were joined with commas and a well joined to its
+    code with a space, so nothing could tell a well from a code with a space in it."""
+    from iris.metadata_io import from_labdomain, made_from
+
+    doc = {
+        "lab": 1,
+        "kind": "samples",
+        "items": [
+            {"what": "slide", "code": "SL-0004", "made_from": [{"code": "P-0001", "well": "A5", "taken": 50000}]},
+            {"what": "tube", "code": "PL-0001", "made_from": [{"code": "P-0001", "well": "B1"}, {"code": "P-0002", "well": "B2"}]},
+            {"what": "tube", "code": "BL-0002", "made_from": [{"code": "FL-0001"}]},
+            {"what": "tube", "code": "RL-0009"},
+        ],
+    }
+    images = from_labdomain(doc)["images"]
+    assert images["*SL-0004*"]["made_from"] == "P-0001 A5"
+    # Several sources stay several, which the joined line could not promise.
+    assert images["*PL-0001*"]["made_from"] == "P-0001 B1, P-0002 B2"
+    assert images["*BL-0002*"]["made_from"] == "FL-0001"  # no well: the code alone
+    assert "made_from" not in images["*RL-0009*"]  # nothing recorded is not an empty answer
+
+    # A source with no code is passed over rather than throwing: the document is another program's.
+    assert made_from({"made_from": [{"well": "A5"}, {"code": "P-0003"}]}) == ["P-0003"]
 
 
 def test_a_labdomain_document_is_checked_and_an_iris_one_still_read():

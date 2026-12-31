@@ -279,6 +279,8 @@ _SAYS = {
     "stained_for": "The proteins this slide was stained for, every region of it. Offered first when a "
                    "channel's stain is chosen.",
     "code": "The code on the label, as labtrack gave it.",
+    "made_from": "What it was made from, by the codes on those things: a plate's code and the well "
+                 "within it, where it came from one well.",
     "age_days": "How many days old it was when it was fixed.",
     "fixed": "When it was fixed.",
 }  # fmt: skip
